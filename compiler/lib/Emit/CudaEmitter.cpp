@@ -1,0 +1,720 @@
+#include "jq/Emit/CudaEmitter.h"
+#include "jq/Dialect/Graph/Graph.h"
+#include "jq/Dialect/Sched/Sched.h"
+#include "jq/Dialect/Tile/Tile.h"
+#include "jq/Dialect/Warp/Warp.h"
+#include "jq/Support/IR.h"
+#include "jq/Support/Policy.h"
+#include "jq/Support/TargetSpec.h"
+#include "llvm/Support/FormatVariadic.h"
+#include "llvm/Support/JSON.h"
+#include "llvm/Support/MathExtras.h"
+#include <map>
+#include <set>
+
+using namespace mlir;
+using llvm::StringRef;
+namespace json = llvm::json;
+
+namespace jq {
+namespace {
+using Index = std::array<int64_t, 2>;
+constexpr int64_t noEvent = 0xffffffff;
+
+struct Task {
+  int kind = 0;
+  int64_t wait = noEvent, target = 0, notify = noEvent;
+  llvm::SmallVector<int64_t> args;
+};
+struct Family {
+  warp::Family ir;
+  sched::Phase phase;
+  unsigned firstKind;
+  int staticIndex;
+  bool dynamic() { return phase.getPlacement() == "tile_rr"; }
+  StringRef name() { return ir.getFamilyName(); }
+};
+
+Index range(DictionaryAttr attrs, StringRef name) {
+  auto values = attrs.getAs<DenseI64ArrayAttr>(name);
+  return {values[0], values[1]};
+}
+
+json::Array array(ArrayRef<int64_t> values) {
+  json::Array result;
+  for (auto value : values)
+    result.push_back(value);
+  return result;
+}
+
+StringRef symbol(DictionaryAttr args, StringRef field) {
+  return args.getAs<FlatSymbolRefAttr>(field).getValue();
+}
+
+StringRef cpp(DictionaryAttr op) { return string(op, "cpp"); }
+StringRef ctype(Type type) {
+  if (type.isBF16())
+    return "cutlass::bfloat16_t";
+  if (type.isF16())
+    return "cutlass::half_t";
+  return "float";
+}
+
+class Emitter {
+public:
+  Emitter(tile::Layer layer, sched::Kernel kernel, const TargetSpec &target, const Policy &policy,
+          bool debug, bool trace)
+      : layer(layer), kernel(kernel), target(target), policy(policy), debug(debug), trace(trace),
+        out(artifacts.source), dims(layer.getDims()) {}
+
+  llvm::Expected<CudaArtifacts> emit() {
+    Block &body = layer.getBody().front();
+    auto &schedule = kernel.getBody().front();
+    events = (*schedule.getOps<sched::Events>().begin()).getRanges();
+    auto work = *schedule.getOps<sched::Workspace>().begin();
+    workspace = work.getRanges();
+    workspaceBytes = work->getAttrOfType<IntegerAttr>("bytes").getInt();
+    smem = (*schedule.getOps<sched::Smem>().begin()).getRanges();
+    plan = *schedule.getOps<sched::Plan>().begin();
+    for (auto role : (*body.getOps<warp::Config>().begin()).getBody().front().getOps<warp::Role>())
+      roles.emplace(role.getSymName(), role);
+    for (auto channel : body.getOps<warp::Channel>())
+      channels.emplace(channel.getSymName(), channel);
+    for (auto buffer : body.getOps<tile::Buffer>()) {
+      buffers.emplace(buffer.getSymName(), buffer);
+      if (buffer.getKind() == "weight")
+        weightIndex.emplace(buffer.getSymName(), weightIndex.size());
+    }
+    for (auto phase : schedule.getOps<sched::Phase>()) {
+      auto choices = body.getOps<warp::Family>();
+      auto it =
+          llvm::find_if(choices, [&](auto f) { return f.getFamilyName() == phase.getFamily(); });
+      if (it == choices.end())
+        return llvm::createStringError("jq-emit: missing warp family @%s",
+                                       phase.getFamily().str().c_str());
+      Family family{*it, phase, kindCount, phase.getPlacement() == "static" ? staticPhases++ : -1};
+      kindCount += std::max<size_t>(1, family.ir.getVariants().size());
+      families.push_back(family);
+    }
+    if (kindCount >= UINT16_MAX)
+      return llvm::createStringError("jq-emit: task kind count %u exceeds TaskDesc capacity",
+                                     kindCount);
+    emitPreamble();
+    staticTables();
+    for (auto &f : families) {
+      if (f.dynamic())
+        ownerTable(f);
+      for (auto program : f.ir.getBody().front().getOps<warp::RoleBody>())
+        if (auto error = roleProgram(f, program))
+          return error;
+    }
+    controlLoop();
+    for (auto name : {"wload", "aload", "compute"})
+      consumerLoop(name);
+    entry();
+    makeManifest();
+    return std::move(artifacts);
+  }
+
+private:
+  int64_t dim(StringRef key) { return dims.get(key) ? integer(dims, key) : 0; }
+  int64_t index(StringRef event) { return range(events, event)[0]; }
+  int64_t offset(StringRef region) { return range(smem, region)[0]; }
+  std::string kind(Family &family, int64_t n = 0) {
+    auto name = family.name().str();
+    return n ? name + "_n" + std::to_string(n) : name;
+  }
+  unsigned kindFor(Family &family, int64_t len) {
+    auto variants = family.ir.getVariants();
+    return family.firstKind +
+           (variants.empty() ? 0 : llvm::lower_bound(variants, len) - variants.begin());
+  }
+  std::string arg(Family &f, StringRef name) {
+    auto args = f.ir.getArgs();
+    auto it = llvm::find_if(
+        args, [&](Attribute value) { return llvm::cast<StringAttr>(value).getValue() == name; });
+    assert(it != args.end());
+    return "d.a[" + std::to_string(it - args.begin()) + "]";
+  }
+
+  void emitPreamble() {
+    out << "#include \"jq/l1/task_ring.cuh\"\n#include \"jq/l1/events.cuh\"\n"
+           "#include \"jq/l1/rows.cuh\"\n#include \"jq/l0/regs.cuh\"\n#include "
+           "\"jq/l0/sync.cuh\"\n";
+    std::set<std::string> headers{string(plan.getRegistry(), "header").str()};
+    layer.walk([&](Operation *op) {
+      if (llvm::isa<warp::Call, warp::ChainBegin>(op))
+        headers.insert(string(op->getAttrOfType<DictionaryAttr>("registry"), "header").str());
+    });
+    for (const auto &header : headers)
+      out << "#include \"" << header << "\"\n";
+    out << "\nnamespace jqk {\nusing namespace jq;\nusing T = " << ctype(layer.getDtype()) << ";\n"
+        << "constexpr int Threads = " << kernel.getThreads() << ", Grid = " << kernel.getGrid()
+        << ";\n";
+    for (auto key :
+         {"H", "I", "E", "K", "BM", "BK", "Nmax", "Bmax", "R", "S", "G13", "G2", "G13s", "Is"})
+      out << "constexpr int " << key << " = " << dim(key) << ";\n";
+    out << "constexpr int BMw = BM / " << policy.warps.computeWgs << ";\n"
+        << "constexpr int ComputeThreads = "
+        << (roles.at("compute").getEnd() - roles.at("compute").getBegin()) * 32 << ";\n"
+        << "constexpr int ComputeStart = " << roles.at("compute").getBegin() * 32 << ";\n"
+        << "enum Kind : uint16_t {\n";
+    for (auto &f : families) {
+      if (f.ir.getVariants().empty())
+        out << "  " << kind(f) << " = " << f.firstKind << ",\n";
+      for (auto [i, n] : llvm::enumerate(f.ir.getVariants()))
+        out << "  " << kind(f, n) << " = " << f.firstKind + i << ",\n";
+    }
+    out << "  end = " << kindCount << "\n};\n"
+        << "__device__ const int kBuckets[] = {";
+    llvm::interleaveComma(kernel.getBuckets(), out);
+    out << "};\n";
+
+    int64_t barrier = offset("barriers");
+    for (auto name : {"wst", "ast", "tasks"}) {
+      auto channel = channels.at(name);
+      out << "constexpr int " << name << "Stages = " << channel.getStages() << ";\n"
+          << "__device__ __forceinline__ Aref<" << name << "Stages> " << name << "(uint8_t* s) {\n"
+          << "  return {s + " << offset(name) << ", " << range(smem, name)[1] / channel.getStages()
+          << ", reinterpret_cast<uint64_t*>(s + " << barrier
+          << "), reinterpret_cast<uint64_t*>(s + " << barrier + channel.getStages() * 8
+          << ")};\n}\n";
+      barrier += channel.getStages() * 16;
+    }
+    out << "struct Context {\n  const KernelParams& p;\n  uint8_t* smem;\n  Events events;\n"
+           "  int lane, warp, wg, batch, valid;\n  const uint32_t* pairs;\n"
+           "  Aref<wstStages> weights;\n  Aref<astStages> activations;\n"
+           "  PipeState<wstStages> ws;\n  PipeState<astStages> as;\n};\n"
+           "__device__ __forceinline__ int min_i(int a, int b) { return a < b ? a : b; }\n"
+           "__device__ __forceinline__ int div_up(int a, int b) { return (a + b - 1) / b; }\n";
+  }
+
+  template <class Callback>
+  void enumerate(Family &f, int64_t bp, unsigned dimension, std::map<StringRef, int64_t> &coord,
+                 const Callback &action) {
+    if (dimension == f.ir.getDomain().size()) {
+      action();
+      return;
+    }
+    auto domain = llvm::cast<DictionaryAttr>(f.ir.getDomain()[dimension]);
+    auto attr = domain.get("extent");
+    int64_t count;
+    if (auto real = llvm::dyn_cast<IntegerAttr>(attr))
+      count = real.getInt();
+    else if (auto tasks = llvm::dyn_cast<DictionaryAttr>(attr))
+      count = llvm::divideCeil(bp, integer(tasks, "size"));
+    else
+      count = llvm::divideCeil(bp, dim("Nmax"));
+    auto key = string(domain, "var");
+    for (int64_t i = 0; i < count; ++i) {
+      coord[key] = i;
+      enumerate(f, bp, dimension + 1, coord, action);
+    }
+  }
+
+  int64_t staticOffset(tile::RowsAttr rows, const std::map<StringRef, int64_t> &coord, int64_t t0) {
+    if (!rows)
+      return 0;
+    if (rows.getKind() == "block_of")
+      return t0 / dim("Nmax");
+    return coord.at(rows.getIndices().front().getValue());
+  }
+
+  Task staticTask(Family &f, int64_t bp, std::map<StringRef, int64_t> &coord) {
+    Task task;
+    int64_t t0 = 0, len = 0;
+    if (f.ir.getVariants().empty()) {
+      auto shape =
+          llvm::cast<DictionaryAttr>(llvm::cast<DictionaryAttr>(f.ir.getDomain()[0]).get("extent"));
+      auto size = integer(shape, "size");
+      t0 = coord.at("t") * size;
+      coord["t0"] = t0;
+      coord["count"] = std::min(size, bp - t0);
+    } else {
+      len = std::min(dim("Nmax"), bp - coord.at("tb") * dim("Nmax"));
+      coord["len"] = len;
+      if (coord.contains("s")) {
+        coord["kb0"] = coord.at("s") * policy.router.kblocksPerTask;
+        coord["nkb"] =
+            std::min(policy.router.kblocksPerTask, dim("H") / dim("BK") - coord.at("kb0"));
+      }
+    }
+    task.kind = kindFor(f, len);
+    for (auto entry : f.ir.getArgs())
+      task.args.push_back(coord.at(llvm::cast<StringAttr>(entry).getValue()));
+    f.ir.walk([&](warp::WaitEvent wait) {
+      auto target = llvm::cast<tile::CountAttr>(wait.getTarget());
+      if (target.getKind() == "per_pair")
+        return;
+      auto rows = llvm::dyn_cast_if_present<tile::RowsAttr>(wait.getIndexAttr());
+      task.wait = index(wait.getEvent()) + staticOffset(rows, coord, t0);
+      task.target = target.getKind() == "token_tasks" ? llvm::divideCeil(bp, target.getValue())
+                                                      : target.getValue();
+    });
+    f.ir.walk([&](warp::Notify notify) {
+      auto rows = llvm::dyn_cast_if_present<tile::RowsAttr>(notify.getIndexAttr());
+      if (!rows || rows.getKind() == "dense" && f.name() != "shared_w2")
+        task.notify = index(notify.getEvent()) + staticOffset(rows, coord, t0);
+    });
+    return task;
+  }
+
+  void staticTables() {
+    int64_t grid = kernel.getGrid();
+    out << "__device__ const TaskDesc kStaticTasks[] = {\n";
+    std::vector<std::vector<std::vector<Index>>> indices;
+    int64_t position = 0;
+    for (auto bp : kernel.getBuckets()) {
+      auto &phases = indices.emplace_back();
+      int64_t id = 0;
+      for (auto &f : families) {
+        if (f.dynamic())
+          continue;
+        std::vector<std::vector<Task>> buckets(grid);
+        std::map<StringRef, int64_t> coord;
+        enumerate(f, bp, 0, coord,
+                  [&] { buckets[id++ % grid].push_back(staticTask(f, bp, coord)); });
+        auto &ranges = phases.emplace_back();
+        for (const auto &local : buckets) {
+          ranges.push_back({position, static_cast<int64_t>(local.size())});
+          for (const auto &task : local) {
+            out << "  {" << task.kind << ", 0, " << task.wait << "u, " << task.target << ", "
+                << task.notify << "u, {";
+            llvm::interleaveComma(task.args, out);
+            out << "}},\n";
+            ++position;
+          }
+        }
+      }
+    }
+    out << "};\n__device__ const int kStaticIndex[" << kernel.getBuckets().size() << "]["
+        << staticPhases << "][Grid][2] = {\n";
+    for (const auto &bucket : indices) {
+      out << "  {\n";
+      for (const auto &phase : bucket) {
+        out << "    {";
+        llvm::interleaveComma(phase, out,
+                              [&](Index x) { out << '{' << x[0] << ',' << x[1] << '}'; });
+        out << "},\n";
+      }
+      out << "  },\n";
+    }
+    out << "};\n";
+  }
+
+  void ownerTable(Family &f) {
+    int64_t grid = kernel.getGrid(), rows = *f.phase.getRows();
+    std::vector<std::vector<uint32_t>> tiles(grid);
+    for (int64_t e = 0; e < dim("E"); ++e)
+      for (int64_t g = 0; g < rows; ++g)
+        tiles[(e * rows + g) % grid].push_back((e << 16) | g);
+    out << "__device__ const uint32_t kOwner_" << f.name() << "[] = {\n";
+    std::vector<Index> indices;
+    int64_t position = 0;
+    for (const auto &local : tiles) {
+      indices.push_back({position, static_cast<int64_t>(local.size())});
+      for (auto packed : local) {
+        out << packed << "u, ";
+        ++position;
+      }
+      if (!local.empty())
+        out << '\n';
+    }
+    out << "};\n__device__ const int kOwnerIndex_" << f.name() << "[Grid][2] = {";
+    llvm::interleaveComma(indices, out, [&](Index x) { out << '{' << x[0] << ',' << x[1] << '}'; });
+    out << "};\n";
+  }
+
+  std::string data(StringRef name, StringRef type) {
+    if (name == "x")
+      return ("static_cast<const " + type + "*>(c.p.x)").str();
+    if (name == "out")
+      return ("static_cast<" + type + "*>(c.p.out)").str();
+    return ("reinterpret_cast<" + type + "*>(c.p.workspace + " +
+            llvm::Twine(range(workspace, name)[0]) + ")")
+        .str();
+  }
+  std::string rows(Family &f, tile::RowsAttr row) {
+    auto name = row.getKind();
+    if (name == "csr_slots")
+      return "CsrSlots{" + arg(f, "slot0") + "}";
+    if (name == "csr_pairs" || name == "csr_tokens") {
+      auto pairs = "CsrPairs{" + arg(f, "slot0") + ", c.pairs, K}";
+      return name == "csr_pairs" ? pairs : "CsrTokens{" + pairs + "}";
+    }
+    auto base = arg(f, "tb") + " * Nmax";
+    return name == "shared_rows" ? "SharedRows{Bmax * K, " + base + "}" : "Dense{" + base + "}";
+  }
+  int64_t leading(StringRef buffer) {
+    auto dims = buffers.at(buffer).getDims();
+    return llvm::cast<IntegerAttr>(dims[dims.size() - 1]).getInt();
+  }
+
+  void computeWait(warp::RoleBody body) {
+    bool needed = llvm::any_of(body.getBody().front().getOps<warp::WaitEvent>(), [](auto wait) {
+      return llvm::cast<tile::CountAttr>(wait.getTarget()).getKind() != "per_pair";
+    });
+    if (!needed)
+      return;
+    if (body.getRole() == "aload")
+      out << "  if (c.lane == 0) c.events.wait(d.wait_event, d.wait_target);\n  __syncwarp();\n";
+    else
+      out << "  if (threadIdx.x == ComputeStart) c.events.wait(d.wait_event, d.wait_target);\n"
+             "  l0::named_bar_sync(1, ComputeThreads);\n";
+  }
+
+  llvm::Error roleProgram(Family &f, warp::RoleBody body) {
+    const auto role = body.getRole();
+    if (!f.ir.getVariants().empty())
+      out << "template <int N> ";
+    out << "__device__ __forceinline__ void " << role << '_' << f.name()
+        << "(Context& c, const TaskDesc& d) {\n";
+    computeWait(body);
+    if (role == "wload" || role == "aload") {
+      auto &block = body.getBody().front();
+      auto k = *block.getOps<warp::ForK>().begin();
+      auto call = *k.getBody().front().getOps<warp::Call>().begin();
+      auto args = call.getArgs();
+      int64_t blocks = integer(k.getRange(), "blocks");
+      auto kb0 = f.name() == "router" ? arg(f, "kb0") : "0";
+      auto count = f.name() == "router" ? arg(f, "nkb") : std::to_string(blocks);
+      if (role == "wload") {
+        auto name = symbol(args, "buffer");
+        auto row = arg(f, string(args, "row_tile")) + " * BM";
+        if (auto expert = args.getAs<StringAttr>("expert")) {
+          auto shape = buffers.at(name).getDims();
+          row += " + " + arg(f, expert.getValue()) + " * " +
+                 std::to_string(llvm::cast<IntegerAttr>(shape[1]).getInt());
+        }
+        out << "  if (c.lane != 0) return;\n"
+            << "  auto map = c.p.tmaps + c.p.layer * " << weightIndex.size() << " + "
+            << weightIndex.at(name) << ";\n"
+            << "  for (int i = 0; i < " << count
+            << "; ++i) {\n"
+               "    c.weights.put_enter(c.ws);\n"
+               "    c.weights.put_exit_tx(c.ws, "
+            << channels.at("wst").getSlotBytes() << ");\n"
+            << "    " << cpp(call.getRegistry())
+            << "<T, BM, BK>::issue(c.weights.slot(c.ws), map, "
+               "c.weights.full + c.ws.index, "
+            << row << ", " << kb0
+            << " + i);\n"
+               "    c.ws.advance();\n  }\n";
+      } else {
+        auto src = symbol(args, "buffer");
+        out << "  CpAsyncPublisher<astStages> publisher{c.activations, {}};\n"
+            << "  for (int i = 0; i < " << count
+            << "; ++i) {\n"
+               "    c.activations.put_enter(c.as);\n"
+            << "    " << cpp(call.getRegistry()) << "<T, N, BK>::issue(c.activations.slot(c.as), "
+            << data(src, "T") << ", " << leading(src) << ", "
+            << rows(f, args.getAs<tile::RowsAttr>("rows")) << ", " << arg(f, "len") << ", " << kb0
+            << " + i);\n"
+               "    publisher.commit(c.as, i == 0, c.lane);\n    c.as.advance();\n  }\n"
+               "  publisher.finish(c.lane);\n";
+      }
+    } else if (role == "compute") {
+      if (auto error = compute(f, body))
+        return error;
+    } else {
+      return llvm::createStringError("jq-emit: unsupported role @%s", role.str().c_str());
+    }
+    out << "}\n";
+    return llvm::Error::success();
+  }
+
+  llvm::Error compute(Family &f, warp::RoleBody body) {
+    auto &ops = body.getBody().front();
+    if (!f.ir.getVariants().empty()) {
+      auto chain = *ops.getOps<warp::ChainBegin>().begin();
+      auto &callRange = body.getBody().front();
+      auto call = *callRange.getOps<warp::Call>().begin();
+      auto range = (*ops.getOps<warp::ForK>().begin()).getRange();
+      auto count = f.name() == "router" ? arg(f, "nkb") : std::to_string(integer(range, "blocks"));
+      out << "  " << cpp(chain.getRegistry())
+          << "<T, BMw, N> mma;\n"
+             "  PipeState<wstStages> wp;\n  PipeState<astStages> ap;\n"
+          << "  for (int i = 0; i < " << count
+          << "; ++i) {\n"
+             "    c.weights.get_enter(c.ws);\n    c.activations.get_enter(c.as);\n"
+             "    mma.step(c.weights.slot(c.ws) + c.wg * BMw * BK * sizeof(T), "
+             "c.activations.slot(c.as), i == 0);\n"
+             "    l0::wgmma_wait<1>();\n    if (i && c.lane == 0) {\n"
+             "      c.weights.get_exit(wp); c.activations.get_exit(ap);\n    }\n"
+             "    wp = c.ws; ap = c.as; c.ws.advance(); c.as.advance();\n  }\n"
+             "  l0::wgmma_wait<0>();\n  mma.fence_accumulator();\n"
+             "  if (c.lane == 0) { c.weights.get_exit(wp); c.activations.get_exit(ap); }\n";
+      auto args = call.getArgs();
+      auto dst = symbol(args, "buffer");
+      bool swiglu = call.getCallee() == "epi_swiglu_store";
+      auto ld = leading(dst);
+      out << "  " << cpp(call.getRegistry()) << (swiglu ? "<T, BMw, N>" : "<BMw, N>")
+          << "::run(mma.acc, c.wg, " << data(dst, swiglu ? "T" : "float");
+      if (auto split = args.getAs<StringAttr>("split"))
+        out << " + static_cast<int64_t>(" << arg(f, split.getValue()) << ") * Bmax * " << ld;
+      out << ", " << ld << ", " << rows(f, args.getAs<tile::RowsAttr>("rows")) << ", "
+          << arg(f, "len") << ", " << arg(f, string(args, "col_tile"))
+          << (swiglu ? " * (BM / 2)" : " * BM");
+      if (!swiglu)
+        out << ", " << ld;
+      out << ");\n";
+    } else {
+      auto call = *ops.getOps<warp::Call>().begin();
+      auto args = call.getArgs();
+      auto params = call.getParams();
+      out << "  for (int t = c.warp - ComputeStart / warpSize; t < " << arg(f, "count")
+          << "; t += ComputeThreads / warpSize) {\n    int b = " << arg(f, "t0") << " + t;\n";
+      if (call.getCallee() == "topk_select") {
+        out << "    " << cpp(call.getRegistry()) << '<' << integer(params, "MaxPerLane") << ", "
+            << integer(params, "MaxK") << ">::run<"
+            << ctype(args.getAs<TypeAttr>("logits_type").getValue()) << ">("
+            << data(symbol(args, "partials"), "float")
+            << ", c.p.topk_ids, c.p.topk_weights, b, c.batch, c.valid, Bmax, E, K, "
+            << integer(args, "splits")
+            << (args.getAs<BoolAttr>("renorm").getValue() ? ", true);\n" : ", false);\n");
+      } else if (call.getCallee() == "combine_rows") {
+        out << "    " << cpp(call.getRegistry()) << "<T>::run("
+            << data(symbol(args, "staging"), "float") << ", c.p.topk_ids, c.p.topk_weights, "
+            << data(symbol(args, "out"), "T") << ", b, c.batch, c.valid, H, K, G2, "
+            << (args.get("shared") ? "Bmax * K" : "-1") << ", c.events, " << index("ev_staging")
+            << ");\n";
+      } else {
+        return llvm::createStringError("jq-emit: unsupported compute call @%s",
+                                       call.getCallee().str().c_str());
+      }
+      out << "  }\n";
+    }
+    for (auto notify : ops.getOps<warp::Notify>()) {
+      out << "  l0::named_bar_sync(1, ComputeThreads);\n";
+      auto row = llvm::dyn_cast_if_present<tile::RowsAttr>(notify.getIndexAttr());
+      if (row && (row.getKind() == "csr_tokens" || f.name() == "shared_w2")) {
+        out << "  if (int i = int(threadIdx.x) - ComputeStart; i < " << arg(f, "len") << ") {\n"
+            << "    int token = " << rows(f, row) << ".row(i);\n"
+            << "    if (token < c.valid) c.events.notify(" << index(notify.getEvent())
+            << " + token);\n  }\n";
+      } else {
+        out << "  if (threadIdx.x == ComputeStart) c.events.notify(d.notify_event);\n";
+      }
+    }
+    return llvm::Error::success();
+  }
+
+  void controlLoop() {
+    out << "__device__ __forceinline__ void controller(Context& c) {\n"
+        << "  TaskRing<tasksStages> ring{tasks(c.smem), {}};\n"
+        << "  const int sm = blockIdx.x;\n"
+        << "  auto counts = reinterpret_cast<uint32_t*>(c.smem + " << offset("plan_counts")
+        << ");\n"
+        << "  auto offsets = reinterpret_cast<uint32_t*>(c.smem + " << offset("plan_offsets")
+        << ");\n";
+    unsigned realPhase = 0;
+    for (auto &op : kernel.getBody().front()) {
+      if (auto p = llvm::dyn_cast<sched::Plan>(op)) {
+        if (auto wait = p.getEventAttr()) {
+          auto count = llvm::cast<tile::CountAttr>(*p.getTarget());
+          out << "  if (c.lane == 0) c.events.wait(" << index(wait.getValue())
+              << ", div_up(c.batch, " << count.getValue() << "));\n  __syncwarp();\n";
+        }
+        out << "  " << cpp(p.getRegistry())
+            << "::run(c.p.topk_ids, c.valid, E, K, counts, offsets, "
+            << "reinterpret_cast<uint32_t*>(c.smem + " << offset("plan_pairs") << "));\n";
+      } else if (llvm::isa<sched::Phase>(op)) {
+        auto &f = families[realPhase++];
+        if (!f.dynamic()) {
+          out << "  if (c.lane == 0) {\n    auto r = kStaticIndex[c.p.bucket][" << f.staticIndex
+              << "][sm];\n    for (int i = 0; i < r[1]; ++i) ring.put(kStaticTasks[r[0] + i]);\n  "
+                 "}\n";
+          continue;
+        }
+        out << "  if (c.lane == 0) {\n    auto r = kOwnerIndex_" << f.name() << "[sm];\n"
+            << "    for (int i = 0; i < r[1]; ++i) {\n      auto tile = kOwner_" << f.name()
+            << "[r[0] + i];\n"
+               "      int e = tile >> 16, g = tile & 65535;\n      int count = offsets[e + 1] - "
+               "offsets[e];\n"
+               "      int chains = div_up(count, Nmax);\n      for (int j = 0; j < chains; ++j) {\n"
+               "        int len = min_i(Nmax, count - j * Nmax);\n        uint16_t kind;\n";
+        for (auto [i, n] : llvm::enumerate(f.ir.getVariants())) {
+          if (i + 1 == f.ir.getVariants().size())
+            out << (i ? "        else " : "        ") << "kind = " << kind(f, n) << ";\n";
+          else
+            out << (i ? "        else if" : "        if") << " (len <= " << n
+                << ") kind = " << kind(f, n) << ";\n";
+        }
+        std::string wait = "kNoEvent", wanted = "0", notify = "kNoEvent";
+        f.ir.walk([&](warp::WaitEvent w) {
+          wait = std::to_string(index(w.getEvent())) + "u + e";
+          wanted =
+              std::to_string(llvm::cast<tile::CountAttr>(w.getTarget()).getValue()) + "u * chains";
+        });
+        f.ir.walk([&](warp::Notify n) {
+          auto row = llvm::dyn_cast_if_present<tile::RowsAttr>(n.getIndexAttr());
+          if (row && row.getKind() == "expert")
+            notify = std::to_string(index(n.getEvent())) + "u + e";
+        });
+        out << "        ring.put({kind, 0, " << wait << ", " << wanted << ", " << notify
+            << ", {e, g, int(offsets[e]) + j * Nmax, len}});\n      }\n    }\n  }\n";
+      }
+    }
+    out << "  if (c.lane == 0) ring.put({Kind::end, kEnd, kNoEvent, 0, kNoEvent, {}});\n}\n";
+  }
+
+  void consumerLoop(StringRef role) {
+    out << "__device__ __forceinline__ void run_" << role
+        << "(Context& c) {\n"
+           "  TaskRing<tasksStages> ring{tasks(c.smem), {}};\n"
+           "  while (true) {\n    auto d = ring.get(c.lane);\n    if (d.flags & kEnd) return;\n"
+           "    switch (d.kind) {\n";
+    for (auto &f : families) {
+      if (!llvm::any_of(f.ir.getBody().front().getOps<warp::RoleBody>(),
+                        [&](auto body) { return body.getRole() == role; }))
+        continue;
+      if (f.ir.getVariants().empty())
+        out << "    case " << kind(f) << ": " << role << '_' << f.name() << "(c, d); break;\n";
+      for (auto n : f.ir.getVariants())
+        out << "    case " << kind(f, n) << ": " << role << '_' << f.name() << '<' << n
+            << ">(c, d); break;\n";
+    }
+    out << "    default: break;\n    }\n  }\n}\n";
+  }
+
+  void entry() {
+    out << "} // namespace jqk\n\nextern \"C\" __global__ void __launch_bounds__("
+        << kernel.getThreads() << ", 1) " << kernel.getSymName()
+        << "(const __grid_constant__ jq::KernelParams p) {\n"
+           "  using namespace jqk;\n"
+        << "  extern __shared__ __align__(" << policy.align.smem
+        << ") uint8_t smem[];\n"
+           "  if (threadIdx.x == 0) {\n";
+    for (auto name : {"tasks", "wst", "ast"})
+      out << "    " << name << "(smem).init(" << channels.at(name).getArrivals() << ");\n";
+    out << "    l0::fence_mbar_init();\n  }\n  __syncthreads();\n"
+        << "  Context c{p, smem, {reinterpret_cast<uint32_t*>(p.workspace + "
+        << range(workspace, "events")[0]
+        << ")}, int(threadIdx.x) % warpSize, int(threadIdx.x) / warpSize, "
+           "(int(threadIdx.x) - ComputeStart) / threadsPerGroup, kBuckets[p.bucket], "
+           "*p.valid_tokens, "
+        << "reinterpret_cast<const uint32_t*>(smem + " << offset("plan_pairs")
+        << "), wst(smem), ast(smem), {}, {}};\n";
+    if (target.regs.realloc)
+      out << "  if (threadIdx.x < ComputeStart) l0::regs_dec<" << roles.at("controller").getRegs()
+          << ">();\n"
+          << "  else l0::regs_inc<" << roles.at("compute").getRegs() << ">();\n";
+    out << "  if (c.warp == " << roles.at("controller").getBegin() << ") controller(c);\n"
+        << "  else if (c.warp == " << roles.at("wload").getBegin() << ") run_wload(c);\n"
+        << "  else if (c.warp == " << roles.at("aload").getBegin() << ") run_aload(c);\n"
+        << "  else if (c.warp >= " << roles.at("compute").getBegin() << ") run_compute(c);\n"
+        << "  c.events.resetLastCTA(" << index("cta_done") << ", Grid);\n}\n";
+  }
+
+  void makeManifest() {
+    json::Array weights;
+    for (auto buffer : layer.getBody().front().getOps<tile::Buffer>()) {
+      if (buffer.getKind() != "weight")
+        continue;
+      llvm::SmallVector<int64_t> shape;
+      for (auto size : buffer.getDims())
+        shape.push_back(llvm::cast<IntegerAttr>(size).getInt());
+      auto layout = llvm::cast<graph::LayoutAttr>(*buffer.getLayout());
+      int64_t rows = shape[0] * (shape.size() == 3 ? shape[1] : 1);
+      json::Object entry{{"name", buffer.getSymName()},
+                         {"param", *buffer.getParam()},
+                         {"shape", array(shape)},
+                         {"layout", graph::stringifyLayoutKind(layout.getKind())},
+                         {"tma", json::Object{{"rows", rows},
+                                              {"cols", shape.back()},
+                                              {"box", array({dim("BK"), dim("BM")})}}}};
+      if (auto group = layout.getGroup())
+        entry["group"] = *group;
+      weights.push_back(std::move(entry));
+    }
+    json::Object workBuffers;
+    for (auto entry : workspace) {
+      auto name = entry.getName().strref();
+      if (name != "events" && name != "trace")
+        workBuffers[name] = array(llvm::cast<DenseI64ArrayAttr>(entry.getValue()).asArrayRef());
+    }
+    auto eventRange = range(workspace, "events");
+    json::Value traceRange = nullptr;
+    if (trace) {
+      auto layout = range(workspace, "trace");
+      traceRange = json::Array{layout[0], layout[1]};
+    }
+    json::Array taskKinds;
+    for (auto &f : families) {
+      if (f.ir.getVariants().empty())
+        taskKinds.push_back(
+            json::Object{{"id", f.firstKind}, {"family", f.name()}, {"n", nullptr}});
+      for (auto [i, n] : llvm::enumerate(f.ir.getVariants()))
+        taskKinds.push_back(json::Object{{"id", f.firstKind + i}, {"family", f.name()}, {"n", n}});
+    }
+    taskKinds.push_back(json::Object{{"id", kindCount}, {"family", "end"}, {"n", nullptr}});
+    bool internal = dim("R") != 0;
+    json::Object manifest{
+        {"kernel", json::Object{{"name", kernel.getSymName()},
+                                {"cubin", "kernel.cubin"},
+                                {"grid", kernel.getGrid()},
+                                {"threads", kernel.getThreads()},
+                                {"smem_bytes", kernel.getSmemBytes()},
+                                {"cooperative", true}}},
+        {"target", json::Object{{"name", target.name}, {"nvcc_arch", target.nvccArch}}},
+        {"device", json::Object{{"compute_capability", array(target.capability)},
+                                {"num_sms", kernel.getGrid()}}},
+        {"layer", json::Object{{"hidden", dim("H")},
+                               {"intermediate", dim("I")},
+                               {"experts", dim("E")},
+                               {"top_k", dim("K")},
+                               {"dtype", layer.getDtype().isBF16() ? "bf16" : "f16"},
+                               {"mode", internal ? "internal" : "external"},
+                               {"shared_intermediate",
+                                dim("Is") ? json::Value(dim("Is")) : json::Value(nullptr)}}},
+        {"buckets", array(kernel.getBuckets())},
+        {"inputs", internal ? json::Array{"x"} : json::Array{"x", "topk_ids", "topk_weights"}},
+        {"outputs", internal ? json::Array{"out", "topk_ids", "topk_weights"} : json::Array{"out"}},
+        {"weights", std::move(weights)},
+        {"workspace", json::Object{{"bytes", workspaceBytes},
+                                   {"buffers", std::move(workBuffers)},
+                                   {"events", json::Array{eventRange[0], eventRange[1] / 4}},
+                                   {"trace", std::move(traceRange)}}},
+        {"task_kinds", std::move(taskKinds)},
+        {"debug", debug},
+        {"trace", trace}};
+    artifacts.manifest = llvm::formatv("{0:2}\n", json::Value(std::move(manifest))).str();
+  }
+
+  tile::Layer layer;
+  sched::Kernel kernel;
+  const TargetSpec &target;
+  const Policy &policy;
+  bool debug, trace;
+  CudaArtifacts artifacts;
+  llvm::raw_string_ostream out;
+  DictionaryAttr dims, smem, workspace, events;
+  sched::Plan plan;
+  int64_t workspaceBytes;
+  std::map<StringRef, warp::Role> roles;
+  std::map<StringRef, warp::Channel> channels;
+  std::map<StringRef, tile::Buffer> buffers;
+  std::map<StringRef, unsigned> weightIndex;
+  llvm::SmallVector<Family> families;
+  unsigned kindCount = 0;
+  int staticPhases = 0;
+};
+} // namespace
+
+llvm::Expected<CudaArtifacts> emitCuda(ModuleOp module, bool debug, bool trace) {
+  auto target = TargetSpec::read(module->getAttrOfType<DictionaryAttr>("jq.target"), "jq.target");
+  if (!target)
+    return target.takeError();
+  auto policy = Policy::read(module->getAttrOfType<DictionaryAttr>("jq.policy"), "jq.policy");
+  if (!policy)
+    return policy.takeError();
+  auto layers = module.getOps<tile::Layer>();
+  if (!llvm::hasSingleElement(layers))
+    return llvm::createStringError("jq-emit: expected a single jq_tile.layer");
+  auto layer = *layers.begin();
+  auto kernels = layer.getBody().front().getOps<sched::Kernel>();
+  if (!llvm::hasSingleElement(kernels))
+    return llvm::createStringError("jq-emit: expected a single jq_sched.kernel");
+  return Emitter(layer, *kernels.begin(), *target, *policy, debug, trace).emit();
+}
+} // namespace jq

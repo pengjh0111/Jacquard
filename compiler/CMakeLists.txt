@@ -15,6 +15,7 @@ add_library(jq-compiler STATIC
     lib/Dialect/Tile/Tile.cpp
     lib/Dialect/Warp/Warp.cpp
     lib/Dialect/Sched/Sched.cpp
+    lib/Emit/CudaEmitter.cpp
     lib/Support/OpRegistry.cpp
     lib/Support/Derived.cpp
     lib/Support/SpecFiles.cpp
@@ -30,5 +31,6 @@ add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen JqTileIncGen JqWarpIncGe
 target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass MLIRFuncDialect)
 
 add_subdirectory(tools/jq-opt)
+add_subdirectory(tools/jq-compile)
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/targets/" DESTINATION jacquard/targets)
 install(FILES config/policy.yaml DESTINATION jacquard/data)
