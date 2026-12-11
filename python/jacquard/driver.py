@@ -1,0 +1,116 @@
+"""Compile a captured MoE layer to a device-specific CUDA artifact."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from importlib.metadata import distribution
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .frontend import JqMoEBlock, export
+from .frontend.importer import to_graph_ir
+from .spec import MoESpec, load_policy, query_device
+
+
+class CompileError(RuntimeError):
+    """The compiler or CUDA assembler failed."""
+
+
+@dataclass(frozen=True)
+class Artifact:
+    dir: Path
+    manifest: dict[str, Any]
+    _temporary: tempfile.TemporaryDirectory[str] | None = field(default=None, repr=False)
+
+
+def package_dir() -> Path:
+    return Path(distribution("jacquard").locate_file("jacquard"))
+
+
+def _run(command: list[str]) -> None:
+    try:
+        process = subprocess.run(command, capture_output=True, text=True, check=False)
+    except OSError as exc:
+        raise CompileError(f"{command[0]}: {exc}") from exc
+    if process.returncode:
+        raise CompileError(
+            f"{command[0]} exited with status {process.returncode}\n{process.stderr}"
+        )
+
+
+def compile(
+    block: JqMoEBlock | MoESpec,
+    *,
+    target: str = "sm90a",
+    device: int = 0,
+    policy_overrides: dict[str, Any] | None = None,
+    debug: bool = False,
+    trace: bool = False,
+    out_dir: str | None = None,
+) -> Artifact:
+    if isinstance(block, MoESpec):
+        block = JqMoEBlock.meta(block)
+    ir = to_graph_ir(export(block), block.spec.buckets)
+    pkg = package_dir()
+    target_path = pkg / "targets" / f"{target}.yaml"
+    if Path(target).name != target or not target_path.is_file():
+        raise CompileError(f"jacquard compile target {target!r} is unavailable")
+    temporary = None if out_dir is not None else tempfile.TemporaryDirectory(prefix="jacquard-")
+    directory = Path(out_dir if temporary is None else temporary.name).resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "input.mlir").write_text(ir)
+    (directory / "device.json").write_text(json.dumps(query_device(device)))
+    tuning = load_policy(pkg / "data" / "policy.yaml", policy_overrides)
+    (directory / "policy.yaml").write_text(yaml.safe_dump(tuning))
+    dev_options = []
+    nvcc_options = []
+    if debug:
+        dev_options.append("--debug")
+        nvcc_options.append("-DJQ_KERNEL_DEBUG")
+    if trace:
+        dev_options.append("--trace")
+        nvcc_options.append("-DJQ_KERNEL_TRACE")
+    _run(
+        [
+            str(pkg / "bin" / "jq-compile"),
+            str(directory / "input.mlir"),
+            "--target",
+            str(target_path),
+            "--device",
+            str(directory / "device.json"),
+            "--policy",
+            str(directory / "policy.yaml"),
+            "--ops",
+            str(pkg / "data" / "ops.json"),
+            "--out-dir",
+            str(directory),
+            *dev_options,
+        ]
+    )
+    manifest = json.loads((directory / "manifest.json").read_text())
+    cuda = os.environ.get("CUDA_HOME")
+    nvcc = str(Path(cuda) / "bin" / "nvcc") if cuda else shutil.which("nvcc")
+    if nvcc is None:
+        raise CompileError("jacquard compile could not find nvcc on PATH")
+    _run(
+        [
+            nvcc,
+            "-std=c++20",
+            "-O3",
+            f"-arch={manifest['target']['nvcc_arch']}",
+            "-cubin",
+            "--expt-relaxed-constexpr",
+            "-lineinfo",
+            f"-I{pkg / 'include'}",
+            *nvcc_options,
+            "-o",
+            str(directory / "kernel.cubin"),
+            str(directory / "kernel.cu"),
+        ]
+    )
+    return Artifact(directory, manifest, temporary)
