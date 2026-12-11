@@ -21,7 +21,11 @@ execute_process(
     COMMAND "${Python_EXECUTABLE}" -c "import torch; print(torch.utils.cmake_prefix_path)"
     OUTPUT_VARIABLE JQ_TORCH_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY)
+# Torch config appends its detected architectures to global CUDA flags.
+set(JQ_PROJECT_CUDA_FLAGS "${CMAKE_CUDA_FLAGS}")
 find_package(Torch 2.6 REQUIRED CONFIG PATHS "${JQ_TORCH_PREFIX}" NO_DEFAULT_PATH)
+set(CMAKE_CUDA_FLAGS "${JQ_PROJECT_CUDA_FLAGS}")
+unset(JQ_PROJECT_CUDA_FLAGS)
 
 add_subdirectory(compiler)
 add_subdirectory(lib)

@@ -10,7 +10,7 @@ install(DIRECTORY jq DESTINATION jacquard/include)
 
 set_source_files_properties(tools/jq-lib-manifest.cpp PROPERTIES LANGUAGE CUDA)
 add_executable(jq-lib-manifest tools/jq-lib-manifest.cpp)
-set_target_properties(jq-lib-manifest PROPERTIES CUDA_ARCHITECTURES OFF)
+set_target_properties(jq-lib-manifest PROPERTIES CUDA_ARCHITECTURES "${JQ_LIB_TEST_ARCH}-real")
 target_link_libraries(jq-lib-manifest PRIVATE jq-lib)
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ops.json"
     COMMAND jq-lib-manifest "${CMAKE_CURRENT_BINARY_DIR}/ops.json"
