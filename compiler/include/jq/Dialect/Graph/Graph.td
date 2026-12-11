@@ -55,7 +55,7 @@ def JqGraph_Weight : TypeDef<JqGraph_Dialect, "Weight"> {
   let mnemonic = "weight";
   let parameters = (ins ArrayRefParameter<"int64_t">:$shape, "::mlir::Type":$elementType,
                         OptionalParameter<"::jq::graph::LayoutAttr">:$layout);
-  let assemblyFormat = "`<` custom<WeightShape>($shape, $elementType) (`,` $layout^)? `>`";
+  let assemblyFormat = "`<` custom<WeightShape>($shape, $elementType) (`,` qualified($layout)^)? `>`";
   let genVerifyDecl = 1;
 }
 

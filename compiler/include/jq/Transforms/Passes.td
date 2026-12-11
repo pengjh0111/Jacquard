@@ -14,4 +14,13 @@ def AttachSpecs : Pass<"jq-attach-specs", "::mlir::ModuleOp"> {
 }
 
 
+def GraphNormalize : Pass<"jq-graph-normalize", "::mlir::ModuleOp"> {
+  let summary = "Fold the imported MoE graph into a single layer operation";
+  let dependentDialects = ["::jq::graph::JqGraphDialect", "::mlir::func::FuncDialect"];
+}
+
+def GraphLayout : Pass<"jq-graph-layout", "::mlir::ModuleOp"> {
+  let summary = "Annotate weights with target-specific packing layouts";
+}
+
 #endif

@@ -12,7 +12,9 @@ add_library(jq-compiler STATIC
     lib/Support/Derived.cpp
     lib/Support/SpecFiles.cpp
     lib/Support/Specs.cpp
-    lib/Transforms/AttachSpecs.cpp)
+    lib/Transforms/AttachSpecs.cpp
+    lib/Transforms/GraphNormalize.cpp
+    lib/Transforms/GraphLayout.cpp)
 add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen)
 target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass MLIRFuncDialect)
 
