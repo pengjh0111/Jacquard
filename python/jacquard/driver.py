@@ -5,16 +5,18 @@ import os
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import distribution
 from pathlib import Path
 from typing import Any
 
 import yaml
+from torch.export import ExportedProgram
 
 from .frontend import JqMoEBlock, export
 from .frontend.importer import to_graph_ir
-from .spec import MoESpec, load_policy, query_device
+from .spec import MoESpec, SpecError, load_policy, query_device
 
 
 class CompileError(RuntimeError):
@@ -44,18 +46,28 @@ def _run(command: list[str]) -> None:
 
 
 def compile(
-    block: JqMoEBlock | MoESpec,
+    block: JqMoEBlock | MoESpec | ExportedProgram,
     *,
     target: str = "sm90a",
+    buckets: Sequence[int] | None = None,
     device: int = 0,
     policy_overrides: dict[str, Any] | None = None,
     debug: bool = False,
     trace: bool = False,
     out_dir: str | None = None,
 ) -> Artifact:
-    if isinstance(block, MoESpec):
-        block = JqMoEBlock.meta(block)
-    ir = to_graph_ir(export(block), block.spec.buckets)
+    if isinstance(block, ExportedProgram):
+        if buckets is None:
+            raise SpecError("compile ExportedProgram requires explicit token buckets")
+        program = block
+    else:
+        if buckets is not None:
+            raise SpecError("compile takes buckets from the MoESpec for a JqMoEBlock or MoESpec")
+        if isinstance(block, MoESpec):
+            block = JqMoEBlock.meta(block)
+        buckets = block.spec.buckets
+        program = export(block)
+    ir = to_graph_ir(program, buckets)
     pkg = package_dir()
     target_path = pkg / "targets" / f"{target}.yaml"
     if Path(target).name != target or not target_path.is_file():

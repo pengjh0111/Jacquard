@@ -3,6 +3,7 @@ import os
 import jacquard as jq
 import pytest
 import torch
+from jacquard.frontend import export
 from jacquard.runtime import weights_from_block
 
 SPECS = {
@@ -57,8 +58,17 @@ def build_engine(device):
             block.jq_w_router[: spec.routing.top_k, 0] = 3
         artifact_key = (name, buckets, key[3], debug, trace)
         if artifact_key not in builds:
+            source, options = spec, {}
+            if name == "shared_ext":
+                source = export(jq.JqMoEBlock.meta(spec))
+                options["buckets"] = spec.buckets
             builds[artifact_key] = jq.compile(
-                spec, device=device.index, policy_overrides=overrides, debug=debug, trace=trace
+                source,
+                device=device.index,
+                policy_overrides=overrides,
+                debug=debug,
+                trace=trace,
+                **options,
             )
         engine = jq.Engine(builds[artifact_key], device=device.index)
         engine.set_layer(0, weights_from_block(block, engine.artifact.manifest))
