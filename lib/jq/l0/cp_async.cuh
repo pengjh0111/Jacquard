@@ -1,0 +1,21 @@
+#pragma once
+
+#include <cstdint>
+
+namespace jq::l0 {
+__device__ __forceinline__ void cp_async_16_zfill(void *dst, const void *src, uint32_t srcBytes) {
+  auto address = static_cast<uint32_t>(__cvta_generic_to_shared(dst));
+  asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;"
+               :
+               : "r"(address), "l"(src), "r"(srcBytes)
+               : "memory");
+}
+
+__device__ __forceinline__ void cp_async_commit() {
+  asm volatile("cp.async.commit_group;" ::: "memory");
+}
+
+template <int Groups> __device__ __forceinline__ void cp_async_wait() {
+  asm volatile("cp.async.wait_group %0;" : : "n"(Groups) : "memory");
+}
+} // namespace jq::l0

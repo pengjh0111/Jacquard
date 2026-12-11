@@ -9,3 +9,6 @@ function(jq_cuda_test name)
 endfunction()
 
 jq_cuda_test(test_smoke)
+
+jq_cuda_test(test_aref)
+jq_cuda_test(test_events)

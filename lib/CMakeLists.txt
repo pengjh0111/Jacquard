@@ -5,3 +5,5 @@ target_include_directories(jq-lib INTERFACE
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/third_party/cutlass/include/cute"
                   "${PROJECT_SOURCE_DIR}/third_party/cutlass/include/cutlass"
         DESTINATION jacquard/include)
+
+install(DIRECTORY jq DESTINATION jacquard/include)
