@@ -6,13 +6,15 @@ if(NOT LLVM_ENABLE_RTTI)
 endif()
 
 add_subdirectory(include/jq/Transforms)
+add_subdirectory(include/jq/Dialect/Graph)
 add_library(jq-compiler STATIC
+    lib/Dialect/Graph/Graph.cpp
     lib/Support/Derived.cpp
     lib/Support/SpecFiles.cpp
     lib/Support/Specs.cpp
     lib/Transforms/AttachSpecs.cpp)
-add_dependencies(jq-compiler JqPassIncGen)
-target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass)
+add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen)
+target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass MLIRFuncDialect)
 
 add_subdirectory(tools/jq-opt)
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/targets/" DESTINATION jacquard/targets)
