@@ -1,0 +1,115 @@
+#include "engine.h"
+#include <c10/cuda/CUDAGuard.h>
+#include <limits>
+#include <unordered_map>
+
+namespace jq::runtime {
+namespace {
+std::mutex tableMutex;
+std::unordered_map<int64_t, std::shared_ptr<Engine>> table;
+int64_t nextHandle = 1;
+} // namespace
+
+void checkDriver(CUresult result, const char *api) {
+  if (result == CUDA_SUCCESS)
+    return;
+  const char *status = nullptr;
+  cuGetErrorString(result, &status);
+  TORCH_CHECK(false, "jacquard ", api, " failed (", int(result),
+              "): ", status ? status : "unknown CUDA driver error");
+}
+
+void checkRuntime(cudaError_t result, const char *api) {
+  TORCH_CHECK(result == cudaSuccess, "jacquard ", api, " failed: ", cudaGetErrorString(result));
+}
+
+Engine::Engine(const std::string &cubin, const std::string &kernel, int grid, int threads, int smem,
+               std::vector<int64_t> buckets, int64_t bytes, int weights, int hidden, int k,
+               at::ScalarType dtype, bool external, bool debug, int layers, int device,
+               std::array<int, 2> capability)
+    : grid(grid), threads(threads), smem(smem), numWeights(weights), hidden(hidden), k(k),
+      layers(layers), device(device), external(external), dtype(dtype),
+      buckets(std::move(buckets)) {
+  TORCH_CHECK(grid > 0 && threads > 0 && smem > 0 && bytes > 0 && weights > 0 && layers > 0,
+              "jacquard create_engine invalid manifest allocation parameters");
+  TORCH_CHECK(dtype == at::kBFloat16 || dtype == at::kHalf, "jacquard unsupported dtype ", dtype);
+  c10::cuda::CUDAGuard guard(device);
+  cudaDeviceProp props{};
+  checkRuntime(cudaGetDeviceProperties(&props, device), "cudaGetDeviceProperties");
+  TORCH_CHECK(props.multiProcessorCount == grid, "jacquard expected ", grid, " SMs, got ",
+              props.multiProcessorCount);
+  TORCH_CHECK(props.major == capability[0] && props.minor == capability[1],
+              "jacquard expected compute capability ", capability[0], '.', capability[1], ", got ",
+              props.major, '.', props.minor);
+  TORCH_CHECK(props.cooperativeLaunch, "jacquard requires cooperative launch on CUDA device ",
+              device);
+  auto options = at::TensorOptions().dtype(at::kByte).device(at::kCUDA, device);
+  workspace = at::zeros({bytes}, options);
+  descriptors = at::empty(
+      {static_cast<int64_t>(layers) * weights * static_cast<int64_t>(sizeof(CUtensorMap))},
+      options);
+  owners.resize(static_cast<size_t>(layers) * weights);
+  try {
+    checkDriver(cuModuleLoadData(&module, cubin.data()), "cuModuleLoadData");
+    checkDriver(cuModuleGetFunction(&function, module, kernel.c_str()), "cuModuleGetFunction");
+    checkDriver(cuFuncSetAttribute(function, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, smem),
+                "cuFuncSetAttribute");
+    if (debug) {
+      checkRuntime(cudaHostAlloc(reinterpret_cast<void **>(&debugHost), sizeof(*debugHost),
+                                 cudaHostAllocMapped),
+                   "cudaHostAlloc");
+      *debugHost = {};
+      checkRuntime(cudaHostGetDevicePointer(reinterpret_cast<void **>(&debugDevice), debugHost, 0),
+                   "cudaHostGetDevicePointer");
+    }
+  } catch (...) {
+    if (module)
+      cuModuleUnload(module);
+    if (debugHost)
+      cudaFreeHost(debugHost);
+    throw;
+  }
+}
+
+Engine::~Engine() {
+  c10::cuda::CUDAGuard guard(device);
+  if (launched)
+    cudaStreamSynchronize(stream);
+  if (module)
+    cuModuleUnload(module);
+  if (debugHost)
+    cudaFreeHost(debugHost);
+}
+
+at::Tensor Engine::readTrace(int64_t offset, int64_t size) const {
+  c10::cuda::CUDAGuard guard(device);
+  if (launched)
+    checkRuntime(cudaStreamSynchronize(stream), "cudaStreamSynchronize");
+  return workspace.narrow(0, offset, size).cpu();
+}
+
+int64_t addEngine(std::shared_ptr<Engine> engine) {
+  std::lock_guard lock(tableMutex);
+  int64_t handle = nextHandle++;
+  table.emplace(handle, std::move(engine));
+  return handle;
+}
+
+std::shared_ptr<Engine> engineFor(int64_t handle) {
+  std::lock_guard lock(tableMutex);
+  auto it = table.find(handle);
+  TORCH_CHECK(it != table.end(), "jacquard unknown engine handle ", handle);
+  return it->second;
+}
+
+void removeEngine(int64_t handle) {
+  std::shared_ptr<Engine> engine;
+  {
+    std::lock_guard lock(tableMutex);
+    auto it = table.find(handle);
+    TORCH_CHECK(it != table.end(), "jacquard unknown engine handle ", handle);
+    engine = std::move(it->second);
+    table.erase(it);
+  }
+}
+} // namespace jq::runtime

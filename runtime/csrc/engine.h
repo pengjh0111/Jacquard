@@ -1,0 +1,45 @@
+#pragma once
+
+#include "jq/l1/kernel_abi.h"
+#include <ATen/ATen.h>
+#include <cuda_runtime_api.h>
+#include <memory>
+#include <mutex>
+#include <tuple>
+#include <vector>
+
+namespace jq::runtime {
+using Outputs = std::tuple<at::Tensor, at::Tensor, at::Tensor>;
+
+struct Engine {
+  Engine(const std::string &cubin, const std::string &kernel, int grid, int threads, int smem,
+         std::vector<int64_t> buckets, int64_t bytes, int weights, int hidden, int k,
+         at::ScalarType dtype, bool external, bool debug, int layers, int device,
+         std::array<int, 2> capability);
+  ~Engine();
+
+  void setWeight(int layer, int index, const at::Tensor &tensor, int bk, int bm);
+  Outputs forward(int64_t layer, const at::Tensor &x, const at::Tensor &valid,
+                  const at::Tensor &ids = {}, const at::Tensor &weights = {});
+  at::Tensor readTrace(int64_t offset, int64_t size) const;
+
+  std::mutex mutex;
+  CUmodule module = nullptr;
+  CUfunction function = nullptr;
+  DebugRecord *debugHost = nullptr, *debugDevice = nullptr;
+  int grid, threads, smem, numWeights, hidden, k, layers, device;
+  bool external;
+  at::ScalarType dtype;
+  std::vector<int64_t> buckets;
+  at::Tensor workspace, descriptors;
+  std::vector<at::Tensor> owners;
+  cudaStream_t stream = nullptr;
+  bool launched = false;
+};
+
+void checkDriver(CUresult result, const char *api);
+void checkRuntime(cudaError_t result, const char *api);
+int64_t addEngine(std::shared_ptr<Engine> engine);
+std::shared_ptr<Engine> engineFor(int64_t handle);
+void removeEngine(int64_t handle);
+} // namespace jq::runtime

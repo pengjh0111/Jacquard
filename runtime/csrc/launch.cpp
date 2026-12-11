@@ -1,0 +1,111 @@
+#include "engine.h"
+#include <ATen/cuda/CUDAContext.h>
+#include <algorithm>
+#include <c10/cuda/CUDAGuard.h>
+#include <torch/library.h>
+
+namespace jq::runtime {
+namespace {
+void checkTensor(const at::Tensor &tensor, const char *name, int device, at::ScalarType dtype) {
+  TORCH_CHECK(tensor.is_cuda() && tensor.get_device() == device && tensor.is_contiguous() &&
+                  tensor.scalar_type() == dtype,
+              "jacquard expected contiguous ", name, " on cuda:", device, " with dtype ", dtype,
+              ", got ", tensor.device(), ' ', tensor.scalar_type(),
+              " contiguous=", tensor.is_contiguous());
+}
+} // namespace
+
+Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &valid,
+                        const at::Tensor &externalIds, const at::Tensor &externalWeights) {
+  std::lock_guard lock(mutex);
+  TORCH_CHECK(external == externalIds.defined() && external == externalWeights.defined(),
+              "jacquard engine routing mode is ", external ? "external" : "internal",
+              ", incompatible operator");
+  TORCH_CHECK(layer >= 0 && layer < layers, "jacquard layer index ", layer, " outside [0, ", layers,
+              ')');
+  for (int i = 0; i < numWeights; ++i)
+    TORCH_CHECK(owners[layer * numWeights + i].defined(), "jacquard layer ", layer, " weight ", i,
+                " is unset");
+  checkTensor(x, "hidden", device, dtype);
+  TORCH_CHECK(x.dim() == 2 && x.size(1) == hidden &&
+                  reinterpret_cast<uintptr_t>(x.data_ptr()) % 16 == 0,
+              "jacquard hidden must have shape [bucket, ", hidden, "] and 16-byte alignment, got ",
+              x.sizes());
+  int64_t bp = x.size(0);
+  auto bucket = std::find(buckets.begin(), buckets.end(), bp);
+  TORCH_CHECK(bucket != buckets.end(), "jacquard hidden token dimension ", bp,
+              " is not a compiled bucket");
+  checkTensor(valid, "valid_tokens", device, at::kInt);
+  TORCH_CHECK(valid.numel() == 1, "jacquard valid_tokens expected one element, got ",
+              valid.sizes());
+  c10::cuda::CUDAGuard guard(device);
+  auto current = at::cuda::getCurrentCUDAStream(device).stream();
+  TORCH_CHECK(!launched || current == stream,
+              "jacquard engine requires serial launches on its original CUDA stream");
+  at::Tensor ids, weights;
+  if (external) {
+    checkTensor(externalIds, "topk_ids", device, at::kInt);
+    checkTensor(externalWeights, "topk_weights", device, at::kFloat);
+    TORCH_CHECK(externalIds.dim() == 2 && externalIds.size(0) == bp && externalIds.size(1) == k,
+                "jacquard topk_ids expected [", bp, ", ", k, "], got ", externalIds.sizes());
+    TORCH_CHECK(externalWeights.sizes() == externalIds.sizes(), "jacquard topk_weights expected ",
+                externalIds.sizes(), ", got ", externalWeights.sizes());
+    ids = externalIds;
+    weights = externalWeights;
+  } else {
+    ids = at::empty({bp, k}, x.options().dtype(at::kInt));
+    weights = at::empty({bp, k}, x.options().dtype(at::kFloat));
+  }
+  auto out = at::empty(x.sizes(), x.options());
+  KernelParams params{x.data_ptr(),
+                      out.data_ptr(),
+                      ids.data_ptr<int32_t>(),
+                      weights.data_ptr<float>(),
+                      valid.data_ptr<int32_t>(),
+                      workspace.data_ptr<uint8_t>(),
+                      reinterpret_cast<const CUtensorMap *>(descriptors.data_ptr()),
+                      debugDevice,
+                      static_cast<int>(layer),
+                      static_cast<int>(bucket - buckets.begin())};
+  void *args[]{&params};
+  CUlaunchAttribute cooperative{};
+  cooperative.id = CU_LAUNCH_ATTRIBUTE_COOPERATIVE;
+  cooperative.value.cooperative = 1;
+  CUlaunchConfig config{};
+  config.gridDimX = grid;
+  config.gridDimY = config.gridDimZ = 1;
+  config.blockDimX = threads;
+  config.blockDimY = config.blockDimZ = 1;
+  config.sharedMemBytes = smem;
+  config.hStream = current;
+  config.attrs = &cooperative;
+  config.numAttrs = 1;
+  checkDriver(cuLaunchKernelEx(&config, function, args, nullptr), "cuLaunchKernelEx");
+  stream = current;
+  launched = true;
+  return {out, ids, weights};
+}
+
+Outputs moeForward(int64_t handle, int64_t layer, const at::Tensor &x, const at::Tensor &valid) {
+  return engineFor(handle)->forward(layer, x, valid);
+}
+
+at::Tensor moeForwardRouted(int64_t handle, int64_t layer, const at::Tensor &x,
+                            const at::Tensor &ids, const at::Tensor &weights,
+                            const at::Tensor &valid) {
+  return std::get<0>(engineFor(handle)->forward(layer, x, valid, ids, weights));
+}
+} // namespace jq::runtime
+
+TORCH_LIBRARY(jacquard, m) {
+  m.def("moe_forward(int handle, int layer, Tensor hidden, Tensor valid_tokens) -> (Tensor, "
+        "Tensor, Tensor)");
+  m.def("moe_forward_routed(int handle, int layer, Tensor hidden, Tensor topk_ids, Tensor "
+        "topk_weights, "
+        "Tensor valid_tokens) -> Tensor");
+}
+
+TORCH_LIBRARY_IMPL(jacquard, CUDA, m) {
+  m.impl("moe_forward", jq::runtime::moeForward);
+  m.impl("moe_forward_routed", jq::runtime::moeForwardRouted);
+}
