@@ -462,8 +462,8 @@ private:
       auto call = *ops.getOps<warp::Call>().begin();
       auto args = call.getArgs();
       auto params = call.getParams();
-      out << "  for (int t = c.warp - ComputeStart / warpSize; t < " << arg(f, "count")
-          << "; t += ComputeThreads / warpSize) {\n    int b = " << arg(f, "t0") << " + t;\n";
+      out << "  for (int t = c.warp - ComputeStart / jq::warpSize; t < " << arg(f, "count")
+          << "; t += ComputeThreads / jq::warpSize) {\n    int b = " << arg(f, "t0") << " + t;\n";
       if (call.getCallee() == "topk_select") {
         out << "    " << cpp(call.getRegistry()) << '<' << integer(params, "MaxPerLane") << ", "
             << integer(params, "MaxK") << ">::run<"
@@ -578,8 +578,17 @@ private:
   }
 
   void entry() {
-    out << "} // namespace jqk\n\nextern \"C\" __global__ void __launch_bounds__("
-        << kernel.getThreads() << ", 1) " << kernel.getSymName()
+    out << "__device__ __forceinline__ Context makeContext(const KernelParams& p, uint8_t* smem) "
+           "{\n"
+           "  return {p, smem, {reinterpret_cast<uint32_t*>(p.workspace + "
+        << range(workspace, "events")[0]
+        << ")}, int(threadIdx.x) % jq::warpSize, int(threadIdx.x) / jq::warpSize, "
+           "(int(threadIdx.x) - ComputeStart) / threadsPerGroup, kBuckets[p.bucket], "
+           "*p.valid_tokens, "
+        << "reinterpret_cast<const uint32_t*>(smem + " << offset("plan_pairs")
+        << "), wst(smem), ast(smem), {}, {}};\n}\n"
+           "} // namespace jqk\n\nextern \"C\" __global__ void __launch_bounds__(jqk::Threads, 1) "
+        << kernel.getSymName()
         << "(const __grid_constant__ jq::KernelParams p) {\n"
            "  using namespace jqk;\n"
         << "  extern __shared__ __align__(" << policy.align.smem
@@ -588,22 +597,21 @@ private:
     for (auto name : {"tasks", "wst", "ast"})
       out << "    " << name << "(smem).init(" << channels.at(name).getArrivals() << ");\n";
     out << "    l0::fence_mbar_init();\n  }\n  __syncthreads();\n"
-        << "  Context c{p, smem, {reinterpret_cast<uint32_t*>(p.workspace + "
-        << range(workspace, "events")[0]
-        << ")}, int(threadIdx.x) % warpSize, int(threadIdx.x) / warpSize, "
-           "(int(threadIdx.x) - ComputeStart) / threadsPerGroup, kBuckets[p.bucket], "
-           "*p.valid_tokens, "
-        << "reinterpret_cast<const uint32_t*>(smem + " << offset("plan_pairs")
-        << "), wst(smem), ast(smem), {}, {}};\n";
+           "  if (threadIdx.x < ComputeStart) {\n";
     if (target.regs.realloc)
-      out << "  if (threadIdx.x < ComputeStart) l0::regs_dec<" << roles.at("controller").getRegs()
-          << ">();\n"
-          << "  else l0::regs_inc<" << roles.at("compute").getRegs() << ">();\n";
-    out << "  if (c.warp == " << roles.at("controller").getBegin() << ") controller(c);\n"
-        << "  else if (c.warp == " << roles.at("wload").getBegin() << ") run_wload(c);\n"
-        << "  else if (c.warp == " << roles.at("aload").getBegin() << ") run_aload(c);\n"
-        << "  else if (c.warp >= " << roles.at("compute").getBegin() << ") run_compute(c);\n"
-        << "  c.events.resetLastCTA(" << index("cta_done") << ", Grid);\n}\n";
+      out << "    l0::regs_dec<" << roles.at("controller").getRegs() << ">();\n";
+    out << "    auto c = makeContext(p, smem);\n"
+        << "    if (c.warp == " << roles.at("controller").getBegin() << ") controller(c);\n"
+        << "    else if (c.warp == " << roles.at("wload").getBegin() << ") run_wload(c);\n"
+        << "    else if (c.warp == " << roles.at("aload").getBegin()
+        << ") run_aload(c);\n"
+           "  } else {\n";
+    if (target.regs.realloc)
+      out << "    l0::regs_inc<" << roles.at("compute").getRegs() << ">();\n";
+    out << "    auto c = makeContext(p, smem);\n    run_compute(c);\n  }\n"
+           "  Events{reinterpret_cast<uint32_t*>(p.workspace + "
+        << range(workspace, "events")[0] << ")}.resetLastCTA(" << index("cta_done")
+        << ", Grid);\n}\n";
   }
 
   void makeManifest() {

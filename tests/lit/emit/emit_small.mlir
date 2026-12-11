@@ -11,6 +11,6 @@
 // CHECK: __device__ const int kStaticIndex[9][3][Grid][2]
 // CHECK: __device__ const uint32_t kOwner_w13[]
 // CHECK: case w2_n256: compute_w2<256>(c, d); break;
-// CHECK: extern "C" __global__ void __launch_bounds__(384, 1) jq_moe_layer(const __grid_constant__ jq::KernelParams p)
+// CHECK: extern "C" __global__ void __launch_bounds__(jqk::Threads, 1) jq_moe_layer(const __grid_constant__ jq::KernelParams p)
 // CHECK: l0::regs_dec<40>();
-// CHECK-NEXT: else l0::regs_inc<232>();
+// CHECK: l0::regs_inc<232>();
