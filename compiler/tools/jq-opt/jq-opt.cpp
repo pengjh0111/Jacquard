@@ -1,5 +1,6 @@
 #include "jq/Dialect/Graph/Graph.h"
 #include "jq/Dialect/Tile/Tile.h"
+#include "jq/Dialect/Warp/Warp.h"
 #include "jq/Transforms/Passes.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/DialectRegistry.h"
@@ -8,6 +9,7 @@
 int main(int argc, char **argv) {
   jq::registerJqPasses();
   mlir::DialectRegistry registry;
-  registry.insert<jq::graph::JqGraphDialect, jq::tile::JqTileDialect, mlir::func::FuncDialect>();
+  registry.insert<jq::graph::JqGraphDialect, jq::tile::JqTileDialect, jq::warp::JqWarpDialect,
+                  mlir::func::FuncDialect>();
   return mlir::asMainReturnCode(mlir::MlirOptMain(argc, argv, "Jacquard IR optimizer", registry));
 }

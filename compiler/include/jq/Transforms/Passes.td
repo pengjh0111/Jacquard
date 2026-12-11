@@ -30,4 +30,8 @@ def GraphToTile : Pass<"jq-graph-to-tile", "::mlir::ModuleOp"> {
 def TileEvents : Pass<"jq-tile-events", "::mlir::ModuleOp"> {
   let summary = "Derive cross-CTA event dependencies from buffer accesses";
 }
+def TileToWarp : Pass<"jq-tile-to-warp", "::mlir::ModuleOp"> {
+  let summary = "Assign tile operators to warp role programs";
+  let dependentDialects = ["::jq::warp::JqWarpDialect"];
+}
 #endif

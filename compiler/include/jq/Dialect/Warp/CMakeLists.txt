@@ -1,0 +1,6 @@
+set(LLVM_TARGET_DEFINITIONS Warp.td)
+mlir_tablegen(WarpDialect.h.inc -gen-dialect-decls -dialect=jq_warp)
+mlir_tablegen(WarpDialect.cpp.inc -gen-dialect-defs -dialect=jq_warp)
+mlir_tablegen(WarpOps.h.inc -gen-op-decls)
+mlir_tablegen(WarpOps.cpp.inc -gen-op-defs)
+add_public_tablegen_target(JqWarpIncGen)
