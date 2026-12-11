@@ -1,0 +1,18 @@
+#ifndef JQ_DIALECT_TILE_TILE_H
+#define JQ_DIALECT_TILE_TILE_H
+
+#include "mlir/Bytecode/BytecodeOpInterface.h"
+#include "mlir/IR/BuiltinTypes.h"
+#include "mlir/IR/Dialect.h"
+#include "mlir/IR/OpDefinition.h"
+#include "mlir/IR/SymbolTable.h"
+
+#include "jq/Dialect/Tile/TileDialect.h.inc"
+#define GET_ATTRDEF_CLASSES
+#include "jq/Dialect/Tile/TileAttrs.h.inc"
+#define GET_TYPEDEF_CLASSES
+#include "jq/Dialect/Tile/TileTypes.h.inc"
+#define GET_OP_CLASSES
+#include "jq/Dialect/Tile/TileOps.h.inc"
+
+#endif

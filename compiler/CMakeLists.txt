@@ -7,15 +7,18 @@ endif()
 
 add_subdirectory(include/jq/Transforms)
 add_subdirectory(include/jq/Dialect/Graph)
+add_subdirectory(include/jq/Dialect/Tile)
 add_library(jq-compiler STATIC
     lib/Dialect/Graph/Graph.cpp
+    lib/Dialect/Tile/Tile.cpp
     lib/Support/Derived.cpp
     lib/Support/SpecFiles.cpp
     lib/Support/Specs.cpp
     lib/Transforms/AttachSpecs.cpp
     lib/Transforms/GraphNormalize.cpp
-    lib/Transforms/GraphLayout.cpp)
-add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen)
+    lib/Transforms/GraphLayout.cpp
+    lib/Transforms/GraphToTile.cpp)
+add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen JqTileIncGen)
 target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass MLIRFuncDialect)
 
 add_subdirectory(tools/jq-opt)

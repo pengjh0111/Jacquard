@@ -23,4 +23,8 @@ def GraphLayout : Pass<"jq-graph-layout", "::mlir::ModuleOp"> {
   let summary = "Annotate weights with target-specific packing layouts";
 }
 
+def GraphToTile : Pass<"jq-graph-to-tile", "::mlir::ModuleOp"> {
+  let summary = "Create tiled MoE task families";
+  let dependentDialects = ["::jq::tile::JqTileDialect"];
+}
 #endif
