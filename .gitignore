@@ -1,0 +1,7 @@
+/build/
+/third_party/build/
+/third_party/install/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+.ruff_cache/

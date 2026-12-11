@@ -1,0 +1,10 @@
+@LIT_SITE_CFG_IN_HEADER@
+
+config.jq_bin = r"@PROJECT_BINARY_DIR@/compiler/tools"
+config.llvm_bin = r"@JQ_LLVM_PREFIX@/bin"
+config.jq_targets = r"@PROJECT_SOURCE_DIR@/targets"
+config.jq_policy = r"@PROJECT_SOURCE_DIR@/compiler/config/policy.yaml"
+config.jq_ops = r"@PROJECT_BINARY_DIR@/lib/ops.json"
+config.jq_test_exec = r"@CMAKE_CURRENT_BINARY_DIR@"
+
+lit_config.load_config(config, r"@CMAKE_CURRENT_SOURCE_DIR@/lit.cfg.py")

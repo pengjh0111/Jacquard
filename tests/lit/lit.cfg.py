@@ -1,0 +1,31 @@
+import os
+import shlex
+
+import lit.formats
+
+config = globals()["config"]
+
+config.name = "Jacquard"
+config.test_format = lit.formats.ShTest(execute_external=True)
+config.suffixes = [".mlir"]
+config.excludes = ["Inputs"]
+config.test_source_root = os.path.dirname(__file__)
+config.test_exec_root = config.jq_test_exec
+
+config.environment["PATH"] = os.pathsep.join(
+    [
+        os.path.join(config.jq_bin, "jq-opt"),
+        os.path.join(config.jq_bin, "jq-compile"),
+        config.llvm_bin,
+        config.environment.get("PATH", ""),
+    ]
+)
+config.substitutions.extend(
+    (name, shlex.quote(value))
+    for name, value in (
+        ("%jq_targets", config.jq_targets),
+        ("%jq_policy", config.jq_policy),
+        ("%jq_ops", config.jq_ops),
+        ("%inputs", os.path.join(config.test_source_root, "Inputs")),
+    )
+)

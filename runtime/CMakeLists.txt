@@ -1,0 +1,5 @@
+python_add_library(jq-runtime MODULE WITH_SOABI csrc/module.cpp)
+set_target_properties(jq-runtime PROPERTIES OUTPUT_NAME _C INSTALL_RPATH_USE_LINK_PATH TRUE)
+target_include_directories(jq-runtime PRIVATE ${TORCH_INCLUDE_DIRS})
+target_link_libraries(jq-runtime PRIVATE ${TORCH_LIBRARIES} CUDA::cuda_driver)
+install(TARGETS jq-runtime LIBRARY DESTINATION jacquard)

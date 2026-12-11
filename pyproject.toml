@@ -1,0 +1,31 @@
+[build-system]
+requires = ["scikit-build-core==0.11.6"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "jacquard"
+version = "0.1.0"
+description = "A warp-specializing MoE megakernel compiler"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["torch==2.8.0", "numpy==2.2.6", "pyyaml==6.0.3"]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.4.2",
+    "lit==18.1.8",
+    "ruff==0.14.14",
+    "transformers==4.57.1",
+    "safetensors==0.8.0",
+]
+
+[tool.scikit-build]
+build-dir = "build"
+wheel.packages = ["python/jacquard"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
