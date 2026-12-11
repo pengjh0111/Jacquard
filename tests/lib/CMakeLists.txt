@@ -19,3 +19,7 @@ jq_cuda_test(test_gather_rows)
 
 jq_cuda_test(test_mma_chain_ss)
 jq_cuda_test(test_epilogues)
+
+jq_cuda_test(test_topk_select)
+jq_cuda_test(test_combine_rows)
+jq_cuda_test(test_plan_moe)
