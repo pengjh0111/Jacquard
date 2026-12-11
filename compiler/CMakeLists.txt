@@ -17,7 +17,8 @@ add_library(jq-compiler STATIC
     lib/Transforms/AttachSpecs.cpp
     lib/Transforms/GraphNormalize.cpp
     lib/Transforms/GraphLayout.cpp
-    lib/Transforms/GraphToTile.cpp)
+    lib/Transforms/GraphToTile.cpp
+    lib/Transforms/TileEvents.cpp)
 add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen JqTileIncGen)
 target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass MLIRFuncDialect)
 

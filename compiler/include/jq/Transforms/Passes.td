@@ -27,4 +27,7 @@ def GraphToTile : Pass<"jq-graph-to-tile", "::mlir::ModuleOp"> {
   let summary = "Create tiled MoE task families";
   let dependentDialects = ["::jq::tile::JqTileDialect"];
 }
+def TileEvents : Pass<"jq-tile-events", "::mlir::ModuleOp"> {
+  let summary = "Derive cross-CTA event dependencies from buffer accesses";
+}
 #endif
