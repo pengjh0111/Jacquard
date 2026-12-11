@@ -1,7 +1,19 @@
 include_directories(SYSTEM ${LLVM_INCLUDE_DIRS} ${MLIR_INCLUDE_DIRS})
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_BINARY_DIR}/include")
 add_definitions(${LLVM_DEFINITIONS})
 if(NOT LLVM_ENABLE_RTTI)
     add_compile_options(-fno-rtti)
 endif()
 
+add_subdirectory(include/jq/Transforms)
+add_library(jq-compiler STATIC
+    lib/Support/Derived.cpp
+    lib/Support/SpecFiles.cpp
+    lib/Support/Specs.cpp
+    lib/Transforms/AttachSpecs.cpp)
+add_dependencies(jq-compiler JqPassIncGen)
+target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass)
+
 add_subdirectory(tools/jq-opt)
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/targets/" DESTINATION jacquard/targets)
+install(FILES config/policy.yaml DESTINATION jacquard/data)

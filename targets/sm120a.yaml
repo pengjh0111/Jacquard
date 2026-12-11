@@ -1,0 +1,18 @@
+name: sm120a
+nvcc_arch: sm_120a
+compute_capability: [12, 0]
+mma:
+  family: warp_sync
+  m: 16
+  k_bytes: 32
+  n: {min: 8, max: 8, step: 8}
+  operand_sources: [rr]
+  acc_row_pair_stride: 8
+  kinds:
+    - {a: bf16, b: bf16, acc: f32}
+    - {a: f16, b: f16, acc: f32}
+copy: {tma: true, tma_multicast: true, bulk: true, cp_async: true}
+cluster: {max: 8}
+regs: {file_per_sm: 65536, max_per_thread: 255, alloc_step: 8, realloc: {min: 24, max: 256, step: 8}}
+smem: {per_cta_max: 101376}
+threads: {per_cta_max: 1024}

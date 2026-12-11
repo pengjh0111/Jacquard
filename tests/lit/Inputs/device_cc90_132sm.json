@@ -1,0 +1,2 @@
+{"compute_capability": [9, 0], "num_sms": 132, "smem_per_block_optin": 232448,
+ "l2_bytes": 52428800, "regs_per_sm": 65536}
