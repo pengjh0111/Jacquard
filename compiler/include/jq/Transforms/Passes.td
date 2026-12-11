@@ -34,4 +34,9 @@ def TileToWarp : Pass<"jq-tile-to-warp", "::mlir::ModuleOp"> {
   let summary = "Assign tile operators to warp role programs";
   let dependentDialects = ["::jq::warp::JqWarpDialect"];
 }
+def WarpToSched : Pass<"jq-warp-to-sched", "::mlir::ModuleOp"> {
+  let summary = "Place tasks and allocate kernel memory";
+  let dependentDialects = ["::jq::sched::JqSchedDialect"];
+  let options = [Option<"trace", "trace", "bool", "false", "Allocate trace records">];
+}
 #endif

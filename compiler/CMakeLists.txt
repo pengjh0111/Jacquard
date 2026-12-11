@@ -9,10 +9,12 @@ add_subdirectory(include/jq/Transforms)
 add_subdirectory(include/jq/Dialect/Graph)
 add_subdirectory(include/jq/Dialect/Tile)
 add_subdirectory(include/jq/Dialect/Warp)
+add_subdirectory(include/jq/Dialect/Sched)
 add_library(jq-compiler STATIC
     lib/Dialect/Graph/Graph.cpp
     lib/Dialect/Tile/Tile.cpp
     lib/Dialect/Warp/Warp.cpp
+    lib/Dialect/Sched/Sched.cpp
     lib/Support/OpRegistry.cpp
     lib/Support/Derived.cpp
     lib/Support/SpecFiles.cpp
@@ -22,8 +24,9 @@ add_library(jq-compiler STATIC
     lib/Transforms/GraphLayout.cpp
     lib/Transforms/GraphToTile.cpp
     lib/Transforms/TileEvents.cpp
-    lib/Transforms/TileToWarp.cpp)
-add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen JqTileIncGen JqWarpIncGen)
+    lib/Transforms/TileToWarp.cpp
+    lib/Transforms/WarpToSched.cpp)
+add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen JqTileIncGen JqWarpIncGen JqSchedIncGen)
 target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass MLIRFuncDialect)
 
 add_subdirectory(tools/jq-opt)
