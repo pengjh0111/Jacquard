@@ -5,8 +5,6 @@
 
 #ifdef JQ_KERNEL_DEBUG
 namespace jq {
-enum class FailureKind : uint32_t { barrier = 1, event, routeId, validTokens };
-
 struct DebugState {
   DebugRecord *record = nullptr;
   uint64_t timeoutNs = 0;

@@ -14,6 +14,8 @@ struct alignas(16) TaskDesc {
 };
 static_assert(sizeof(TaskDesc) == 64);
 
+enum class FailureKind : uint32_t { barrier = 1, event, routeId, validTokens };
+
 struct DebugRecord {
   uint32_t magic, kind, sm, warp, task_kind, task_seq, index, target, observed, pad;
   uint64_t time_ns;

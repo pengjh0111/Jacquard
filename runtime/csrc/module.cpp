@@ -27,14 +27,33 @@ PYBIND11_MODULE(_C, module) {
     if (!record || !record->magic)
       return py::none();
     py::dict result;
-    result["kind"] = record->kind;
+    auto failure = static_cast<jq::FailureKind>(record->kind);
+    const char *kind = "unknown";
+    switch (failure) {
+    case jq::FailureKind::barrier:
+      kind = "mbarrier";
+      break;
+    case jq::FailureKind::event:
+      kind = "event";
+      break;
+    case jq::FailureKind::routeId:
+      kind = "route_id";
+      break;
+    case jq::FailureKind::validTokens:
+      kind = "valid_tokens";
+      break;
+    }
+    result["kind"] = kind;
     result["sm"] = record->sm;
     result["warp"] = record->warp;
     result["task_kind"] = record->task_kind;
     result["task_seq"] = record->task_seq;
     result["index"] = record->index;
     result["target"] = record->target;
-    result["observed"] = record->observed;
+    if (failure == jq::FailureKind::routeId || failure == jq::FailureKind::validTokens)
+      result["observed"] = static_cast<int32_t>(record->observed);
+    else
+      result["observed"] = record->observed;
     result["time_ns"] = record->time_ns;
     return result;
   });

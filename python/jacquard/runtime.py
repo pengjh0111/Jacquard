@@ -112,7 +112,10 @@ class Engine:
                 raise DeviceError(str(exc)) from exc
             kinds = self.artifact.manifest["task_kinds"]
             task = record["task_kind"]
-            record["task_kind"] = kinds[task]["family"] if task < len(kinds) else str(task)
+            if record["kind"] in ("route_id", "valid_tokens"):
+                record["task_kind"] = "plan_moe"
+            else:
+                record["task_kind"] = kinds[task]["family"] if task < len(kinds) else str(task)
             details = ", ".join(f"{key}={value}" for key, value in record.items())
             raise DeviceError(f"Jacquard device failure ({details})") from exc
 
