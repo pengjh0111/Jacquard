@@ -22,6 +22,28 @@ public:
   LogicalResult lower() {
     auto mode = graphLayer.getRouting().getMode();
     bool internal = mode == graph::Mode::internal;
+    auto checkInput = [&](Value value, llvm::StringRef expected) -> LogicalResult {
+      auto arg = llvm::dyn_cast<BlockArgument>(value);
+      auto name =
+          arg ? func.getArgAttrOfType<StringAttr>(arg.getArgNumber(), "jq.input") : StringAttr{};
+      if (!name || name.getValue() != expected)
+        return graphLayer.emitError("jq-graph-to-tile: expected input binding ") << expected;
+      return success();
+    };
+    if (failed(checkInput(graphLayer.getX(), "x")) ||
+        (!internal && (failed(checkInput(graphLayer.getIds(), "topk_ids")) ||
+                       failed(checkInput(graphLayer.getWeights(), "topk_weights")))))
+      return failure();
+    if (func.getNumResults() != (internal ? 3u : 1u))
+      return graphLayer.emitError("jq-graph-to-tile: unexpected function result count ")
+             << func.getNumResults();
+    constexpr const char *outputs[]{"out", "topk_ids", "topk_weights"};
+    for (unsigned i = 0; i < func.getNumResults(); ++i) {
+      auto name = outputs[i];
+      auto actual = func.getResultAttrOfType<StringAttr>(i, "jq.output");
+      if (!actual || actual.getValue() != name)
+        return graphLayer.emitError("jq-graph-to-tile: expected output binding ") << name;
+    }
     bool shared = shape.sharedIntermediate.has_value();
     int64_t h = shape.hidden, i = shape.intermediate, e = shape.experts, k = shape.topK;
     int64_t is = shape.sharedIntermediate.value_or(0);
@@ -248,7 +270,7 @@ private:
             "2I, 2Is must divide into BM=%lld row tiles, got I=%lld, Is=%lld", (long long)d->bm,
             (long long)shape.intermediate, (long long)shared.value_or(0));
       if (failed(TileBuilder(func, layer, shape, *d, *policy).lower()))
-        return llvm::createStringError("unable to lower the layer weight bindings");
+        return llvm::createStringError("unable to lower the layer bindings");
     }
     return llvm::Error::success();
   }

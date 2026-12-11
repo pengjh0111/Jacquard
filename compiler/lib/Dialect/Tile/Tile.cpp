@@ -2,6 +2,7 @@
 #include "jq/Dialect/Graph/Graph.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/TypeSwitch.h"
 
 using namespace mlir;
@@ -70,6 +71,11 @@ LogicalResult Layer::verify() {
     return emitOpError("invalid routing mode: ") << getMode();
   if (getBuckets().empty() || getTemplates().empty())
     return emitOpError("buckets and templates must be nonempty");
+  llvm::StringSet<> familyNames;
+  for (auto &op : getBody().front())
+    if (auto name = op.getAttrOfType<StringAttr>("family_name");
+        name && !familyNames.insert(name.getValue()).second)
+      return op.emitOpError("duplicate task family @") << name.getValue();
   return success();
 }
 

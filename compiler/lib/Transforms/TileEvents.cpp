@@ -31,18 +31,31 @@ public:
 
   LogicalResult run() {
     Block &body = layer.getBody().front();
-    auto plan = *body.getOps<tile::RoutePlan>().begin();
+    auto plans = body.getOps<tile::RoutePlan>();
+    if (!llvm::hasSingleElement(plans))
+      return layer.emitOpError("jq-tile-events: expected one route plan");
+    auto plan = *plans.begin();
+    llvm::StringMap<tile::Buffer> buffers;
+    for (auto buffer : body.getOps<tile::Buffer>())
+      buffers.try_emplace(buffer.getSymName(), buffer);
+    llvm::SmallVector<llvm::StringRef> order;
+    auto recordWrite = [&](llvm::StringRef buffer, Access access) {
+      auto [writer, first] = writers.try_emplace(buffer);
+      if (first)
+        order.push_back(buffer);
+      writer->second.push_back(access);
+    };
     for (auto family : body.getOps<tile::Family>()) {
       for (auto &op : family.getBody().front()) {
         if (auto store = llvm::dyn_cast<tile::Store>(op))
-          writers[store.getBuffer()].push_back({family, store, store.getRows()});
+          recordWrite(store.getBuffer(), {family, store, store.getRows()});
         else if (auto gather = llvm::dyn_cast<tile::Gather>(op))
           readers[gather.getBuffer()].push_back({family, gather, gather.getRows()});
         else if (auto topk = llvm::dyn_cast<tile::TopkSelect>(op)) {
           Access task{family, topk, {}, static_cast<int64_t>(topk.getTaskSize())};
           readers[topk.getPartials()].push_back(task);
-          writers[topk.getIds()].push_back(task);
-          writers[topk.getWeights()].push_back(task);
+          recordWrite(topk.getIds(), task);
+          recordWrite(topk.getWeights(), task);
         } else if (auto combine = llvm::dyn_cast<tile::Combine>(op)) {
           Access task{family, combine, {}, static_cast<int64_t>(combine.getTaskSize())};
           for (auto name : {combine.getStaging(), combine.getIds(), combine.getWeights()})
@@ -53,8 +66,11 @@ public:
       }
     }
     readers[plan.getBuffer()].push_back({{}, plan, {}});
-    for (auto buffer : body.getOps<tile::Buffer>()) {
-      if (!writers.contains(buffer.getSymName()) || !readers.contains(buffer.getSymName()))
+    for (auto name : order) {
+      auto buffer = buffers.lookup(name);
+      if (!buffer)
+        return layer.emitOpError("jq-tile-events: write to unknown buffer @") << name;
+      if (!readers.contains(name))
         continue;
       if (failed(connect(buffer, plan)))
         return failure();
