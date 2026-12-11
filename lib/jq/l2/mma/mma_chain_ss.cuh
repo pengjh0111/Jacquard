@@ -3,9 +3,20 @@
 #include "jq/common/types.cuh"
 #include "jq/l0/wgmma.cuh"
 #include "jq/l1/swizzle.cuh"
+#include "jq/registry/traits.h"
 
 namespace jq::l2::mma {
 template <class T, int BMw, int N> struct MmaChainSS {
+  static constexpr reg::OpTraits kTraits{
+      .name = "mma_chain_ss",
+      .cls = "mma",
+      .role = "compute",
+      .header = "jq/l2/mma/mma_chain_ss.cuh",
+      .cpp = "jq::l2::mma::MmaChainSS",
+      .requirements = R"json({"mma.family":"warpgroup_async"})json",
+      .params = R"json({"T":["bf16","f16"],"Acc":["f32"],"N":{"min":8,"max":256,"step":8}})json",
+      .rowsPerWg = 64};
+
   static constexpr int tileK = swizzleSpanBytes / sizeof(T);
   static constexpr int instructionK = 32 / sizeof(T);
   float acc[BMw * N / threadsPerGroup];

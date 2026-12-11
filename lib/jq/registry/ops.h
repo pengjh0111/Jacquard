@@ -1,0 +1,24 @@
+#pragma once
+
+#include "jq/l2/ctrl/plan_moe.cuh"
+#include "jq/l2/mem/gather_rows.cuh"
+#include "jq/l2/mem/tma_load_tile.cuh"
+#include "jq/l2/mma/mma_chain_ss.cuh"
+#include "jq/l2/route/combine_rows.cuh"
+#include "jq/l2/route/topk_select.cuh"
+#include "jq/l2/xform/epi_store_f32.cuh"
+#include "jq/l2/xform/epi_swiglu_store.cuh"
+#include <array>
+
+namespace jq::reg {
+template <class... Operations> struct OpList {
+  static constexpr std::array<OpTraits, sizeof...(Operations)> traits{Operations::kTraits...};
+};
+
+using Operations = OpList<l2::mem::TmaLoadTile<cutlass::bfloat16_t, 128, 64>,
+                          l2::mem::GatherRows<cutlass::bfloat16_t, 8, 64>,
+                          l2::mma::MmaChainSS<cutlass::bfloat16_t, 64, 8>,
+                          l2::xform::EpiSwiGLUStore<cutlass::bfloat16_t, 64, 8>,
+                          l2::xform::EpiStoreF32<64, 8>, l2::route::TopkSelect<16, 32>,
+                          l2::route::CombineRows<cutlass::bfloat16_t>, l2::ctrl::PlanMoE>;
+} // namespace jq::reg

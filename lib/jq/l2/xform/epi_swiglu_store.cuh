@@ -1,10 +1,20 @@
 #pragma once
 
 #include "jq/l2/xform/epi_store_f32.cuh"
+#include "jq/registry/traits.h"
 #include <cmath>
 
 namespace jq::l2::xform {
 template <class T, int BMw, int N> struct EpiSwiGLUStore {
+  static constexpr reg::OpTraits kTraits{
+      .name = "epi_swiglu_store",
+      .cls = "xform",
+      .role = "compute",
+      .header = "jq/l2/xform/epi_swiglu_store.cuh",
+      .cpp = "jq::l2::xform::EpiSwiGLUStore",
+      .requirements = R"json({"mma.family":"warpgroup_async"})json",
+      .params = R"json({"T":["bf16","f16"],"N":{"min":8,"max":256,"step":8}})json"};
+
   template <class Rows>
   __device__ __forceinline__ static void run(const float (&acc)[BMw * N / threadsPerGroup], int wg,
                                              T *dst, int ld, Rows rows, int len, int col0) {

@@ -1,12 +1,24 @@
 #pragma once
 
 #include "jq/common/types.cuh"
+#include "jq/registry/traits.h"
 #include <climits>
 #include <cmath>
 #include <math_constants.h>
 
 namespace jq::l2::route {
 template <int MaxPerLane, int MaxK> struct TopkSelect {
+  static constexpr reg::OpTraits kTraits{
+      .name = "topk_select",
+      .cls = "route",
+      .role = "compute",
+      .header = "jq/l2/route/topk_select.cuh",
+      .cpp = "jq::l2::route::TopkSelect",
+      .requirements = R"json({})json",
+      .params = R"json({"score":["softmax"],"MaxPerLane":[16],"MaxK":[32]})json",
+      .maxK = 32,
+      .maxE = 512};
+
   template <class Logits>
   __device__ __forceinline__ static void run(const float *partials, int32_t *ids, float *weights,
                                              int b, int bucket, int valid, int stride, int experts,

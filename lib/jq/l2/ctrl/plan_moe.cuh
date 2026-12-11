@@ -1,9 +1,18 @@
 #pragma once
 
 #include "jq/l0/sync.cuh"
+#include "jq/registry/traits.h"
 
 namespace jq::l2::ctrl {
 struct PlanMoE {
+  static constexpr reg::OpTraits kTraits{.name = "plan_moe",
+                                         .cls = "ctrl",
+                                         .role = "controller",
+                                         .header = "jq/l2/ctrl/plan_moe.cuh",
+                                         .cpp = "jq::l2::ctrl::PlanMoE",
+                                         .requirements = R"json({})json",
+                                         .params = R"json({})json"};
+
   __device__ __forceinline__ static void run(const int32_t *ids, int valid, int experts, int k,
                                              uint32_t *counts, uint32_t *offsets, uint32_t *pairs) {
     int lane = threadIdx.x % warpSize;

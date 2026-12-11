@@ -2,10 +2,19 @@
 
 #include "jq/common/types.cuh"
 #include "jq/l1/events.cuh"
+#include "jq/registry/traits.h"
 #include <cmath>
 
 namespace jq::l2::route {
 template <class T> struct CombineRows {
+  static constexpr reg::OpTraits kTraits{.name = "combine_rows",
+                                         .cls = "route",
+                                         .role = "compute",
+                                         .header = "jq/l2/route/combine_rows.cuh",
+                                         .cpp = "jq::l2::route::CombineRows",
+                                         .requirements = R"json({})json",
+                                         .params = R"json({"T":["bf16","f16"]})json"};
+
   __device__ __forceinline__ static void run(const float *staging, const int32_t *ids,
                                              const float *weights, T *out, int b, int bucket,
                                              int valid, int hidden, int k, int tiles,

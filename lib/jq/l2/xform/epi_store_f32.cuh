@@ -1,6 +1,7 @@
 #pragma once
 
 #include "jq/common/types.cuh"
+#include "jq/registry/traits.h"
 
 namespace jq::l2::xform {
 // One lane owns two tokens and the corresponding row pair in an 8-column fragment.
@@ -18,6 +19,15 @@ struct AccumulatorLane {
 };
 
 template <int BMw, int N> struct EpiStoreF32 {
+  static constexpr reg::OpTraits kTraits{.name = "epi_store_f32",
+                                         .cls = "xform",
+                                         .role = "compute",
+                                         .header = "jq/l2/xform/epi_store_f32.cuh",
+                                         .cpp = "jq::l2::xform::EpiStoreF32",
+                                         .requirements =
+                                             R"json({"mma.family":"warpgroup_async"})json",
+                                         .params = R"json({"N":{"min":8,"max":256,"step":8}})json"};
+
   template <class Rows>
   __device__ __forceinline__ static void run(const float (&acc)[BMw * N / threadsPerGroup], int wg,
                                              float *dst, int ld, Rows rows, int len, int col0,
