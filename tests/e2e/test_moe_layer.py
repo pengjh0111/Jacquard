@@ -77,3 +77,28 @@ def test_determinism(build_engine, device):
     second = engine.forward(0, x, count)
     for left, right in zip(first, second, strict=True):
         assert torch.equal(left.view(torch.uint8), right.view(torch.uint8))
+
+
+def test_debug(build_engine, device):
+    engine, block = build_engine("small_f16", debug=True)
+    x, count = inputs(block, 7, device)
+    result = engine.forward(0, x, count)
+    engine.synchronize()
+    check_internal(result, x, block, 7)
+
+
+def test_trace(build_engine, device, tmp_path):
+    import json
+
+    from jacquard.tools.trace import to_chrome
+
+    engine, block = build_engine("small_f16", trace=True)
+    x, count = inputs(block, 7, device)
+    engine.forward(0, x, count)
+    records = engine.read_trace()
+    manifest = engine.artifact.manifest
+    assert records.size > 0
+    assert set(records["kind"].tolist()) <= {item["id"] for item in manifest["task_kinds"]}
+    path = tmp_path / "timeline.json"
+    to_chrome(records, manifest, path)
+    assert len(json.loads(path.read_text())["traceEvents"]) == len(records)

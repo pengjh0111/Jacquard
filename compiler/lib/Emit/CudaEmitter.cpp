@@ -108,6 +108,9 @@ public:
         if (auto error = roleProgram(f, program))
           return error;
     }
+    if (trace)
+      emitTracePhases();
+    emitPut();
     controlLoop();
     for (auto name : {"wload", "aload", "compute"})
       consumerLoop(name);
@@ -141,6 +144,10 @@ private:
     out << "#include \"jq/l1/task_ring.cuh\"\n#include \"jq/l1/events.cuh\"\n"
            "#include \"jq/l1/rows.cuh\"\n#include \"jq/l0/regs.cuh\"\n#include "
            "\"jq/l0/sync.cuh\"\n";
+    if (debug)
+      out << "#include \"jq/common/debug.cuh\"\n";
+    if (trace)
+      out << "#include \"jq/common/trace.cuh\"\n";
     std::set<std::string> headers{string(plan.getRegistry(), "header").str()};
     layer.walk([&](Operation *op) {
       if (llvm::isa<warp::Call, warp::ChainBegin>(op))
@@ -184,9 +191,48 @@ private:
     out << "struct Context {\n  const KernelParams& p;\n  uint8_t* smem;\n  Events events;\n"
            "  int lane, warp, wg, batch, valid;\n  const uint32_t* pairs;\n"
            "  Aref<wstStages> weights;\n  Aref<astStages> activations;\n"
-           "  PipeState<wstStages> ws;\n  PipeState<astStages> as;\n};\n"
+           "  PipeState<wstStages> ws;\n  PipeState<astStages> as;\n";
+    if (debug)
+      out << "  DebugState debug;\n";
+    if (trace)
+      out << "  TraceWriter trace;\n";
+    if (debug || trace)
+      out << "  uint32_t seq = 0;\n";
+    out << "};\n"
            "__device__ __forceinline__ int min_i(int a, int b) { return a < b ? a : b; }\n"
            "__device__ __forceinline__ int div_up(int a, int b) { return (a + b - 1) / b; }\n";
+  }
+
+  void emitTracePhases() {
+    out << "__device__ const uint16_t kKindPhase[] = {";
+    int phase = 0;
+    unsigned index = 0;
+    for (auto &node : kernel.getBody().front()) {
+      if (llvm::isa<sched::Phase>(node)) {
+        auto &family = families[index++];
+        for (size_t i = 0; i < std::max<size_t>(1, family.ir.getVariants().size()); ++i)
+          out << phase << ", ";
+        ++phase;
+      } else if (llvm::isa<sched::Plan>(node)) {
+        ++phase;
+      }
+    }
+    out << phase << "};\n";
+  }
+
+  void emitPut() {
+    out << "__device__ __forceinline__ void submit(Context& c, TaskRing<tasksStages>& ring, const "
+           "TaskDesc& d) {\n";
+    if (debug)
+      out << "  c.debug.task = d.kind; c.debug.seq = c.seq;\n";
+    if (trace)
+      out << "  auto start = l0::globaltimer_ns();\n";
+    out << "  ring.put(d);\n";
+    if (trace)
+      out << "  c.trace.emit(start, c.warp, d.kind, kKindPhase[d.kind], c.seq);\n";
+    if (debug || trace)
+      out << "  ++c.seq;\n";
+    out << "}\n";
   }
 
   template <class Callback>
@@ -507,6 +553,11 @@ private:
         << ");\n"
         << "  auto offsets = reinterpret_cast<uint32_t*>(c.smem + " << offset("plan_offsets")
         << ");\n";
+    if (debug)
+      out << "  ring.channel.debug = &c.debug;\n"
+             "  if (c.valid < 0 || c.valid > c.batch)\n"
+             "    c.debug.fail(FailureKind::validTokens, c.p.bucket, c.batch, c.valid, "
+             "l0::globaltimer_ns());\n";
     unsigned realPhase = 0;
     for (auto &op : kernel.getBody().front()) {
       if (auto p = llvm::dyn_cast<sched::Plan>(op)) {
@@ -515,6 +566,12 @@ private:
           out << "  if (c.lane == 0) c.events.wait(" << index(wait.getValue())
               << ", div_up(c.batch, " << count.getValue() << "));\n  __syncwarp();\n";
         }
+        if (debug)
+          out << "  for (int pair = c.lane; pair < c.valid * K; pair += jq::warpSize) {\n"
+                 "    int id = c.p.topk_ids[pair];\n"
+                 "    if (id < -1 || id >= E)\n"
+                 "      c.debug.fail(FailureKind::routeId, pair, E, id, l0::globaltimer_ns());\n  "
+                 "}\n";
         out << "  " << cpp(p.getRegistry())
             << "::run(c.p.topk_ids, c.valid, E, K, counts, offsets, "
             << "reinterpret_cast<uint32_t*>(c.smem + " << offset("plan_pairs") << "));\n";
@@ -522,7 +579,8 @@ private:
         auto &f = families[realPhase++];
         if (!f.dynamic()) {
           out << "  if (c.lane == 0) {\n    auto r = kStaticIndex[c.p.bucket][" << f.staticIndex
-              << "][sm];\n    for (int i = 0; i < r[1]; ++i) ring.put(kStaticTasks[r[0] + i]);\n  "
+              << "][sm];\n    for (int i = 0; i < r[1]; ++i) submit(c, ring, kStaticTasks[r[0] + "
+                 "i]);\n  "
                  "}\n";
           continue;
         }
@@ -551,19 +609,25 @@ private:
           if (row && row.getKind() == "expert")
             notify = std::to_string(index(n.getEvent())) + "u + e";
         });
-        out << "        ring.put({kind, 0, " << wait << ", " << wanted << ", " << notify
+        out << "        submit(c, ring, {kind, 0, " << wait << ", " << wanted << ", " << notify
             << ", {e, g, int(offsets[e]) + j * Nmax, len}});\n      }\n    }\n  }\n";
       }
     }
-    out << "  if (c.lane == 0) ring.put({Kind::end, kEnd, kNoEvent, 0, kNoEvent, {}});\n}\n";
+    out << "  if (c.lane == 0) submit(c, ring, {Kind::end, kEnd, kNoEvent, 0, kNoEvent, {}});\n}\n";
   }
 
   void consumerLoop(StringRef role) {
     out << "__device__ __forceinline__ void run_" << role
         << "(Context& c) {\n"
-           "  TaskRing<tasksStages> ring{tasks(c.smem), {}};\n"
-           "  while (true) {\n    auto d = ring.get(c.lane);\n    if (d.flags & kEnd) return;\n"
-           "    switch (d.kind) {\n";
+           "  TaskRing<tasksStages> ring{tasks(c.smem), {}};\n";
+    if (debug)
+      out << "  ring.channel.debug = &c.debug;\n";
+    out << "  while (true) {\n    auto d = ring.get(c.lane);\n    if (d.flags & kEnd) return;\n";
+    if (debug)
+      out << "    c.debug.task = d.kind; c.debug.seq = c.seq;\n";
+    if (trace)
+      out << "    auto start = c.lane == 0 ? l0::globaltimer_ns() : 0;\n";
+    out << "    switch (d.kind) {\n";
     for (auto &f : families) {
       if (!llvm::any_of(f.ir.getBody().front().getOps<warp::RoleBody>(),
                         [&](auto body) { return body.getRole() == role; }))
@@ -574,7 +638,13 @@ private:
         out << "    case " << kind(f, n) << ": " << role << '_' << f.name() << '<' << n
             << ">(c, d); break;\n";
     }
-    out << "    default: break;\n    }\n  }\n}\n";
+    out << "    default: break;\n    }\n";
+    if (trace)
+      out << "    if (c.lane == 0) c.trace.emit(start, c.warp, d.kind, kKindPhase[d.kind], "
+             "c.seq);\n";
+    if (debug || trace)
+      out << "    ++c.seq;\n";
+    out << "  }\n}\n";
   }
 
   void entry() {
@@ -598,17 +668,32 @@ private:
       out << "    " << name << "(smem).init(" << channels.at(name).getArrivals() << ");\n";
     out << "    l0::fence_mbar_init();\n  }\n  __syncthreads();\n"
            "  if (threadIdx.x < ComputeStart) {\n";
+    auto initializeContext = [&] {
+      out << "    auto c = makeContext(p, smem);\n";
+      if (debug)
+        out << "    c.debug = {p.debug, " << policy.timeoutMs
+            << "ULL * 1000000};\n"
+               "    c.events.debug = &c.debug; c.weights.debug = &c.debug; c.activations.debug = "
+               "&c.debug;\n";
+      if (trace)
+        out << "    c.trace = {reinterpret_cast<TraceRecord*>(p.workspace + "
+            << range(workspace, "trace")[0] << ") + (blockIdx.x * " << kernel.getThreads() / 32
+            << " + c.warp) * " << policy.recordsPerWarp + 1 << ", " << policy.recordsPerWarp
+            << "};\n"
+               "    if (c.lane == 0) c.trace.reset();\n";
+    };
     if (target.regs.realloc)
       out << "    l0::regs_dec<" << roles.at("controller").getRegs() << ">();\n";
-    out << "    auto c = makeContext(p, smem);\n"
-        << "    if (c.warp == " << roles.at("controller").getBegin() << ") controller(c);\n"
+    initializeContext();
+    out << "    if (c.warp == " << roles.at("controller").getBegin() << ") controller(c);\n"
         << "    else if (c.warp == " << roles.at("wload").getBegin() << ") run_wload(c);\n"
         << "    else if (c.warp == " << roles.at("aload").getBegin()
         << ") run_aload(c);\n"
            "  } else {\n";
     if (target.regs.realloc)
       out << "    l0::regs_inc<" << roles.at("compute").getRegs() << ">();\n";
-    out << "    auto c = makeContext(p, smem);\n    run_compute(c);\n  }\n"
+    initializeContext();
+    out << "    run_compute(c);\n  }\n"
            "  Events{reinterpret_cast<uint32_t*>(p.workspace + "
         << range(workspace, "events")[0] << ")}.resetLastCTA(" << index("cta_done")
         << ", Grid);\n}\n";

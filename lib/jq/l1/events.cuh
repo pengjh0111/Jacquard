@@ -1,15 +1,30 @@
 #pragma once
 
+#include "jq/common/debug.cuh"
 #include "jq/l0/atomic.cuh"
 #include "jq/l0/fence.cuh"
 
 namespace jq {
 struct Events {
   uint32_t *base;
+#ifdef JQ_KERNEL_DEBUG
+  DebugState *debug = nullptr;
+#endif
 
   __device__ __forceinline__ void wait(uint32_t index, uint32_t target) const {
     unsigned delay = 32;
-    while (l0::ld_acquire_gpu(base + index) < target) {
+#ifdef JQ_KERNEL_DEBUG
+    uint64_t begin = l0::globaltimer_ns();
+#endif
+    uint32_t observed;
+    while ((observed = l0::ld_acquire_gpu(base + index)) < target) {
+#ifdef JQ_KERNEL_DEBUG
+      if (debug) {
+        auto now = l0::globaltimer_ns();
+        if (now - begin > debug->timeoutNs)
+          debug->fail(FailureKind::event, index, target, observed, now);
+      }
+#endif
       __nanosleep(delay);
       delay = delay < 256 ? delay * 2 : delay;
     }

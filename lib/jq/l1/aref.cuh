@@ -1,5 +1,6 @@
 #pragma once
 
+#include "jq/common/debug.cuh"
 #include "jq/l0/cp_async.cuh"
 #include "jq/l0/fence.cuh"
 #include "jq/l0/mbarrier.cuh"
@@ -22,6 +23,24 @@ template <int Stages> struct Aref {
   int stride;
   uint64_t *full;
   uint64_t *empty;
+#ifdef JQ_KERNEL_DEBUG
+  DebugState *debug = nullptr;
+#endif
+
+  __device__ __forceinline__ void wait(uint64_t *bar, uint32_t phase) const {
+#ifdef JQ_KERNEL_DEBUG
+    if (debug) {
+      uint64_t begin = l0::globaltimer_ns();
+      while (!l0::mbar_try_wait_parity(bar, phase)) {
+        auto now = l0::globaltimer_ns();
+        if (now - begin > debug->timeoutNs)
+          debug->fail(FailureKind::barrier, __cvta_generic_to_shared(bar), phase, phase ^ 1, now);
+      }
+      return;
+    }
+#endif
+    l0::mbar_wait_parity(bar, phase);
+  }
 
   __device__ __forceinline__ void init(int consumerWarps) const {
     for (int i = 0; i < Stages; ++i) {
@@ -35,7 +54,7 @@ template <int Stages> struct Aref {
   }
 
   __device__ __forceinline__ void put_enter(PipeState<Stages> state) const {
-    l0::mbar_wait_parity(empty + state.index, state.phase ^ 1);
+    wait(empty + state.index, state.phase ^ 1);
   }
 
   __device__ __forceinline__ void put_exit(PipeState<Stages> state) const {
@@ -47,7 +66,7 @@ template <int Stages> struct Aref {
   }
 
   __device__ __forceinline__ void get_enter(PipeState<Stages> state) const {
-    l0::mbar_wait_parity(full + state.index, state.phase);
+    wait(full + state.index, state.phase);
   }
 
   __device__ __forceinline__ void get_exit(PipeState<Stages> state) const {
