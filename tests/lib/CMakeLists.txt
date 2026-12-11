@@ -16,3 +16,6 @@ jq_cuda_test(test_events)
 jq_cuda_test(test_tma_load_tile)
 target_link_libraries(test_tma_load_tile PRIVATE CUDA::cuda_driver)
 jq_cuda_test(test_gather_rows)
+
+jq_cuda_test(test_mma_chain_ss)
+jq_cuda_test(test_epilogues)
