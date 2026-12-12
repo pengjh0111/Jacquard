@@ -26,7 +26,7 @@ jq_tile.event @ev [invalid]
 
 // expected-error @+1 {{'jq_tile.family' expected one of [static, token_blocks, token_tasks, chains] for ExtentKind, got: invalid}}
 jq_tile.family @f domain(i : invalid) {
-  
+
 }
 
 // -----
@@ -115,63 +115,63 @@ jq_tile.wait @ev target(<const, 2, shared = 1>)
 
 // expected-error @+1 {{duplicate variable "e"}}
 jq_tile.family @f domain(e : 1, e : 2) {
-  
+
 }
 
 // -----
 
 // expected-error @+1 {{chains requires a preceding static variable: "e"}}
 jq_tile.family @f domain(c : chains(e), e : 8) {
-  
+
 }
 
 // -----
 
 // expected-error @+1 {{chains requires a preceding static variable: "b"}}
 jq_tile.family @f domain(b : token_blocks, c : chains(b)) {
-  
+
 }
 
 // -----
 
 // expected-error @+1 {{duplicate extent chains}}
 jq_tile.family @f domain(e : 2, c : chains(e), d : chains(e)) {
-  
+
 }
 
 // -----
 
 // expected-error @+1 {{duplicate extent token_blocks}}
 jq_tile.family @f domain(a : token_blocks, b : token_blocks) {
-  
+
 }
 
 // -----
 
 // expected-error @+1 {{duplicate extent token_tasks}}
 jq_tile.family @f domain(a : token_tasks(1), b : token_tasks(2)) {
-  
+
 }
 
 // -----
 
 // expected-error @+1 {{chains permits only static companion variables}}
 jq_tile.family @f domain(e : 2, c : chains(e), b : token_blocks) {
-  
+
 }
 
 // -----
 
 // expected-error @+1 {{'jq_tile.family' jq_tile.var: invalid static extent 0 for "e"}}
 jq_tile.family @f domain(e : 0) {
-  
+
 }
 
 // -----
 
 // expected-error @+1 {{'jq_tile.family' jq_tile.var: invalid token_tasks extent 0 for "t"}}
 jq_tile.family @f domain(t : token_tasks(0)) {
-  
+
 }
 
 // -----
@@ -308,4 +308,34 @@ jq_tile.layer @layer attributes {buckets = array<i64: 1>, templates = array<i64:
 jq_tile.family @f domain(e : 1) {}
 // expected-error @+1 {{duplicate task family @f}}
 jq_tile.family @f domain(e : 1) {}
+}
+
+// -----
+
+func.func @bad_rows(%value: !jq_tile.out<128xf32>) {
+  jq_tile.family @f domain(e : 2, g : 1, c : chains(e)) {
+    // expected-error @+1 {{invalid rows #jq_tile.rows<csr_tokens[e, c]>}}
+    jq_tile.store %value, @dst rows(csr_tokens[e, c]) cols(g) : <128xf32>
+  }
+  return
+}
+
+// -----
+
+func.func @bad_column(%value: !jq_tile.out<128xf32>) {
+  jq_tile.family @f domain(tb : token_blocks) {
+    // expected-error @+1 {{unknown variable "g"}}
+    jq_tile.store %value, @dst rows(dense[tb]) cols(g) : <128xf32>
+  }
+  return
+}
+
+// -----
+
+func.func @bad_split(%value: !jq_tile.out<128xf32>) {
+  jq_tile.family @f domain(g : 2, tb : token_blocks) {
+    // expected-error @+1 {{unknown variable "s"}}
+    jq_tile.store %value, @dst rows(dense[tb]) cols(g) split(s) : <128xf32>
+  }
+  return
 }
