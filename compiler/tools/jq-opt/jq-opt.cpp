@@ -7,8 +7,13 @@
 #include "mlir/IR/DialectRegistry.h"
 #include "mlir/Tools/mlir-opt/MlirOptMain.h"
 
+namespace jq {
+void registerTestRename();
+}
+
 int main(int argc, char **argv) {
   jq::registerJqPasses();
+  jq::registerTestRename();
   mlir::DialectRegistry registry;
   registry.insert<jq::graph::JqGraphDialect, jq::tile::JqTileDialect, jq::warp::JqWarpDialect,
                   jq::sched::JqSchedDialect, mlir::func::FuncDialect>();

@@ -30,6 +30,10 @@ add_library(jq-compiler STATIC
 add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen JqTileIncGen JqWarpIncGen JqSchedIncGen)
 target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass MLIRFuncDialect)
 
+add_library(jq-test-passes STATIC test/lib/TestRename.cpp)
+add_dependencies(jq-test-passes JqGraphIncGen JqTileIncGen JqWarpIncGen)
+target_link_libraries(jq-test-passes PRIVATE jq-compiler)
+
 add_subdirectory(tools/jq-opt)
 add_subdirectory(tools/jq-compile)
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/targets/" DESTINATION jacquard/targets)
