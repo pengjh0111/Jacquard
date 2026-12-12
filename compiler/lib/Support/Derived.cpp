@@ -58,9 +58,9 @@ llvm::Expected<Derived> Derived::compute(const LayerShape &layer, const TargetSp
   int64_t n = (d.computeRegs - policy.warps.computeReserveRegs) * threadsPerGroup / d.bmw;
   n = std::min(n, target.mma.n.max);
   d.nReg = n / target.mma.n.step * target.mma.n.step;
-  d.nMax = std::min(policy.tokens.chainMax, d.nReg);
+  auto limit = std::min(policy.tokens.chainMax, d.nReg);
   for (int64_t size : policy.tokens.templates) {
-    if (size > d.nMax)
+    if (size > limit)
       break;
     if (!target.mma.n.contains(size))
       return llvm::createStringError("jq-graph-to-tile: tokens.templates entry %lld is outside "
@@ -69,9 +69,11 @@ llvm::Expected<Derived> Derived::compute(const LayerShape &layer, const TargetSp
                                      (long long)target.mma.n.max, (long long)target.mma.n.step);
     d.templates.push_back(size);
   }
-  if (d.templates.empty() || d.templates.back() != d.nMax)
-    return llvm::createStringError("jq-graph-to-tile: tokens.templates must contain Nmax=%lld",
-                                   (long long)d.nMax);
+  if (d.templates.empty())
+    return llvm::createStringError(
+        "jq-graph-to-tile: no tokens.templates entry <= min(chain_max=%lld, N_reg=%lld)",
+        (long long)policy.tokens.chainMax, (long long)d.nReg);
+  d.nMax = d.templates.back();
   if (layer.buckets.empty())
     return llvm::createStringError("jq-graph-to-tile: jq.buckets is empty");
   d.bMax = layer.buckets.back();

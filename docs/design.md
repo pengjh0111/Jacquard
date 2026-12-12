@@ -68,3 +68,4 @@ Selection filters by micro-op, target requirements, parameter domains, N range a
 ### Warp configuration
 
 Unique operand streams in program order each get one memory warp. One controller and any unused producer warps complete the first group. Policy supplies the compute group count. Every non-idle consumer releases the task ring. Compute warps release each operand slot. TMA uses the byte count from put_exit and asynchronous gather publishes the preceding stage. The pair of chain_step references selects the two compute channels.
+- Nmax is the largest legal policy template at or below the smaller of the chain cap and register limit. Empty intersections fail during graph-to-tile lowering.
