@@ -103,9 +103,11 @@ class MoESpec:
         return json.dumps(asdict(self))
 
     @staticmethod
-    def from_json(text: str) -> "MoESpec":
+    def from_json(path: str | Path) -> "MoESpec":
         try:
-            data = json.loads(text)
+            if isinstance(path, Path) or not path.lstrip().startswith("{"):
+                path = Path(path).read_text()
+            data = json.loads(path)
             routing = data["routing"]
             routing["mode"] = RoutingMode(routing["mode"])
             if "score" in routing:
@@ -121,7 +123,7 @@ class MoESpec:
             if "buckets" in data:
                 data["buckets"] = tuple(data["buckets"])
             spec = MoESpec(**data)
-        except (KeyError, TypeError, ValueError) as exc:
+        except (OSError, KeyError, TypeError, ValueError) as exc:
             raise SpecError(f"MoESpec JSON: {exc}") from exc
         spec.validate()
         return spec

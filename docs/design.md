@@ -38,3 +38,7 @@ M0 establishes the pinned build, specification schemas, package, and test entry 
 - The emitter qualifies the library's `jq::warpSize` constant to distinguish it from CUDA's built-in variable. Producer register deallocation and compute allocation run inside their respective role-group branches. CUDA 12.8 emitted both register instructions with this branching structure. It discarded them when the branches joined before any of the role programs ran.
 - The runtime's private extension accepts the manifest's compute capability at engine creation, and takes each weight's TMA box dimensions at binding. This provides the data required for the runtime checks and tensor-map encoding without moving manifest parsing into the extension.
 - The `sm120a` descriptor records ISA features using the CUDA compute-capability table, Blackwell tuning guide, and PTX ISA. CUDA 12.8 assembles both register reallocation and tensor multicast for the target. The resident device validation in M1 covers the `warpgroup_async` target. [Compute capabilities](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html), [Blackwell tuning guide](https://docs.nvidia.com/cuda/blackwell-tuning-guide/index.html), [PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/).
+
+### M1.5 decisions
+
+- D1. MoESpec.from_json accepts a file path or an inline JSON object for to_json round trips. Both use the same dataclass constructors and validation. The specs directory supplies the test and measurement inputs.

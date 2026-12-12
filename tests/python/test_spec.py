@@ -49,3 +49,10 @@ def test_policy_override():
 def test_unknown_override(key):
     with pytest.raises(SpecError, match="unknown override"):
         load_policy(POLICY, {key: 16})
+
+
+def test_unknown_json_field(tmp_path):
+    path = tmp_path / "layer.json"
+    path.write_text('{"unknown": 1,' + SPEC.to_json()[1:])
+    with pytest.raises(SpecError, match="unknown"):
+        MoESpec.from_json(path)

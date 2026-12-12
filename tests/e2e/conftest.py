@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 import jacquard as jq
 import pytest
@@ -6,31 +7,14 @@ import torch
 from jacquard.frontend import export
 from jacquard.runtime import weights_from_block
 
+SPEC_DIR = Path(__file__).resolve().parents[2] / "specs"
 SPECS = {
-    "qwen3": jq.MoESpec(
-        2048,
-        768,
-        128,
-        jq.Routing(jq.RoutingMode.internal, 8, renorm=True, logits_dtype=jq.DType.bf16),
-        jq.DType.bf16,
-    ),
-    "small_f16": jq.MoESpec(
-        704,
-        448,
-        24,
-        jq.Routing(jq.RoutingMode.internal, 4),
-        jq.DType.f16,
-        buckets=(1, 8, 64),
-    ),
-    "shared_ext": jq.MoESpec(
-        1024,
-        256,
-        64,
-        jq.Routing(jq.RoutingMode.external, 6),
-        jq.DType.bf16,
-        shared=jq.SharedExpert(512),
-        buckets=(1, 16, 128),
-    ),
+    name: jq.MoESpec.from_json(SPEC_DIR / f"{filename}.json")
+    for name, filename in (
+        ("qwen3", "qwen3_30b_a3b"),
+        ("small_f16", "small_f16"),
+        ("shared_ext", "shared_ext"),
+    )
 }
 
 

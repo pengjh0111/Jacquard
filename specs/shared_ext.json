@@ -1,0 +1,22 @@
+{
+  "hidden": 1024,
+  "intermediate": 256,
+  "num_experts": 64,
+  "routing": {
+    "mode": "external",
+    "top_k": 6,
+    "score": "softmax",
+    "renorm": false,
+    "logits_dtype": "f32"
+  },
+  "dtype": "bf16",
+  "activation": "silu_mul",
+  "shared": {
+    "intermediate": 512
+  },
+  "buckets": [
+    1,
+    16,
+    128
+  ]
+}
