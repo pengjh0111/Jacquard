@@ -13,7 +13,10 @@ template <class T, int BM, int BK> struct TmaLoadTile {
       .cpp = "jq::l2::mem::TmaLoadTile",
       .requirements = R"json({"copy.tma":true})json",
       .params = R"json({"T":["bf16","f16"],"BM":[128],"BK_bytes":[128]})json",
-      .stream = "weights"};
+      .stream = "weights",
+      .implements = "jq_tile.load_w",
+      .templ = "T,BM,BK",
+      .fill = "tma"};
 
   __device__ __forceinline__ static void issue(void *slot, const CUtensorMap *map,
                                                uint64_t *barrier, int row0, int kb) {

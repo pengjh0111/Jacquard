@@ -14,6 +14,20 @@ int main(int argc, char **argv) {
     file << separator << "  {\"name\":\"" << op.name << "\",\"cls\":\"" << op.cls
          << "\",\"role\":\"" << op.role << "\",\"header\":\"" << op.header << "\",\"cpp\":\""
          << op.cpp << "\",\"requires\":" << op.requirements << ",\"params\":" << op.params;
+    file << ",\"implements\":\"" << op.implements << "\",\"priority\":" << op.priority
+         << ",\"template\":[";
+    auto names = op.templ;
+    while (!names.empty()) {
+      auto comma = names.find(',');
+      file << '"' << names.substr(0, comma) << '"';
+      if (comma == std::string_view::npos)
+        break;
+      file << ',';
+      names.remove_prefix(comma + 1);
+    }
+    file << ']';
+    if (!op.fill.empty())
+      file << ",\"fill\":\"" << op.fill << '"';
     if (!op.stream.empty())
       file << ",\"stream\":\"" << op.stream << '"';
     if (op.rowsPerWg)

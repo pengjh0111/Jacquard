@@ -13,7 +13,9 @@ template <class T, int BMw, int N> struct EpiSwiGLUStore {
       .header = "jq/l2/xform/epi_swiglu_store.cuh",
       .cpp = "jq::l2::xform::EpiSwiGLUStore",
       .requirements = R"json({"mma.family":"warpgroup_async"})json",
-      .params = R"json({"T":["bf16","f16"],"N":{"min":8,"max":256,"step":8}})json"};
+      .params = R"json({"T":["bf16","f16"],"N":{"min":8,"max":256,"step":8}})json",
+      .implements = "jq_tile.epilogue swiglu",
+      .templ = "T,BMw,N"};
 
   template <class Rows>
   __device__ __forceinline__ static void run(const float (&acc)[BMw * N / threadsPerGroup], int wg,

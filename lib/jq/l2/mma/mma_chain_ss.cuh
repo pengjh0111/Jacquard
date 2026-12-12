@@ -15,6 +15,8 @@ template <class T, int BMw, int N> struct MmaChainSS {
       .cpp = "jq::l2::mma::MmaChainSS",
       .requirements = R"json({"mma.family":"warpgroup_async"})json",
       .params = R"json({"T":["bf16","f16"],"Acc":["f32"],"N":{"min":8,"max":256,"step":8}})json",
+      .implements = "jq_tile.mma",
+      .templ = "T,BMw,N",
       .rowsPerWg = 64};
 
   static constexpr int tileK = swizzleSpanBytes / sizeof(T);

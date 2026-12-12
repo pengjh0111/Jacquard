@@ -11,7 +11,9 @@ struct PlanMoE {
                                          .header = "jq/l2/ctrl/plan_moe.cuh",
                                          .cpp = "jq::l2::ctrl::PlanMoE",
                                          .requirements = R"json({})json",
-                                         .params = R"json({})json"};
+                                         .params = R"json({})json",
+                                         .implements = "jq_tile.route_plan",
+                                         .templ = ""};
 
   __device__ __forceinline__ static void run(const int32_t *ids, int valid, int experts, int k,
                                              uint32_t *counts, uint32_t *offsets, uint32_t *pairs) {

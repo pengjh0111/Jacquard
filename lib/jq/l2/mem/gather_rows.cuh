@@ -15,7 +15,10 @@ template <class T, int N, int BK> struct GatherRows {
       .cpp = "jq::l2::mem::GatherRows",
       .requirements = R"json({"copy.cp_async":true})json",
       .params = R"json({"T":["bf16","f16"],"N":{"min":8,"max":256,"step":8},"BK_bytes":[128]})json",
-      .stream = "activations"};
+      .stream = "activations",
+      .implements = "jq_tile.gather",
+      .templ = "T,N,BK",
+      .fill = "cp_async"};
 
   template <class Rows>
   __device__ __forceinline__ static void issue(uint8_t *slot, const T *base, int ld, Rows rows,

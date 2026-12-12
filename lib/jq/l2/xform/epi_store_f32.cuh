@@ -26,7 +26,9 @@ template <int BMw, int N> struct EpiStoreF32 {
                                          .cpp = "jq::l2::xform::EpiStoreF32",
                                          .requirements =
                                              R"json({"mma.family":"warpgroup_async"})json",
-                                         .params = R"json({"N":{"min":8,"max":256,"step":8}})json"};
+                                         .params = R"json({"N":{"min":8,"max":256,"step":8}})json",
+                                         .implements = "jq_tile.epilogue identity",
+                                         .templ = "BMw,N"};
 
   template <class Rows>
   __device__ __forceinline__ static void run(const float (&acc)[BMw * N / threadsPerGroup], int wg,

@@ -13,7 +13,9 @@ template <class T> struct CombineRows {
                                          .header = "jq/l2/route/combine_rows.cuh",
                                          .cpp = "jq::l2::route::CombineRows",
                                          .requirements = R"json({})json",
-                                         .params = R"json({"T":["bf16","f16"]})json"};
+                                         .params = R"json({"T":["bf16","f16"]})json",
+                                         .implements = "jq_tile.combine",
+                                         .templ = "T"};
 
   __device__ __forceinline__ static void run(const float *staging, const int32_t *ids,
                                              const float *weights, T *out, int b, int bucket,
