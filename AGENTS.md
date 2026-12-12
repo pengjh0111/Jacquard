@@ -18,24 +18,54 @@ Read docs/design.md before changing any interface.
    compatibility shims, unused options, speculative abstractions, commented-out code or dead code.
 4. No redundant verification. Test each behavior once, at the lowest level where it is
    observable. Compiler and runtime code paths contain no self-checks against reference results;
-   benchmarks do not re-verify correctness.
-5. No build bookkeeping. Do not generate build hashes, provenance or timestamp files, build-info
-   manifests or changelogs. LLVM and CUTLASS are pinned only by git submodule commits; Python dependencies are
-   pinned in pyproject.toml.
+   benchmarks and experiments do not re-verify correctness.
+5. No build bookkeeping in the source tree. Do not generate build hashes, provenance or timestamp
+   files, build-info manifests or changelogs. Logs, environment descriptions and measurement
+   results belong only in reports/ (see Milestone reports). LLVM and CUTLASS are pinned only by
+   git submodule commits. Runtime Python dependencies declare minimum versions; development tools
+   in the dev extra are pinned exactly.
 6. Layering. The compiler never emits intra-warp compute code: it instantiates jq-lib templates,
    fills task descriptors and emits role loops and constant tables. jq-lib knows nothing about the
    IR; the compiler learns about the library only through the registry manifest (ops.json).
-7. Never modify the third-party sources (third_party/llvm-project, third_party/cutlass). Their build
-   outputs go to the git-ignored third_party/build and third_party/install.
+7. Never modify the third-party sources (third_party/llvm-project, third_party/cutlass). Their
+   build outputs go to the git-ignored third_party/build and third_party/install.
+8. No name-based logic. Passes and the emitter derive behavior from IR types and attributes, never
+   from comparisons against names of families, buffers, events, roles, channels, weights,
+   domain variables or registry ops. Only the pass that creates a name chooses it.
+9. Measured performance. A change made for performance cites an experiment in the milestone
+   report with numbers before and after the change.
+
+## Milestone reports
+
+Every milestone prompt (M1.5, M2, ...) has a directory reports/<milestone>/ (lower case, for
+example reports/m1.5/) that is committed together with the code of that milestone:
+
+- REPORT.md: Summary; Implemented items (prompt section, status, commits); Deviations (every
+  place where the implementation differs from the prompt: what, why, where, and the
+  docs/design.md decision it created, if any); Test results (passed, failed and skipped per
+  suite); Experiments (question, setup, exact commands, result tables, observations); Open issues.
+- check.log: the output of git rev-parse HEAD followed by the complete output of
+  scripts/check.sh, from a clean build (build/ removed) of the milestone's last code commit,
+  with ANSI escape codes removed.
+- env.txt: the output of scripts/env_report.sh, taken when the experiments run.
+- experiments/<name>/: the driver of each experiment, with a run.sh that reproduces its results.
+  Reusable measurement code lives in bench/, not here.
+- results/: raw experiment outputs (JSON, CSV or text), at most 5 MB per file and 20 MB per
+  milestone. Every result file records its command line, the git commit and whether the working
+  tree was dirty. Results quoted in REPORT.md come from a clean tree.
+
+Record each deviation in REPORT.md when it happens. A milestone is complete only when its report
+is committed. Reports of earlier milestones change only to correct factual errors.
 
 ## Commits
 
 - Format: `[scope] summary`, for example `[compiler] add jq_tile dialect`.
-- Scopes: build, compiler, lib, runtime, frontend, tests, docs, scripts.
+- Scopes: build, compiler, lib, runtime, frontend, tests, bench, reports, docs, scripts.
 - English, imperative mood, at most 72 characters, no trailing period. Add a body only when the
   reason is not obvious, at most 3 lines.
-- One logical change per commit. The tree builds and all tests pass at every commit.
-- Use only the repository owner’s Git identity for authorship. Omit co-author trailers.
+- One logical change per commit. Commit each change as soon as scripts/check.sh passes for it.
+  Never create commits in bulk at the end of a milestone and never rewrite pushed history.
+- Use only the repository owner's Git identity for authorship. Omit co-author trailers.
 - Continue the active milestone through completion. Pause only for an unresolved environment
   blocker or conflicting requirements. Keep the implementation within the milestone prompt.
 
@@ -52,6 +82,7 @@ Read docs/design.md before changing any interface.
 - tests/lit: dialect parsing, printing and verification, and every pass (FileCheck).
 - tests/lib: one CUDA test per jq-lib op against a host reference.
 - tests/e2e and tests/python: pytest against python/jacquard/reference.py.
+- bench/ and reports/*/experiments/ measure performance only.
 - Run scripts/check.sh before every commit.
 
 ## Build
@@ -59,8 +90,10 @@ Read docs/design.md before changing any interface.
 - scripts/build_llvm.sh: builds the pinned LLVM/MLIR once into third_party/install/llvm.
 - pip install -e .[dev] --no-build-isolation: builds compiler tools, runtime extension and lib tests.
 - scripts/check.sh: build, lit, lib tests, pytest.
+- scripts/env_report.sh: prints the GPU, driver, toolkit, Python packages and git state.
 
 ## Precedence
 
 When instructions conflict: the current milestone prompt > docs/design.md > existing code.
-Record any decision a prompt leaves open in docs/design.md under "Decisions".
+Record any decision a prompt leaves open in docs/design.md under "Decisions" and in the
+milestone report under Deviations.
