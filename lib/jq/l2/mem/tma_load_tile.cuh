@@ -12,7 +12,7 @@ template <class T, int BM, int BK> struct TmaLoadTile {
       .header = "jq/l2/mem/tma_load_tile.cuh",
       .cpp = "jq::l2::mem::TmaLoadTile",
       .requirements = R"json({"copy.tma":true})json",
-      .params = R"json({"T":["bf16","f16"],"BM":[128],"BK_bytes":[128]})json",
+      .params = R"json({"T":["bf16","f16"],"BM":[64,128,192,256],"BK_bytes":[128]})json",
       .stream = "weights",
       .implements = "jq_tile.load_w",
       .templ = "T,BM,BK",

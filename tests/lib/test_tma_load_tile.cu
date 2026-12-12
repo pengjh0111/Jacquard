@@ -6,9 +6,9 @@
 
 namespace {
 using T = cutlass::bfloat16_t;
-constexpr int bm = 128, bk = 64, rows = 21;
+constexpr int bk = 64;
 
-__global__ void load(const CUtensorMap *desc, uint16_t *output) {
+template <int bm> __global__ void load(const CUtensorMap *desc, uint16_t *output) {
   __shared__ __align__(1024) uint16_t tile[bm * bk];
   __shared__ uint64_t full;
   if (threadIdx.x == 0) {
@@ -24,8 +24,8 @@ __global__ void load(const CUtensorMap *desc, uint16_t *output) {
 }
 } // namespace
 
-int main() {
-  selectDevice();
+template <int bm> int run() {
+  constexpr int rows = bm - 7;
   std::vector<uint16_t> input(rows * bk), output(bm * bk);
   for (int i = 0; i < rows * bk; ++i)
     input[i] = 0x3f80 + i % 128;
@@ -47,7 +47,7 @@ int main() {
     return EXIT_FAILURE;
   }
   check(cudaMemcpy(deviceMap, &map, sizeof(map), cudaMemcpyHostToDevice));
-  load<<<1, 128>>>(deviceMap, out);
+  load<bm><<<1, 128>>>(deviceMap, out);
   check(cudaGetLastError());
   check(cudaMemcpy(output.data(), out, output.size() * sizeof(uint16_t), cudaMemcpyDeviceToHost));
   check(cudaFree(deviceMap));
@@ -65,4 +65,9 @@ int main() {
     }
   }
   return EXIT_SUCCESS;
+}
+
+int main() {
+  selectDevice();
+  return run<64>() || run<128>() || run<192>() || run<256>();
 }

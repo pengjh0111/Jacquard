@@ -72,3 +72,4 @@ Unique operand streams in program order each get one memory warp. One controller
 - Row notifications stride by ComputeThreads after the compute barrier. The valid-token guard applies to every iteration, including chains longer than one compute group.
 - Derived selects the register model from the optional register reallocation limits. The config realloc flag alone controls emission of the two register instructions.
 - D5a. The scheduled kernel carries target_name, nvcc_arch and compute_capability for the manifest. The emitter has no TargetSpec dependency.
+- The weight loader accepts BM values 64, 128, 192 and 256. The compute group count must still match the selected MMA row geometry, and both gate/up matrices must contain integral tiles.
