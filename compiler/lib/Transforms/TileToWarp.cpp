@@ -84,34 +84,35 @@ private:
     {
       OpBuilder::InsertionGuard guard(b);
       b.setInsertionPointToStart(&config.getBody().front());
-      auto role = [&](llvm::StringRef name, llvm::StringRef kind, int first, int last,
+      auto role = [&](llvm::StringRef name, warp::RoleKind kind, int first, int last,
                       int64_t registers) {
         createOp<warp::Role>(b, loc,
-                             {text("sym_name", name), text("kind", kind), num("begin", first),
-                              num("end", last), num("regs", registers)});
+                             {text("sym_name", name),
+                              attr("kind", warp::RoleKindAttr::get(b.getContext(), kind)),
+                              num("begin", first), num("end", last), num("regs", registers)});
       };
-      role("controller", "controller", 0, 1, d.producerRegs);
-      role("wload", "memory", 1, 2, d.producerRegs);
-      role("aload", "memory", 2, 3, d.producerRegs);
-      role("spare", "idle", 3, warpsPerGroup, d.producerRegs);
-      role("compute", "compute", warpsPerGroup, warps, d.computeRegs);
+      role("controller", warp::RoleKind::controller, 0, 1, d.producerRegs);
+      role("wload", warp::RoleKind::memory, 1, 2, d.producerRegs);
+      role("aload", warp::RoleKind::memory, 2, 3, d.producerRegs);
+      role("spare", warp::RoleKind::idle, 3, warpsPerGroup, d.producerRegs);
+      role("compute", warp::RoleKind::compute, warpsPerGroup, warps, d.computeRegs);
     }
     auto channel = [&](llvm::StringRef name, int64_t stages, int64_t bytes,
                        llvm::StringRef producer, llvm::ArrayRef<Attribute> consumers,
-                       int64_t arrivals, llvm::StringRef fill) {
-      createOp<warp::Channel>(b, loc,
-                              {text("sym_name", name), num("stages", stages),
-                               num("slot_bytes", bytes), ref("producer", producer),
-                               attr("consumers", b.getArrayAttr(consumers)),
-                               num("arrivals", arrivals), text("fill", fill)});
+                       int64_t arrivals, warp::Fill fill) {
+      createOp<warp::Channel>(
+          b, loc,
+          {text("sym_name", name), num("stages", stages), num("slot_bytes", bytes),
+           ref("producer", producer), attr("consumers", b.getArrayAttr(consumers)),
+           num("arrivals", arrivals), attr("fill", warp::FillAttr::get(b.getContext(), fill))});
     };
     channel("tasks", policy.pipeline.taskSlots, 64, "controller",
             {symbol("wload"), symbol("aload"), symbol("compute")}, warps - warpsPerGroup + 2,
-            "st_shared");
+            warp::Fill::st_shared);
     channel("wst", policy.pipeline.weightStages, d.bm * policy.tile.bkBytes, "wload",
-            {symbol("compute")}, warps - warpsPerGroup, "tma");
+            {symbol("compute")}, warps - warpsPerGroup, warp::Fill::tma);
     channel("ast", policy.pipeline.actStages, d.nMax * policy.tile.bkBytes, "aload",
-            {symbol("compute")}, warps - warpsPerGroup, "cp_async");
+            {symbol("compute")}, warps - warpsPerGroup, warp::Fill::cp_async);
   }
 
   warp::RoleBody role(warp::Family family, llvm::StringRef name) {
@@ -143,18 +144,32 @@ private:
     bool isMma = !ops.getOps<tile::Mma>().empty();
     auto name = source.getFamilyName();
     llvm::SmallVector<Attribute> args;
-    auto append = [&](llvm::ArrayRef<llvm::StringRef> names) {
-      for (auto name : names)
-        args.push_back(b.getStringAttr(name));
+    using warp::ArgKind;
+    auto append = [&](ArgKind kind, StringAttr name = {}) {
+      args.push_back(warp::ArgAttr::get(b.getContext(), kind, name));
     };
-    if (name == "router")
-      append({"r", "s", "tb", "len", "kb0", "nkb"});
-    else if (!isMma)
-      append({"t0", "count"});
-    else if (name.starts_with("shared_"))
-      append({"g", "tb", "len"});
-    else
-      append({"e", "g", "slot0", "len"});
+    for (auto v : source.getDomain().getAsRange<tile::VarAttr>()) {
+      switch (v.getKind()) {
+      case tile::ExtentKind::static_:
+      case tile::ExtentKind::token_blocks:
+        append(ArgKind::var, v.getName());
+        break;
+      case tile::ExtentKind::chains:
+        append(ArgKind::slot0);
+        break;
+      case tile::ExtentKind::token_tasks:
+        append(ArgKind::t0);
+        append(ArgKind::count);
+        break;
+      }
+    }
+    if (isMma)
+      append(ArgKind::len);
+    for (auto load : ops.getOps<tile::LoadW>())
+      if (load.getKRange().getKind() == tile::KRangeKind::split) {
+        append(ArgKind::kb0);
+        append(ArgKind::nkb);
+      }
     b.setInsertionPoint(source);
     auto variants = isMma ? layer.getTemplates() : ArrayRef<int64_t>{};
     auto program = createOp<warp::Family>(
@@ -243,8 +258,7 @@ private:
     range.set("blocks", b.getI64IntegerAttr(kBlocks));
     auto loop = [&](warp::RoleBody body) {
       b.setInsertionPointToEnd(&body.getBody().front());
-      auto k = createOp<warp::ForK>(b, loc, {attr("range", range.getDictionary(b.getContext()))},
-                                    {}, {}, true);
+      auto k = createOp<warp::ForK>(b, loc, range.getAttrs(), {}, {}, true);
       b.setInsertionPointToEnd(&k.getBody().front());
     };
     auto wload = role(program, "wload");

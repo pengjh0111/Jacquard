@@ -1,3 +1,8 @@
+set(LLVM_TARGET_DEFINITIONS WarpAttrs.td)
+mlir_tablegen(WarpEnums.h.inc -gen-enum-decls)
+mlir_tablegen(WarpEnums.cpp.inc -gen-enum-defs)
+mlir_tablegen(WarpAttrs.h.inc -gen-attrdef-decls -attrdefs-dialect=jq_warp)
+mlir_tablegen(WarpAttrs.cpp.inc -gen-attrdef-defs -attrdefs-dialect=jq_warp)
 set(LLVM_TARGET_DEFINITIONS Warp.td)
 mlir_tablegen(WarpDialect.h.inc -gen-dialect-decls -dialect=jq_warp)
 mlir_tablegen(WarpDialect.cpp.inc -gen-dialect-defs -dialect=jq_warp)

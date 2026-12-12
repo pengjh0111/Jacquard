@@ -1,35 +1,29 @@
 #ifndef JQ_DIALECT_SCHED_TD
 #define JQ_DIALECT_SCHED_TD
 
-include "mlir/IR/OpBase.td"
-include "mlir/IR/SymbolInterfaces.td"
+include "jq/Dialect/Sched/SchedAttrs.td"
+include "jq/Dialect/Tile/TileAttrs.td"
 
-def JqSched_Dialect : Dialect {
-  let name = "jq_sched";
-  let cppNamespace = "::jq::sched";
-  let summary = "Persistent kernel placement and memory layout";
-}
 
 class SchedOp<string name, list<Trait> traits = []> : Op<JqSched_Dialect, name, traits>;
 
 def Sched_Kernel : SchedOp<"kernel", [Symbol, SymbolTable, SingleBlock, NoTerminator]> {
   let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$config, I64Attr:$grid,
                        I64Attr:$threads, I64Attr:$smem_bytes, DenseI64ArrayAttr:$buckets,
-                       StrAttr:$static_placement);
+                       Sched_StaticPlacementAttr:$static_placement);
   let regions = (region AnyRegion:$body);
-  let assemblyFormat = "$sym_name `config` `(` $config `)` `grid` `(` $grid `)` `threads` `(` $threads `)` `smem_bytes` `(` $smem_bytes `)` attr-dict-with-keyword $body";
+  let assemblyFormat = "$sym_name `config` `(` $config `)` `grid` `(` $grid `)` `threads` `(` $threads `)` `smem_bytes` `(` $smem_bytes `)` `placement` `(` $static_placement `)` attr-dict-with-keyword $body";
   let hasVerifier = 1;
 }
 
 def Sched_Phase : SchedOp<"phase", [Symbol]> {
-  let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$family, StrAttr:$placement,
-                       OptionalAttr<I64Attr>:$rows);
+  let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$family, Sched_PlacementAttr:$placement);
   let assemblyFormat = "$sym_name `family` `(` $family `)` $placement attr-dict";
 }
 
 def Sched_Plan : SchedOp<"plan", [Symbol]> {
   let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$callee, DictionaryAttr:$registry,
-                       OptionalAttr<FlatSymbolRefAttr>:$event, OptionalAttr<AnyAttr>:$target);
+                       OptionalAttr<FlatSymbolRefAttr>:$event, OptionalAttr<Tile_Count>:$target);
   let assemblyFormat = "$sym_name (`wait` `(` $event^ `,` $target `)`)? attr-dict";
 }
 

@@ -31,7 +31,7 @@ struct Family {
   sched::Phase phase;
   unsigned firstKind;
   int staticIndex;
-  bool dynamic() { return phase.getPlacement() == "tile_rr"; }
+  bool dynamic() { return phase.getPlacement() == sched::Placement::tile_rr; }
   StringRef name() { return ir.getFamilyName(); }
 };
 
@@ -92,7 +92,8 @@ public:
       if (it == choices.end())
         return llvm::createStringError("jq-emit: missing warp family @%s",
                                        phase.getFamily().str().c_str());
-      Family family{*it, phase, kindCount, phase.getPlacement() == "static" ? staticPhases++ : -1};
+      Family family{*it, phase, kindCount,
+                    phase.getPlacement() == sched::Placement::static_ ? staticPhases++ : -1};
       kindCount += std::max<size_t>(1, family.ir.getVariants().size());
       families.push_back(family);
     }
@@ -132,10 +133,13 @@ private:
     return family.firstKind +
            (variants.empty() ? 0 : llvm::lower_bound(variants, len) - variants.begin());
   }
+  static StringRef argName(Attribute value) {
+    auto a = llvm::cast<warp::ArgAttr>(value);
+    return a.getVar() ? a.getVar().getValue() : warp::stringifyArgKind(a.getKind());
+  }
   std::string arg(Family &f, StringRef name) {
     auto args = f.ir.getArgs();
-    auto it = llvm::find_if(
-        args, [&](Attribute value) { return llvm::cast<StringAttr>(value).getValue() == name; });
+    auto it = llvm::find_if(args, [&](Attribute value) { return argName(value) == name; });
     assert(it != args.end());
     return "d.a[" + std::to_string(it - args.begin()) + "]";
   }
@@ -292,19 +296,19 @@ private:
     }
     task.kind = kindFor(f, len);
     for (auto entry : f.ir.getArgs())
-      task.args.push_back(coord.at(llvm::cast<StringAttr>(entry).getValue()));
+      task.args.push_back(coord.at(argName(entry)));
     f.ir.walk([&](warp::WaitEvent wait) {
-      auto target = llvm::cast<tile::CountAttr>(wait.getTarget());
+      auto target = wait.getTarget();
       if (target.getKind() == tile::CountKind::per_pair)
         return;
-      auto rows = llvm::dyn_cast_if_present<tile::IndexAttr>(wait.getIndexAttr());
+      auto rows = wait.getIndexAttr();
       task.wait = index(wait.getEvent()) + staticOffset(rows, coord, t0);
       task.target = target.getKind() == tile::CountKind::token_tasks
                         ? llvm::divideCeil(bp, target.getValue())
                         : target.getValue();
     });
     f.ir.walk([&](warp::Notify notify) {
-      auto rows = llvm::dyn_cast_if_present<tile::IndexAttr>(notify.getIndexAttr());
+      auto rows = notify.getIndexAttr();
       if (!rows || rows.getKind() == tile::IndexKind::var)
         task.notify = index(notify.getEvent()) + staticOffset(rows, coord, t0);
     });
@@ -355,7 +359,8 @@ private:
   }
 
   void ownerTable(Family &f) {
-    int64_t grid = kernel.getGrid(), rows = *f.phase.getRows();
+    int64_t grid = kernel.getGrid(),
+            rows = *llvm::cast<tile::VarAttr>(f.ir.getDomain()[1]).getValue();
     std::vector<std::vector<uint32_t>> tiles(grid);
     for (int64_t e = 0; e < dim("E"); ++e)
       for (int64_t g = 0; g < rows; ++g)
@@ -405,7 +410,7 @@ private:
 
   void computeWait(warp::RoleBody body) {
     bool needed = llvm::any_of(body.getBody().front().getOps<warp::WaitEvent>(), [](auto wait) {
-      return llvm::cast<tile::CountAttr>(wait.getTarget()).getKind() != tile::CountKind::per_pair;
+      return wait.getTarget().getKind() != tile::CountKind::per_pair;
     });
     if (!needed)
       return;
@@ -428,7 +433,7 @@ private:
       auto k = *block.getOps<warp::ForK>().begin();
       auto call = *k.getBody().front().getOps<warp::Call>().begin();
       auto args = call.getArgs();
-      int64_t blocks = integer(k.getRange(), "blocks");
+      int64_t blocks = k.getBlocks();
       auto kb0 = f.name() == "router" ? arg(f, "kb0") : "0";
       auto count = f.name() == "router" ? arg(f, "nkb") : std::to_string(blocks);
       if (role == "wload") {
@@ -482,8 +487,8 @@ private:
       auto chain = *ops.getOps<warp::ChainBegin>().begin();
       auto &callRange = body.getBody().front();
       auto call = *callRange.getOps<warp::Call>().begin();
-      auto range = (*ops.getOps<warp::ForK>().begin()).getRange();
-      auto count = f.name() == "router" ? arg(f, "nkb") : std::to_string(integer(range, "blocks"));
+      auto range = *ops.getOps<warp::ForK>().begin();
+      auto count = f.name() == "router" ? arg(f, "nkb") : std::to_string(range.getBlocks());
       out << "  " << cpp(chain.getRegistry())
           << "<T, BMw, N> mma;\n"
              "  PipeState<wstStages> wp;\n  PipeState<astStages> ap;\n"
@@ -539,7 +544,7 @@ private:
     }
     for (auto notify : ops.getOps<warp::Notify>()) {
       out << "  l0::named_bar_sync(1, ComputeThreads);\n";
-      auto row = llvm::dyn_cast_if_present<tile::IndexAttr>(notify.getIndexAttr());
+      auto row = notify.getIndexAttr();
       if (row && row.getKind() == tile::IndexKind::rows) {
         out << "  if (int i = int(threadIdx.x) - ComputeStart; i < " << arg(f, "len") << ") {\n"
             << "    int token = " << rows(f, row.getRows()) << ".row(i);\n"
@@ -608,11 +613,10 @@ private:
         std::string wait = "kNoEvent", wanted = "0", notify = "kNoEvent";
         f.ir.walk([&](warp::WaitEvent w) {
           wait = std::to_string(index(w.getEvent())) + "u + e";
-          wanted =
-              std::to_string(llvm::cast<tile::CountAttr>(w.getTarget()).getValue()) + "u * chains";
+          wanted = std::to_string(w.getTarget().getValue()) + "u * chains";
         });
         f.ir.walk([&](warp::Notify n) {
-          auto row = llvm::dyn_cast_if_present<tile::IndexAttr>(n.getIndexAttr());
+          auto row = n.getIndexAttr();
           if (row && row.getKind() == tile::IndexKind::var)
             notify = std::to_string(index(n.getEvent())) + "u + e";
         });

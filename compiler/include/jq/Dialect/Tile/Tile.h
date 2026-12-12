@@ -17,4 +17,13 @@
 #define GET_OP_CLASSES
 #include "jq/Dialect/Tile/TileOps.h.inc"
 
+namespace jq::tile {
+mlir::ParseResult parseDomain(mlir::AsmParser &, mlir::ArrayAttr &);
+void printDomain(mlir::AsmPrinter &, mlir::Operation *, mlir::ArrayAttr);
+mlir::ParseResult parseKRange(mlir::AsmParser &, KRangeAttr &);
+void printKRange(mlir::AsmPrinter &, mlir::Operation *, KRangeAttr);
+mlir::ParseResult parseIndex(mlir::AsmParser &, IndexAttr &);
+void printIndex(mlir::AsmPrinter &, mlir::Operation *, IndexAttr);
+} // namespace jq::tile
+
 #endif

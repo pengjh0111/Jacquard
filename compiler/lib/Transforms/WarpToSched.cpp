@@ -129,7 +129,8 @@ public:
         {text("sym_name", "jq_moe_layer"), ref("config", config.getSymName()),
          num("grid", device.numSms), num("threads", config.getWarps() * 32),
          num("smem_bytes", smem.bytes()), attr("buckets", layer.getBucketsAttr()),
-         text("static_placement", "round_robin")},
+         attr("static_placement", sched::StaticPlacementAttr::get(
+                                      b.getContext(), sched::StaticPlacement::round_robin))},
         {}, {}, true);
     b.setInsertionPointToEnd(&kernel.getBody().front());
     for (Operation *operation : *ordered) {
@@ -147,12 +148,12 @@ public:
         continue;
       }
       auto family = llvm::cast<warp::Family>(operation);
-      auto rows = dynamicRows(family);
-      NamedAttrList args({text("sym_name", family.getFamilyName()),
-                          ref("family", family.getFamilyName()),
-                          text("placement", rows ? "tile_rr" : "static")});
-      if (rows)
-        args.append(num("rows", rows));
+      bool dynamic = isDynamic(family);
+      NamedAttrList args(
+          {text("sym_name", family.getFamilyName()), ref("family", family.getFamilyName()),
+           attr("placement",
+                sched::PlacementAttr::get(b.getContext(), dynamic ? sched::Placement::tile_rr
+                                                                  : sched::Placement::static_))});
       createOp<sched::Phase>(b, loc, args.getAttrs());
     }
     createOp<sched::Events>(b, loc, {attr("ranges", events.attr())});
@@ -164,23 +165,16 @@ public:
   }
 
 private:
-  static int64_t dynamicRows(warp::Family family) {
-    int64_t rows = 0;
-    bool dynamic = false;
-    for (auto dim : family.getDomain().getAsRange<tile::VarAttr>()) {
-      if (dim.getKind() == tile::ExtentKind::static_)
-        rows = *dim.getValue();
-      if (dim.getKind() == tile::ExtentKind::chains)
-        dynamic = true;
-    }
-    return dynamic ? rows : 0;
+  static bool isDynamic(warp::Family family) {
+    return llvm::any_of(family.getDomain().getAsRange<tile::VarAttr>(),
+                        [](auto v) { return v.getKind() == tile::ExtentKind::chains; });
   }
 
   llvm::Expected<llvm::SmallVector<Operation *>> schedule(Block &body, tile::RoutePlan plan) {
     llvm::SmallVector<Operation *> nodes;
     bool inserted = false;
     for (auto family : body.getOps<warp::Family>()) {
-      if (!inserted && dynamicRows(family)) {
+      if (!inserted && isDynamic(family)) {
         nodes.push_back(plan);
         inserted = true;
       }
@@ -207,7 +201,7 @@ private:
         if (auto wait = plan.getAfterAttr())
           add(wait.getValue());
       } else {
-        if (dynamicRows(llvm::cast<warp::Family>(op)))
+        if (isDynamic(llvm::cast<warp::Family>(op)))
           prerequisites[i].insert(planIndex);
         op->walk([&](warp::WaitEvent wait) { add(wait.getEvent()); });
       }
