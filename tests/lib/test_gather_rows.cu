@@ -5,13 +5,14 @@
 
 namespace {
 using T = cutlass::half_t;
-constexpr int n = 32, len = 19, bk = 64, rows = 73, ld = 2 * bk;
+constexpr int bk = 64, rows = 73, ld = 2 * bk;
 struct RowList {
   const int *indices;
   __device__ int row(int i) const { return indices[i]; }
 };
 
-__global__ void gather(const T *input, const int *indices, uint16_t *output) {
+template <int n> __global__ void gather(const T *input, const int *indices, uint16_t *output) {
+  constexpr int len = n - 3;
   __shared__ __align__(1024) uint16_t buffer[n * bk];
   jq::l2::mem::GatherRows<T, n, bk>::issue(reinterpret_cast<uint8_t *>(buffer), input, ld,
                                            RowList{indices}, len, 1);
@@ -23,8 +24,8 @@ __global__ void gather(const T *input, const int *indices, uint16_t *output) {
 }
 } // namespace
 
-int main() {
-  selectDevice();
+template <int n> bool test() {
+  constexpr int len = n - 3;
   std::mt19937 generator(123);
   std::vector<uint16_t> input(rows * ld), output(n * bk);
   std::vector<int> indices(len);
@@ -41,7 +42,7 @@ int main() {
   check(cudaMemcpy(in, input.data(), input.size() * sizeof(uint16_t), cudaMemcpyHostToDevice));
   check(cudaMemcpy(deviceIndices, indices.data(), indices.size() * sizeof(int),
                    cudaMemcpyHostToDevice));
-  gather<<<1, jq::warpSize>>>(in, deviceIndices, out);
+  gather<n><<<1, jq::warpSize>>>(in, deviceIndices, out);
   check(cudaGetLastError());
   check(cudaMemcpy(output.data(), out, output.size() * sizeof(uint16_t), cudaMemcpyDeviceToHost));
   check(cudaFree(in));
@@ -54,9 +55,16 @@ int main() {
       if (output[physical] != expected) {
         std::fprintf(stderr, "test_gather_rows: row %d col %d got %u, expected %u\n", row, k,
                      output[physical], expected);
-        return EXIT_FAILURE;
+        return false;
       }
     }
   }
-  return EXIT_SUCCESS;
+  return true;
+}
+
+int main() {
+  selectDevice();
+  return []<int... N>(std::integer_sequence<int, N...>) { return (test<N>() && ...); }(Templates{})
+             ? EXIT_SUCCESS
+             : EXIT_FAILURE;
 }

@@ -4,6 +4,9 @@
 #include <cstdlib>
 #include <cuda_runtime.h>
 #include <string_view>
+#include <utility>
+
+using Templates = std::integer_sequence<int, 8, 24, 64, 136, 256>;
 
 inline void check(cudaError_t status) {
   if (status != cudaSuccess) {

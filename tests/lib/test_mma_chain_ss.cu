@@ -65,7 +65,6 @@ template <class T, int... N> bool testTemplates(std::integer_sequence<int, N...>
 
 int main() {
   selectDevice();
-  using Templates = std::integer_sequence<int, 8, 16, 32, 64, 128, 256>;
   return testTemplates<cutlass::bfloat16_t>(Templates{}) &&
                  testTemplates<cutlass::half_t>(Templates{})
              ? EXIT_SUCCESS
