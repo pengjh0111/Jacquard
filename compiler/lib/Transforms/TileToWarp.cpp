@@ -170,6 +170,9 @@ private:
         append(ArgKind::kb0);
         append(ArgKind::nkb);
       }
+    if (args.size() > 12)
+      return llvm::createStringError("@%s: %zu task arguments exceed TaskDesc capacity 12",
+                                     name.str().c_str(), args.size());
     b.setInsertionPoint(source);
     auto variants = isMma ? layer.getTemplates() : ArrayRef<int64_t>{};
     auto program = createOp<warp::Family>(
@@ -251,11 +254,17 @@ private:
                                         layer.getTemplates());
     if (!epi)
       return epi.takeError();
-    NamedAttrList range;
-    range.set("k_range", load.getKRange());
-    auto weightName = load.getBuffer();
-    auto kBlocks = weightName == "w2" ? d.kbI : weightName == "ws2" ? d.kbIs : d.kbH;
-    range.set("blocks", b.getI64IntegerAttr(kBlocks));
+    auto buffer = layer.lookupSymbol<tile::Buffer>(load.getBuffer());
+    if (!buffer || buffer.getKind() != tile::BufferKind::weight || buffer.getDims().empty())
+      return llvm::createStringError("load_w: expected weight buffer @%s",
+                                     load.getBuffer().str().c_str());
+    auto dims = buffer.getDims();
+    int64_t cols = llvm::cast<IntegerAttr>(dims[dims.size() - 1]).getInt();
+    if (cols % d.bk)
+      return llvm::createStringError("load_w @%s: columns %lld not divisible by BK=%lld",
+                                     load.getBuffer().str().c_str(), (long long)cols,
+                                     (long long)d.bk);
+    NamedAttrList range({attr("k_range", load.getKRange()), num("blocks", cols / d.bk)});
     auto loop = [&](warp::RoleBody body) {
       b.setInsertionPointToEnd(&body.getBody().front());
       auto k = createOp<warp::ForK>(b, loc, range.getAttrs(), {}, {}, true);

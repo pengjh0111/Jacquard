@@ -18,6 +18,7 @@ namespace json = llvm::json;
 
 namespace jq {
 namespace {
+using warp::ArgKind;
 using Index = std::array<int64_t, 2>;
 constexpr int64_t noEvent = 0xffffffff;
 
@@ -133,13 +134,12 @@ private:
     return family.firstKind +
            (variants.empty() ? 0 : llvm::lower_bound(variants, len) - variants.begin());
   }
-  static StringRef argName(Attribute value) {
-    auto a = llvm::cast<warp::ArgAttr>(value);
-    return a.getVar() ? a.getVar().getValue() : warp::stringifyArgKind(a.getKind());
-  }
-  std::string arg(Family &f, StringRef name) {
+  std::string arg(Family &f, ArgKind kind, StringRef var = {}) {
     auto args = f.ir.getArgs();
-    auto it = llvm::find_if(args, [&](Attribute value) { return argName(value) == name; });
+    auto it = llvm::find_if(args, [&](Attribute value) {
+      auto a = llvm::cast<warp::ArgAttr>(value);
+      return a.getKind() == kind && (kind != ArgKind::var || a.getVar().getValue() == var);
+    });
     assert(it != args.end());
     return "d.a[" + std::to_string(it - args.begin()) + "]";
   }
@@ -279,24 +279,48 @@ private:
 
   Task staticTask(Family &f, int64_t bp, std::map<StringRef, int64_t> &coord) {
     Task task;
-    int64_t t0 = 0, len = 0;
-    if (f.ir.getVariants().empty()) {
-      auto size = *llvm::cast<tile::VarAttr>(f.ir.getDomain()[0]).getValue();
-      t0 = coord.at("t") * size;
-      coord["t0"] = t0;
-      coord["count"] = std::min(size, bp - t0);
-    } else {
-      len = std::min(dim("Nmax"), bp - coord.at("tb") * dim("Nmax"));
-      coord["len"] = len;
-      if (coord.contains("s")) {
-        coord["kb0"] = coord.at("s") * policy.router.kblocksPerTask;
-        coord["nkb"] =
-            std::min(policy.router.kblocksPerTask, dim("H") / dim("BK") - coord.at("kb0"));
+    int64_t t0 = 0, len = 0, count = 0, kb0 = 0, nkb = 0;
+    for (auto var : f.ir.getDomain().getAsRange<tile::VarAttr>()) {
+      auto value = coord.at(var.getName().getValue());
+      if (var.getKind() == tile::ExtentKind::token_tasks) {
+        t0 = value * *var.getValue();
+        count = std::min(*var.getValue(), bp - t0);
+      } else if (var.getKind() == tile::ExtentKind::token_blocks)
+        len = std::min(dim("Nmax"), bp - value * dim("Nmax"));
+    }
+    f.ir.walk([&](warp::ForK loop) {
+      auto range = loop.getKRange();
+      if (range.getKind() == tile::KRangeKind::split) {
+        kb0 = coord.at(range.getVar().getValue()) * *range.getSize();
+        nkb = std::min(*range.getSize(), int64_t(loop.getBlocks()) - kb0);
+      }
+      return WalkResult::interrupt();
+    });
+    task.kind = kindFor(f, len);
+    for (auto a : f.ir.getArgs().getAsRange<warp::ArgAttr>()) {
+      switch (a.getKind()) {
+      case ArgKind::var:
+        task.args.push_back(coord.at(a.getVar().getValue()));
+        break;
+      case ArgKind::len:
+        task.args.push_back(len);
+        break;
+      case ArgKind::t0:
+        task.args.push_back(t0);
+        break;
+      case ArgKind::count:
+        task.args.push_back(count);
+        break;
+      case ArgKind::kb0:
+        task.args.push_back(kb0);
+        break;
+      case ArgKind::nkb:
+        task.args.push_back(nkb);
+        break;
+      case ArgKind::slot0:
+        llvm_unreachable("CSR argument in static domain");
       }
     }
-    task.kind = kindFor(f, len);
-    for (auto entry : f.ir.getArgs())
-      task.args.push_back(coord.at(argName(entry)));
     f.ir.walk([&](warp::WaitEvent wait) {
       auto target = wait.getTarget();
       if (target.getKind() == tile::CountKind::per_pair)
@@ -394,12 +418,12 @@ private:
   std::string rows(Family &f, tile::RowsAttr row) {
     auto name = row.getKind();
     if (name == tile::RowsKind::csr_slots)
-      return "CsrSlots{" + arg(f, "slot0") + "}";
+      return "CsrSlots{" + arg(f, ArgKind::slot0) + "}";
     if (name == tile::RowsKind::csr_pairs || name == tile::RowsKind::csr_tokens) {
-      auto pairs = "CsrPairs{" + arg(f, "slot0") + ", c.pairs, K}";
+      auto pairs = "CsrPairs{" + arg(f, ArgKind::slot0) + ", c.pairs, K}";
       return name == tile::RowsKind::csr_pairs ? pairs : "CsrTokens{" + pairs + "}";
     }
-    auto base = arg(f, "tb") + " * Nmax";
+    auto base = arg(f, ArgKind::var, row.getIndices().front().getValue()) + " * Nmax";
     return name == tile::RowsKind::shared_rows ? "SharedRows{Bmax * K, " + base + "}"
                                                : "Dense{" + base + "}";
   }
@@ -434,14 +458,15 @@ private:
       auto call = *k.getBody().front().getOps<warp::Call>().begin();
       auto args = call.getArgs();
       int64_t blocks = k.getBlocks();
-      auto kb0 = f.name() == "router" ? arg(f, "kb0") : "0";
-      auto count = f.name() == "router" ? arg(f, "nkb") : std::to_string(blocks);
+      auto kb0 = k.getKRange().getKind() == tile::KRangeKind::split ? arg(f, ArgKind::kb0) : "0";
+      auto count = k.getKRange().getKind() == tile::KRangeKind::split ? arg(f, ArgKind::nkb)
+                                                                      : std::to_string(blocks);
       if (role == "wload") {
         auto name = symbol(args, "buffer");
-        auto row = arg(f, string(args, "row_tile")) + " * BM";
+        auto row = arg(f, ArgKind::var, string(args, "row_tile")) + " * BM";
         if (auto expert = args.getAs<StringAttr>("expert")) {
           auto shape = buffers.at(name).getDims();
-          row += " + " + arg(f, expert.getValue()) + " * " +
+          row += " + " + arg(f, ArgKind::var, expert.getValue()) + " * " +
                  std::to_string(llvm::cast<IntegerAttr>(shape[1]).getInt());
         }
         out << "  if (c.lane != 0) return;\n"
@@ -466,7 +491,8 @@ private:
                "    c.activations.put_enter(c.as);\n"
             << "    " << cpp(call.getRegistry()) << "<T, N, BK>::issue(c.activations.slot(c.as), "
             << data(src, "T") << ", " << leading(src) << ", "
-            << rows(f, args.getAs<tile::RowsAttr>("rows")) << ", " << arg(f, "len") << ", " << kb0
+            << rows(f, args.getAs<tile::RowsAttr>("rows")) << ", " << arg(f, ArgKind::len) << ", "
+            << kb0
             << " + i);\n"
                "    publisher.commit(c.as, i == 0, c.lane);\n    c.as.advance();\n  }\n"
                "  publisher.finish(c.lane);\n";
@@ -488,7 +514,9 @@ private:
       auto &callRange = body.getBody().front();
       auto call = *callRange.getOps<warp::Call>().begin();
       auto range = *ops.getOps<warp::ForK>().begin();
-      auto count = f.name() == "router" ? arg(f, "nkb") : std::to_string(range.getBlocks());
+      auto count = range.getKRange().getKind() == tile::KRangeKind::split
+                       ? arg(f, ArgKind::nkb)
+                       : std::to_string(range.getBlocks());
       out << "  " << cpp(chain.getRegistry())
           << "<T, BMw, N> mma;\n"
              "  PipeState<wstStages> wp;\n  PipeState<astStages> ap;\n"
@@ -509,9 +537,10 @@ private:
       out << "  " << cpp(call.getRegistry()) << (swiglu ? "<T, BMw, N>" : "<BMw, N>")
           << "::run(mma.acc, c.wg, " << data(dst, swiglu ? "T" : "float");
       if (auto split = args.getAs<StringAttr>("split"))
-        out << " + static_cast<int64_t>(" << arg(f, split.getValue()) << ") * Bmax * " << ld;
+        out << " + static_cast<int64_t>(" << arg(f, ArgKind::var, split.getValue()) << ") * Bmax * "
+            << ld;
       out << ", " << ld << ", " << rows(f, args.getAs<tile::RowsAttr>("rows")) << ", "
-          << arg(f, "len") << ", " << arg(f, string(args, "col_tile"))
+          << arg(f, ArgKind::len) << ", " << arg(f, ArgKind::var, string(args, "col_tile"))
           << (swiglu ? " * (BM / 2)" : " * BM");
       if (!swiglu)
         out << ", " << ld;
@@ -520,8 +549,9 @@ private:
       auto call = *ops.getOps<warp::Call>().begin();
       auto args = call.getArgs();
       auto params = call.getParams();
-      out << "  for (int t = c.warp - ComputeStart / jq::warpSize; t < " << arg(f, "count")
-          << "; t += ComputeThreads / jq::warpSize) {\n    int b = " << arg(f, "t0") << " + t;\n";
+      out << "  for (int t = c.warp - ComputeStart / jq::warpSize; t < " << arg(f, ArgKind::count)
+          << "; t += ComputeThreads / jq::warpSize) {\n    int b = " << arg(f, ArgKind::t0)
+          << " + t;\n";
       if (call.getCallee() == "topk_select") {
         out << "    " << cpp(call.getRegistry()) << '<' << integer(params, "MaxPerLane") << ", "
             << integer(params, "MaxK") << ">::run<"
@@ -546,7 +576,8 @@ private:
       out << "  l0::named_bar_sync(1, ComputeThreads);\n";
       auto row = notify.getIndexAttr();
       if (row && row.getKind() == tile::IndexKind::rows) {
-        out << "  if (int i = int(threadIdx.x) - ComputeStart; i < " << arg(f, "len") << ") {\n"
+        out << "  if (int i = int(threadIdx.x) - ComputeStart; i < " << arg(f, ArgKind::len)
+            << ") {\n"
             << "    int token = " << rows(f, row.getRows()) << ".row(i);\n"
             << "    if (token < c.valid) c.events.notify(" << index(notify.getEvent())
             << " + token);\n  }\n";
