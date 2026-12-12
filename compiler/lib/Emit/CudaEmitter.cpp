@@ -686,8 +686,8 @@ private:
       out << "  l0::named_bar_sync(1, ComputeThreads);\n";
       auto row = notify.getIndexAttr();
       if (row && row.getKind() == tile::IndexKind::rows) {
-        out << "  if (int i = int(threadIdx.x) - ComputeStart; i < " << arg(f, ArgKind::len)
-            << ") {\n"
+        out << "  for (int i = int(threadIdx.x) - ComputeStart; i < " << arg(f, ArgKind::len)
+            << "; i += ComputeThreads) {\n"
             << "    int token = " << rows(f, row.getRows()) << ".row(i);\n"
             << "    if (token < c.valid) c.events.notify(" << index(notify.getEvent())
             << " + token);\n  }\n";
