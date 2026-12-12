@@ -89,11 +89,20 @@ template <int Stages> struct CpAsyncPublisher {
 
   __device__ __forceinline__ void commit(PipeState<Stages> state, bool first, int lane) {
     l0::cp_async_commit();
-    if (!first)
-      publish<1>(previous, lane);
-    previous = state;
+    // WGMMA holds the prior slot until the next one is published.
+    // Deferring publication by one copy therefore needs a third slot.
+    if constexpr (Stages == 2) {
+      publish<0>(state, lane);
+    } else {
+      if (!first)
+        publish<1>(previous, lane);
+      previous = state;
+    }
   }
 
-  __device__ __forceinline__ void finish(int lane) const { publish<0>(previous, lane); }
+  __device__ __forceinline__ void finish(int lane) const {
+    if constexpr (Stages > 2)
+      publish<0>(previous, lane);
+  }
 };
 } // namespace jq
