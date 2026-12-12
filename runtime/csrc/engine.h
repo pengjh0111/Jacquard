@@ -33,8 +33,6 @@ struct Engine {
   std::vector<int64_t> buckets;
   at::Tensor workspace, descriptors;
   std::vector<at::Tensor> owners;
-  cudaStream_t stream = nullptr;
-  bool launched = false;
 };
 
 void checkDriver(CUresult result, const char *api);

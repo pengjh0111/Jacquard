@@ -40,8 +40,6 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
               valid.sizes());
   c10::cuda::CUDAGuard guard(device);
   auto current = at::cuda::getCurrentCUDAStream(device).stream();
-  TORCH_CHECK(!launched || current == stream,
-              "jacquard engine requires serial launches on its original CUDA stream");
   at::Tensor ids, weights;
   if (external) {
     checkTensor(externalIds, "topk_ids", device, at::kInt);
@@ -81,8 +79,6 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
   config.attrs = &cooperative;
   config.numAttrs = 1;
   checkDriver(cuLaunchKernelEx(&config, function, args, nullptr), "cuLaunchKernelEx");
-  stream = current;
-  launched = true;
   return {out, ids, weights};
 }
 

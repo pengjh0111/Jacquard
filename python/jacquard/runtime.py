@@ -33,6 +33,11 @@ def weights_from_block(block: JqMoEBlock, manifest: dict[str, Any]) -> dict[str,
 
 
 class Engine:
+    """Serialize calls and graph replays with stream order or events.
+
+    Each launch shares the engine workspace and clears its counters on completion.
+    """
+
     def __init__(self, artifact: Artifact, device: int = 0, num_layers: int = 1):
         self.artifact = artifact
         self.device = torch.device("cuda", device)

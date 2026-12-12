@@ -11,8 +11,7 @@ void Engine::setWeight(int layer, int index, const at::Tensor &tensor, int bk, i
               "jacquard expected a packed CUDA matrix on cuda:", device, " with dtype ", dtype,
               ", got ", tensor.device(), ' ', tensor.scalar_type(), ' ', tensor.sizes());
   c10::cuda::CUDAGuard guard(device);
-  if (launched)
-    checkRuntime(cudaStreamSynchronize(stream), "cudaStreamSynchronize");
+  checkRuntime(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
   alignas(64) CUtensorMap map;
   cuuint64_t dimensions[]{static_cast<cuuint64_t>(tensor.size(1)),
                           static_cast<cuuint64_t>(tensor.size(0))};

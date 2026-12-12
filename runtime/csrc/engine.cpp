@@ -73,8 +73,7 @@ Engine::Engine(const std::string &cubin, const std::string &kernel, int grid, in
 
 Engine::~Engine() {
   c10::cuda::CUDAGuard guard(device);
-  if (launched)
-    cudaStreamSynchronize(stream);
+  cudaDeviceSynchronize();
   if (module)
     cuModuleUnload(module);
   if (debugHost)
@@ -83,8 +82,7 @@ Engine::~Engine() {
 
 at::Tensor Engine::readTrace(int64_t offset, int64_t size) const {
   c10::cuda::CUDAGuard guard(device);
-  if (launched)
-    checkRuntime(cudaStreamSynchronize(stream), "cudaStreamSynchronize");
+  checkRuntime(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
   return workspace.narrow(0, offset, size).cpu();
 }
 
