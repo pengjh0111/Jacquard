@@ -25,3 +25,17 @@ Wait fractions divide summed wait cycles by total cycles of the role. Compute bu
 is the union of compute warp intervals on each SM, including in-task waits. Imbalance
 divides the maximum by the mean across the grid. The tail compares the latest compute
 finish to the median finish on active SMs.
+
+Use `--engine vllm` for external routing without shared experts. This reads the existing
+vLLM installation and records its version or absence. Repeat `--routing` to combine
+distributions in one file. No command installs vLLM.
+
+```sh
+PYTHONPATH=bench python -m jqbench.sweep \
+  --grid reports/m1.5/experiments/e4_configs/grid.json --out build/sweep.json
+```
+
+A grid supplies `spec` (path), `mode`, `routings`, `buckets` and a `configs` object
+mapping names to policy overrides. The command accepts the same `--device` option.
+Each case contributes equally to the geometric mean of median latency divided by
+the fastest median for that case. The smallest mean minus one is the oracle gap.

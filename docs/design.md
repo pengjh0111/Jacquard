@@ -83,3 +83,5 @@ D6. Trace builds reserve a 40-byte header followed by up to records_per_warp 40-
 The manifest lists roles with their kind, half-open warp range and register count, and phases with a schedule index, kind, family and placement. The controller records one interval per phase and CTA including empty submissions. Kind 0xFFFF marks these intervals. Planning has its own index, with null family and placement. Other warps use task kinds and the corresponding schedule phase.
 
 D7. A trace summary measures elapsed phase time across all participating warps and sums their task durations separately. Controller intervals give submission spans and the plan duration. Role fractions use pooled cycles. Per-SM busy time is the union of compute intervals including waits. The imbalance denominator includes all SMs, and the tail uses compute completion times on SMs with work.
+
+D8. jqbench.sweep ranks configurations by the geometric mean of ratios to each case winner. Repeated latency --routing options combine rows into a single file with routing and layer counts attached. The optional vLLM baseline uses the existing installation and logical gate-first weights.
