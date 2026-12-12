@@ -125,6 +125,8 @@ public:
     auto kernel = createOp<sched::Kernel>(
         b, loc,
         {text("sym_name", "jq_moe_layer"), ref("config", config.getSymName()),
+         text("target_name", target.name), text("nvcc_arch", target.nvccArch),
+         attr("compute_capability", b.getDenseI64ArrayAttr(device.capability)),
          num("grid", device.numSms), num("threads", config.getWarps() * 32),
          num("smem_bytes", smem.bytes()), attr("buckets", layer.getBucketsAttr()),
          attr("static_placement", sched::StaticPlacementAttr::get(

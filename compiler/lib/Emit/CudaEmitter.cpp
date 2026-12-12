@@ -6,7 +6,6 @@
 #include "jq/Support/IR.h"
 #include "jq/Support/Policy.h"
 #include "jq/Support/Schema.h"
-#include "jq/Support/TargetSpec.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/JSON.h"
@@ -83,9 +82,8 @@ StringRef ctype(Type type) {
 
 class Emitter {
 public:
-  Emitter(tile::Layer layer, sched::Kernel kernel, const TargetSpec &target, const Policy &policy,
-          bool debug, bool trace)
-      : layer(layer), kernel(kernel), target(target), policy(policy), debug(debug), trace(trace),
+  Emitter(tile::Layer layer, sched::Kernel kernel, const Policy &policy, bool debug, bool trace)
+      : layer(layer), kernel(kernel), policy(policy), debug(debug), trace(trace),
         out(artifacts.source), dims(layer.getDims()) {}
 
   llvm::Expected<CudaArtifacts> emit() {
@@ -873,7 +871,7 @@ private:
             << "};\n"
                "    if (c.lane == 0) c.trace.reset();\n";
     };
-    if (target.regs.realloc)
+    if (config.getRealloc())
       out << "    l0::regs_dec<" << controller.getRegs() << ">();\n";
     initializeContext();
     out << "    if (c.warp == " << controller.getBegin() << ") run_" << controller.getSymName()
@@ -882,7 +880,7 @@ private:
       out << "    else if (c.warp == " << role.getBegin() << ") run_" << role.getSymName()
           << "(c);\n";
     out << "  } else {\n";
-    if (target.regs.realloc)
+    if (config.getRealloc())
       out << "    l0::regs_inc<" << computeRole.getRegs() << ">();\n";
     initializeContext();
     out << "    run_" << computeRole.getSymName()
@@ -939,8 +937,9 @@ private:
                                 {"threads", kernel.getThreads()},
                                 {"smem_bytes", kernel.getSmemBytes()},
                                 {"cooperative", true}}},
-        {"target", json::Object{{"name", target.name}, {"nvcc_arch", target.nvccArch}}},
-        {"device", json::Object{{"compute_capability", array(target.capability)},
+        {"target",
+         json::Object{{"name", kernel.getTargetName()}, {"nvcc_arch", kernel.getNvccArch()}}},
+        {"device", json::Object{{"compute_capability", array(kernel.getComputeCapability())},
                                 {"num_sms", kernel.getGrid()}}},
         {"layer",
          json::Object{{"hidden", dim(schema::H)},
@@ -980,7 +979,6 @@ private:
 
   tile::Layer layer;
   sched::Kernel kernel;
-  const TargetSpec &target;
   const Policy &policy;
   bool debug, trace;
   CudaArtifacts artifacts;
@@ -1004,9 +1002,6 @@ private:
 } // namespace
 
 llvm::Expected<CudaArtifacts> emitCuda(ModuleOp module, bool debug, bool trace) {
-  auto target = TargetSpec::read(module->getAttrOfType<DictionaryAttr>("jq.target"), "jq.target");
-  if (!target)
-    return target.takeError();
   auto policy = Policy::read(module->getAttrOfType<DictionaryAttr>("jq.policy"), "jq.policy");
   if (!policy)
     return policy.takeError();
@@ -1017,6 +1012,6 @@ llvm::Expected<CudaArtifacts> emitCuda(ModuleOp module, bool debug, bool trace) 
   auto kernels = layer.getBody().front().getOps<sched::Kernel>();
   if (!llvm::hasSingleElement(kernels))
     return llvm::createStringError("jq-emit: expected a single jq_sched.kernel");
-  return Emitter(layer, *kernels.begin(), *target, *policy, debug, trace).emit();
+  return Emitter(layer, *kernels.begin(), *policy, debug, trace).emit();
 }
 } // namespace jq

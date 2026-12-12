@@ -70,3 +70,5 @@ Selection filters by micro-op, target requirements, parameter domains, N range a
 Unique operand streams in program order each get one memory warp. One controller and any unused producer warps complete the first group. Policy supplies the compute group count. Every non-idle consumer releases the task ring. Compute warps release each operand slot. TMA uses the byte count from put_exit and asynchronous gather publishes the preceding stage. The pair of chain_step references selects the two compute channels.
 - Nmax is the largest legal policy template at or below the smaller of the chain cap and register limit. Empty intersections fail during graph-to-tile lowering.
 - Row notifications stride by ComputeThreads after the compute barrier. The valid-token guard applies to every iteration, including chains longer than one compute group.
+- Derived selects the register model from the optional register reallocation limits. The config realloc flag alone controls emission of the two register instructions.
+- D5a. The scheduled kernel carries target_name, nvcc_arch and compute_capability for the manifest. The emitter has no TargetSpec dependency.

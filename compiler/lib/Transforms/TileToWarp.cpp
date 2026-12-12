@@ -136,6 +136,8 @@ private:
     auto warps = d.threads / warpSize;
     auto config = createOp<warp::Config>(b, loc, {text("sym_name", "cfg0"), num("warps", warps)},
                                          {}, {}, true);
+    if (d.realloc)
+      config->setAttr("realloc", b.getUnitAttr());
     {
       OpBuilder::InsertionGuard guard(b);
       b.setInsertionPointToStart(&config.getBody().front());

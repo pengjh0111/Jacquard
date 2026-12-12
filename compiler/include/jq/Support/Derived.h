@@ -18,6 +18,7 @@ struct LayerShape {
 };
 
 struct Derived {
+  bool realloc;
   int64_t elementBytes, bk, bm, bmw, kbH, kbI, kbIs, r, s, g13, g2, g13s;
   int64_t producerRegs, computeRegs, nReg, nMax, bMax, threads, grid;
   std::vector<int64_t> templates;

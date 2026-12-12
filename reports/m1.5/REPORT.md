@@ -11,3 +11,4 @@
 | 5 | 4.6, 5.3 | Constructed the typed argument array from the domain in step 12. Descriptor binding and K range derivation follow in step 13. | Keep the new argument type valid without an intermediate name parser. | TileToWarp.cpp | D4 |
 | 6 | 5.2 | Added the IDs buffer reference to the scheduled plan. | The emitter needs this reference after the tile route plan is erased. | Sched.td, WarpToSched.cpp | D5 |
 | 7 | 11.1 | Earlier incremental checks passed, but the first step 16 link showed that Ninja had reused stale objects. Restarted with an empty build directory and requested clean rechecks of steps 11–15. | A private working copy had preserved source mtimes. Changed the transfer to refresh modified files. | Local build only | none |
+| 8 | 6.4 | Added three target identity fields to the scheduled kernel. | Manifest creation needs this metadata after removing TargetSpec from emission. | Sched.td and WarpToSched.cpp | D5a |

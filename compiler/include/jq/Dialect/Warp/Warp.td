@@ -8,7 +8,7 @@ include "jq/Dialect/Tile/TileAttrs.td"
 class WarpOp<string name, list<Trait> traits = []> : Op<JqWarp_Dialect, name, traits>;
 
 def Warp_Config : WarpOp<"config", [Symbol, SymbolTable, SingleBlock, NoTerminator]> {
-  let arguments = (ins SymbolNameAttr:$sym_name, I64Attr:$warps);
+  let arguments = (ins SymbolNameAttr:$sym_name, I64Attr:$warps, UnitAttr:$realloc);
   let regions = (region AnyRegion:$body);
   let assemblyFormat = "$sym_name `warps` `(` $warps `)` attr-dict-with-keyword $body";
   let hasVerifier = 1;

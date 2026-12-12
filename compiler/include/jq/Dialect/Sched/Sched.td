@@ -10,7 +10,8 @@ class SchedOp<string name, list<Trait> traits = []> : Op<JqSched_Dialect, name, 
 def Sched_Kernel : SchedOp<"kernel", [Symbol, SymbolTable, SingleBlock, NoTerminator]> {
   let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$config, I64Attr:$grid,
                        I64Attr:$threads, I64Attr:$smem_bytes, DenseI64ArrayAttr:$buckets,
-                       Sched_StaticPlacementAttr:$static_placement);
+                       Sched_StaticPlacementAttr:$static_placement, StrAttr:$target_name,
+                       StrAttr:$nvcc_arch, DenseI64ArrayAttr:$compute_capability);
   let regions = (region AnyRegion:$body);
   let assemblyFormat = "$sym_name `config` `(` $config `)` `grid` `(` $grid `)` `threads` `(` $threads `)` `smem_bytes` `(` $smem_bytes `)` `placement` `(` $static_placement `)` attr-dict-with-keyword $body";
   let hasVerifier = 1;
