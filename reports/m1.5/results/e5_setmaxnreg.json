@@ -1,0 +1,74 @@
+{
+  "stamp": {
+    "command": "bash reports/m1.5/experiments/e5_setmaxnreg/run.sh",
+    "commit": "7cb703c49cb871ba0bdf6baf47fdf683c8a804cb",
+    "dirty": false,
+    "gpu": {
+      "index": "0",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-12T09:08:24.864762+00:00"
+  },
+  "ptxas": [
+    "ptxas info    : 0 bytes gmem",
+    "ptxas info    : Compiling entry function '_Z6phasesILi2ELb1EEvPfPj' for 'sm_90a'",
+    "ptxas info    : Function properties for _Z6phasesILi2ELb1EEvPfPj",
+    "    784 bytes stack frame, 2992 bytes spill stores, 3008 bytes spill loads",
+    "ptxas info    : Used 168 registers, used 1 barriers, 784 bytes cumulative stack size",
+    "ptxas info    : Compile time = 233.509 ms",
+    "ptxas info    : Compiling entry function '_Z6phasesILi2ELb0EEvPfPj' for 'sm_90a'",
+    "ptxas info    : Function properties for _Z6phasesILi2ELb0EEvPfPj",
+    "    264 bytes stack frame, 1412 bytes spill stores, 1400 bytes spill loads",
+    "ptxas info    : Used 168 registers, used 1 barriers, 264 bytes cumulative stack size",
+    "ptxas info    : Compile time = 184.861 ms",
+    "ptxas info    : Compiling entry function '_Z6phasesILi1ELb1EEvPfPj' for 'sm_90a'",
+    "ptxas info    : Function properties for _Z6phasesILi1ELb1EEvPfPj",
+    "    792 bytes stack frame, 3516 bytes spill stores, 3816 bytes spill loads",
+    "ptxas info    : Used 168 registers, used 1 barriers, 792 bytes cumulative stack size",
+    "ptxas info    : Compile time = 151.274 ms",
+    "ptxas info    : Compiling entry function '_Z6phasesILi1ELb0EEvPfPj' for 'sm_90a'",
+    "ptxas info    : Function properties for _Z6phasesILi1ELb0EEvPfPj",
+    "    264 bytes stack frame, 936 bytes spill stores, 932 bytes spill loads",
+    "ptxas info    : Used 168 registers, used 1 barriers, 264 bytes cumulative stack size",
+    "ptxas info    : Compile time = 79.618 ms"
+  ],
+  "sass_counts": {
+    "_Z6phasesILi2ELb1EEvPfPj": 9,
+    "_Z6phasesILi2ELb0EEvPfPj": 0,
+    "_Z6phasesILi1ELb1EEvPfPj": 6,
+    "_Z6phasesILi1ELb0EEvPfPj": 0
+  },
+  "rows": [
+    {
+      "version": 1,
+      "threads": 50688,
+      "samples": 8448,
+      "errors": 0,
+      "control_errors": 0,
+      "cycles": 156.0,
+      "expected_instructions": 6,
+      "instructions": 6,
+      "spill_store_bytes": 3516,
+      "spill_load_bytes": 3816
+    },
+    {
+      "version": 2,
+      "threads": 50688,
+      "samples": 8448,
+      "errors": 0,
+      "control_errors": 0,
+      "cycles": 144.0,
+      "expected_instructions": 9,
+      "instructions": 9,
+      "spill_store_bytes": 2992,
+      "spill_load_bytes": 3008
+    }
+  ]
+}

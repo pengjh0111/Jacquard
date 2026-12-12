@@ -1,0 +1,170 @@
+{
+  "stamp": {
+    "command": "python -m jqbench.latency --spec specs/qwen3_30b_a3b.json --routing natural --buckets 1,1,1,1,1,1,1,1 --out reports/m1.5/results/e1_repeat_m15_2.json",
+    "commit": "7cb703c49cb871ba0bdf6baf47fdf683c8a804cb",
+    "dirty": false,
+    "gpu": {
+      "index": "0",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-12T09:09:43.697976+00:00"
+  },
+  "bandwidth_Bps": 3039488476487.908,
+  "config": {
+    "spec": {
+      "hidden": 2048,
+      "intermediate": 768,
+      "num_experts": 128,
+      "routing": {
+        "mode": "internal",
+        "top_k": 8,
+        "score": "softmax",
+        "renorm": true,
+        "logits_dtype": "bf16"
+      },
+      "dtype": "bf16",
+      "activation": "silu_mul",
+      "shared": null,
+      "buckets": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ]
+    },
+    "mode": "internal",
+    "routing": "natural",
+    "overrides": {},
+    "engine": "jacquard",
+    "layers": {
+      "1": 3
+    },
+    "trace": false
+  },
+  "rows": [
+    {
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 76030016,
+      "jq_extra_bytes": 163840,
+      "latency_us": {
+        "median": 93.81066759427388,
+        "p10": 89.69973425070445,
+        "p90": 94.82826789220174
+      },
+      "sol_us": 25.01408266164962,
+      "ratio": 3.750314127573419
+    },
+    {
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 76030016,
+      "jq_extra_bytes": 163840,
+      "latency_us": {
+        "median": 89.22666311264038,
+        "p10": 88.92213602860768,
+        "p90": 89.48479692141215
+      },
+      "sol_us": 25.01408266164962,
+      "ratio": 3.5670571781326355
+    },
+    {
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 76030016,
+      "jq_extra_bytes": 163840,
+      "latency_us": {
+        "median": 89.25866583983102,
+        "p10": 88.98133039474487,
+        "p90": 89.62186872959137
+      },
+      "sol_us": 25.01408266164962,
+      "ratio": 3.568336566532503
+    },
+    {
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 76030016,
+      "jq_extra_bytes": 163840,
+      "latency_us": {
+        "median": 89.29867049058278,
+        "p10": 88.90186548233032,
+        "p90": 89.58560228347778
+      },
+      "sol_us": 25.01408266164962,
+      "ratio": 3.5699358516749116
+    },
+    {
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 76030016,
+      "jq_extra_bytes": 163840,
+      "latency_us": {
+        "median": 89.25066888332367,
+        "p10": 88.87840310732524,
+        "p90": 89.65333302815755
+      },
+      "sol_us": 25.01408266164962,
+      "ratio": 3.5680168683602567
+    },
+    {
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 76030016,
+      "jq_extra_bytes": 163840,
+      "latency_us": {
+        "median": 89.23999965190887,
+        "p10": 88.89279663562775,
+        "p90": 89.44586515426636
+      },
+      "sol_us": 25.01408266164962,
+      "ratio": 3.5675903393702026
+    },
+    {
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 76030016,
+      "jq_extra_bytes": 163840,
+      "latency_us": {
+        "median": 89.32800094286601,
+        "p10": 89.00747001171112,
+        "p90": 89.60799872875214
+      },
+      "sol_us": 25.01408266164962,
+      "ratio": 3.5711084092569734
+    },
+    {
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 76030016,
+      "jq_extra_bytes": 163840,
+      "latency_us": {
+        "median": 89.2693301041921,
+        "p10": 88.85279695192973,
+        "p90": 89.54186936219533
+      },
+      "sol_us": 25.01408266164962,
+      "ratio": 3.568762896952264
+    }
+  ]
+}

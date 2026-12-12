@@ -1,0 +1,192 @@
+{
+  "stamp": {
+    "command": "python -m jqbench.latency --spec specs/qwen3_30b_a3b.json --routing natural --out reports/m1.5/results/e1_latency.json",
+    "commit": "7cb703c49cb871ba0bdf6baf47fdf683c8a804cb",
+    "dirty": false,
+    "gpu": {
+      "index": "0",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-12T09:02:44.082541+00:00"
+  },
+  "bandwidth_Bps": 3039866998970.517,
+  "config": {
+    "spec": {
+      "hidden": 2048,
+      "intermediate": 768,
+      "num_experts": 128,
+      "routing": {
+        "mode": "internal",
+        "top_k": 8,
+        "score": "softmax",
+        "renorm": true,
+        "logits_dtype": "bf16"
+      },
+      "dtype": "bf16",
+      "activation": "silu_mul",
+      "shared": null,
+      "buckets": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ]
+    },
+    "mode": "internal",
+    "routing": "natural",
+    "overrides": {},
+    "engine": "jacquard",
+    "layers": {
+      "1": 3,
+      "2": 2,
+      "4": 2,
+      "8": 2,
+      "16": 2,
+      "32": 2,
+      "64": 2,
+      "128": 2,
+      "256": 2
+    },
+    "trace": false
+  },
+  "rows": [
+    {
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 76030016,
+      "jq_extra_bytes": 163840,
+      "latency_us": {
+        "median": 93.39466691017151,
+        "p10": 89.26613132158914,
+        "p90": 94.3647970755895
+      },
+      "sol_us": 25.010967922526994,
+      "ratio": 3.73414844237405
+    },
+    {
+      "bucket": 2,
+      "valid": 2,
+      "active_experts": 15,
+      "sol_bytes": 142098560,
+      "jq_extra_bytes": 327680,
+      "latency_us": {
+        "median": 119.31199952960014,
+        "p10": 118.78240257501602,
+        "p90": 124.12160262465477
+      },
+      "sol_us": 46.74499247767194,
+      "ratio": 2.5524017270211417
+    },
+    {
+      "bucket": 4,
+      "valid": 4,
+      "active_experts": 29.5,
+      "sol_bytes": 278954240,
+      "jq_extra_bytes": 655360,
+      "latency_us": {
+        "median": 176.9919991493225,
+        "p10": 176.659195125103,
+        "p90": 177.5680035352707
+      },
+      "sol_us": 91.76527791987965,
+      "ratio": 1.928746941777416
+    },
+    {
+      "bucket": 8,
+      "valid": 8,
+      "active_experts": 51,
+      "sol_bytes": 481886720,
+      "jq_extra_bytes": 1310720,
+      "latency_us": {
+        "median": 277.86800265312195,
+        "p10": 277.3639976978302,
+        "p90": 278.43921184539795
+      },
+      "sol_us": 158.5223038255279,
+      "ratio": 1.7528637671008602
+    },
+    {
+      "bucket": 16,
+      "valid": 16,
+      "active_experts": 83,
+      "sol_bytes": 783942656,
+      "jq_extra_bytes": 2621440,
+      "latency_us": {
+        "median": 435.85599958896637,
+        "p10": 435.3632003068924,
+        "p90": 436.6464078426361
+      },
+      "sol_us": 257.88715633463255,
+      "ratio": 1.6901035545306595
+    },
+    {
+      "bucket": 32,
+      "valid": 32,
+      "active_experts": 112,
+      "sol_bytes": 1057753088,
+      "jq_extra_bytes": 5242880,
+      "latency_us": {
+        "median": 562.0920062065125,
+        "p10": 560.9480082988739,
+        "p90": 563.0759835243225
+      },
+      "sol_us": 347.96031811859507,
+      "ratio": 1.6153911148423972
+    },
+    {
+      "bucket": 64,
+      "valid": 64,
+      "active_experts": 126,
+      "sol_bytes": 1190137856,
+      "jq_extra_bytes": 10485760,
+      "latency_us": {
+        "median": 619.240015745163,
+        "p10": 618.0800080299377,
+        "p90": 619.7816073894501
+      },
+      "sol_us": 391.5098444777527,
+      "ratio": 1.5816716347737991
+    },
+    {
+      "bucket": 128,
+      "valid": 128,
+      "active_experts": 128,
+      "sol_bytes": 1209540608,
+      "jq_extra_bytes": 20971520,
+      "latency_us": {
+        "median": 637.5359892845154,
+        "p10": 636.4600002765656,
+        "p90": 638.8216018676758
+      },
+      "sol_us": 397.89260793634185,
+      "ratio": 1.6022815618291497
+    },
+    {
+      "bucket": 256,
+      "valid": 256,
+      "active_experts": 128,
+      "sol_bytes": 1210597376,
+      "jq_extra_bytes": 41943040,
+      "latency_us": {
+        "median": 872.3080158233643,
+        "p10": 869.3320095539093,
+        "p90": 875.5663871765137
+      },
+      "sol_us": 398.2402441981776,
+      "ratio": 2.1904064908851217
+    }
+  ]
+}
