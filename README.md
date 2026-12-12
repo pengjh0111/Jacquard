@@ -8,7 +8,9 @@ then emits CUDA C++ that instantiates the Jacquard warp-level library.
 
 Use Linux x86-64 with CUDA 12.4 or newer, GCC 11–13, CMake 3.28 or newer, Ninja, and
 Python 3.10 or newer. Activate an environment with CUDA-enabled PyTorch 2.6 or newer,
-Transformers, and safetensors. Install `scikit-build-core` and `clang-format` before building.
+NumPy 1.26 or newer, and PyYAML 6.0 or newer. Install `scikit-build-core>=0.10` and
+`clang-format` before building. The check script installs the pinned development extra,
+including Transformers and safetensors, with build isolation disabled.
 
 ```sh
 git submodule update --init --recursive
