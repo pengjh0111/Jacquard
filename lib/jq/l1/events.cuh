@@ -10,8 +10,14 @@ struct Events {
 #ifdef JQ_KERNEL_DEBUG
   DebugState *debug = nullptr;
 #endif
+#ifdef JQ_KERNEL_TRACE
+  uint32_t *waitCycles = nullptr;
+#endif
 
   __device__ __forceinline__ void wait(uint32_t index, uint32_t target) const {
+#ifdef JQ_KERNEL_TRACE
+    auto start = clock64();
+#endif
     unsigned delay = 32;
 #ifdef JQ_KERNEL_DEBUG
     uint64_t begin = l0::globaltimer_ns();
@@ -28,6 +34,9 @@ struct Events {
       __nanosleep(delay);
       delay = delay < 256 ? delay * 2 : delay;
     }
+#ifdef JQ_KERNEL_TRACE
+    *waitCycles += clock64() - start;
+#endif
   }
 
   __device__ __forceinline__ void notify(uint32_t index, uint32_t count = 1) const {

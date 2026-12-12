@@ -26,8 +26,14 @@ template <int Stages> struct Aref {
 #ifdef JQ_KERNEL_DEBUG
   DebugState *debug = nullptr;
 #endif
+#ifdef JQ_KERNEL_TRACE
+  uint32_t *waitCycles = nullptr;
+#endif
 
   __device__ __forceinline__ void wait(uint64_t *bar, uint32_t phase) const {
+#ifdef JQ_KERNEL_TRACE
+    auto start = clock64();
+#endif
 #ifdef JQ_KERNEL_DEBUG
     if (debug) {
       uint64_t begin = l0::globaltimer_ns();
@@ -36,10 +42,15 @@ template <int Stages> struct Aref {
         if (now - begin > debug->timeoutNs)
           debug->fail(FailureKind::barrier, __cvta_generic_to_shared(bar), phase, phase ^ 1, now);
       }
-      return;
-    }
+    } else
 #endif
-    l0::mbar_wait_parity(bar, phase);
+    {
+      l0::mbar_wait_parity(bar, phase);
+    }
+#ifdef JQ_KERNEL_TRACE
+    if (waitCycles)
+      *waitCycles += clock64() - start;
+#endif
   }
 
   __device__ __forceinline__ void init(int consumerWarps) const {

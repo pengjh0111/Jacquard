@@ -279,10 +279,10 @@ private:
     if (debug)
       out << "  c.debug.task = d.kind; c.debug.seq = c.seq;\n";
     if (trace)
-      out << "  auto start = l0::globaltimer_ns();\n";
+      out << "  c.trace.start();\n";
     out << "  ring.put(d);\n";
     if (trace)
-      out << "  c.trace.emit(start, c.warp, d.kind, kKindPhase[d.kind], c.seq);\n";
+      out << "  c.trace.emit(c.warp, d.kind, kKindPhase[d.kind], c.seq);\n";
     if (debug || trace)
       out << "  ++c.seq;\n";
     out << "}\n";
@@ -713,6 +713,8 @@ private:
              "  if (c.valid < 0 || c.valid > c.batch)\n"
              "    c.debug.fail(FailureKind::validTokens, c.p.bucket, c.batch, c.valid, "
              "l0::globaltimer_ns());\n";
+    if (trace)
+      out << "  ring.channel.waitCycles = &c.trace.waitChannel;\n";
     unsigned realPhase = 0;
     for (auto &op : kernel.getBody().front()) {
       if (auto p = llvm::dyn_cast<sched::Plan>(op)) {
@@ -814,7 +816,7 @@ private:
     if (debug)
       out << "    c.debug.task = d.kind; c.debug.seq = c.seq;\n";
     if (trace)
-      out << "    auto start = c.lane == 0 ? l0::globaltimer_ns() : 0;\n";
+      out << "    if (c.lane == 0) c.trace.start();\n";
     out << "    switch (d.kind) {\n";
     for (auto &f : families) {
       if (!llvm::any_of(f.ir.getBody().front().getOps<warp::RoleBody>(),
@@ -828,7 +830,7 @@ private:
     }
     out << "    default: break;\n    }\n";
     if (trace)
-      out << "    if (c.lane == 0) c.trace.emit(start, c.warp, d.kind, kKindPhase[d.kind], "
+      out << "    if (c.lane == 0) c.trace.emit(c.warp, d.kind, kKindPhase[d.kind], "
              "c.seq);\n";
     if (debug || trace)
       out << "    ++c.seq;\n";
@@ -867,13 +869,17 @@ private:
         for (auto name : operands)
           out << "    c." << name << ".debug = &c.debug;\n";
       }
-      if (trace)
+      if (trace) {
         out << "    c.trace = {reinterpret_cast<TraceRecord*>(p.workspace + "
             << range(workspace, schema::trace)[0] << ") + (blockIdx.x * "
             << kernel.getThreads() / 32 << " + c.warp) * " << policy.recordsPerWarp + 1 << ", "
             << policy.recordsPerWarp
             << "};\n"
-               "    if (c.lane == 0) c.trace.reset();\n";
+               "    if (c.lane == 0) c.trace.reset();\n"
+               "    c.events.waitCycles = &c.trace.waitEvent;\n";
+        for (auto name : operands)
+          out << "    c." << name << ".waitCycles = &c.trace.waitChannel;\n";
+      }
     };
     if (config.getRealloc())
       out << "    l0::regs_dec<" << controller.getRegs() << ">();\n";

@@ -75,3 +75,7 @@ Unique operand streams in program order each get one memory warp. One controller
 - The weight loader accepts BM values 64, 128, 192 and 256. The compute group count must still match the selected MMA row geometry, and both gate/up matrices must contain integral tiles.
 
 D5b. Two activation slots require zero publication delay. WGMMA releases slot zero after consuming the next block. Deferring publication of slot one until another copy commits would require slot zero to be free already. For a two-slot channel the publisher waits for the current copy group, fences and publishes that slot. Larger channels keep one group in flight. This choice is made at template instantiation.
+
+### Trace format
+
+D6. Trace builds reserve a 40-byte header followed by up to records_per_warp 40-byte records per warp. The header stores the count and overflow flag. Each record holds globaltimer bounds in ns, CTA and warp indices, kind, phase, sequence, elapsed SM cycles and cycles spent waiting for channels and events. The controller measures ring publication. Consumers begin timing after dequeuing the descriptor, leaving inter-task idle time outside the record. Chrome export multiplies wait cycles by the duration per cycle of the same record.

@@ -15,7 +15,9 @@ RECORD = np.dtype(
         ("kind", "<u2"),
         ("phase", "<u2"),
         ("seq", "<u4"),
-        ("aux", "<u4"),
+        ("cycles", "<u4"),
+        ("wait_channel_cycles", "<u4"),
+        ("wait_event_cycles", "<u4"),
     ]
 )
 
@@ -38,6 +40,7 @@ def to_chrome(records: np.ndarray, manifest: dict[str, Any], path: str | Path) -
         kind = kinds[int(record["kind"])]
         name = kind["family"] if kind["n"] is None else f"{kind['family']}_n{kind['n']}"
         begin, end = int(record["t_begin"]), int(record["t_end"])
+        ns_per_cycle = (end - begin) / int(record["cycles"])
         events.append(
             dict(
                 name=name,
@@ -46,6 +49,10 @@ def to_chrome(records: np.ndarray, manifest: dict[str, Any], path: str | Path) -
                 dur=(end - begin) / 1000,
                 pid=int(record["sm"]),
                 tid=int(record["warp"]),
+                args={
+                    "wait_channel_ns": int(record["wait_channel_cycles"]) * ns_per_cycle,
+                    "wait_event_ns": int(record["wait_event_cycles"]) * ns_per_cycle,
+                },
             )
         )
     Path(path).write_text(json.dumps({"traceEvents": events, "displayTimeUnit": "ns"}))

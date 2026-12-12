@@ -97,7 +97,7 @@ public:
     workspace.add(schema::events, events.bytes() * 4, policy.align.workspace);
     if (trace)
       workspace.add(schema::trace,
-                    (policy.recordsPerWarp + 1) * config.getWarps() * device.numSms * 32,
+                    (policy.recordsPerWarp + 1) * config.getWarps() * device.numSms * 40,
                     policy.align.workspace);
 
     int64_t barriers = 0;
