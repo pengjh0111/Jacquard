@@ -49,3 +49,18 @@ M0 establishes the pinned build, specification schemas, package, and test entry 
 - Task arguments follow domain order. Static and block coordinates use var, chains use slot0, and token tasks use t0 and count. MMA appends len. Split ranges add kb0 and nkb clipped to the bound weight column count divided by BK. Descriptors hold at most twelve arguments.
 - D5. The scheduled plan retains the source IDs buffer reference. Runtime pointer expressions and manifest input and output arrays come from buffer ABI bindings. A tokens wait supplies the combine event. Dynamic tiles pack up to two static coordinates in domain order, with the first in the high bits for two coordinates. The chains variable identifies the expert coordinate. Shared allocation follows channel declaration order.
 - Each jq-lib trait declares the implemented micro-op, integer priority and ordered template parameters. Memory implementations also declare their stream and fill mechanism. The host tool serializes the template sequence as a JSON array.
+
+### Registry calling conventions
+
+Selection filters by micro-op, target requirements, parameter domains, N range and routing limits. Highest priority wins, with lexical implementation name as the tie breaker. Failure lists the first rejection for every candidate. The template array specifies the C++ argument order. T, BM, BK and BMw are kernel constants, N is the variant, and remaining arguments come from integer call parameters.
+
+| Micro-op | Required interface |
+|---|---|
+| jq_tile.load_w | issue(slot, map, full, row, kb) |
+| jq_tile.gather | issue(slot, base, stride, rows, len, kb) |
+| jq_tile.mma | default construction, step(weight, activation, first), fence_accumulator(), acc |
+| jq_tile.epilogue swiglu | run(acc, group, dst, stride, rows, len, column) |
+| jq_tile.epilogue identity | Same argument order with the valid column limit appended |
+| jq_tile.topk_select | run templated on logits type with partials, IDs, weights, token, batch, valid, Bmax, E, K, splits, renorm |
+| jq_tile.combine | run(staging, ids, weights, out, token, batch, valid, H, K, tiles, sharedBase, events, eventBase) |
+| jq_tile.route_plan | run(ids, valid, E, K, counts, offsets, pairs) |

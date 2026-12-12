@@ -23,16 +23,17 @@ public:
         dtype(layer.getDtype().isBF16() ? "bf16" : "f16") {}
 
   llvm::Error lower() {
+    constexpr llvm::StringLiteral accumulator = "f32";
     auto detail =
         (" (mma.family=" + target.mma.family + ", a=" + dtype + ", b=" + dtype + ", acc=f32)")
             .str();
     if (!llvm::is_contained(target.mma.operandSources, std::string("ss")) ||
         !llvm::any_of(target.mma.kinds, [&](const auto &kind) {
-          return kind.a == dtype && kind.b == dtype && kind.acc == "f32";
+          return kind.a == dtype && kind.b == dtype && kind.acc == accumulator;
         }))
       return llvm::createStringError("no registered op for jq_tile.mma%s", detail.c_str());
     auto choice =
-        registry.select("mma_chain_ss", "jq_tile.mma", {text("T", dtype), text("Acc", "f32")},
+        registry.select(tile::Mma::getOperationName(), {text("T", dtype), text("Acc", accumulator)},
                         layer.getTemplates(), 0, 0, detail);
     if (!choice)
       return choice.takeError();
@@ -51,7 +52,7 @@ public:
     if (hasTopk && d.nMax % policy.tokens.topkTask != 0)
       return llvm::createStringError("topk_task=%lld must divide token block Nmax=%lld",
                                      (long long)policy.tokens.topkTask, (long long)d.nMax);
-    auto plan = registry.select("plan_moe", "jq_tile.route_plan");
+    auto plan = registry.select(tile::RoutePlan::getOperationName());
     if (!plan)
       return plan.takeError();
     auto &body = layer.getBody().front();
@@ -202,7 +203,7 @@ private:
         if (auto error = makeTopk(*topks.begin()))
           return error;
       } else if (auto combines = ops.getOps<tile::Combine>(); !combines.empty()) {
-        auto selected = registry.select("combine_rows", "jq_tile.combine", {text("T", dtype)});
+        auto selected = registry.select(tile::Combine::getOperationName(), {text("T", dtype)});
         if (!selected)
           return selected.takeError();
         call(*selected, dict({text("T", dtype)}), dict((*combines.begin())->getAttrs()));
@@ -221,7 +222,7 @@ private:
     auto k = integer(dims, schema::K), e = integer(dims, schema::E);
     auto detail = " (top_k=" + std::to_string(k) + ", E=" + std::to_string(e) + ")";
     auto selected =
-        registry.select("topk_select", "jq_tile.topk_select",
+        registry.select(tile::TopkSelect::getOperationName(),
                         {text("score", graph::stringifyScore(score.getValue()))}, {}, k, e, detail);
     if (!selected)
       return selected.takeError();
@@ -240,20 +241,19 @@ private:
     auto epilogue = *ops.getOps<tile::Epilogue>().begin();
     auto store = *ops.getOps<tile::Store>().begin();
     auto weights = registry.select(
-        "tma_load_tile", "jq_tile.load_w",
-        {text("T", dtype), num(schema::BM, d.bm), num("BK_bytes", policy.tile.bkBytes)});
+        tile::LoadW::getOperationName(),
+        {text("T", dtype), num(schema::BM, d.bm), num("BK_bytes", policy.tile.bkBytes)}, {}, 0, 0,
+        " (T=" + dtype.str() + ")");
     if (!weights)
       return weights.takeError();
-    auto acts = registry.select("gather_rows", "jq_tile.gather",
+    auto acts = registry.select(tile::Gather::getOperationName(),
                                 {text("T", dtype), num("BK_bytes", policy.tile.bkBytes)},
                                 layer.getTemplates());
     if (!acts)
       return acts.takeError();
     bool swiglu = epilogue.getKind() == tile::EpilogueKind::swiglu;
-    auto epi = swiglu ? registry.select("epi_swiglu_store", "jq_tile.epilogue swiglu",
-                                        {text("T", dtype)}, layer.getTemplates())
-                      : registry.select("epi_store_f32", "jq_tile.epilogue identity", {},
-                                        layer.getTemplates());
+    auto epi = swiglu ? registry.select(schema::swiglu, {text("T", dtype)}, layer.getTemplates())
+                      : registry.select(schema::identity, {}, layer.getTemplates());
     if (!epi)
       return epi.takeError();
     auto buffer = layer.lookupSymbol<tile::Buffer>(load.getBuffer());

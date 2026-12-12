@@ -23,4 +23,6 @@ inline constexpr llvm::StringLiteral plan_counts = "plan_counts";
 inline constexpr llvm::StringLiteral plan_offsets = "plan_offsets";
 inline constexpr llvm::StringLiteral plan_pairs = "plan_pairs";
 inline constexpr llvm::StringLiteral cta_done = "cta_done";
+inline constexpr llvm::StringLiteral swiglu = "jq_tile.epilogue swiglu";
+inline constexpr llvm::StringLiteral identity = "jq_tile.epilogue identity";
 } // namespace jq::schema

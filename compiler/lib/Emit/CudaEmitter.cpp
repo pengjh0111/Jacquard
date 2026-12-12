@@ -53,7 +53,26 @@ StringRef symbol(DictionaryAttr args, StringRef field) {
   return args.getAs<FlatSymbolRefAttr>(field).getValue();
 }
 
-StringRef cpp(DictionaryAttr op) { return string(op, "cpp"); }
+llvm::Expected<std::string> instance(DictionaryAttr op, DictionaryAttr params) {
+  auto templ = op.getAs<ArrayAttr>("template");
+  std::string type = string(op, "cpp").str();
+  if (templ.empty())
+    return type;
+  type += '<';
+  for (auto [i, entry] : llvm::enumerate(templ)) {
+    if (i)
+      type += ", ";
+    auto name = llvm::cast<StringAttr>(entry).getValue();
+    if (llvm::is_contained(ArrayRef<StringRef>{"T", schema::BM, schema::BK, "BMw", "N"}, name))
+      type += name.str();
+    else if (auto value = params ? params.getAs<IntegerAttr>(name) : IntegerAttr{})
+      type += std::to_string(value.getInt());
+    else
+      return llvm::createStringError("jq-emit-cuda: @%s unknown template parameter %s",
+                                     string(op, "name").str().c_str(), name.str().c_str());
+  }
+  return type + ">";
+}
 StringRef ctype(Type type) {
   if (type.isBF16())
     return "cutlass::bfloat16_t";
@@ -114,7 +133,8 @@ public:
     if (trace)
       emitTracePhases();
     emitPut();
-    controlLoop();
+    if (auto error = controlLoop())
+      return error;
     for (auto name : {"wload", "aload", "compute"})
       consumerLoop(name);
     entry();
@@ -475,6 +495,9 @@ private:
       auto &block = body.getBody().front();
       auto k = *block.getOps<warp::ForK>().begin();
       auto call = *k.getBody().front().getOps<warp::Call>().begin();
+      auto impl = instance(call.getRegistry(), call.getParams());
+      if (!impl)
+        return impl.takeError();
       auto args = call.getArgs();
       int64_t blocks = k.getBlocks();
       auto kb0 = k.getKRange().getKind() == tile::KRangeKind::split ? arg(f, ArgKind::kb0) : "0";
@@ -496,8 +519,8 @@ private:
                "    c.weights.put_enter(c.ws);\n"
                "    c.weights.put_exit_tx(c.ws, "
             << channels.at("wst").getSlotBytes() << ");\n"
-            << "    " << cpp(call.getRegistry())
-            << "<T, BM, BK>::issue(c.weights.slot(c.ws), map, "
+            << "    " << *impl
+            << "::issue(c.weights.slot(c.ws), map, "
                "c.weights.full + c.ws.index, "
             << row << ", " << kb0
             << " + i);\n"
@@ -508,10 +531,9 @@ private:
             << "  for (int i = 0; i < " << count
             << "; ++i) {\n"
                "    c.activations.put_enter(c.as);\n"
-            << "    " << cpp(call.getRegistry()) << "<T, N, BK>::issue(c.activations.slot(c.as), "
-            << data(src, "T") << ", " << leading(src) << ", "
-            << rows(f, args.getAs<tile::RowsAttr>("rows")) << ", " << arg(f, ArgKind::len) << ", "
-            << kb0
+            << "    " << *impl << "::issue(c.activations.slot(c.as), " << data(src, "T") << ", "
+            << leading(src) << ", " << rows(f, args.getAs<tile::RowsAttr>("rows")) << ", "
+            << arg(f, ArgKind::len) << ", " << kb0
             << " + i);\n"
                "    publisher.commit(c.as, i == 0, c.lane);\n    c.as.advance();\n  }\n"
                "  publisher.finish(c.lane);\n";
@@ -536,8 +558,11 @@ private:
       auto count = range.getKRange().getKind() == tile::KRangeKind::split
                        ? arg(f, ArgKind::nkb)
                        : std::to_string(range.getBlocks());
-      out << "  " << cpp(chain.getRegistry())
-          << "<T, BMw, N> mma;\n"
+      auto mma = instance(chain.getRegistry(), chain.getParams());
+      if (!mma)
+        return mma.takeError();
+      out << "  " << *mma
+          << " mma;\n"
              "  PipeState<wstStages> wp;\n  PipeState<astStages> ap;\n"
           << "  for (int i = 0; i < " << count
           << "; ++i) {\n"
@@ -549,12 +574,17 @@ private:
              "    wp = c.ws; ap = c.as; c.ws.advance(); c.as.advance();\n  }\n"
              "  l0::wgmma_wait<0>();\n  mma.fence_accumulator();\n"
              "  if (c.lane == 0) { c.weights.get_exit(wp); c.activations.get_exit(ap); }\n";
+      auto impl = instance(call.getRegistry(), call.getParams());
+      if (!impl)
+        return impl.takeError();
       auto args = call.getArgs();
       auto dst = symbol(args, "buffer");
-      bool swiglu = call.getCallee() == "epi_swiglu_store";
+      auto micro = string(call.getRegistry(), "implements");
+      bool swiglu = micro == schema::swiglu;
+      if (!swiglu && micro != schema::identity)
+        return llvm::createStringError("jq-emit-cuda: invalid epilogue %s", micro.str().c_str());
       auto ld = leading(dst);
-      out << "  " << cpp(call.getRegistry()) << (swiglu ? "<T, BMw, N>" : "<BMw, N>")
-          << "::run(mma.acc, c.wg, " << data(dst, swiglu ? "T" : "float");
+      out << "  " << *impl << "::run(mma.acc, c.wg, " << data(dst, swiglu ? "T" : "float");
       if (auto split = args.getAs<StringAttr>("split"))
         out << " + static_cast<int64_t>(" << arg(f, ArgKind::var, split.getValue()) << ") * Bmax * "
             << ld;
@@ -566,21 +596,22 @@ private:
       out << ");\n";
     } else {
       auto call = *ops.getOps<warp::Call>().begin();
+      auto impl = instance(call.getRegistry(), call.getParams());
+      if (!impl)
+        return impl.takeError();
       auto args = call.getArgs();
-      auto params = call.getParams();
+      auto micro = string(call.getRegistry(), "implements");
       out << "  for (int t = c.warp - ComputeStart / jq::warpSize; t < " << arg(f, ArgKind::count)
           << "; t += ComputeThreads / jq::warpSize) {\n    int b = " << arg(f, ArgKind::t0)
           << " + t;\n";
-      if (call.getCallee() == "topk_select") {
-        out << "    " << cpp(call.getRegistry()) << '<' << integer(params, "MaxPerLane") << ", "
-            << integer(params, "MaxK") << ">::run<"
-            << ctype(args.getAs<TypeAttr>("logits_type").getValue()) << ">("
-            << data(symbol(args, "partials"), "float") << ", "
+      if (micro == tile::TopkSelect::getOperationName()) {
+        out << "    " << *impl << "::run<" << ctype(args.getAs<TypeAttr>("logits_type").getValue())
+            << ">(" << data(symbol(args, "partials"), "float") << ", "
             << data(symbol(args, "ids"), "int32_t") << ", "
             << data(symbol(args, "weights"), "float") << ", b, c.batch, c.valid, Bmax, E, K, "
             << integer(args, "splits")
             << (args.getAs<BoolAttr>("renorm").getValue() ? ", true);\n" : ", false);\n");
-      } else if (call.getCallee() == "combine_rows") {
+      } else if (micro == tile::Combine::getOperationName()) {
         auto waits = ops.getOps<warp::WaitEvent>();
         auto tokens = llvm::find_if(waits, [](auto wait) {
           auto idx = wait.getIndexAttr();
@@ -589,8 +620,7 @@ private:
         if (tokens == waits.end())
           return llvm::createStringError("jq-emit: missing tokens wait in @%s",
                                          f.name().str().c_str());
-        out << "    " << cpp(call.getRegistry()) << "<T>::run("
-            << data(symbol(args, "staging"), "float") << ", "
+        out << "    " << *impl << "::run(" << data(symbol(args, "staging"), "float") << ", "
             << data(symbol(args, "ids"), "int32_t") << ", "
             << data(symbol(args, "weights"), "float") << ", " << data(symbol(args, "out"), "T")
             << ", b, c.batch, c.valid, H, K, G2, " << (args.get("shared") ? "Bmax * K" : "-1")
@@ -617,7 +647,7 @@ private:
     return llvm::Error::success();
   }
 
-  void controlLoop() {
+  llvm::Error controlLoop() {
     out << "__device__ __forceinline__ void controller(Context& c) {\n"
         << "  TaskRing<tasksStages> ring{tasks(c.smem), {}};\n"
         << "  const int sm = blockIdx.x;\n"
@@ -647,8 +677,10 @@ private:
                  "    if (id < -1 || id >= E)\n"
                  "      c.debug.fail(FailureKind::routeId, pair, E, id, l0::globaltimer_ns());\n  "
                  "}\n";
-        out << "  " << cpp(p.getRegistry()) << "::run(" << ids
-            << ", c.valid, E, K, counts, offsets, "
+        auto impl = instance(p.getRegistry(), {});
+        if (!impl)
+          return impl.takeError();
+        out << "  " << *impl << "::run(" << ids << ", c.valid, E, K, counts, offsets, "
             << "reinterpret_cast<uint32_t*>(c.smem + " << offset(schema::plan_pairs) << "));\n";
       } else if (llvm::isa<sched::Phase>(op)) {
         auto &f = families[realPhase++];
@@ -715,6 +747,7 @@ private:
       }
     }
     out << "  if (c.lane == 0) submit(c, ring, {Kind::end, kEnd, kNoEvent, 0, kNoEvent, {}});\n}\n";
+    return llvm::Error::success();
   }
 
   void consumerLoop(StringRef role) {
