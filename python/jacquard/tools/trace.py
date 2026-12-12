@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+CONTROLLER = 0xFFFF
 RECORD = np.dtype(
     [
         ("t_begin", "<u8"),
@@ -37,8 +38,12 @@ def to_chrome(records: np.ndarray, manifest: dict[str, Any], path: str | Path) -
     kinds = {entry["id"]: entry for entry in manifest["task_kinds"]}
     events = []
     for record in records:
-        kind = kinds[int(record["kind"])]
-        name = kind["family"] if kind["n"] is None else f"{kind['family']}_n{kind['n']}"
+        if record["kind"] == CONTROLLER:
+            phase = manifest["phases"][int(record["phase"])]
+            name = phase["family"] or phase["kind"]
+        else:
+            kind = kinds[int(record["kind"])]
+            name = kind["family"] if kind["n"] is None else f"{kind['family']}_n{kind['n']}"
         begin, end = int(record["t_begin"]), int(record["t_end"])
         ns_per_cycle = (end - begin) / int(record["cycles"])
         events.append(

@@ -278,12 +278,8 @@ private:
            "TaskDesc& d) {\n";
     if (debug)
       out << "  c.debug.task = d.kind; c.debug.seq = c.seq;\n";
-    if (trace)
-      out << "  c.trace.start();\n";
     out << "  ring.put(d);\n";
-    if (trace)
-      out << "  c.trace.emit(c.warp, d.kind, kKindPhase[d.kind], c.seq);\n";
-    if (debug || trace)
+    if (debug)
       out << "  ++c.seq;\n";
     out << "}\n";
   }
@@ -715,8 +711,12 @@ private:
              "l0::globaltimer_ns());\n";
     if (trace)
       out << "  ring.channel.waitCycles = &c.trace.waitChannel;\n";
-    unsigned realPhase = 0;
+    unsigned realPhase = 0, phaseIndex = 0;
     for (auto &op : kernel.getBody().front()) {
+      if (!llvm::isa<sched::Phase, sched::Plan>(op))
+        continue;
+      if (trace)
+        out << "  if (c.lane == 0) c.trace.start();\n";
       if (auto p = llvm::dyn_cast<sched::Plan>(op)) {
         auto ids = data(p.getBuffer(), "int32_t");
         if (auto wait = p.getEventAttr()) {
@@ -744,62 +744,67 @@ private:
               << "][sm];\n    for (int i = 0; i < r[1]; ++i) submit(c, ring, kStaticTasks[r[0] + "
                  "i]);\n  "
                  "}\n";
-          continue;
-        }
-        out << "  if (c.lane == 0) {\n    auto r = kOwnerIndex_" << f.name() << "[sm];\n"
-            << "    for (int i = 0; i < r[1]; ++i) {\n      auto tile = kOwner_" << f.name()
-            << "[r[0] + i];\n";
-        auto vars = staticVars(f);
-        for (auto [i, v] : llvm::enumerate(vars))
-          out << "      int coord_" << v.getName().getValue() << " = (tile >> "
-              << 16 * (vars.size() - 1 - i) << ") & 65535;\n";
-        StringRef expert;
-        for (auto v : f.ir.getDomain().getAsRange<tile::VarAttr>())
-          if (v.getKind() == tile::ExtentKind::chains)
-            expert = v.getOf().getValue();
-        out << "      int base = offsets[coord_" << expert << "];\n"
-            << "      int count = offsets[coord_" << expert
-            << " + 1] - base;\n"
-               "      int chains = div_up(count, Nmax);\n      for (int j = 0; j < chains; ++j) {\n"
-               "        int len = min_i(Nmax, count - j * Nmax);\n        uint16_t kind;\n";
-        for (auto [i, n] : llvm::enumerate(f.ir.getVariants())) {
-          if (i + 1 == f.ir.getVariants().size())
-            out << (i ? "        else " : "        ") << "kind = " << kind(f, n) << ";\n";
-          else
-            out << (i ? "        else if" : "        if") << " (len <= " << n
-                << ") kind = " << kind(f, n) << ";\n";
-        }
-        std::string wait = "kNoEvent", wanted = "0", notify = "kNoEvent";
-        f.ir.walk([&](warp::WaitEvent w) {
-          wait = std::to_string(index(w.getEvent())) + "u + coord_" +
-                 w.getIndexAttr().getVar().getValue().str();
-          wanted = std::to_string(w.getTarget().getValue()) + "u * chains";
-        });
-        f.ir.walk([&](warp::Notify n) {
-          auto row = n.getIndexAttr();
-          if (row && row.getKind() == tile::IndexKind::var)
-            notify =
-                std::to_string(index(n.getEvent())) + "u + coord_" + row.getVar().getValue().str();
-        });
-        out << "        submit(c, ring, {kind, 0, " << wait << ", " << wanted << ", " << notify
-            << ", {";
-        llvm::interleaveComma(f.ir.getArgs().getAsRange<warp::ArgAttr>(), out, [&](auto a) {
-          switch (a.getKind()) {
-          case ArgKind::var:
-            out << "coord_" << a.getVar().getValue();
-            break;
-          case ArgKind::slot0:
-            out << "base + j * Nmax";
-            break;
-          case ArgKind::len:
-            out << "len";
-            break;
-          default:
-            llvm_unreachable("static argument in routed task");
+        } else {
+          out << "  if (c.lane == 0) {\n    auto r = kOwnerIndex_" << f.name() << "[sm];\n"
+              << "    for (int i = 0; i < r[1]; ++i) {\n      auto tile = kOwner_" << f.name()
+              << "[r[0] + i];\n";
+          auto vars = staticVars(f);
+          for (auto [i, v] : llvm::enumerate(vars))
+            out << "      int coord_" << v.getName().getValue() << " = (tile >> "
+                << 16 * (vars.size() - 1 - i) << ") & 65535;\n";
+          StringRef expert;
+          for (auto v : f.ir.getDomain().getAsRange<tile::VarAttr>())
+            if (v.getKind() == tile::ExtentKind::chains)
+              expert = v.getOf().getValue();
+          out << "      int base = offsets[coord_" << expert << "];\n"
+              << "      int count = offsets[coord_" << expert
+              << " + 1] - base;\n"
+                 "      int chains = div_up(count, Nmax);\n      for (int j = 0; j < chains; ++j) "
+                 "{\n"
+                 "        int len = min_i(Nmax, count - j * Nmax);\n        uint16_t kind;\n";
+          for (auto [i, n] : llvm::enumerate(f.ir.getVariants())) {
+            if (i + 1 == f.ir.getVariants().size())
+              out << (i ? "        else " : "        ") << "kind = " << kind(f, n) << ";\n";
+            else
+              out << (i ? "        else if" : "        if") << " (len <= " << n
+                  << ") kind = " << kind(f, n) << ";\n";
           }
-        });
-        out << "}});\n      }\n    }\n  }\n";
+          std::string wait = "kNoEvent", wanted = "0", notify = "kNoEvent";
+          f.ir.walk([&](warp::WaitEvent w) {
+            wait = std::to_string(index(w.getEvent())) + "u + coord_" +
+                   w.getIndexAttr().getVar().getValue().str();
+            wanted = std::to_string(w.getTarget().getValue()) + "u * chains";
+          });
+          f.ir.walk([&](warp::Notify n) {
+            auto row = n.getIndexAttr();
+            if (row && row.getKind() == tile::IndexKind::var)
+              notify = std::to_string(index(n.getEvent())) + "u + coord_" +
+                       row.getVar().getValue().str();
+          });
+          out << "        submit(c, ring, {kind, 0, " << wait << ", " << wanted << ", " << notify
+              << ", {";
+          llvm::interleaveComma(f.ir.getArgs().getAsRange<warp::ArgAttr>(), out, [&](auto a) {
+            switch (a.getKind()) {
+            case ArgKind::var:
+              out << "coord_" << a.getVar().getValue();
+              break;
+            case ArgKind::slot0:
+              out << "base + j * Nmax";
+              break;
+            case ArgKind::len:
+              out << "len";
+              break;
+            default:
+              llvm_unreachable("static argument in routed task");
+            }
+          });
+          out << "}});\n      }\n    }\n  }\n";
+        }
       }
+      if (trace)
+        out << "  if (c.lane == 0) c.trace.emit(c.warp, 0xffff, " << phaseIndex << ", "
+            << phaseIndex << ");\n";
+      ++phaseIndex;
     }
     out << "  if (c.lane == 0) submit(c, ring, {Kind::end, kEnd, kNoEvent, 0, kNoEvent, {}});\n}\n";
     return llvm::Error::success();
@@ -940,6 +945,25 @@ private:
     }
     taskKinds.push_back(json::Object{{"id", kindCount}, {"family", "end"}, {"n", nullptr}});
 
+    json::Array roleTable, phases;
+    for (auto role : config.getBody().front().getOps<warp::Role>())
+      roleTable.push_back(json::Object{{"name", role.getSymName()},
+                                       {"kind", warp::stringifyRoleKind(role.getKind())},
+                                       {"warps", json::Array{role.getBegin(), role.getEnd()}},
+                                       {"regs", role.getRegs()}});
+    for (auto &node : kernel.getBody().front()) {
+      if (auto phase = llvm::dyn_cast<sched::Phase>(node))
+        phases.push_back(
+            json::Object{{"index", phases.size()},
+                         {"kind", "family"},
+                         {"family", phase.getFamily()},
+                         {"placement", sched::stringifyPlacement(phase.getPlacement())}});
+      else if (llvm::isa<sched::Plan>(node))
+        phases.push_back(json::Object{{"index", phases.size()},
+                                      {"kind", "plan"},
+                                      {"family", nullptr},
+                                      {"placement", nullptr}});
+    }
     json::Object manifest{
         {"kernel", json::Object{{"name", kernel.getSymName()},
                                 {"cubin", "kernel.cubin"},
@@ -965,13 +989,15 @@ private:
         {"outputs", std::move(outputs)},
         {"weights", std::move(weights)},
         {"task_kinds", std::move(taskKinds)},
+        {"roles", std::move(roleTable)},
+        {"phases", std::move(phases)},
         {"debug", debug},
         {schema::trace, trace}};
     llvm::raw_string_ostream text(artifacts.manifest);
     json::OStream writer(text, 2);
     writer.object([&] {
       for (auto key : {"kernel", "target", "device", "layer", "buckets", "inputs", "outputs",
-                       "weights", "task_kinds", "debug", schema::trace.data()})
+                       "weights", "task_kinds", "roles", "phases", "debug", schema::trace.data()})
         writer.attribute(key, *manifest.get(key));
       writer.attributeObject("workspace", [&] {
         writer.attribute("bytes", workspaceBytes);

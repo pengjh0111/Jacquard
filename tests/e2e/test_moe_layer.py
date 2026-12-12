@@ -90,7 +90,7 @@ def test_debug(build_engine, device):
 def test_trace(build_engine, device, tmp_path):
     import json
 
-    from jacquard.tools.trace import to_chrome
+    from jacquard.tools.trace import CONTROLLER, to_chrome
 
     engine, block = build_engine("small_f16", trace=True)
     x, count = inputs(block, 7, device)
@@ -98,7 +98,14 @@ def test_trace(build_engine, device, tmp_path):
     records = engine.read_trace()
     manifest = engine.artifact.manifest
     assert records.size > 0
-    assert set(records["kind"].tolist()) <= {item["id"] for item in manifest["task_kinds"]}
+    kinds = {item["id"] for item in manifest["task_kinds"]}
+    assert set(records["kind"].tolist()) <= kinds | {CONTROLLER}
+    controller = records[records["kind"] == CONTROLLER]
+    phases = [phase["index"] for phase in manifest["phases"]]
+    for sm in range(manifest["kernel"]["grid"]):
+        assert controller[controller["sm"] == sm]["phase"].tolist() == phases
+    for field in ("wait_channel_cycles", "wait_event_cycles"):
+        assert (records[field] <= records["cycles"]).all()
     path = tmp_path / "timeline.json"
     to_chrome(records, manifest, path)
     assert len(json.loads(path.read_text())["traceEvents"]) == len(records)
