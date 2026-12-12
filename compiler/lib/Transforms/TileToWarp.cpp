@@ -4,6 +4,7 @@
 #include "jq/Support/Derived.h"
 #include "jq/Support/IR.h"
 #include "jq/Support/OpRegistry.h"
+#include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
 
 using namespace mlir;
@@ -45,8 +46,9 @@ public:
       return llvm::createStringError(
           "weight_stages=%lld and act_stages=%lld must each be at least 2",
           (long long)policy.pipeline.weightStages, (long long)policy.pipeline.actStages);
-    auto dims = layer.getDims();
-    if (dims.get("R") && d.nMax % policy.tokens.topkTask != 0)
+    bool hasTopk = false;
+    layer.walk([&](tile::TopkSelect) { hasTopk = true; });
+    if (hasTopk && d.nMax % policy.tokens.topkTask != 0)
       return llvm::createStringError("topk_task=%lld must divide token block Nmax=%lld",
                                      (long long)policy.tokens.topkTask, (long long)d.nMax);
     auto plan = registry.select("plan_moe", "jq_tile.route_plan");
@@ -216,7 +218,7 @@ private:
   llvm::Error makeTopk(tile::TopkSelect topk) {
     auto score = topk.getScoreAttr();
     auto dims = layer.getDims();
-    auto k = integer(dims, "K"), e = integer(dims, "E");
+    auto k = integer(dims, schema::K), e = integer(dims, schema::E);
     auto detail = " (top_k=" + std::to_string(k) + ", E=" + std::to_string(e) + ")";
     auto selected =
         registry.select("topk_select", "jq_tile.topk_select",
@@ -237,9 +239,9 @@ private:
     auto gather = *ops.getOps<tile::Gather>().begin();
     auto epilogue = *ops.getOps<tile::Epilogue>().begin();
     auto store = *ops.getOps<tile::Store>().begin();
-    auto weights =
-        registry.select("tma_load_tile", "jq_tile.load_w",
-                        {text("T", dtype), num("BM", d.bm), num("BK_bytes", policy.tile.bkBytes)});
+    auto weights = registry.select(
+        "tma_load_tile", "jq_tile.load_w",
+        {text("T", dtype), num(schema::BM, d.bm), num("BK_bytes", policy.tile.bkBytes)});
     if (!weights)
       return weights.takeError();
     auto acts = registry.select("gather_rows", "jq_tile.gather",
@@ -273,7 +275,7 @@ private:
     auto wload = role(program, "wload");
     loop(wload);
     createOp<warp::PutEnter>(b, loc, {ref("channel", "wst")});
-    call(*weights, dict({text("T", dtype), num("BM", d.bm), num("BK", d.bk)}),
+    call(*weights, dict({text("T", dtype), num(schema::BM, d.bm), num(schema::BK, d.bk)}),
          dict(load->getAttrs()));
     createOp<warp::PutExit>(b, loc,
                             {ref("channel", "wst"), num("tx_bytes", d.bm * policy.tile.bkBytes)});
@@ -283,7 +285,7 @@ private:
     waits(source);
     loop(aload);
     createOp<warp::PutEnter>(b, loc, {ref("channel", "ast")});
-    call(*acts, dict({text("T", dtype), text("N", "n"), num("BK", d.bk)}),
+    call(*acts, dict({text("T", dtype), text("N", "n"), num(schema::BK, d.bk)}),
          dict(gather->getAttrs()));
     createOp<warp::PutExit>(b, loc, {ref("channel", "ast")});
 
@@ -339,11 +341,15 @@ private:
     for (auto layer : module.getOps<tile::Layer>()) {
       auto dims = layer.getDims();
       std::optional<int64_t> shared;
-      if (dims.get("Is"))
-        shared = integer(dims, "Is");
-      LayerShape shape{
-          integer(dims, "H"), integer(dims, "I"), integer(dims, "E"), integer(dims, "K"), shared,
-          layer.getDtype(),   layer.getBuckets()};
+      if (dims.get(schema::Is))
+        shared = integer(dims, schema::Is);
+      LayerShape shape{integer(dims, schema::H),
+                       integer(dims, schema::I),
+                       integer(dims, schema::E),
+                       integer(dims, schema::K),
+                       shared,
+                       layer.getDtype(),
+                       layer.getBuckets()};
       auto d = Derived::compute(shape, *target, *device, *policy);
       if (!d)
         return d.takeError();

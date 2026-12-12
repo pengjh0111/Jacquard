@@ -9,3 +9,4 @@
 | 3 | 8.2 | Fixed input seed 42 and per-layer routing seeds. Start sizing with two layers and store the layer count per bucket. | Natural routing needs an untimed launch to size the working set. | bench/jqbench | D2 |
 | 4 | 4.7, 5.2 | Migrated domain enumeration, event space, dimension handling and notification kinds together with the tile types. | Removing string fields requires updating their readers in the same buildable change. | compiler/lib | D3 |
 | 5 | 4.6, 5.3 | Constructed the typed argument array from the domain in step 12. Descriptor binding and K range derivation follow in step 13. | Keep the new argument type valid without an intermediate name parser. | TileToWarp.cpp | D4 |
+| 6 | 5.2 | Added the IDs buffer reference to the scheduled plan. | The emitter needs this reference after the tile route plan is erased. | Sched.td, WarpToSched.cpp | D5 |

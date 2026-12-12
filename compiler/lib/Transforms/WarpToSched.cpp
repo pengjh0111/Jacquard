@@ -4,6 +4,7 @@
 #include "jq/Support/DeviceInfo.h"
 #include "jq/Support/IR.h"
 #include "jq/Support/Policy.h"
+#include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/Support/MathExtras.h"
@@ -51,8 +52,8 @@ public:
     auto config = *configs.begin();
     auto plan = *plans.begin();
     auto specs = layer.getDims();
-    auto nMax = integer(specs, "Nmax"), bMax = integer(specs, "Bmax");
-    auto experts = integer(specs, "E"), pairs = bMax * integer(specs, "K");
+    auto nMax = integer(specs, schema::Nmax), bMax = integer(specs, schema::Bmax);
+    auto experts = integer(specs, schema::E), pairs = bMax * integer(specs, schema::K);
     auto tokenBlocks = llvm::divideCeil(bMax, nMax);
     auto ordered = schedule(body, plan);
     if (!ordered)
@@ -76,7 +77,7 @@ public:
       }
       events.add(counter.getSymName(), count);
     }
-    events.add("cta_done", 1);
+    events.add(schema::cta_done, 1);
     for (auto buffer : body.getOps<tile::Buffer>()) {
       if (buffer.getKind() != tile::BufferKind::workspace)
         continue;
@@ -93,25 +94,22 @@ public:
       }
       workspace.add(buffer.getSymName(), extent, policy.align.workspace);
     }
-    workspace.add("events", events.bytes() * 4, policy.align.workspace);
+    workspace.add(schema::events, events.bytes() * 4, policy.align.workspace);
     if (trace)
-      workspace.add("trace", (policy.recordsPerWarp + 1) * config.getWarps() * device.numSms * 32,
+      workspace.add(schema::trace,
+                    (policy.recordsPerWarp + 1) * config.getWarps() * device.numSms * 32,
                     policy.align.workspace);
 
     int64_t barriers = 0;
-    for (auto name : {"wst", "ast", "tasks"}) {
-      auto ch = llvm::find_if(body.getOps<warp::Channel>(),
-                              [&](auto candidate) { return candidate.getSymName() == name; });
-      if (ch == body.getOps<warp::Channel>().end())
-        return llvm::createStringError("missing @%s warp channel", name);
-      int64_t align = llvm::StringRef(name) == "tasks" ? 16 : policy.align.smem;
-      smem.add(name, llvm::alignTo((*ch).getSlotBytes(), align) * (*ch).getStages(), align);
-      barriers += 2 * (*ch).getStages();
+    for (auto ch : body.getOps<warp::Channel>()) {
+      int64_t align = ch.getFill() == warp::Fill::st_shared ? 16 : policy.align.smem;
+      smem.add(ch.getSymName(), llvm::alignTo(ch.getSlotBytes(), align) * ch.getStages(), align);
+      barriers += 2 * ch.getStages();
     }
-    smem.add("plan_counts", experts * 4, 4);
-    smem.add("plan_offsets", (experts + 1) * 4, 4);
-    smem.add("plan_pairs", pairs * 4, 4);
-    smem.add("barriers", barriers * 8, 8);
+    smem.add(schema::plan_counts, experts * 4, 4);
+    smem.add(schema::plan_offsets, (experts + 1) * 4, 4);
+    smem.add(schema::plan_pairs, pairs * 4, 4);
+    smem.add(schema::barriers, barriers * 8, 8);
     int64_t limit = std::min(target.smemPerCtaMax, device.smemPerBlockOptin);
     if (smem.bytes() > limit) {
       std::string info;
@@ -138,7 +136,7 @@ public:
         auto registry = plan->getAttrOfType<DictionaryAttr>("registry");
         if (!registry)
           return llvm::createStringError("route plan is missing its registered op");
-        NamedAttrList args({text("sym_name", plan.getSymName()),
+        NamedAttrList args({text("sym_name", plan.getSymName()), ref("buffer", plan.getBuffer()),
                             ref("callee", string(registry, "name")), attr("registry", registry)});
         if (auto after = plan.getAfterAttr()) {
           args.append(attr("event", after));
@@ -149,6 +147,17 @@ public:
       }
       auto family = llvm::cast<warp::Family>(operation);
       bool dynamic = isDynamic(family);
+      if (dynamic) {
+        unsigned coordinates = 0;
+        for (auto var : family.getDomain().getAsRange<tile::VarAttr>())
+          if (var.getKind() == tile::ExtentKind::static_) {
+            if (++coordinates > 2 || *var.getValue() >= 65536)
+              return llvm::createStringError("@%s: tile_rr requires at most two static extents "
+                                             "below 65536, got coordinate %u with extent %lld",
+                                             family.getFamilyName().str().c_str(), coordinates,
+                                             (long long)*var.getValue());
+          }
+      }
       NamedAttrList args(
           {text("sym_name", family.getFamilyName()), ref("family", family.getFamilyName()),
            attr("placement",

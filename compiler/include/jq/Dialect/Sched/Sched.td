@@ -22,7 +22,7 @@ def Sched_Phase : SchedOp<"phase", [Symbol]> {
 }
 
 def Sched_Plan : SchedOp<"plan", [Symbol]> {
-  let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$callee, DictionaryAttr:$registry,
+  let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$callee, FlatSymbolRefAttr:$buffer, DictionaryAttr:$registry,
                        OptionalAttr<FlatSymbolRefAttr>:$event, OptionalAttr<Tile_Count>:$target);
   let assemblyFormat = "$sym_name (`wait` `(` $event^ `,` $target `)`)? attr-dict";
 }

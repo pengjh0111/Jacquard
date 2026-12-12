@@ -5,12 +5,13 @@
 #include "jq/Dialect/Warp/Warp.h"
 #include "jq/Support/IR.h"
 #include "jq/Support/Policy.h"
+#include "jq/Support/Schema.h"
 #include "jq/Support/TargetSpec.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/MathExtras.h"
 #include <map>
-#include <set>
 
 using namespace mlir;
 using llvm::StringRef;
@@ -152,10 +153,10 @@ private:
       out << "#include \"jq/common/debug.cuh\"\n";
     if (trace)
       out << "#include \"jq/common/trace.cuh\"\n";
-    std::set<std::string> headers{string(plan.getRegistry(), "header").str()};
+    llvm::SetVector<StringRef> headers;
     layer.walk([&](Operation *op) {
-      if (llvm::isa<warp::Call, warp::ChainBegin>(op))
-        headers.insert(string(op->getAttrOfType<DictionaryAttr>("registry"), "header").str());
+      if (llvm::isa<warp::Call, warp::ChainBegin, sched::Plan>(op))
+        headers.insert(string(op->getAttrOfType<DictionaryAttr>("registry"), "header"));
     });
     for (const auto &header : headers)
       out << "#include \"" << header << "\"\n";
@@ -163,7 +164,8 @@ private:
         << "constexpr int Threads = " << kernel.getThreads() << ", Grid = " << kernel.getGrid()
         << ";\n";
     for (auto key :
-         {"H", "I", "E", "K", "BM", "BK", "Nmax", "Bmax", "R", "S", "G13", "G2", "G13s", "Is"})
+         {schema::H, schema::I, schema::E, schema::K, schema::BM, schema::BK, schema::Nmax,
+          schema::Bmax, schema::R, schema::S, schema::G13, schema::G2, schema::G13s, schema::Is})
       out << "constexpr int " << key << " = " << dim(key) << ";\n";
     out << "constexpr int BMw = BM / " << policy.warps.computeWgs << ";\n"
         << "constexpr int ComputeThreads = "
@@ -181,7 +183,7 @@ private:
     llvm::interleaveComma(kernel.getBuckets(), out);
     out << "};\n";
 
-    int64_t barrier = offset("barriers");
+    int64_t barrier = offset(schema::barriers);
     for (auto name : {"wst", "ast", "tasks"}) {
       auto channel = channels.at(name);
       out << "constexpr int " << name << "Stages = " << channel.getStages() << ";\n"
@@ -256,7 +258,7 @@ private:
       count = llvm::divideCeil(bp, *domain.getValue());
       break;
     case tile::ExtentKind::token_blocks:
-      count = llvm::divideCeil(bp, dim("Nmax"));
+      count = llvm::divideCeil(bp, dim(schema::Nmax));
       break;
     case tile::ExtentKind::chains:
       llvm_unreachable("dynamic domain in static task");
@@ -273,7 +275,7 @@ private:
     if (!rows)
       return 0;
     if (rows.getKind() == tile::IndexKind::block_of)
-      return t0 / dim("Nmax");
+      return t0 / dim(schema::Nmax);
     return coord.at(rows.getVar().getValue());
   }
 
@@ -286,7 +288,7 @@ private:
         t0 = value * *var.getValue();
         count = std::min(*var.getValue(), bp - t0);
       } else if (var.getKind() == tile::ExtentKind::token_blocks)
-        len = std::min(dim("Nmax"), bp - value * dim("Nmax"));
+        len = std::min(dim(schema::Nmax), bp - value * dim(schema::Nmax));
     }
     f.ir.walk([&](warp::ForK loop) {
       auto range = loop.getKRange();
@@ -382,13 +384,28 @@ private:
     out << "};\n";
   }
 
+  static SmallVector<tile::VarAttr> staticVars(Family &f) {
+    SmallVector<tile::VarAttr> vars;
+    for (auto var : f.ir.getDomain().getAsRange<tile::VarAttr>())
+      if (var.getKind() == tile::ExtentKind::static_)
+        vars.push_back(var);
+    return vars;
+  }
   void ownerTable(Family &f) {
-    int64_t grid = kernel.getGrid(),
-            rows = *llvm::cast<tile::VarAttr>(f.ir.getDomain()[1]).getValue();
+    int64_t grid = kernel.getGrid(), total = 1;
+    auto vars = staticVars(f);
+    for (auto v : vars)
+      total *= *v.getValue();
     std::vector<std::vector<uint32_t>> tiles(grid);
-    for (int64_t e = 0; e < dim("E"); ++e)
-      for (int64_t g = 0; g < rows; ++g)
-        tiles[(e * rows + g) % grid].push_back((e << 16) | g);
+    for (int64_t id = 0; id < total; ++id) {
+      auto remaining = id;
+      uint32_t packed = 0;
+      for (auto [i, v] : llvm::enumerate(llvm::reverse(vars))) {
+        packed |= uint32_t(remaining % *v.getValue()) << (16 * i);
+        remaining /= *v.getValue();
+      }
+      tiles[id % grid].push_back(packed);
+    }
     out << "__device__ const uint32_t kOwner_" << f.name() << "[] = {\n";
     std::vector<Index> indices;
     int64_t position = 0;
@@ -407,10 +424,12 @@ private:
   }
 
   std::string data(StringRef name, StringRef type) {
-    if (name == "x")
-      return ("static_cast<const " + type + "*>(c.p.x)").str();
-    if (name == "out")
-      return ("static_cast<" + type + "*>(c.p.out)").str();
+    if (auto abi = buffers.at(name).getAbi()) {
+      auto qualifier = buffers.at(name).getKind() == tile::BufferKind::input ? "const " : "";
+      return (llvm::Twine("static_cast<") + qualifier + type + "*>(c.p." +
+              tile::stringifyAbi(*abi) + ")")
+          .str();
+    }
     return ("reinterpret_cast<" + type + "*>(c.p.workspace + " +
             llvm::Twine(range(workspace, name)[0]) + ")")
         .str();
@@ -556,16 +575,26 @@ private:
         out << "    " << cpp(call.getRegistry()) << '<' << integer(params, "MaxPerLane") << ", "
             << integer(params, "MaxK") << ">::run<"
             << ctype(args.getAs<TypeAttr>("logits_type").getValue()) << ">("
-            << data(symbol(args, "partials"), "float")
-            << ", c.p.topk_ids, c.p.topk_weights, b, c.batch, c.valid, Bmax, E, K, "
+            << data(symbol(args, "partials"), "float") << ", "
+            << data(symbol(args, "ids"), "int32_t") << ", "
+            << data(symbol(args, "weights"), "float") << ", b, c.batch, c.valid, Bmax, E, K, "
             << integer(args, "splits")
             << (args.getAs<BoolAttr>("renorm").getValue() ? ", true);\n" : ", false);\n");
       } else if (call.getCallee() == "combine_rows") {
+        auto waits = ops.getOps<warp::WaitEvent>();
+        auto tokens = llvm::find_if(waits, [](auto wait) {
+          auto idx = wait.getIndexAttr();
+          return idx && idx.getKind() == tile::IndexKind::tokens;
+        });
+        if (tokens == waits.end())
+          return llvm::createStringError("jq-emit: missing tokens wait in @%s",
+                                         f.name().str().c_str());
         out << "    " << cpp(call.getRegistry()) << "<T>::run("
-            << data(symbol(args, "staging"), "float") << ", c.p.topk_ids, c.p.topk_weights, "
-            << data(symbol(args, "out"), "T") << ", b, c.batch, c.valid, H, K, G2, "
-            << (args.get("shared") ? "Bmax * K" : "-1") << ", c.events, " << index("ev_staging")
-            << ");\n";
+            << data(symbol(args, "staging"), "float") << ", "
+            << data(symbol(args, "ids"), "int32_t") << ", "
+            << data(symbol(args, "weights"), "float") << ", " << data(symbol(args, "out"), "T")
+            << ", b, c.batch, c.valid, H, K, G2, " << (args.get("shared") ? "Bmax * K" : "-1")
+            << ", c.events, " << index((*tokens).getEvent()) << ");\n";
       } else {
         return llvm::createStringError("jq-emit: unsupported compute call @%s",
                                        call.getCallee().str().c_str());
@@ -592,9 +621,9 @@ private:
     out << "__device__ __forceinline__ void controller(Context& c) {\n"
         << "  TaskRing<tasksStages> ring{tasks(c.smem), {}};\n"
         << "  const int sm = blockIdx.x;\n"
-        << "  auto counts = reinterpret_cast<uint32_t*>(c.smem + " << offset("plan_counts")
+        << "  auto counts = reinterpret_cast<uint32_t*>(c.smem + " << offset(schema::plan_counts)
         << ");\n"
-        << "  auto offsets = reinterpret_cast<uint32_t*>(c.smem + " << offset("plan_offsets")
+        << "  auto offsets = reinterpret_cast<uint32_t*>(c.smem + " << offset(schema::plan_offsets)
         << ");\n";
     if (debug)
       out << "  ring.channel.debug = &c.debug;\n"
@@ -604,6 +633,7 @@ private:
     unsigned realPhase = 0;
     for (auto &op : kernel.getBody().front()) {
       if (auto p = llvm::dyn_cast<sched::Plan>(op)) {
+        auto ids = data(p.getBuffer(), "int32_t");
         if (auto wait = p.getEventAttr()) {
           auto count = llvm::cast<tile::CountAttr>(*p.getTarget());
           out << "  if (c.lane == 0) c.events.wait(" << index(wait.getValue())
@@ -611,13 +641,15 @@ private:
         }
         if (debug)
           out << "  for (int pair = c.lane; pair < c.valid * K; pair += jq::warpSize) {\n"
-                 "    int id = c.p.topk_ids[pair];\n"
+                 "    int id = "
+              << ids
+              << "[pair];\n"
                  "    if (id < -1 || id >= E)\n"
                  "      c.debug.fail(FailureKind::routeId, pair, E, id, l0::globaltimer_ns());\n  "
                  "}\n";
-        out << "  " << cpp(p.getRegistry())
-            << "::run(c.p.topk_ids, c.valid, E, K, counts, offsets, "
-            << "reinterpret_cast<uint32_t*>(c.smem + " << offset("plan_pairs") << "));\n";
+        out << "  " << cpp(p.getRegistry()) << "::run(" << ids
+            << ", c.valid, E, K, counts, offsets, "
+            << "reinterpret_cast<uint32_t*>(c.smem + " << offset(schema::plan_pairs) << "));\n";
       } else if (llvm::isa<sched::Phase>(op)) {
         auto &f = families[realPhase++];
         if (!f.dynamic()) {
@@ -629,9 +661,18 @@ private:
         }
         out << "  if (c.lane == 0) {\n    auto r = kOwnerIndex_" << f.name() << "[sm];\n"
             << "    for (int i = 0; i < r[1]; ++i) {\n      auto tile = kOwner_" << f.name()
-            << "[r[0] + i];\n"
-               "      int e = tile >> 16, g = tile & 65535;\n      int count = offsets[e + 1] - "
-               "offsets[e];\n"
+            << "[r[0] + i];\n";
+        auto vars = staticVars(f);
+        for (auto [i, v] : llvm::enumerate(vars))
+          out << "      int coord_" << v.getName().getValue() << " = (tile >> "
+              << 16 * (vars.size() - 1 - i) << ") & 65535;\n";
+        StringRef expert;
+        for (auto v : f.ir.getDomain().getAsRange<tile::VarAttr>())
+          if (v.getKind() == tile::ExtentKind::chains)
+            expert = v.getOf().getValue();
+        out << "      int base = offsets[coord_" << expert << "];\n"
+            << "      int count = offsets[coord_" << expert
+            << " + 1] - base;\n"
                "      int chains = div_up(count, Nmax);\n      for (int j = 0; j < chains; ++j) {\n"
                "        int len = min_i(Nmax, count - j * Nmax);\n        uint16_t kind;\n";
         for (auto [i, n] : llvm::enumerate(f.ir.getVariants())) {
@@ -643,16 +684,34 @@ private:
         }
         std::string wait = "kNoEvent", wanted = "0", notify = "kNoEvent";
         f.ir.walk([&](warp::WaitEvent w) {
-          wait = std::to_string(index(w.getEvent())) + "u + e";
+          wait = std::to_string(index(w.getEvent())) + "u + coord_" +
+                 w.getIndexAttr().getVar().getValue().str();
           wanted = std::to_string(w.getTarget().getValue()) + "u * chains";
         });
         f.ir.walk([&](warp::Notify n) {
           auto row = n.getIndexAttr();
           if (row && row.getKind() == tile::IndexKind::var)
-            notify = std::to_string(index(n.getEvent())) + "u + e";
+            notify =
+                std::to_string(index(n.getEvent())) + "u + coord_" + row.getVar().getValue().str();
         });
         out << "        submit(c, ring, {kind, 0, " << wait << ", " << wanted << ", " << notify
-            << ", {e, g, int(offsets[e]) + j * Nmax, len}});\n      }\n    }\n  }\n";
+            << ", {";
+        llvm::interleaveComma(f.ir.getArgs().getAsRange<warp::ArgAttr>(), out, [&](auto a) {
+          switch (a.getKind()) {
+          case ArgKind::var:
+            out << "coord_" << a.getVar().getValue();
+            break;
+          case ArgKind::slot0:
+            out << "base + j * Nmax";
+            break;
+          case ArgKind::len:
+            out << "len";
+            break;
+          default:
+            llvm_unreachable("static argument in routed task");
+          }
+        });
+        out << "}});\n      }\n    }\n  }\n";
       }
     }
     out << "  if (c.lane == 0) submit(c, ring, {Kind::end, kEnd, kNoEvent, 0, kNoEvent, {}});\n}\n";
@@ -693,11 +752,11 @@ private:
     out << "__device__ __forceinline__ Context makeContext(const KernelParams& p, uint8_t* smem) "
            "{\n"
            "  return {p, smem, {reinterpret_cast<uint32_t*>(p.workspace + "
-        << range(workspace, "events")[0]
+        << range(workspace, schema::events)[0]
         << ")}, int(threadIdx.x) % jq::warpSize, int(threadIdx.x) / jq::warpSize, "
            "(int(threadIdx.x) - ComputeStart) / threadsPerGroup, kBuckets[p.bucket], "
            "*p.valid_tokens, "
-        << "reinterpret_cast<const uint32_t*>(smem + " << offset("plan_pairs")
+        << "reinterpret_cast<const uint32_t*>(smem + " << offset(schema::plan_pairs)
         << "), wst(smem), ast(smem), {}, {}};\n}\n"
            "} // namespace jqk\n\nextern \"C\" __global__ void __launch_bounds__(jqk::Threads, 1) "
         << kernel.getSymName()
@@ -719,8 +778,9 @@ private:
                "&c.debug;\n";
       if (trace)
         out << "    c.trace = {reinterpret_cast<TraceRecord*>(p.workspace + "
-            << range(workspace, "trace")[0] << ") + (blockIdx.x * " << kernel.getThreads() / 32
-            << " + c.warp) * " << policy.recordsPerWarp + 1 << ", " << policy.recordsPerWarp
+            << range(workspace, schema::trace)[0] << ") + (blockIdx.x * "
+            << kernel.getThreads() / 32 << " + c.warp) * " << policy.recordsPerWarp + 1 << ", "
+            << policy.recordsPerWarp
             << "};\n"
                "    if (c.lane == 0) c.trace.reset();\n";
     };
@@ -737,13 +797,16 @@ private:
     initializeContext();
     out << "    run_compute(c);\n  }\n"
            "  Events{reinterpret_cast<uint32_t*>(p.workspace + "
-        << range(workspace, "events")[0] << ")}.resetLastCTA(" << index("cta_done")
+        << range(workspace, schema::events)[0] << ")}.resetLastCTA(" << index(schema::cta_done)
         << ", Grid);\n}\n";
   }
 
   void makeManifest() {
-    json::Array weights;
+    json::Array weights, inputs, outputs;
     for (auto buffer : layer.getBody().front().getOps<tile::Buffer>()) {
+      if (auto abi = buffer.getAbi())
+        (buffer.getKind() == tile::BufferKind::input ? inputs : outputs)
+            .push_back(tile::stringifyAbi(*abi));
       if (buffer.getKind() != tile::BufferKind::weight)
         continue;
       llvm::SmallVector<int64_t> shape;
@@ -757,21 +820,15 @@ private:
                          {"layout", graph::stringifyLayoutKind(layout.getKind())},
                          {"tma", json::Object{{"rows", rows},
                                               {"cols", shape.back()},
-                                              {"box", array({dim("BK"), dim("BM")})}}}};
+                                              {"box", array({dim(schema::BK), dim(schema::BM)})}}}};
       if (auto group = layout.getGroup())
         entry["group"] = *group;
       weights.push_back(std::move(entry));
     }
-    json::Object workBuffers;
-    for (auto entry : workspace) {
-      auto name = entry.getName().strref();
-      if (name != "events" && name != "trace")
-        workBuffers[name] = array(llvm::cast<DenseI64ArrayAttr>(entry.getValue()).asArrayRef());
-    }
-    auto eventRange = range(workspace, "events");
+    auto eventRange = range(workspace, schema::events);
     json::Value traceRange = nullptr;
     if (trace) {
-      auto layout = range(workspace, "trace");
+      auto layout = range(workspace, schema::trace);
       traceRange = json::Array{layout[0], layout[1]};
     }
     json::Array taskKinds;
@@ -783,7 +840,7 @@ private:
         taskKinds.push_back(json::Object{{"id", f.firstKind + i}, {"family", f.name()}, {"n", n}});
     }
     taskKinds.push_back(json::Object{{"id", kindCount}, {"family", "end"}, {"n", nullptr}});
-    bool internal = dim("R") != 0;
+
     json::Object manifest{
         {"kernel", json::Object{{"name", kernel.getSymName()},
                                 {"cubin", "kernel.cubin"},
@@ -794,26 +851,40 @@ private:
         {"target", json::Object{{"name", target.name}, {"nvcc_arch", target.nvccArch}}},
         {"device", json::Object{{"compute_capability", array(target.capability)},
                                 {"num_sms", kernel.getGrid()}}},
-        {"layer", json::Object{{"hidden", dim("H")},
-                               {"intermediate", dim("I")},
-                               {"experts", dim("E")},
-                               {"top_k", dim("K")},
-                               {"dtype", layer.getDtype().isBF16() ? "bf16" : "f16"},
-                               {"mode", internal ? "internal" : "external"},
-                               {"shared_intermediate",
-                                dim("Is") ? json::Value(dim("Is")) : json::Value(nullptr)}}},
+        {"layer",
+         json::Object{{"hidden", dim(schema::H)},
+                      {"intermediate", dim(schema::I)},
+                      {"experts", dim(schema::E)},
+                      {"top_k", dim(schema::K)},
+                      {"dtype", layer.getDtype().isBF16() ? "bf16" : "f16"},
+                      {"mode", graph::stringifyMode(layer.getMode())},
+                      {"shared_intermediate",
+                       dim(schema::Is) ? json::Value(dim(schema::Is)) : json::Value(nullptr)}}},
         {"buckets", array(kernel.getBuckets())},
-        {"inputs", internal ? json::Array{"x"} : json::Array{"x", "topk_ids", "topk_weights"}},
-        {"outputs", internal ? json::Array{"out", "topk_ids", "topk_weights"} : json::Array{"out"}},
+        {"inputs", std::move(inputs)},
+        {"outputs", std::move(outputs)},
         {"weights", std::move(weights)},
-        {"workspace", json::Object{{"bytes", workspaceBytes},
-                                   {"buffers", std::move(workBuffers)},
-                                   {"events", json::Array{eventRange[0], eventRange[1] / 4}},
-                                   {"trace", std::move(traceRange)}}},
         {"task_kinds", std::move(taskKinds)},
         {"debug", debug},
-        {"trace", trace}};
-    artifacts.manifest = llvm::formatv("{0:2}\n", json::Value(std::move(manifest))).str();
+        {schema::trace, trace}};
+    llvm::raw_string_ostream text(artifacts.manifest);
+    json::OStream writer(text, 2);
+    writer.object([&] {
+      for (auto key : {"kernel", "target", "device", "layer", "buckets", "inputs", "outputs",
+                       "weights", "task_kinds", "debug", schema::trace.data()})
+        writer.attribute(key, *manifest.get(key));
+      writer.attributeObject("workspace", [&] {
+        writer.attribute("bytes", workspaceBytes);
+        writer.attributeObject("buffers", [&] {
+          for (auto buffer : layer.getBody().front().getOps<tile::Buffer>())
+            if (buffer.getKind() == tile::BufferKind::workspace)
+              writer.attribute(buffer.getSymName(), array(range(workspace, buffer.getSymName())));
+        });
+        writer.attribute(schema::events, json::Array{eventRange[0], eventRange[1] / 4});
+        writer.attribute(schema::trace, traceRange);
+      });
+    });
+    text << "\n";
   }
 
   tile::Layer layer;
