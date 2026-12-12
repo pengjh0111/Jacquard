@@ -10,7 +10,9 @@ struct CudaArtifacts {
   std::string source;
   std::string manifest;
 };
-llvm::Expected<CudaArtifacts> emitCuda(mlir::ModuleOp module, bool debug, bool trace);
+llvm::Expected<CudaArtifacts> emitCuda(mlir::ModuleOp module, bool debug);
+llvm::Error writeArtifacts(llvm::StringRef directory,
+                           llvm::ArrayRef<std::pair<std::string, std::string>> files);
 } // namespace jq
 
 #endif

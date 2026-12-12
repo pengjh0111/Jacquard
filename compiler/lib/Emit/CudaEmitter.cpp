@@ -6,10 +6,13 @@
 #include "jq/Support/IR.h"
 #include "jq/Support/Policy.h"
 #include "jq/Support/Schema.h"
+#include "jq/Transforms/Passes.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/Support/FormatVariadic.h"
+#include "llvm/Support/FileSystem.h"
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Support/Path.h"
+#include "llvm/Support/ToolOutputFile.h"
 #include <map>
 
 using namespace mlir;
@@ -82,9 +85,9 @@ StringRef ctype(Type type) {
 
 class Emitter {
 public:
-  Emitter(tile::Layer layer, sched::Kernel kernel, const Policy &policy, bool debug, bool trace)
-      : layer(layer), kernel(kernel), policy(policy), debug(debug), trace(trace),
-        out(artifacts.source), dims(layer.getDims()) {}
+  Emitter(tile::Layer layer, sched::Kernel kernel, const Policy &policy, bool debug)
+      : layer(layer), kernel(kernel), policy(policy), debug(debug), out(artifacts.source),
+        dims(layer.getDims()) {}
 
   llvm::Expected<CudaArtifacts> emit() {
     Block &body = layer.getBody().front();
@@ -92,6 +95,7 @@ public:
     events = (*schedule.getOps<sched::Events>().begin()).getRanges();
     auto work = *schedule.getOps<sched::Workspace>().begin();
     workspace = work.getRanges();
+    trace = bool(workspace.get(schema::trace));
     workspaceBytes = work->getAttrOfType<IntegerAttr>("bytes").getInt();
     smem = (*schedule.getOps<sched::Smem>().begin()).getRanges();
     plan = *schedule.getOps<sched::Plan>().begin();
@@ -1001,7 +1005,7 @@ private:
 };
 } // namespace
 
-llvm::Expected<CudaArtifacts> emitCuda(ModuleOp module, bool debug, bool trace) {
+llvm::Expected<CudaArtifacts> emitCuda(ModuleOp module, bool debug) {
   auto policy = Policy::read(module->getAttrOfType<DictionaryAttr>("jq.policy"), "jq.policy");
   if (!policy)
     return policy.takeError();
@@ -1012,6 +1016,56 @@ llvm::Expected<CudaArtifacts> emitCuda(ModuleOp module, bool debug, bool trace) 
   auto kernels = layer.getBody().front().getOps<sched::Kernel>();
   if (!llvm::hasSingleElement(kernels))
     return llvm::createStringError("jq-emit: expected a single jq_sched.kernel");
-  return Emitter(layer, *kernels.begin(), *policy, debug, trace).emit();
+  return Emitter(layer, *kernels.begin(), *policy, debug).emit();
 }
+llvm::Error writeArtifacts(llvm::StringRef directory,
+                           llvm::ArrayRef<std::pair<std::string, std::string>> files) {
+  if (auto error = llvm::sys::fs::create_directories(directory))
+    return llvm::createFileError(directory, error);
+  llvm::SmallVector<std::unique_ptr<llvm::ToolOutputFile>> pending;
+  for (const auto &[name, text] : files) {
+    llvm::SmallString<256> path(directory);
+    llvm::sys::path::append(path, name);
+    std::error_code error;
+    auto &file = pending.emplace_back(
+        std::make_unique<llvm::ToolOutputFile>(path, error, llvm::sys::fs::OF_Text));
+    if (error)
+      return llvm::createFileError(path, error);
+    file->os() << text;
+    file->os().flush();
+    if (file->os().has_error()) {
+      error = file->os().error();
+      file->os().clear_error();
+      return llvm::createFileError(path, error);
+    }
+  }
+  for (auto &file : pending)
+    file->keep();
+  return llvm::Error::success();
+}
+
+#define GEN_PASS_DEF_EMITCUDA
+#include "jq/Transforms/Passes.h.inc"
+namespace {
+struct EmitCuda : impl::EmitCudaBase<EmitCuda> {
+  using Base::Base;
+  void runOnOperation() override {
+    if (outDir.getValue().empty()) {
+      getOperation().emitError("jq-emit-cuda: missing required out-dir");
+      return signalPassFailure();
+    }
+    auto artifacts = emitCuda(getOperation(), debug);
+    if (!artifacts) {
+      getOperation().emitError() << llvm::toString(artifacts.takeError());
+      return signalPassFailure();
+    }
+    if (auto error = writeArtifacts(outDir.getValue(),
+                                    {{"kernel.cu", std::move(artifacts->source)},
+                                     {"manifest.json", std::move(artifacts->manifest)}})) {
+      getOperation().emitError() << "jq-emit-cuda: " << llvm::toString(std::move(error));
+      signalPassFailure();
+    }
+  }
+};
+} // namespace
 } // namespace jq

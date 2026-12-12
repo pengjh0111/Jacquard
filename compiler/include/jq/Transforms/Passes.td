@@ -39,4 +39,11 @@ def WarpToSched : Pass<"jq-warp-to-sched", "::mlir::ModuleOp"> {
   let dependentDialects = ["::jq::sched::JqSchedDialect"];
   let options = [Option<"trace", "trace", "bool", "false", "Allocate trace records">];
 }
+def EmitCuda : Pass<"jq-emit-cuda", "::mlir::ModuleOp"> {
+  let summary = "Emit the scheduled kernel and its runtime manifest";
+  let options = [
+    Option<"outDir", "out-dir", "std::string", "\"\"", "Output directory">,
+    Option<"debug", "debug", "bool", "false", "Enable device diagnostics">
+  ];
+}
 #endif
