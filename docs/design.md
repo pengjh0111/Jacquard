@@ -43,3 +43,4 @@ M0 establishes the pinned build, specification schemas, package, and test entry 
 
 - D1. MoESpec.from_json accepts a file path or an inline JSON object for to_json round trips. Both use the same dataclass constructors and validation. The specs directory supplies the test and measurement inputs.
 - D2. jqbench binds the CUDA ordinal to the GPU UUID for nvidia-smi, uses seed 42 for x and the layer index for weights and external routing. It measures the working set on two layers first and expands the engine if the L2 rule requires additional layers. All final traffic metrics average the measured layers. Event timing divides replay times by twice the layer count.
+- The latency CLI accepts scalar policy overrides and writes JSON with per-bucket timing, traffic bounds, layer counts and the measurement environment. See bench/README.md.
