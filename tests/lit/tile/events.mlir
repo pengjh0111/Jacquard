@@ -5,14 +5,14 @@
 
 // INT: jq_tile.event @ev_topk_ids []
 // INT: jq_tile.event @ev_h1 [128]
-// INT: jq_tile.event @ev_staging ["tokens"]
+// INT: jq_tile.event @ev_staging [tokens]
 // INT: jq_tile.route_plan @plan reads(@topk_ids) after(@ev_topk_ids)
 // INT: jq_tile.wait @ev_partials
 // INT: jq_tile.notify @ev_topk_ids
 // INT: jq_tile.wait @ev_h1
 // INT: jq_tile.wait @ev_topk_ids
 // INT: jq_tile.wait @ev_staging
-// EXT: jq_tile.event @ev_h1s ["token_blocks"]
+// EXT: jq_tile.event @ev_h1s [token_blocks]
 // EXT: jq_tile.wait @ev_h1s
 // EXT: jq_tile.wait @ev_staging
 // EXT-SAME: shared = 8

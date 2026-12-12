@@ -1,5 +1,6 @@
 #include "jq/Dialect/Tile/Tile.h"
 #include "jq/Support/IR.h"
+#include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/StringMap.h"
@@ -20,8 +21,8 @@ struct Access {
 
 struct EventRule {
   Attribute extent;
-  tile::RowsAttr notify, index;
-  llvm::StringRef kind;
+  tile::IndexAttr notify, index;
+  tile::CountKind kind;
   int64_t value, shared = 0;
 };
 
@@ -80,57 +81,60 @@ public:
 
 private:
   using Accesses = llvm::SmallVector<Access, 2>;
-  tile::RowsAttr rows(llvm::StringRef kind, llvm::ArrayRef<llvm::StringRef> indices) {
-    return tile::RowsAttr::get(b.getContext(), kind, llvm::map_to_vector(indices, [&](auto index) {
-                                 return b.getStringAttr(index);
-                               }));
-  }
 
-  int64_t constantExtent(tile::Family family, llvm::ArrayRef<StringAttr> fixed) {
+  int64_t constantExtent(tile::Family family, ArrayRef<StringAttr> fixed) {
     int64_t extent = 1;
-    for (auto entry : family.getDomain()) {
-      auto dim = llvm::cast<DictionaryAttr>(entry);
-      if (llvm::is_contained(fixed, dim.getAs<StringAttr>("var")))
-        continue;
-      if (auto size = llvm::dyn_cast<IntegerAttr>(dim.get("extent")))
-        extent *= size.getInt();
-    }
+    for (auto v : family.getDomain().getAsRange<tile::VarAttr>())
+      if (v.getKind() == tile::ExtentKind::static_ && !llvm::is_contained(fixed, v.getName()))
+        extent *= *v.getValue();
     return extent;
   }
 
-  std::optional<EventRule> rule(const Access &from, const Access &to) {
-    auto source = from.rows ? from.rows.getKind() : llvm::StringRef{};
-    auto target = to.rows ? to.rows.getKind() : llvm::StringRef{};
-    if (source.empty() && target.empty() && llvm::isa<tile::TopkSelect>(from.operation) &&
-        llvm::isa<tile::RoutePlan, tile::Combine>(to.operation))
-      return EventRule{{}, {}, {}, "token_tasks", from.taskSize};
-    if (source == "dense" && (target == "dense" || llvm::isa<tile::TopkSelect>(to.operation))) {
-      auto notify = from.rows;
-      std::string size = std::to_string(to.taskSize);
-      auto index = to.rows ? to.rows : rows("block_of", {"t", size});
-      return EventRule{b.getStringAttr("token_blocks"), notify, index, "const",
-                       constantExtent(from.family, from.rows.getIndices())};
+  std::optional<EventRule> rule(Access from, Access to) {
+    using namespace tile;
+    auto ctx = b.getContext();
+    auto source = from.rows ? std::optional(from.rows.getKind()) : std::nullopt;
+    auto target = to.rows ? std::optional(to.rows.getKind()) : std::nullopt;
+    auto var = [&](RowsAttr rows) {
+      return IndexAttr::get(ctx, IndexKind::var, rows.getIndices().front(), {});
+    };
+    auto task = [&](IndexKind kind) {
+      for (auto v : to.family.getDomain().getAsRange<VarAttr>())
+        if (v.getKind() == ExtentKind::token_tasks)
+          return IndexAttr::get(ctx, kind, v.getName(), {});
+      return IndexAttr{};
+    };
+    if (!source && !target && llvm::isa<TopkSelect>(from.operation) &&
+        llvm::isa<RoutePlan, Combine>(to.operation))
+      return EventRule{{}, {}, {}, CountKind::token_tasks, from.taskSize};
+    if (!source)
+      return std::nullopt;
+    auto tiles = constantExtent(from.family, from.rows.getIndices());
+    if (source == RowsKind::dense &&
+        (target == RowsKind::dense || llvm::isa<TopkSelect>(to.operation))) {
+      auto index = to.rows ? var(to.rows) : task(IndexKind::block_of);
+      if (!index)
+        return std::nullopt;
+      return EventRule{EventSpaceAttr::get(ctx, EventSpace::token_blocks), var(from.rows), index,
+                       CountKind::const_, tiles};
     }
-    if (source == "csr_slots" && target == "csr_slots") {
-      auto notify =
-          tile::RowsAttr::get(b.getContext(), "expert", from.rows.getIndices().take_front());
-      auto index = tile::RowsAttr::get(b.getContext(), "expert", to.rows.getIndices().take_front());
-      return EventRule{layer.getDims().get("E"), notify, index, "per_chain",
-                       constantExtent(from.family, from.rows.getIndices())};
-    }
-    if ((source == "csr_pairs" || source == "shared_rows") &&
-        llvm::isa<tile::Combine>(to.operation)) {
-      std::string size = std::to_string(to.taskSize);
-      auto index = rows("tokens", {"t", size});
-      auto notify = tile::RowsAttr::get(
-          b.getContext(), source == "csr_pairs" ? "csr_tokens" : "dense", from.rows.getIndices());
-      auto tiles = constantExtent(from.family, from.rows.getIndices());
-      return EventRule{b.getStringAttr("tokens"),
-                       notify,
-                       index,
-                       "per_pair",
-                       source == "csr_pairs" ? tiles : 0,
-                       source == "shared_rows" ? tiles : 0};
+    if (source == RowsKind::csr_slots && target == RowsKind::csr_slots)
+      return EventRule{layer.getDims().get(schema::E), var(from.rows), var(to.rows),
+                       CountKind::per_chain, tiles};
+    if ((source == RowsKind::csr_pairs || source == RowsKind::shared_rows) &&
+        llvm::isa<Combine>(to.operation)) {
+      bool routed = source == RowsKind::csr_pairs;
+      auto rows = RowsAttr::get(ctx, routed ? RowsKind::csr_tokens : RowsKind::dense,
+                                from.rows.getIndices());
+      auto wait = task(IndexKind::tokens);
+      if (!wait)
+        return std::nullopt;
+      return EventRule{EventSpaceAttr::get(ctx, EventSpace::tokens),
+                       IndexAttr::get(ctx, IndexKind::rows, {}, rows),
+                       wait,
+                       CountKind::per_pair,
+                       routed ? tiles : 0,
+                       routed ? 0 : tiles};
     }
     return std::nullopt;
   }
@@ -160,9 +164,10 @@ private:
             (space && *space != edge->extent)) {
           auto emit = consumer.operation->emitError("jq-tile-events: no event rule for @");
           emit << producer.family.getFamilyName() << " ("
-               << (producer.rows ? producer.rows.getKind() : "tokens") << ") -> @"
-               << (consumer.family ? consumer.family.getFamilyName() : "plan") << " ("
-               << (consumer.rows ? consumer.rows.getKind() : "tokens") << ") on @" << bufferName;
+               << (producer.rows ? tile::stringifyRowsKind(producer.rows.getKind()) : "tokens")
+               << ") -> @" << (consumer.family ? consumer.family.getFamilyName() : "plan") << " ("
+               << (consumer.rows ? tile::stringifyRowsKind(consumer.rows.getKind()) : "tokens")
+               << ") on @" << bufferName;
           return failure();
         }
         space = edge->extent;

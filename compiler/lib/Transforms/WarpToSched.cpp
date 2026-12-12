@@ -65,10 +65,10 @@ public:
       if (!indices.empty()) {
         if (auto i = llvm::dyn_cast<IntegerAttr>(indices[0]))
           count = i.getInt();
-        else if (auto symbol = llvm::dyn_cast<StringAttr>(indices[0]);
-                 symbol && symbol.getValue() == "token_blocks")
+        else if (auto symbol = llvm::dyn_cast<tile::EventSpaceAttr>(indices[0]);
+                 symbol && symbol.getValue() == tile::EventSpace::token_blocks)
           count = tokenBlocks;
-        else if (symbol && symbol.getValue() == "tokens")
+        else if (symbol && symbol.getValue() == tile::EventSpace::tokens)
           count = bMax;
         else
           return llvm::createStringError("invalid index space for @%s",
@@ -78,15 +78,17 @@ public:
     }
     events.add("cta_done", 1);
     for (auto buffer : body.getOps<tile::Buffer>()) {
-      if (buffer.getKind() != "workspace")
+      if (buffer.getKind() != tile::BufferKind::workspace)
         continue;
       int64_t extent = buffer.getDtype().getIntOrFloatBitWidth() / 8;
       for (auto dim : buffer.getDims()) {
         if (auto i = llvm::dyn_cast<IntegerAttr>(dim))
           extent *= i.getInt();
         else {
-          auto name = llvm::cast<StringAttr>(dim).getValue();
-          extent *= name == "tokens" ? bMax : name == "pairs" ? pairs : pairs + bMax;
+          auto name = llvm::cast<tile::SymDimAttr>(dim).getValue();
+          extent *= name == tile::SymDim::tokens  ? bMax
+                    : name == tile::SymDim::pairs ? pairs
+                                                  : pairs + bMax;
         }
       }
       workspace.add(buffer.getSymName(), extent, policy.align.workspace);
@@ -165,12 +167,10 @@ private:
   static int64_t dynamicRows(warp::Family family) {
     int64_t rows = 0;
     bool dynamic = false;
-    for (auto entry : family.getDomain()) {
-      auto dim = llvm::cast<DictionaryAttr>(entry);
-      if (string(dim, "var") == "g" && dim.getAs<IntegerAttr>("extent"))
-        rows = integer(dim, "extent");
-      if (auto size = dim.getAs<StringAttr>("extent");
-          size && size.getValue().starts_with("chains("))
+    for (auto dim : family.getDomain().getAsRange<tile::VarAttr>()) {
+      if (dim.getKind() == tile::ExtentKind::static_)
+        rows = *dim.getValue();
+      if (dim.getKind() == tile::ExtentKind::chains)
         dynamic = true;
     }
     return dynamic ? rows : 0;

@@ -82,7 +82,7 @@ public:
       channels.emplace(channel.getSymName(), channel);
     for (auto buffer : body.getOps<tile::Buffer>()) {
       buffers.emplace(buffer.getSymName(), buffer);
-      if (buffer.getKind() == "weight")
+      if (buffer.getKind() == tile::BufferKind::weight)
         weightIndex.emplace(buffer.getSymName(), weightIndex.size());
     }
     for (auto phase : schedule.getOps<sched::Phase>()) {
@@ -242,37 +242,42 @@ private:
       action();
       return;
     }
-    auto domain = llvm::cast<DictionaryAttr>(f.ir.getDomain()[dimension]);
-    auto attr = domain.get("extent");
+    auto domain = llvm::cast<tile::VarAttr>(f.ir.getDomain()[dimension]);
     int64_t count;
-    if (auto real = llvm::dyn_cast<IntegerAttr>(attr))
-      count = real.getInt();
-    else if (auto tasks = llvm::dyn_cast<DictionaryAttr>(attr))
-      count = llvm::divideCeil(bp, integer(tasks, "size"));
-    else
+    switch (domain.getKind()) {
+    case tile::ExtentKind::static_:
+      count = *domain.getValue();
+      break;
+    case tile::ExtentKind::token_tasks:
+      count = llvm::divideCeil(bp, *domain.getValue());
+      break;
+    case tile::ExtentKind::token_blocks:
       count = llvm::divideCeil(bp, dim("Nmax"));
-    auto key = string(domain, "var");
+      break;
+    case tile::ExtentKind::chains:
+      llvm_unreachable("dynamic domain in static task");
+    }
+    auto key = domain.getName().getValue();
     for (int64_t i = 0; i < count; ++i) {
       coord[key] = i;
       enumerate(f, bp, dimension + 1, coord, action);
     }
   }
 
-  int64_t staticOffset(tile::RowsAttr rows, const std::map<StringRef, int64_t> &coord, int64_t t0) {
+  int64_t staticOffset(tile::IndexAttr rows, const std::map<StringRef, int64_t> &coord,
+                       int64_t t0) {
     if (!rows)
       return 0;
-    if (rows.getKind() == "block_of")
+    if (rows.getKind() == tile::IndexKind::block_of)
       return t0 / dim("Nmax");
-    return coord.at(rows.getIndices().front().getValue());
+    return coord.at(rows.getVar().getValue());
   }
 
   Task staticTask(Family &f, int64_t bp, std::map<StringRef, int64_t> &coord) {
     Task task;
     int64_t t0 = 0, len = 0;
     if (f.ir.getVariants().empty()) {
-      auto shape =
-          llvm::cast<DictionaryAttr>(llvm::cast<DictionaryAttr>(f.ir.getDomain()[0]).get("extent"));
-      auto size = integer(shape, "size");
+      auto size = *llvm::cast<tile::VarAttr>(f.ir.getDomain()[0]).getValue();
       t0 = coord.at("t") * size;
       coord["t0"] = t0;
       coord["count"] = std::min(size, bp - t0);
@@ -290,16 +295,17 @@ private:
       task.args.push_back(coord.at(llvm::cast<StringAttr>(entry).getValue()));
     f.ir.walk([&](warp::WaitEvent wait) {
       auto target = llvm::cast<tile::CountAttr>(wait.getTarget());
-      if (target.getKind() == "per_pair")
+      if (target.getKind() == tile::CountKind::per_pair)
         return;
-      auto rows = llvm::dyn_cast_if_present<tile::RowsAttr>(wait.getIndexAttr());
+      auto rows = llvm::dyn_cast_if_present<tile::IndexAttr>(wait.getIndexAttr());
       task.wait = index(wait.getEvent()) + staticOffset(rows, coord, t0);
-      task.target = target.getKind() == "token_tasks" ? llvm::divideCeil(bp, target.getValue())
-                                                      : target.getValue();
+      task.target = target.getKind() == tile::CountKind::token_tasks
+                        ? llvm::divideCeil(bp, target.getValue())
+                        : target.getValue();
     });
     f.ir.walk([&](warp::Notify notify) {
-      auto rows = llvm::dyn_cast_if_present<tile::RowsAttr>(notify.getIndexAttr());
-      if (!rows || rows.getKind() == "dense" && f.name() != "shared_w2")
+      auto rows = llvm::dyn_cast_if_present<tile::IndexAttr>(notify.getIndexAttr());
+      if (!rows || rows.getKind() == tile::IndexKind::var)
         task.notify = index(notify.getEvent()) + staticOffset(rows, coord, t0);
     });
     return task;
@@ -382,14 +388,15 @@ private:
   }
   std::string rows(Family &f, tile::RowsAttr row) {
     auto name = row.getKind();
-    if (name == "csr_slots")
+    if (name == tile::RowsKind::csr_slots)
       return "CsrSlots{" + arg(f, "slot0") + "}";
-    if (name == "csr_pairs" || name == "csr_tokens") {
+    if (name == tile::RowsKind::csr_pairs || name == tile::RowsKind::csr_tokens) {
       auto pairs = "CsrPairs{" + arg(f, "slot0") + ", c.pairs, K}";
-      return name == "csr_pairs" ? pairs : "CsrTokens{" + pairs + "}";
+      return name == tile::RowsKind::csr_pairs ? pairs : "CsrTokens{" + pairs + "}";
     }
     auto base = arg(f, "tb") + " * Nmax";
-    return name == "shared_rows" ? "SharedRows{Bmax * K, " + base + "}" : "Dense{" + base + "}";
+    return name == tile::RowsKind::shared_rows ? "SharedRows{Bmax * K, " + base + "}"
+                                               : "Dense{" + base + "}";
   }
   int64_t leading(StringRef buffer) {
     auto dims = buffers.at(buffer).getDims();
@@ -398,7 +405,7 @@ private:
 
   void computeWait(warp::RoleBody body) {
     bool needed = llvm::any_of(body.getBody().front().getOps<warp::WaitEvent>(), [](auto wait) {
-      return llvm::cast<tile::CountAttr>(wait.getTarget()).getKind() != "per_pair";
+      return llvm::cast<tile::CountAttr>(wait.getTarget()).getKind() != tile::CountKind::per_pair;
     });
     if (!needed)
       return;
@@ -532,10 +539,10 @@ private:
     }
     for (auto notify : ops.getOps<warp::Notify>()) {
       out << "  l0::named_bar_sync(1, ComputeThreads);\n";
-      auto row = llvm::dyn_cast_if_present<tile::RowsAttr>(notify.getIndexAttr());
-      if (row && (row.getKind() == "csr_tokens" || f.name() == "shared_w2")) {
+      auto row = llvm::dyn_cast_if_present<tile::IndexAttr>(notify.getIndexAttr());
+      if (row && row.getKind() == tile::IndexKind::rows) {
         out << "  if (int i = int(threadIdx.x) - ComputeStart; i < " << arg(f, "len") << ") {\n"
-            << "    int token = " << rows(f, row) << ".row(i);\n"
+            << "    int token = " << rows(f, row.getRows()) << ".row(i);\n"
             << "    if (token < c.valid) c.events.notify(" << index(notify.getEvent())
             << " + token);\n  }\n";
       } else {
@@ -605,8 +612,8 @@ private:
               std::to_string(llvm::cast<tile::CountAttr>(w.getTarget()).getValue()) + "u * chains";
         });
         f.ir.walk([&](warp::Notify n) {
-          auto row = llvm::dyn_cast_if_present<tile::RowsAttr>(n.getIndexAttr());
-          if (row && row.getKind() == "expert")
+          auto row = llvm::dyn_cast_if_present<tile::IndexAttr>(n.getIndexAttr());
+          if (row && row.getKind() == tile::IndexKind::var)
             notify = std::to_string(index(n.getEvent())) + "u + e";
         });
         out << "        submit(c, ring, {kind, 0, " << wait << ", " << wanted << ", " << notify
@@ -702,7 +709,7 @@ private:
   void makeManifest() {
     json::Array weights;
     for (auto buffer : layer.getBody().front().getOps<tile::Buffer>()) {
-      if (buffer.getKind() != "weight")
+      if (buffer.getKind() != tile::BufferKind::weight)
         continue;
       llvm::SmallVector<int64_t> shape;
       for (auto size : buffer.getDims())

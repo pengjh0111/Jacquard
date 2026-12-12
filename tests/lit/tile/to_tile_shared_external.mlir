@@ -2,7 +2,7 @@
 
 // CHECK-NOT: @partials
 // CHECK: jq_tile.buffer @h1s
-// CHECK: jq_tile.buffer @staging "workspace" ["pairs + tokens", 1024]
+// CHECK: jq_tile.buffer @staging workspace [pairs_plus_tokens, 1024]
 // CHECK: jq_tile.route_plan @plan reads(@topk_ids)
 // CHECK: jq_tile.family @shared_w13
 // CHECK: jq_tile.family @w13

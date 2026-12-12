@@ -196,7 +196,7 @@ private:
   }
 
   llvm::Error makeTopk(tile::TopkSelect topk) {
-    auto score = llvm::cast<graph::ScoreAttr>(topk.getScore());
+    auto score = topk.getScoreAttr();
     auto dims = layer.getDims();
     auto k = integer(dims, "K"), e = integer(dims, "E");
     auto detail = " (top_k=" + std::to_string(k) + ", E=" + std::to_string(e) + ")";
@@ -229,14 +229,15 @@ private:
                                 layer.getTemplates());
     if (!acts)
       return acts.takeError();
-    bool swiglu = epilogue.getKind() == "swiglu";
+    bool swiglu = epilogue.getKind() == tile::EpilogueKind::swiglu;
     auto epi = swiglu ? registry.select("epi_swiglu_store", "jq_tile.epilogue swiglu",
                                         {text("T", dtype)}, layer.getTemplates())
                       : registry.select("epi_store_f32", "jq_tile.epilogue identity", {},
                                         layer.getTemplates());
     if (!epi)
       return epi.takeError();
-    NamedAttrList range(load.getKRange());
+    NamedAttrList range;
+    range.set("k_range", load.getKRange());
     auto weightName = load.getBuffer();
     auto kBlocks = weightName == "w2" ? d.kbI : weightName == "ws2" ? d.kbIs : d.kbH;
     range.set("blocks", b.getI64IntegerAttr(kBlocks));

@@ -10,7 +10,7 @@
 // CHECK: jq_tile.family @topk
 // CHECK: jq_tile.topk_select @partials -> @topk_ids, @topk_w
 // CHECK: jq_tile.family @w13
-// CHECK: jq_tile.gather @x rows(<"csr_tokens"
+// CHECK: jq_tile.gather @x rows(csr_tokens
 // CHECK: jq_tile.family @w2
 // CHECK: jq_tile.store {{.*}} @staging
 // CHECK: jq_tile.family @combine
