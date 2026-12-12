@@ -15,3 +15,4 @@
 | 9 | 7.2, 9.5 | Adjusted cp.async publication timing for two slots in the policy test commit. | The new small_f16 depth-two test hung. A debug reproduction reported an mbarrier timeout. The producer needed a third slot before releasing the second while WGMMA still held the first. | lib/jq/l1/aref.cuh, tests/e2e/test_policy_variants.py | D5b |
 | 10 | 8.3 | Increased each trace shard header to one 40-byte record. | Keep record indexing uniform across producer and reader. | WarpToSched.cpp, trace.cuh, tools/trace.py | D6 |
 | 11 | 7.1, 11.1 | Split store verifier counterexamples into a follow-up to item 24 after item 28. | Coverage review found missing invalid store row sets, column variables and split references. | tests/lit/tile/verify.mlir | none |
+| 12 | 8.2, 9.3–9.4 | Defined SM busy time as the union of compute warp intervals and the tail over active compute SMs. | Simultaneous warps overlap and idle SMs have no finish time. | bench/jqbench/trace.py | D7 |

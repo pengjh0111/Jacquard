@@ -17,3 +17,11 @@ policy scalars, for example `--set tokens.chain_max=64`.
 Each replay visits every layer twice, in order. The JSON reports microseconds per call
 over 50 timed replays following five warmups. The traffic bound divides compulsory bytes
 by measured copy bandwidth. Intermediate traffic is listed separately.
+
+Add `--trace` for diagnostic latency and a summary from a separate layer-zero eager
+call after timing. Trace mode is marked in `config.trace`. Only uninstrumented builds
+supply baseline timings. Phase spans may overlap. The plan uses its controller interval.
+Wait fractions divide summed wait cycles by total cycles of the role. Compute busy time
+is the union of compute warp intervals on each SM, including in-task waits. Imbalance
+divides the maximum by the mean across the grid. The tail compares the latest compute
+finish to the median finish on active SMs.

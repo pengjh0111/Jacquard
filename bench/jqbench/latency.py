@@ -14,9 +14,10 @@ from jacquard.driver import package_dir
 from jacquard.spec import load_policy
 
 from . import bandwidth, engines, env, routing, sol, timing
+from .trace import summarize
 
 
-def _case(engine, spec, bucket, dist, policy, bandwidth_bps):
+def _case(engine, spec, bucket, dist, policy, bandwidth_bps, trace):
     x, valid = engines.inputs(spec, bucket)
     calls, metrics = [], []
     for layer in range(engine.num_layers):
@@ -45,18 +46,27 @@ def _case(engine, spec, bucket, dist, policy, bandwidth_bps):
         "sol_us": sol_us,
         "ratio": latency["median"] / sol_us,
     }
+    if trace:
+        calls[0]()
+        row["trace"] = summarize(engine.read_trace(), engine.artifact.manifest)
     return layers, row
 
 
 def measure(
-    spec: MoESpec, mode: str, buckets: list[int], dist: str, overrides: dict, bandwidth_bps: float
+    spec: MoESpec,
+    mode: str,
+    buckets: list[int],
+    dist: str,
+    overrides: dict,
+    bandwidth_bps: float,
+    trace: bool = False,
 ) -> dict:
     spec = engines.routed(spec, mode)
     if (dist == "natural") != (mode == "internal"):
         raise ValueError(f"routing {dist} incompatible with {mode}")
     policy = load_policy(package_dir() / "data" / "policy.yaml", overrides)
     layers = 2
-    engine, stream = engines.jacquard(spec, mode, overrides, layers)
+    engine, stream = engines.jacquard(spec, mode, overrides, layers, trace)
     config = {
         "spec": json.loads(spec.to_json()),
         "mode": mode,
@@ -64,6 +74,7 @@ def measure(
         "overrides": overrides,
         "engine": "jacquard",
         "layers": {},
+        "trace": trace,
     }
     rows = []
     for bucket in buckets:
@@ -71,13 +82,13 @@ def measure(
         while True:
             seen.add(layers)
             with torch.cuda.stream(stream):
-                layers, row = _case(engine, spec, bucket, dist, policy, bandwidth_bps)
+                layers, row = _case(engine, spec, bucket, dist, policy, bandwidth_bps, trace)
             if row is not None:
                 break
             if layers in seen:
                 raise ValueError(f"unstable layer count for bucket {bucket}: {seen}")
             del engine
-            engine, stream = engines.jacquard(spec, mode, overrides, layers)
+            engine, stream = engines.jacquard(spec, mode, overrides, layers, trace)
         config["layers"][str(bucket)] = layers
         rows.append(row)
     return {"config": config, "rows": rows}
@@ -100,6 +111,7 @@ def main() -> None:
     parser.add_argument("--mode", choices=["internal", "external"])
     parser.add_argument("--buckets")
     parser.add_argument("--routing", required=True)
+    parser.add_argument("--trace", action="store_true")
     parser.add_argument("--set", action="append", default=[])
     parser.add_argument("--device", type=int, default=os.getenv("JQ_BENCH_DEVICE", "0"))
     parser.add_argument("--out", required=True, type=Path)
@@ -117,7 +129,7 @@ def main() -> None:
         overrides[key] = scalar
     bw = bandwidth.measure(args.device)
     result["bandwidth_Bps"] = bw
-    result.update(measure(spec, mode, buckets, args.routing, overrides, bw))
+    result.update(measure(spec, mode, buckets, args.routing, overrides, bw, args.trace))
     write(args.out, result)
 
 
