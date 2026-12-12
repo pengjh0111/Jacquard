@@ -1,5 +1,6 @@
 import os
 import shlex
+import sys
 
 import lit.formats
 
@@ -23,6 +24,7 @@ config.environment["PATH"] = os.pathsep.join(
 config.substitutions.extend(
     (name, shlex.quote(value))
     for name, value in (
+        ("%python", sys.executable),
         ("%jq_targets", config.jq_targets),
         ("%jq_policy", config.jq_policy),
         ("%jq_ops", config.jq_ops),
