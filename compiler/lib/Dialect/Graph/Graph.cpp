@@ -1,6 +1,7 @@
 #include "jq/Dialect/Graph/Graph.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
+#include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/TypeSwitch.h"
 
 using namespace mlir;
@@ -75,11 +76,14 @@ Attribute RoutingAttr::parse(AsmParser &parser, Type) {
     if (parser.parseComma() || parser.parseKeyword("renorm") || parser.parseEqual() ||
         parser.parseKeyword(&spelling))
       return {};
-    if (spelling != "true" && spelling != "false") {
+    renorm = llvm::StringSwitch<std::optional<bool>>(spelling)
+                 .Case("true", true)
+                 .Case("false", false)
+                 .Default(std::nullopt);
+    if (!renorm) {
       parser.emitError(loc) << "jq_graph.routing: invalid renorm " << spelling;
       return {};
     }
-    renorm = spelling == "true";
     if (parser.parseComma() || parser.parseKeyword("logits") || parser.parseEqual() ||
         parser.parseType(logits))
       return {};

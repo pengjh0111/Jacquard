@@ -6,6 +6,7 @@
 #include "jq/Support/OpRegistry.h"
 #include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
+#include "llvm/ADT/MapVector.h"
 
 using namespace mlir;
 
@@ -59,7 +60,8 @@ public:
     for (auto op : body.getOps<tile::RoutePlan>())
       op->setAttr("registry", *plan);
     b.setInsertionPointToStart(&body);
-    makeConfig();
+    if (auto error = makeConfig())
+      return error;
     for (auto f : llvm::make_early_inc_range(body.getOps<tile::Family>()))
       if (auto error = makeFamily(f))
         return error;
@@ -80,7 +82,57 @@ private:
   NamedAttribute ref(llvm::StringRef key, llvm::StringRef name) { return attr(key, symbol(name)); }
   DictionaryAttr dict(llvm::ArrayRef<NamedAttribute> attrs) { return b.getDictionaryAttr(attrs); }
 
-  void makeConfig() {
+  struct Stream {
+    std::string role;
+    StringRef channel;
+    warp::Fill fill;
+    int64_t stages, bytes;
+  };
+  llvm::MapVector<StringRef, Stream> streams;
+  DictionaryAttr weightOp, activationOp;
+  llvm::Error makeConfig() {
+    auto weights = registry.select(
+        tile::LoadW::getOperationName(),
+        {text("T", dtype), num(schema::BM, d.bm), num("BK_bytes", policy.tile.bkBytes)}, {}, 0, 0,
+        " (T=" + dtype.str() + ")");
+    if (!weights)
+      return weights.takeError();
+    auto acts = registry.select(tile::Gather::getOperationName(),
+                                {text("T", dtype), num("BK_bytes", policy.tile.bkBytes)},
+                                layer.getTemplates());
+    if (!acts)
+      return acts.takeError();
+
+    weightOp = *weights;
+    activationOp = *acts;
+    for (auto family : layer.getBody().front().getOps<tile::Family>()) {
+      auto &ops = family.getBody().front();
+      for (bool weight : {true, false}) {
+        if (weight ? ops.getOps<tile::LoadW>().empty() : ops.getOps<tile::Gather>().empty())
+          continue;
+        auto selected = weight ? weightOp : activationOp;
+        auto stream = selected.getAs<StringAttr>("stream");
+        auto fillAttr = selected.getAs<StringAttr>("fill");
+        auto fill = fillAttr ? warp::symbolizeFill(fillAttr.getValue()) : std::nullopt;
+        if (!stream || stream.getValue().empty() || !fill ||
+            *fill != (weight ? warp::Fill::tma : warp::Fill::cp_async))
+          return llvm::createStringError("invalid stream or fill for @%s",
+                                         string(selected, "name").str().c_str());
+        auto key = stream.getValue();
+        auto [it, fresh] = streams.insert(
+            {key, Stream{("load_" + key).str(), key, *fill,
+                         weight ? policy.pipeline.weightStages : policy.pipeline.actStages,
+                         (weight ? d.bm : d.nMax) * policy.tile.bkBytes}});
+        if (!fresh && it->second.fill != *fill)
+          return llvm::createStringError("incompatible memory fills for stream %s",
+                                         key.str().c_str());
+      }
+    }
+    if (streams.size() + 1 > warpsPerGroup)
+      return llvm::createStringError("%zu operand streams plus controller exceed one warpgroup",
+                                     streams.size());
+    SmallVector<Attribute> consumers;
+
     auto warps = d.threads / warpSize;
     auto config = createOp<warp::Config>(b, loc, {text("sym_name", "cfg0"), num("warps", warps)},
                                          {}, {}, true);
@@ -95,9 +147,14 @@ private:
                               num("begin", first), num("end", last), num("regs", registers)});
       };
       role("controller", warp::RoleKind::controller, 0, 1, d.producerRegs);
-      role("wload", warp::RoleKind::memory, 1, 2, d.producerRegs);
-      role("aload", warp::RoleKind::memory, 2, 3, d.producerRegs);
-      role("spare", warp::RoleKind::idle, 3, warpsPerGroup, d.producerRegs);
+      int next = 1;
+      for (auto &[key, stream] : streams) {
+        role(stream.role, warp::RoleKind::memory, next, next + 1, d.producerRegs);
+        ++next;
+        consumers.push_back(symbol(stream.role));
+      }
+      if (next < warpsPerGroup)
+        role("idle", warp::RoleKind::idle, next, warpsPerGroup, d.producerRegs);
       role("compute", warp::RoleKind::compute, warpsPerGroup, warps, d.computeRegs);
     }
     auto channel = [&](llvm::StringRef name, int64_t stages, int64_t bytes,
@@ -109,13 +166,14 @@ private:
            ref("producer", producer), attr("consumers", b.getArrayAttr(consumers)),
            num("arrivals", arrivals), attr("fill", warp::FillAttr::get(b.getContext(), fill))});
     };
-    channel("tasks", policy.pipeline.taskSlots, 64, "controller",
-            {symbol("wload"), symbol("aload"), symbol("compute")}, warps - warpsPerGroup + 2,
-            warp::Fill::st_shared);
-    channel("wst", policy.pipeline.weightStages, d.bm * policy.tile.bkBytes, "wload",
-            {symbol("compute")}, warps - warpsPerGroup, warp::Fill::tma);
-    channel("ast", policy.pipeline.actStages, d.nMax * policy.tile.bkBytes, "aload",
-            {symbol("compute")}, warps - warpsPerGroup, warp::Fill::cp_async);
+    consumers.push_back(symbol("compute"));
+    auto computeWarps = warps - warpsPerGroup;
+    channel("tasks", policy.pipeline.taskSlots, 64, "controller", consumers,
+            computeWarps + streams.size(), warp::Fill::st_shared);
+    for (auto &[key, stream] : streams)
+      channel(key, stream.stages, stream.bytes, stream.role, {symbol("compute")}, computeWarps,
+              stream.fill);
+    return llvm::Error::success();
   }
 
   warp::RoleBody role(warp::Family family, llvm::StringRef name) {
@@ -196,10 +254,7 @@ private:
       auto compute = role(program, "compute");
       b.setInsertionPointToStart(&compute.getBody().front());
       waits(source);
-      if (auto topk = llvm::dyn_cast<tile::TopkSelect>(ops.back()); topk) {
-        if (auto error = makeTopk(topk))
-          return error;
-      } else if (auto topks = ops.getOps<tile::TopkSelect>(); !topks.empty()) {
+      if (auto topks = ops.getOps<tile::TopkSelect>(); !topks.empty()) {
         if (auto error = makeTopk(*topks.begin()))
           return error;
       } else if (auto combines = ops.getOps<tile::Combine>(); !combines.empty()) {
@@ -240,17 +295,8 @@ private:
     auto gather = *ops.getOps<tile::Gather>().begin();
     auto epilogue = *ops.getOps<tile::Epilogue>().begin();
     auto store = *ops.getOps<tile::Store>().begin();
-    auto weights = registry.select(
-        tile::LoadW::getOperationName(),
-        {text("T", dtype), num(schema::BM, d.bm), num("BK_bytes", policy.tile.bkBytes)}, {}, 0, 0,
-        " (T=" + dtype.str() + ")");
-    if (!weights)
-      return weights.takeError();
-    auto acts = registry.select(tile::Gather::getOperationName(),
-                                {text("T", dtype), num("BK_bytes", policy.tile.bkBytes)},
-                                layer.getTemplates());
-    if (!acts)
-      return acts.takeError();
+    auto &weights = streams.find(string(weightOp, "stream"))->second;
+    auto &acts = streams.find(string(activationOp, "stream"))->second;
     bool swiglu = epilogue.getKind() == tile::EpilogueKind::swiglu;
     auto epi = swiglu ? registry.select(schema::swiglu, {text("T", dtype)}, layer.getTemplates())
                       : registry.select(schema::identity, {}, layer.getTemplates());
@@ -272,22 +318,22 @@ private:
       auto k = createOp<warp::ForK>(b, loc, range.getAttrs(), {}, {}, true);
       b.setInsertionPointToEnd(&k.getBody().front());
     };
-    auto wload = role(program, "wload");
+    auto wload = role(program, weights.role);
     loop(wload);
-    createOp<warp::PutEnter>(b, loc, {ref("channel", "wst")});
-    call(*weights, dict({text("T", dtype), num(schema::BM, d.bm), num(schema::BK, d.bk)}),
+    createOp<warp::PutEnter>(b, loc, {ref("channel", weights.channel)});
+    call(weightOp, dict({text("T", dtype), num(schema::BM, d.bm), num(schema::BK, d.bk)}),
          dict(load->getAttrs()));
     createOp<warp::PutExit>(b, loc,
-                            {ref("channel", "wst"), num("tx_bytes", d.bm * policy.tile.bkBytes)});
+                            {ref("channel", weights.channel), num("tx_bytes", weights.bytes)});
 
-    auto aload = role(program, "aload");
+    auto aload = role(program, acts.role);
     b.setInsertionPointToEnd(&aload.getBody().front());
     waits(source);
     loop(aload);
-    createOp<warp::PutEnter>(b, loc, {ref("channel", "ast")});
-    call(*acts, dict({text("T", dtype), text("N", "n"), num(schema::BK, d.bk)}),
+    createOp<warp::PutEnter>(b, loc, {ref("channel", acts.channel)});
+    call(activationOp, dict({text("T", dtype), text("N", "n"), num(schema::BK, d.bk)}),
          dict(gather->getAttrs()));
-    createOp<warp::PutExit>(b, loc, {ref("channel", "ast")});
+    createOp<warp::PutExit>(b, loc, {ref("channel", acts.channel)});
 
     auto compute = role(program, "compute");
     b.setInsertionPointToEnd(&compute.getBody().front());
@@ -296,7 +342,7 @@ private:
         b, loc,
         {ref("callee", string(mma, "name")), attr("registry", mma), attr("params", params)});
     loop(compute);
-    createOp<warp::ChainStep>(b, loc, {ref("weights", "wst"), ref("acts", "ast")});
+    createOp<warp::ChainStep>(b, loc, {ref("weights", weights.channel), ref("acts", acts.channel)});
     b.setInsertionPointToEnd(&compute.getBody().front());
     createOp<warp::ChainEnd>(b, loc, {});
     call(*epi, params, dict(store->getAttrs()));

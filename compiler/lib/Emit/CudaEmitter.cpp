@@ -97,10 +97,32 @@ public:
     workspaceBytes = work->getAttrOfType<IntegerAttr>("bytes").getInt();
     smem = (*schedule.getOps<sched::Smem>().begin()).getRanges();
     plan = *schedule.getOps<sched::Plan>().begin();
-    for (auto role : (*body.getOps<warp::Config>().begin()).getBody().front().getOps<warp::Role>())
+    config = *body.getOps<warp::Config>().begin();
+    for (auto role : config.getBody().front().getOps<warp::Role>()) {
       roles.emplace(role.getSymName(), role);
-    for (auto channel : body.getOps<warp::Channel>())
+      switch (role.getKind()) {
+      case warp::RoleKind::controller:
+        controller = role;
+        break;
+      case warp::RoleKind::compute:
+        computeRole = role;
+        break;
+      case warp::RoleKind::memory:
+        loaders.push_back(role);
+        break;
+      case warp::RoleKind::idle:
+        break;
+      }
+    }
+    for (auto channel : body.getOps<warp::Channel>()) {
       channels.emplace(channel.getSymName(), channel);
+      if (channel.getFill() == warp::Fill::st_shared)
+        taskChannel = channel.getSymName();
+      else
+        operands.push_back(channel.getSymName());
+    }
+    if (taskChannel.empty())
+      return llvm::createStringError("jq-emit-cuda: missing task channel");
     for (auto buffer : body.getOps<tile::Buffer>()) {
       buffers.emplace(buffer.getSymName(), buffer);
       if (buffer.getKind() == tile::BufferKind::weight)
@@ -135,8 +157,9 @@ public:
     emitPut();
     if (auto error = controlLoop())
       return error;
-    for (auto name : {"wload", "aload", "compute"})
-      consumerLoop(name);
+    for (auto role : loaders)
+      consumerLoop(role.getSymName());
+    consumerLoop(computeRole.getSymName());
     entry();
     makeManifest();
     return std::move(artifacts);
@@ -188,9 +211,9 @@ private:
           schema::Bmax, schema::R, schema::S, schema::G13, schema::G2, schema::G13s, schema::Is})
       out << "constexpr int " << key << " = " << dim(key) << ";\n";
     out << "constexpr int BMw = BM / " << policy.warps.computeWgs << ";\n"
-        << "constexpr int ComputeThreads = "
-        << (roles.at("compute").getEnd() - roles.at("compute").getBegin()) * 32 << ";\n"
-        << "constexpr int ComputeStart = " << roles.at("compute").getBegin() * 32 << ";\n"
+        << "constexpr int ComputeThreads = " << (computeRole.getEnd() - computeRole.getBegin()) * 32
+        << ";\n"
+        << "constexpr int ComputeStart = " << computeRole.getBegin() * 32 << ";\n"
         << "enum Kind : uint16_t {\n";
     for (auto &f : families) {
       if (f.ir.getVariants().empty())
@@ -204,8 +227,8 @@ private:
     out << "};\n";
 
     int64_t barrier = offset(schema::barriers);
-    for (auto name : {"wst", "ast", "tasks"}) {
-      auto channel = channels.at(name);
+    for (auto channel : layer.getBody().front().getOps<warp::Channel>()) {
+      auto name = channel.getSymName();
       out << "constexpr int " << name << "Stages = " << channel.getStages() << ";\n"
           << "__device__ __forceinline__ Aref<" << name << "Stages> " << name << "(uint8_t* s) {\n"
           << "  return {s + " << offset(name) << ", " << range(smem, name)[1] / channel.getStages()
@@ -215,9 +238,10 @@ private:
       barrier += channel.getStages() * 16;
     }
     out << "struct Context {\n  const KernelParams& p;\n  uint8_t* smem;\n  Events events;\n"
-           "  int lane, warp, wg, batch, valid;\n  const uint32_t* pairs;\n"
-           "  Aref<wstStages> weights;\n  Aref<astStages> activations;\n"
-           "  PipeState<wstStages> ws;\n  PipeState<astStages> as;\n";
+           "  int lane, warp, wg, batch, valid;\n  const uint32_t* pairs;\n";
+    for (auto name : operands)
+      out << "  Aref<" << name << "Stages> " << name << ";\n  PipeState<" << name
+          << "Stages> state_" << name << ";\n";
     if (debug)
       out << "  DebugState debug;\n";
     if (trace)
@@ -247,7 +271,8 @@ private:
   }
 
   void emitPut() {
-    out << "__device__ __forceinline__ void submit(Context& c, TaskRing<tasksStages>& ring, const "
+    out << "__device__ __forceinline__ void submit(Context& c, TaskRing<" << taskChannel
+        << "Stages>& ring, const "
            "TaskDesc& d) {\n";
     if (debug)
       out << "  c.debug.task = d.kind; c.debug.seq = c.seq;\n";
@@ -477,7 +502,7 @@ private:
     });
     if (!needed)
       return;
-    if (body.getRole() == "aload")
+    if (roles.at(body.getRole()).getKind() == warp::RoleKind::memory)
       out << "  if (c.lane == 0) c.events.wait(d.wait_event, d.wait_target);\n  __syncwarp();\n";
     else
       out << "  if (threadIdx.x == ComputeStart) c.events.wait(d.wait_event, d.wait_target);\n"
@@ -491,7 +516,7 @@ private:
     out << "__device__ __forceinline__ void " << role << '_' << f.name()
         << "(Context& c, const TaskDesc& d) {\n";
     computeWait(body);
-    if (role == "wload" || role == "aload") {
+    if (roles.at(role).getKind() == warp::RoleKind::memory) {
       auto &block = body.getBody().front();
       auto k = *block.getOps<warp::ForK>().begin();
       auto call = *k.getBody().front().getOps<warp::Call>().begin();
@@ -503,7 +528,11 @@ private:
       auto kb0 = k.getKRange().getKind() == tile::KRangeKind::split ? arg(f, ArgKind::kb0) : "0";
       auto count = k.getKRange().getKind() == tile::KRangeKind::split ? arg(f, ArgKind::nkb)
                                                                       : std::to_string(blocks);
-      if (role == "wload") {
+      auto exit = *k.getBody().front().getOps<warp::PutExit>().begin();
+      auto channel = exit.getChannel();
+      auto fill = channels.at(channel).getFill();
+      auto micro = string(call.getRegistry(), "implements");
+      if (fill == warp::Fill::tma && micro == tile::LoadW::getOperationName()) {
         auto name = symbol(args, "buffer");
         auto row = arg(f, ArgKind::var, string(args, "row_tile")) + " * BM";
         if (auto expert = args.getAs<StringAttr>("expert")) {
@@ -516,29 +545,37 @@ private:
             << weightIndex.at(name) << ";\n"
             << "  for (int i = 0; i < " << count
             << "; ++i) {\n"
-               "    c.weights.put_enter(c.ws);\n"
-               "    c.weights.put_exit_tx(c.ws, "
-            << channels.at("wst").getSlotBytes() << ");\n"
-            << "    " << *impl
-            << "::issue(c.weights.slot(c.ws), map, "
-               "c.weights.full + c.ws.index, "
-            << row << ", " << kb0
+               "    c."
+            << channel << ".put_enter(c.state_" << channel
+            << ");\n"
+               "    c."
+            << channel << ".put_exit_tx(c.state_" << channel << ", " << *exit.getTxBytes() << ");\n"
+            << "    " << *impl << "::issue(c." << channel << ".slot(c.state_" << channel
+            << "), map, "
+               "c."
+            << channel << ".full + c.state_" << channel << ".index, " << row << ", " << kb0
             << " + i);\n"
-               "    c.ws.advance();\n  }\n";
-      } else {
+               "    c.state_"
+            << channel << ".advance();\n  }\n";
+      } else if (fill == warp::Fill::cp_async && micro == tile::Gather::getOperationName()) {
         auto src = symbol(args, "buffer");
-        out << "  CpAsyncPublisher<astStages> publisher{c.activations, {}};\n"
+        out << "  CpAsyncPublisher<" << channel << "Stages> publisher{c." << channel << ", {}};\n"
             << "  for (int i = 0; i < " << count
             << "; ++i) {\n"
-               "    c.activations.put_enter(c.as);\n"
-            << "    " << *impl << "::issue(c.activations.slot(c.as), " << data(src, "T") << ", "
-            << leading(src) << ", " << rows(f, args.getAs<tile::RowsAttr>("rows")) << ", "
-            << arg(f, ArgKind::len) << ", " << kb0
+               "    c."
+            << channel << ".put_enter(c.state_" << channel << ");\n"
+            << "    " << *impl << "::issue(c." << channel << ".slot(c.state_" << channel << "), "
+            << data(src, "T") << ", " << leading(src) << ", "
+            << rows(f, args.getAs<tile::RowsAttr>("rows")) << ", " << arg(f, ArgKind::len) << ", "
+            << kb0
             << " + i);\n"
-               "    publisher.commit(c.as, i == 0, c.lane);\n    c.as.advance();\n  }\n"
+               "    publisher.commit(c.state_"
+            << channel << ", i == 0, c.lane);\n    c.state_" << channel
+            << ".advance();\n  }\n"
                "  publisher.finish(c.lane);\n";
-      }
-    } else if (role == "compute") {
+      } else
+        return llvm::createStringError("jq-emit-cuda: invalid fill for @%s", channel.str().c_str());
+    } else if (roles.at(role).getKind() == warp::RoleKind::compute) {
       if (auto error = compute(f, body))
         return error;
     } else {
@@ -561,19 +598,33 @@ private:
       auto mma = instance(chain.getRegistry(), chain.getParams());
       if (!mma)
         return mma.takeError();
+      auto step = *range.getBody().front().getOps<warp::ChainStep>().begin();
+      auto w = step.getWeights(), a = step.getActs();
       out << "  " << *mma
           << " mma;\n"
-             "  PipeState<wstStages> wp;\n  PipeState<astStages> ap;\n"
+             "  PipeState<"
+          << w << "Stages> wp;\n  PipeState<" << a << "Stages> ap;\n"
           << "  for (int i = 0; i < " << count
           << "; ++i) {\n"
-             "    c.weights.get_enter(c.ws);\n    c.activations.get_enter(c.as);\n"
-             "    mma.step(c.weights.slot(c.ws) + c.wg * BMw * BK * sizeof(T), "
-             "c.activations.slot(c.as), i == 0);\n"
+             "    c."
+          << w << ".get_enter(c.state_" << w << ");\n    c." << a << ".get_enter(c.state_" << a
+          << ");\n"
+             "    mma.step(c."
+          << w << ".slot(c.state_" << w
+          << ") + c.wg * BMw * BK * sizeof(T), "
+             "c."
+          << a << ".slot(c.state_" << a
+          << "), i == 0);\n"
              "    l0::wgmma_wait<1>();\n    if (i && c.lane == 0) {\n"
-             "      c.weights.get_exit(wp); c.activations.get_exit(ap);\n    }\n"
-             "    wp = c.ws; ap = c.as; c.ws.advance(); c.as.advance();\n  }\n"
+             "      c."
+          << w << ".get_exit(wp); c." << a
+          << ".get_exit(ap);\n    }\n"
+             "    wp = c.state_"
+          << w << "; ap = c.state_" << a << "; c.state_" << w << ".advance(); c.state_" << a
+          << ".advance();\n  }\n"
              "  l0::wgmma_wait<0>();\n  mma.fence_accumulator();\n"
-             "  if (c.lane == 0) { c.weights.get_exit(wp); c.activations.get_exit(ap); }\n";
+             "  if (c.lane == 0) { c."
+          << w << ".get_exit(wp); c." << a << ".get_exit(ap); }\n";
       auto impl = instance(call.getRegistry(), call.getParams());
       if (!impl)
         return impl.takeError();
@@ -648,8 +699,8 @@ private:
   }
 
   llvm::Error controlLoop() {
-    out << "__device__ __forceinline__ void controller(Context& c) {\n"
-        << "  TaskRing<tasksStages> ring{tasks(c.smem), {}};\n"
+    out << "__device__ __forceinline__ void run_" << controller.getSymName() << "(Context& c) {\n"
+        << "  TaskRing<" << taskChannel << "Stages> ring{" << taskChannel << "(c.smem), {}};\n"
         << "  const int sm = blockIdx.x;\n"
         << "  auto counts = reinterpret_cast<uint32_t*>(c.smem + " << offset(schema::plan_counts)
         << ");\n"
@@ -753,7 +804,8 @@ private:
   void consumerLoop(StringRef role) {
     out << "__device__ __forceinline__ void run_" << role
         << "(Context& c) {\n"
-           "  TaskRing<tasksStages> ring{tasks(c.smem), {}};\n";
+           "  TaskRing<"
+        << taskChannel << "Stages> ring{" << taskChannel << "(c.smem), {}};\n";
     if (debug)
       out << "  ring.channel.debug = &c.debug;\n";
     out << "  while (true) {\n    auto d = ring.get(c.lane);\n    if (d.flags & kEnd) return;\n";
@@ -789,8 +841,10 @@ private:
         << ")}, int(threadIdx.x) % jq::warpSize, int(threadIdx.x) / jq::warpSize, "
            "(int(threadIdx.x) - ComputeStart) / threadsPerGroup, kBuckets[p.bucket], "
            "*p.valid_tokens, "
-        << "reinterpret_cast<const uint32_t*>(smem + " << offset(schema::plan_pairs)
-        << "), wst(smem), ast(smem), {}, {}};\n}\n"
+        << "reinterpret_cast<const uint32_t*>(smem + " << offset(schema::plan_pairs) << ")";
+    for (auto name : operands)
+      out << ", " << name << "(smem), {}";
+    out << "};\n}\n"
            "} // namespace jqk\n\nextern \"C\" __global__ void __launch_bounds__(jqk::Threads, 1) "
         << kernel.getSymName()
         << "(const __grid_constant__ jq::KernelParams p) {\n"
@@ -798,17 +852,19 @@ private:
         << "  extern __shared__ __align__(" << policy.align.smem
         << ") uint8_t smem[];\n"
            "  if (threadIdx.x == 0) {\n";
-    for (auto name : {"tasks", "wst", "ast"})
-      out << "    " << name << "(smem).init(" << channels.at(name).getArrivals() << ");\n";
+    for (auto ch : layer.getBody().front().getOps<warp::Channel>())
+      out << "    " << ch.getSymName() << "(smem).init(" << ch.getArrivals() << ");\n";
     out << "    l0::fence_mbar_init();\n  }\n  __syncthreads();\n"
            "  if (threadIdx.x < ComputeStart) {\n";
     auto initializeContext = [&] {
       out << "    auto c = makeContext(p, smem);\n";
-      if (debug)
+      if (debug) {
         out << "    c.debug = {p.debug, " << policy.timeoutMs
             << "ULL * 1000000};\n"
-               "    c.events.debug = &c.debug; c.weights.debug = &c.debug; c.activations.debug = "
-               "&c.debug;\n";
+               "    c.events.debug = &c.debug;\n";
+        for (auto name : operands)
+          out << "    c." << name << ".debug = &c.debug;\n";
+      }
       if (trace)
         out << "    c.trace = {reinterpret_cast<TraceRecord*>(p.workspace + "
             << range(workspace, schema::trace)[0] << ") + (blockIdx.x * "
@@ -818,17 +874,19 @@ private:
                "    if (c.lane == 0) c.trace.reset();\n";
     };
     if (target.regs.realloc)
-      out << "    l0::regs_dec<" << roles.at("controller").getRegs() << ">();\n";
+      out << "    l0::regs_dec<" << controller.getRegs() << ">();\n";
     initializeContext();
-    out << "    if (c.warp == " << roles.at("controller").getBegin() << ") controller(c);\n"
-        << "    else if (c.warp == " << roles.at("wload").getBegin() << ") run_wload(c);\n"
-        << "    else if (c.warp == " << roles.at("aload").getBegin()
-        << ") run_aload(c);\n"
-           "  } else {\n";
+    out << "    if (c.warp == " << controller.getBegin() << ") run_" << controller.getSymName()
+        << "(c);\n";
+    for (auto role : loaders)
+      out << "    else if (c.warp == " << role.getBegin() << ") run_" << role.getSymName()
+          << "(c);\n";
+    out << "  } else {\n";
     if (target.regs.realloc)
-      out << "    l0::regs_inc<" << roles.at("compute").getRegs() << ">();\n";
+      out << "    l0::regs_inc<" << computeRole.getRegs() << ">();\n";
     initializeContext();
-    out << "    run_compute(c);\n  }\n"
+    out << "    run_" << computeRole.getSymName()
+        << "(c);\n  }\n"
            "  Events{reinterpret_cast<uint32_t*>(p.workspace + "
         << range(workspace, schema::events)[0] << ")}.resetLastCTA(" << index(schema::cta_done)
         << ", Grid);\n}\n";
@@ -930,6 +988,11 @@ private:
   DictionaryAttr dims, smem, workspace, events;
   sched::Plan plan;
   int64_t workspaceBytes;
+  warp::Config config;
+  warp::Role controller, computeRole;
+  SmallVector<warp::Role> loaders;
+  StringRef taskChannel;
+  SmallVector<StringRef> operands;
   std::map<StringRef, warp::Role> roles;
   std::map<StringRef, warp::Channel> channels;
   std::map<StringRef, tile::Buffer> buffers;

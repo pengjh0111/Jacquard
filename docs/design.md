@@ -64,3 +64,7 @@ Selection filters by micro-op, target requirements, parameter domains, N range a
 | jq_tile.topk_select | run templated on logits type with partials, IDs, weights, token, batch, valid, Bmax, E, K, splits, renorm |
 | jq_tile.combine | run(staging, ids, weights, out, token, batch, valid, H, K, tiles, sharedBase, events, eventBase) |
 | jq_tile.route_plan | run(ids, valid, E, K, counts, offsets, pairs) |
+
+### Warp configuration
+
+Unique operand streams in program order each get one memory warp. One controller and any unused producer warps complete the first group. Policy supplies the compute group count. Every non-idle consumer releases the task ring. Compute warps release each operand slot. TMA uses the byte count from put_exit and asynchronous gather publishes the preceding stage. The pair of chain_step references selects the two compute channels.

@@ -6,14 +6,14 @@
 // CHECK: jq_warp.channel @tasks fill(st_shared) stages(8) slot_bytes(64) producer(@controller)
 // CHECK-SAME: arrivals(10)
 // CHECK: jq_warp.family @w2
-// CHECK: jq_warp.role_body @wload
+// CHECK: jq_warp.role_body @load_weights
 // CHECK: jq_warp.call @tma_load_tile
-// CHECK: jq_warp.role_body @aload
+// CHECK: jq_warp.role_body @load_activations
 // CHECK: jq_warp.wait_event @ev_h1
 // CHECK: jq_warp.call @gather_rows
 // CHECK: jq_warp.role_body @compute
 // CHECK: jq_warp.chain_begin @mma_chain_ss
-// CHECK: jq_warp.chain_step(@wst, @ast)
+// CHECK: jq_warp.chain_step(@weights, @activations)
 // CHECK: jq_warp.chain_end
 // CHECK: jq_warp.call @epi_store_f32
 // CHECK: jq_warp.notify @ev_staging
