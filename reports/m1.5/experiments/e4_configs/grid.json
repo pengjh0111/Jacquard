@@ -1,0 +1,18 @@
+{
+  "spec": "specs/qwen3_30b_a3b.json",
+  "mode": "external",
+  "routings": ["uniform", "zipf:1.2"],
+  "buckets": [1, 16, 64, 256],
+  "configs": {
+    "base": {},
+    "ws2": {"pipeline.weight_stages": 2},
+    "ws3": {"pipeline.weight_stages": 3},
+    "ws6": {"pipeline.weight_stages": 6},
+    "as2": {"pipeline.act_stages": 2},
+    "as4": {"pipeline.act_stages": 4},
+    "cm64": {"tokens.chain_max": 64},
+    "cm128": {"tokens.chain_max": 128},
+    "wg1": {"warps.compute_wgs": 1, "tile.bm": 64},
+    "wg3": {"warps.compute_wgs": 3, "tile.bm": 192}
+  }
+}

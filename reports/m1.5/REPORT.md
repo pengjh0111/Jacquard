@@ -17,3 +17,4 @@
 | 11 | 7.1, 11.1 | Split store verifier counterexamples into a follow-up to item 24 after item 28. | Coverage review found missing invalid store row sets, column variables and split references. | tests/lit/tile/verify.mlir | none |
 | 12 | 8.2, 9.3–9.4 | Defined SM busy time as the union of compute warp intervals and the tail over active compute SMs. | Simultaneous warps overlap and idle SMs have no finish time. | bench/jqbench/trace.py | D7 |
 | 13 | 8.2, 9.7 | Allow repeated --routing arguments to latency. | Both vLLM distributions must share one stamped output file. | bench/jqbench/latency.py | D8 |
+| 14 | 9.6 | Use the slowest of three group leaders for each SM and phase, with a second barrier to delimit the interval. | Separate compute skew from the time to complete a transition. | experiments/e5_setmaxnreg | D9 |
