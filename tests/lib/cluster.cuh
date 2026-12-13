@@ -1,13 +1,13 @@
 #pragma once
 #include "harness.cuh"
 #include "jq/l0/cluster.cuh"
-template <class F, class... Args> void launchPair(F kernel, Args... args) {
+template <int Threads = 32, class F, class... Args> void launchPair(F kernel, Args... args) {
   cudaLaunchAttribute a{};
   a.id = cudaLaunchAttributeClusterDimension;
   a.val.clusterDim = {2, 1, 1};
   cudaLaunchConfig_t cfg{};
   cfg.gridDim = dim3(2);
-  cfg.blockDim = dim3(32);
+  cfg.blockDim = dim3(Threads);
   cfg.attrs = &a;
   cfg.numAttrs = 1;
   check(cudaLaunchKernelEx(&cfg, kernel, args...));
