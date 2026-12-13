@@ -36,4 +36,17 @@ __device__ __forceinline__ void wgmma_ss(cute::GmmaDescriptor a, cute::GmmaDescr
                                          float (&acc)[N / 2], bool accumulate) {
   wgmma_ss<T, N>(a.desc_, b.desc_, acc, accumulate, std::make_index_sequence<N / 2>{});
 }
+
+#if !defined(__CUDA_ARCH__) || defined(__CUDA_ARCH_FEAT_SM90_ALL)
+template <typename T, int N>
+__device__ __forceinline__ void wgmma_rs(uint4 a, cute::GmmaDescriptor b, float (&acc)[N / 2],
+                                         bool accumulate) {
+  using namespace cute::SM90::GMMA;
+  using Inst = decltype(rs_op_selector<T, T, float,
+                                       cute::Shape<cute::Int<64>, cute::Int<N>, cute::Int<16>>>());
+  [&]<size_t... I>(std::index_sequence<I...>) {
+    Inst::fma(a.x, a.y, a.z, a.w, b.desc_, acc[I]..., accumulate ? ScaleOut::One : ScaleOut::Zero);
+  }(std::make_index_sequence<N / 2>{});
+}
+#endif
 } // namespace jq::l0
