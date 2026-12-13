@@ -1,0 +1,6 @@
+function(jq_probe name)
+    add_executable(${name} ${name}.cu)
+    set_target_properties(${name} PROPERTIES CUDA_ARCHITECTURES "${JQ_LIB_TEST_ARCH}-real")
+    target_link_libraries(${name} PRIVATE jq-lib CUDA::cudart CUDA::cuda_driver)
+    target_compile_options(${name} PRIVATE --expt-relaxed-constexpr -O3 -Xptxas=-v)
+endfunction()
