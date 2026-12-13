@@ -89,3 +89,46 @@ D8. jqbench.sweep ranks configurations by the geometric mean of ratios to each c
 D9. The register switch experiment uses 24 registers of headroom for loop state and addresses. Each phase runs five FMA rounds over the remaining independent values. The control kernels run the same work without register changes. A barrier finishes the arithmetic before timing. A second barrier closes the switch interval. One lane per group times the interval and the longest group time represents the CTA. The median uses paired differences by physical SM and phase. The final transition restores configuration A.
 
 D10. For E1 regression diagnosis, a repeated bucket in the latency CLI denotes another full timing case in the same process. Each case captures a graph and uses the standard warmup and replay counts. A paired comparison alternates the revision measured first. The original all-bucket measurement remains the acceptance comparison.
+
+### M2 decisions
+
+- **M2.1** The runtime suite targets the available warpgroup ISA. Architecture-specific multicast and register-A instructions are guarded at compile time. The ISA matrix alone tests other assembler targets. A TMA destination uses explicit alignment. The vector, flag and cache-global instructions share the bulk and reduction headers. Cluster launches use one-dimensional ranks.
+- **M2.2** One executable process calibrates all SMs for a batch. It reports per-SM cycles per ns and the smallest positive timer tick. The watchdog defaults to one second. CUDA events bracket each launch after preparation and any cold-cache flush. Each driver checks the GPU UUID against the CUDA ordinal and delays writing results until it has gathered its devices. If online metric discovery fails, the profiler row retains the diagnostic and timing proceeds independently. The measurement path has no reference computation.
+- **M2.3** The occupancy grid can place two CTAs on one SM at low shared memory use. Coverage counts unique SMs. Graph and launch measurements use 200 KiB. The primary in the dependency experiment reserves 16 or 160 KiB. Trigger and completion offsets use the last primary CTA timestamp in each role. The secondary read span starts at the first returning CTA.
+- **M2.4** Keep connected components of observed co-residency. Isolated pairs cannot establish a GPC boundary. Pair selection uses components with at least four SMs. L2 side is a relative label from the sign of latency correlation with the first SM on identical lines. Two-means clustering per SM clips only the upper one percent for classification. The raw cycles remain available. A retention hit is a page faster than the midpoint of the two control medians. The time axis starts after the first reader finishes or submits its last prefetch.
+- **M2.5** P2 streams 64 pages per active group. For a 32 KiB page the two compute groups process both 16 KiB halves. Unicast latencies use each CTA's own issue time. Multicast uses the first issue in the sharing group. Slot turnover spans the final consumer release to the next observed producer acquisition, including any time the producer is busy. V2 and V4 use local release tracking on non-initiators to rearm transaction counts safely. The two V4 groups have separate storage. Only complete groups participate in the cross-component case. CTA statistics come from the final timed launch. Card rates divide logical bytes by the median CUDA event interval. Volatile sinks preserve the operations in SASS.
+- **M2.6** Four lanes transpose four vector reads to form the four register-A words. Readers visit eight resident pages 32 times. The release interval uses the last completion among the peer readers in each cluster and the host observation, with no competing local reads.
+- **M2.7** The continuation compares eight k16 steps with and without movement after step four. A separate library test checks bitwise continuation on all six transports. A full grid runs two simultaneous transfers per SM, leaving no spare SMs for background work. Isolated global tests sample one representative of every observed class. At full concurrency neighboring SM IDs in the measured list form pairs. Equivalent weight bytes use the full-card private 16 KiB depth-four touch rate divided by the SM count. A control measures a 50 µs background interval with the same count of streaming SMs.
+- **M2.8** Reduction inputs have opposing large terms and smaller residuals. The epilogue consumes interleaved gate and up groups of eight and stores FP32. Determinism counts distinct complete output bit strings across the timed launches.
+- **M2.9** A second warp bounds the unmodified Events wait by releasing the waiting warps after recording a timeout. The other flag waits check their own timers. The polling control keeps the same SM assignment with polling disabled. The distributed counter uses a two-CTA cluster.
+- **M2.10** A shuffled stream contains the same number of commands for each variant. Direct controls execute the same ring protocol with one handler fixed outside the loop. The cost delta subtracts the mean of the corresponding direct medians. A handler's FMA block occupies the specified size. Disassembly and ELF symbol bounds supply the actual bytes including prologue and return. The MMA handlers alternate initial accumulation at each multiple of eight columns.
+- **M2.11** Replicated planning samples routing pairs with replacement so a single hot expert can receive half of all pairs. Two prefix arrays track pair counts and nonempty experts. The planner partitions unpadded weight bytes, using 16 KiB pages and one command per intersected expert projection. Commands retain the first and last byte of the slice.
+
+## Probes
+
+The CUDA targets in `bench/probe` use `JQ_LIB_TEST_ARCH`. A normal build compiles the programs without running them. A device-only build needs the CUDA toolkit, CMake, Ninja and the CUTLASS submodule. It does not configure MLIR or torch. Running drivers requires the repository Python development environment.
+
+```sh
+cmake -G Ninja -S . -B build -DJQ_DEVICE_ONLY=ON -DJQ_LIB_TEST_ARCH=90a
+cmake --build build --verbose > /tmp/jq-probe-build.log 2>&1
+ctest --test-dir build/tests/lib --output-on-failure
+export JQ_PROBE_BUILD_LOG=/tmp/jq-probe-build.log
+export JQ_BENCH_DEVICE=0
+```
+
+Use an empty build directory when switching build modes. Keep the verbose log of the compilation, including ptxas diagnostics. The dispatch driver reads it for resource measurements. The binaries accept key=value arguments. For example, `build/bench/probe/p1_topology device=0 test=coverage cs=4 kb=200 policy=0` measures one coverage case. A batch uses `batch=1` with one space-separated case per input line. The common controls are device, warmup, reps and timeout_us. Each process emits a device JSON line followed by one line per case.
+
+Run drivers from the repository root. P1 checks all visible devices. P7 runs L3 first. P2 and P7 repeat their selected comparisons on up to two additional visible devices. The following sequence assumes a clean measurement checkout without existing M2 outputs and stages the inputs outside Git so one driver cannot change the next driver's stamp.
+
+```sh
+set -euo pipefail
+export JQ_PROBE_INPUT="$(mktemp -d)"
+for probe in p1_topology p7_l2 p2_pages p3_remote_read p4_state_move p5_reduce p6_signal p8_dispatch p9_plan isa_matrix
+do
+  "reports/m2/experiments/$probe/run.sh"
+  mv reports/m2/results/*.json "$JQ_PROBE_INPUT/"
+done
+mv "$JQ_PROBE_INPUT"/*.json reports/m2/results/
+```
+
+For a rerun after publication, use the code commit on the first line of `reports/m2/check.log` in a separate worktree. The four top-level JSON fields are stamp, device, config and rows. Each row records its coordinates and status. A timeout includes the waiter and observed and expected state. A profiler diagnostic belongs to the separate ncu row. Tensor bandwidth uses decimal GB/s and TB/s. Storage sizes use powers of two. All experiment grids and postprocessing reside in the corresponding run.sh and in `bench/probe/driver.py` and `topology.py`.
