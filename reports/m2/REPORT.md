@@ -16,3 +16,4 @@
 | 10 | 7 | The activation store is FP32, matching the measured partial type. A repeated vector includes large opposing terms. Distinct outputs count entire bit strings, including the optional epilogue. | p5_reduce.cu | M2.8 |
 | 11 | 8 | A second warp bounds the existing Events wait without changing product code. A separate run of the same Q4 kernel with polling disabled measures the offered background bandwidth. | p6_signal.cu | M2.9 |
 | 12 | 10 | Random commands form a shuffled balanced multiset. Direct baselines are averaged over the same handlers. The requested ALU sizes cover the FMA body. The SASS table also counts the function overhead. | p8_dispatch.cu | M2.10 |
+| 13 | 10 | P9 samples pairs with replacement. A single expert cannot get half the pairs at the model top-k with unique IDs per token. Commands describe runs of pages with boundary byte offsets. | p9_plan.cu | M2.11 |
