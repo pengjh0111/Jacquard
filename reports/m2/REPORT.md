@@ -15,3 +15,4 @@
 | 9 | 6 | There are no free SMs for a background role during full-card transfers. Both requested settings are recorded with zero background SMs there. The isolated cases select one pair per observed class. Continuation spans two groups of four k16 steps. | p4_state_move.cu | M2.7 |
 | 10 | 7 | The activation store is FP32, matching the measured partial type. A repeated vector includes large opposing terms. Distinct outputs count entire bit strings, including the optional epilogue. | p5_reduce.cu | M2.8 |
 | 11 | 8 | A second warp bounds the existing Events wait without changing product code. A separate run of the same Q4 kernel with polling disabled measures the offered background bandwidth. | p6_signal.cu | M2.9 |
+| 12 | 10 | Random commands form a shuffled balanced multiset. Direct baselines are averaged over the same handlers. The requested ALU sizes cover the FMA body. The SASS table also counts the function overhead. | p8_dispatch.cu | M2.10 |
