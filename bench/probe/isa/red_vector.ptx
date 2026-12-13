@@ -1,0 +1,12 @@
+.version 8.7
+.target sm_90a
+.address_size 64
+.visible .entry probe() .maxntid 384,1,1 {
+    .reg .pred p;
+    .reg .u16 h<8>;
+    .reg .b32 r<8>;
+    .reg .b64 l<8>;
+    .reg .f32 f<8>;
+    red.global.add.v4.f32 [l0],{f1,f2,f3,f4};
+    ret;
+}
