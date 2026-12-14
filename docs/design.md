@@ -164,6 +164,23 @@ workers. M5 replaces the choice of prefix, order and transfer thresholds.
 
 ### Tracing
 
+### Operand retirement
+
+One [WGMMA operation](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#asynchronous-warpgroup-level-matrix-instructions-wgmma-mma)
+uses descriptors for the whole warpgroup. All four warps execute the same
+instructions and commit all panels of page i together. Under the PTX
+[wait group rule](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#asynchronous-warpgroup-level-matrix-instructions-wgmma-wait-group)
+at most the K newest committed groups can remain pending after the wait.
+The older collective operations have completed their shared operand reads.
+Consequently a single leader that has executed the wait can signal empty
+for page i − K. This depends on collective completion, without assuming
+that the wait synchronizes arbitrary scalar accesses across warps.
+
+A separate FIFO cursor advances on each release. Each weight slot expects
+one arrival and each activation slot one per consuming group. Issuing the
+next page needs at least K + 1 streaming slots. A final zero wait retires
+the last min(K, pages) slots before the accumulator is used by the epilogue.
+
 The 48-byte trace record contains start and end timestamps, CTA rank, warp, opcode,
 width exponent, bucket index, sequence, contraction ID, valid length, elapsed cycles, weight, activation
 and event wait cycles. The entry marker precedes setup. The manifest maps codes and contraction IDs. On the first
@@ -769,7 +786,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Sum elapsed command cycles across all four warps of each busy group, excluding nested move records and END. Divide the combined weight and activation waits by that sum before taking the median. Count useful positions on routed step records. Timestamp entry before barrier initialization.
   - Evidence: test_trace checks both wait classes and the cycle bound. Including a nested handoff twice inflates the denominator.
   - Impact: M5 can reuse per-group fractions and routed fill. The sum of separate medians can differ from the median of sums.
-  - Commit: this change
+  - Commit: 37c412b
 
 - M4.5-D04 Historical comparisons
   - Where: §§14.4, 16, 19.1, experiments/e1_latency and bench/jqbench/ablate.py
@@ -777,4 +794,20 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use the tagged commit in each clean tree with the common timing driver. Generate identical inputs by the same deterministic seeds in each release. Check output at 8 and 64 tokens before measurements.
   - Evidence: The old trace format lacks separate activation and weight counters. M1.5 covers buckets through 256. No measurement yet.
   - Impact: M5 can reuse the common graph boundary. Historical comparisons stop at the last supported bucket.
+  - Commit: 37c412b
+
+- M4.5-D05 Page retirement
+  - Where: §3 and §18.1 WP3, RoleLoops.h and mma_step.cuh
+  - Options: Track outstanding descriptors or use an independent release cursor per ring
+  - Choice: Use one group per page and FIFO release cursors. Start E3 with one in flight and two activation slots. Reject a streaming depth that cannot issue the next page.
+  - Evidence: test_ring and test_mma_step passed on device. The two-group alternative requires three slots. E3 compares the feasible depths.
+  - Impact: M5 sets kernel.mma_inflight and the two depths. Overlapping epilogues would need another accumulator bank and remains an M6 candidate.
+  - Commit: this change
+
+- M4.5-D06 Step measurement
+  - Where: §§3 and 13.1, bench/probe/p10_step.cu
+  - Options: Time one long run or estimate the slope and intercept of two different lengths
+  - Choice: Use 8 and 64 resident pages and retain signed intercepts and both raw duration summaries for each group count.
+  - Evidence: A single length conflates command setup and steady state. E5 compares this fit with the M4 measurement.
+  - Impact: M5 can use separate command and per-page estimates. A production fit still needs actual memory traffic.
   - Commit: this change

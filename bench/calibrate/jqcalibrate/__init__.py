@@ -90,8 +90,15 @@ def sync(s: Session) -> dict:
 
 def step(s: Session) -> dict:
     axes = [[1, 2], [8, 16, 32, 64, 128, 256]]
-    rows = s.run("p10_step", [dict(s=states, n=n) for states, n in product(*axes)])
-    return {"ss": table(axes, [row["page_ns"]["median"] for row in rows])}
+    result = {}
+    for k in (1, 2):
+        grid = [dict(s=states, n=n, inflight=k) for states, n in product(*axes)]
+        rows = s.run("p10_step", grid)
+        for key, field in (("ss", "page_ns"), ("fixed", "command_ns")):
+            result[key if k == 1 else f"{key}_k{k}"] = table(
+                axes, [row[field]["median"] for row in rows]
+            )
+    return result
 
 
 def dispatch(s: Session) -> dict:
@@ -257,6 +264,7 @@ def main() -> None:
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--groups", required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--results", type=Path, default=Path("reports/m4.5/results"))
     args = parser.parse_args()
     names = args.groups.split(",")
     if len(names) != len(set(names)) or set(names) - GROUPS.keys():
@@ -276,12 +284,7 @@ def main() -> None:
         s.probes.clear()
         start = time.monotonic()
         groups[name] = GROUPS[name](s)
-        path = (
-            Path("reports")
-            / ("m4" if name in M4 else "m3")
-            / "results"
-            / f"calibration_{name}.json"
-        )
+        path = args.results / f"calibration_{name}.json"
         write(
             path,
             {

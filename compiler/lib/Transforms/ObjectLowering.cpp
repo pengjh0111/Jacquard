@@ -21,6 +21,7 @@ DictionaryAttr Geometry::attr(Builder &b) const {
       b.getNamedAttr("pageK", b.getI64IntegerAttr(pageK)),
       b.getNamedAttr("depth", b.getI64IntegerAttr(depth)),
       b.getNamedAttr("actDepth", b.getI64IntegerAttr(actDepth)),
+      b.getNamedAttr("inflight", b.getI64IntegerAttr(inflight)),
       b.getNamedAttr("capacity", b.getI64IntegerAttr(capacity)),
       b.getNamedAttr("splits", b.getI64IntegerAttr(splits)),
       b.getNamedAttr("selectTokens", b.getI64IntegerAttr(selectTokens)),
@@ -53,6 +54,7 @@ Geometry Geometry::read(DictionaryAttr d) {
       integer(d, "pageK"),
       integer(d, "depth"),
       integer(d, "actDepth"),
+      integer(d, "inflight"),
       integer(d, "capacity"),
       integer(d, "splits"),
       integer(d, "selectTokens"),
@@ -173,6 +175,7 @@ struct Lowering {
     g.gemv = layer.getMode() == graph::Mode::internal && g.batch <= p.router.gemvMax;
     g.replica = layer.getMode() == graph::Mode::internal && g.batch <= p.select.replicateMax;
     g.pdl = target.has({"launch.pdl"});
+    g.inflight = p.mmaInflight;
     g.actDepth = p.ring.actDepth;
     g.selectTokens = p.select.taskTokens;
     g.combineTokens = p.combineBlock;
@@ -220,6 +223,7 @@ struct Lowering {
     if (g.capacity > UINT16_MAX)
       return llvm::createStringError("command count exceeds 16-bit fill index");
     auto limit = std::min(target.smemPerCtaMax, device.smemPerBlockOptin);
+    auto minDepth = std::max(p.ring.minDepth, g.inflight + 1);
     SmallVector<RingCandidate> candidates;
     for (int64_t k : p.ring.pageK) {
       if (k % g.panel || !llvm::all_of(layer.getOps<tile::Contract>(),
@@ -234,10 +238,10 @@ struct Lowering {
       g.depth = 0;
       auto left = limit - g.shared(layer.getDims(), p.align.smem, [](auto...) {});
       int64_t depth = left / (g.groups * (g.weightBytes() + 16));
-      if (depth >= p.ring.minDepth)
+      if (depth >= minDepth)
         candidates.push_back({k, g.weightBytes(), depth});
     }
-    auto ring = cost.selectRing(candidates, g.groups, p.ring.minDepth);
+    auto ring = cost.selectRing(candidates, g.groups, minDepth);
     if (!ring)
       return ring.takeError();
     g.pageK = ring->pageK;

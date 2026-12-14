@@ -6,7 +6,9 @@ debug: {timeout_ms: 2000}
 trace: {records_per_warp: 4096}
 # M5 replaces fixed object policies with synthesis.
 combine: {token_block: 16}
-ring: {page_k: [64, 128, 256], min_depth: 2, act_depth: 1}
+ring: {page_k: [64, 128, 256], min_depth: 2, act_depth: 2}
+# WP14 migration. M5 replaces the rule for in-flight groups.
+kernel: {mma_inflight: 1}
 select: {replicate_max_tokens: 4, task_tokens: 16}
 states: {per_wg: 1}
 act: {pair_min_n: 128}

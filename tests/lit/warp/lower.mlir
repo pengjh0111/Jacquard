@@ -18,9 +18,9 @@
 // CHECK: jq_warp.config @cfg256
 // CHECK-SAME: gemv = false
 // CHECK-SAME: replica = false
-// CHECK: jq_warp.ring @weight0 weight group 0 slots 11 bytes 8192 consumers 1
-// CHECK: jq_warp.ring @act0 act group 0 slots 1 bytes 32768 consumers 2
-// CHECK: jq_warp.ring @weight1 weight group 1 slots 11 bytes 8192 consumers 1
+// CHECK: jq_warp.ring @weight0 weight group 0 slots 9 bytes 8192 consumers 1
+// CHECK: jq_warp.ring @act0 act group 0 slots 2 bytes 32768 consumers 2
+// CHECK: jq_warp.ring @weight1 weight group 1 slots 9 bytes 8192 consumers 1
 // CHECK: jq_warp.opcode @step {{.*}} step scope wg impl @mma_step
 // CHECK: jq_warp.line @router_line contract @router
 // CHECK: jq_warp.static_program @router commands [@load, @gather, @step, @logits]

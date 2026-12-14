@@ -160,6 +160,7 @@ struct Generator {
     constant("Groups", g.groups);
     constant("ActRings", g.actRings());
     constant("Depth", g.depth);
+    constant("Inflight", g.inflight);
     constant("ActDepth", g.actDepth);
     constant("WeightBytes", g.weightBytes());
     constant("ActBytes", g.actBytes());
@@ -475,6 +476,8 @@ struct Generator {
         {"groups", g.groups},
         {"act_group", g.pair},
         {"page_k", g.pageK},
+        {"act_depth", g.actDepth},
+        {"mma_inflight", g.inflight},
         {"depth", g.depth}});
     return llvm::Error::success();
   }

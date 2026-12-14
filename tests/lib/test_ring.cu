@@ -29,13 +29,19 @@ __global__ void run(int *result) {
   // deadlock the producer before the final item of ring one.
   if (wg && threadIdx.x % 128 == 0) {
     for (int i = 1; i >= wg - 1; --i) {
-      jq::PipeState<2> s;
+      jq::PipeState<2> s, oldest;
+      auto retire = [&](int k) {
+        result[(wg - 1 + i) * rounds + k] = data[i][oldest.index];
+        ring[i].get_exit(oldest);
+        oldest.advance();
+      };
       for (int k = 0; k < rounds; ++k) {
         ring[i].get_enter(s);
-        result[(wg - 1 + i) * rounds + k] = data[i][s.index];
-        ring[i].get_exit(s);
         s.advance();
+        if (k)
+          retire(k - 1);
       }
+      retire(rounds - 1);
     }
   }
 }

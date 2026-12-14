@@ -39,20 +39,25 @@ template <class T, int M, int S, int N> struct MmaStep {
     }
   }
 
-  // Each call consumes one SW128 panel. All states share its B descriptor.
+  // All panels and states of one page form a single FIFO retirement unit.
+  template <int Panels = 1>
   __device__ __forceinline__ void step(const void *weightPage, const void *actPage) {
     fence();
     l0::wgmma_fence();
 #pragma unroll
-    for (int i = 0; i < S; ++i) {
-      auto a = l0::desc_sw128_kmajor(static_cast<const uint8_t *>(weightPage) +
-                                     i * M * swizzleSpanBytes);
-      auto b = l0::desc_sw128_kmajor(actPage);
+    for (int part = 0; part < Panels; ++part) {
 #pragma unroll
-      for (int k = 0; k < swizzleSpanBytes / 32; ++k) {
-        l0::wgmma_ss<T, N>(a, b, acc[i], true);
-        a.bitfield.start_address_ += 32 / copyChunkBytes;
-        b.bitfield.start_address_ += 32 / copyChunkBytes;
+      for (int i = 0; i < S; ++i) {
+        auto a = l0::desc_sw128_kmajor(static_cast<const uint8_t *>(weightPage) +
+                                       (part * S + i) * M * swizzleSpanBytes);
+        auto b = l0::desc_sw128_kmajor(static_cast<const uint8_t *>(actPage) +
+                                       part * N * swizzleSpanBytes);
+#pragma unroll
+        for (int k = 0; k < swizzleSpanBytes / 32; ++k) {
+          l0::wgmma_ss<T, N>(a, b, acc[i], true);
+          a.bitfield.start_address_ += 32 / copyChunkBytes;
+          b.bitfield.start_address_ += 32 / copyChunkBytes;
+        }
       }
     }
     l0::wgmma_commit();

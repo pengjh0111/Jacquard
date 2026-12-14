@@ -262,32 +262,45 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
   bool leader=threadIdx.x%threadsPerGroup==0;
   Math<N> mma;
   mma.zero();
+  static_assert(Depth>Inflight && ActDepth>Inflight);
+  bool seeded=Seeded && (cmd.flags&l1::Prefix);
+  PipeState<SeedDepth> sw{int(cmd.expert/Grid)*PrefixPages};
+  auto oldWeight=ws;
+  auto oldAct=as;
+  auto oldSeed=sw;
+  auto release=[&](){
+    if(leader){
+      if(seeded){ c.seeds().get_exit(oldSeed);oldSeed.advance(); }
+      else { w.get_exit(oldWeight);oldWeight.advance(); }
+      a.get_exit(oldAct);
+      oldAct.advance();
+    }
+  };
+#pragma unroll 1
   for(int i=0;i<cmd.pages;++i){
-    bool seeded=Seeded && (cmd.flags&l1::Prefix);
-    PipeState<SeedDepth> sw{int(cmd.expert/Grid)*PrefixPages+i};
     uint8_t *weight;
     if(seeded){
       auto seed=c.seeds();
       seed.get_enter(sw);
       weight=seed.slot(sw);
+      sw.advance();
     }else{
       w.get_enter(ws);
       weight=w.slot(ws);
+      ws.advance();
     }
     a.get_enter(as);
-#pragma unroll
-    for(int part=0;part<PageK/BK;++part)
-      mma.step(weight+part*Rows*BK*sizeof(T),a.slot(as)+part*N*BK*sizeof(T));
-    l0::wgmma_wait<0>();
-    mma.fence();
-    l0::named_bar_sync(barrier,threadsPerGroup);
-    if(leader){
-      if(seeded)c.seeds().get_exit(sw);else w.get_exit(ws);
-      a.get_exit(as);
-    }
-    if(!seeded)ws.advance();
+    mma.template step<PageK/BK>(weight,a.slot(as));
     as.advance();
+    l0::wgmma_wait<Inflight>();
+    mma.fence();
+    if(i>=Inflight)release();
   }
+  l0::wgmma_wait<0>();
+  mma.fence();
+#pragma unroll
+  for(int i=0;i<Inflight;++i)
+    if(i<cmd.pages)release();
 )cuda";
 inline constexpr llvm::StringLiteral merge = R"cuda(
   if((cmd.line==Up || cmd.line==Down) && (cmd.flags & (l1::First|l1::Last))!=(l1::First|l1::Last)){

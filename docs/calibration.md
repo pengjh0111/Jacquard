@@ -20,7 +20,7 @@ An incompatible key, absent group or out-of-range query is an error.
 | stream | rate | Page bytes (8, 16, 32 KiB), in-flight bytes per SM (32–192 KiB), active fraction (0.25, 0.5, 1). Result in bytes/ns per active SM. | P2 private TMA, touch |
 | stream | first_hbm, first_l2 | ns | Single cold and warm page, timed to completion |
 | sync | gpu, cluster, barrier, claim, contended | ns | P6 tight global flag and remote arrival half round trips, cluster barrier, relaxed claims on one CTA and the full grid |
-| step | ss | State count (1, 2), N (powers of two from 8 to 256). Result in ns per page. | P10 resident pages, same instruction sequence for each contraction |
+| step | ss, fixed, ss_k2, fixed_k2 | States 1 and 2, widths 8 through 256 by powers of two. Nanoseconds per resident SW128 page and per command, K of one and two. | P10 issues one group per page and drains once per command. The time difference of 64 and 8 pages divided by 56 estimates the slope. The intercept includes timer overhead and may be negative. |
 | dispatch | cycles, budget_bytes | Cycles per command and bytes of active inline handlers | P11 grouped runs of 1, 4, 16 commands and 1, 2, 4, 8, 16 handlers |
 
 The collector runs 5 warmups and 30 samples per point. P2 uses all six multiples

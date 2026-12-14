@@ -36,7 +36,7 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Sum elapsed command cycles across all four warps of each busy group, excluding nested move records and END. Divide the combined weight and activation waits by that sum before taking the median. Count useful positions on routed step records. Timestamp entry before barrier initialization.
   - Evidence: test_trace checks both wait classes and the cycle bound. Including a nested handoff twice inflates the denominator.
   - Impact: M5 can reuse per-group fractions and routed fill. The sum of separate medians can differ from the median of sums.
-  - Commit: this change
+  - Commit: 37c412b
 
 - M4.5-D04 Historical comparisons
   - Where: §§14.4, 16, 19.1, experiments/e1_latency and bench/jqbench/ablate.py
@@ -44,6 +44,22 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Use the tagged commit in each clean tree with the common timing driver. Generate identical inputs by the same deterministic seeds in each release. Check output at 8 and 64 tokens before measurements.
   - Evidence: The old trace format lacks separate activation and weight counters. M1.5 covers buckets through 256. No measurement yet.
   - Impact: M5 can reuse the common graph boundary. Historical comparisons stop at the last supported bucket.
+  - Commit: 37c412b
+
+- M4.5-D05 Page retirement
+  - Where: §3 and §18.1 WP3, RoleLoops.h and mma_step.cuh
+  - Options: Track outstanding descriptors or use an independent release cursor per ring
+  - Choice: Use one group per page and FIFO release cursors. Start E3 with one in flight and two activation slots. Reject a streaming depth that cannot issue the next page.
+  - Evidence: test_ring and test_mma_step passed on device. The two-group alternative requires three slots. E3 compares the feasible depths.
+  - Impact: M5 sets kernel.mma_inflight and the two depths. Overlapping epilogues would need another accumulator bank and remains an M6 candidate.
+  - Commit: this change
+
+- M4.5-D06 Step measurement
+  - Where: §§3 and 13.1, bench/probe/p10_step.cu
+  - Options: Time one long run or estimate the slope and intercept of two different lengths
+  - Choice: Use 8 and 64 resident pages and retain signed intercepts and both raw duration summaries for each group count.
+  - Evidence: A single length conflates command setup and steady state. E5 compares this fit with the M4 measurement.
+  - Impact: M5 can use separate command and per-page estimates. A production fit still needs actual memory traffic.
   - Commit: this change
 
 ## Deviations
@@ -64,6 +80,11 @@ pipeline, routing, planning, widths, spills and resource isolation.
   and M4.5-D04. WP2 uses the existing release routing checks before the new
   oracle in WP7. Comparison runs use identical seeded generators in isolated
   trees. The cross-framework comparison in M4.6 uses shared input files.
+
+- §§3, 4.2 and 9.2. WP3 raises the activation depth one package early.
+  A one-slot streaming ring cannot issue the second page before the first
+  slot retires. The cumulative E3 change includes that resource difference.
+  The K comparison must hold activation depth at three or more. See M4.5-D05.
 
 ## Process
 
