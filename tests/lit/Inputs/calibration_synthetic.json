@@ -11,6 +11,6 @@
     },
     "sync": {"gpu":600,"cluster":400,"barrier":300,"claim":100,"contended":500},
     "step": {"ss":{"axes":[[1,2],[8,256]],"values":[10,320,20,640]}},
-    "dispatch":{"cycles":200,"budget_bytes":262144}
+    "dispatch":{"cycles":200,"handler_bytes":16384,"budget_bytes":262144}
   }
 }

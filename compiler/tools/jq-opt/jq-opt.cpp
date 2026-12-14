@@ -9,11 +9,13 @@
 
 namespace jq {
 void registerTestRename();
-}
+void registerTestCostModel();
+} // namespace jq
 
 int main(int argc, char **argv) {
   jq::registerJqPasses();
   jq::registerTestRename();
+  jq::registerTestCostModel();
   mlir::DialectRegistry registry;
   registry.insert<jq::graph::JqGraphDialect, jq::tile::JqTileDialect, jq::warp::JqWarpDialect,
                   jq::sched::JqSchedDialect, mlir::func::FuncDialect>();

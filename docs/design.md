@@ -181,7 +181,7 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Use a lowercase dashed name, capability, SM count and memory MHz. Record the CUDA driver API version as metadata.
   - Evidence: The §3.4 key specification takes precedence. No measurement.
   - Impact: Recheck after driver changes. M5 can compare versions without changing the key.
-  - Commit: this change
+  - Commit: ec3f8e5
 
 - M3-D07 Offline calibration transport
   - Where: §§3.4 and 4.1, AttachSpecs and CostModel.cpp
@@ -189,4 +189,20 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Validate once and store the groups as an opaque JSON string in jq.calibration. Only CostModel interprets values. Keep stamp and identity out of selection.
   - Evidence: tests/lit/specs/calibration.mlir covers schema, key, missing file and missing group.
   - Impact: An IR dump replays without requiring access to the original device. No M5 change.
+  - Commit: ec3f8e5
+
+- M3-D08 Interpolation and ring queries
+  - Where: §4.1, compiler/lib/Support/CostModel.cpp
+  - Options: Logarithmic axes or linear coordinates
+  - Choice: Use multilinear interpolation in the recorded units. Count simultaneous weight bytes across all WG rings. Exclude depths outside the measured grid and reject out-of-range queries.
+  - Evidence: specs/costs.mlir verifies a three-axis midpoint, the boundary error and best feasible depth.
+  - Impact: No calibration enters legality. M5 can use the same queries.
+  - Commit: this change
+
+- M3-D09 Code size estimator
+  - Where: §§4.1 and 6.4, CostModel::selectVariants
+  - Options: Build a SASS database for every combination or estimate by handler count
+  - Choice: Multiply calibrated bytes per handler by the number of projection and N combinations. Drop the lower middle variant first, preserving the largest.
+  - Evidence: specs/costs.mlir exercises the synthetic budget. No device measurement yet.
+  - Impact: E4 compares this estimate to emitted code. Revisit the model in M5.
   - Commit: this change

@@ -1,0 +1,70 @@
+#include "jq/Support/CostModel.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/Pass/Pass.h"
+#include "llvm/Support/FormatVariadic.h"
+
+using namespace mlir;
+namespace jq {
+namespace {
+struct TestCostModel : PassWrapper<TestCostModel, OperationPass<ModuleOp>> {
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TestCostModel)
+  StringRef getArgument() const override { return "jq-test-cost-model"; }
+  StringRef getDescription() const override { return "Evaluate calibration queries"; }
+  void runOnOperation() override {
+    auto module = getOperation();
+    auto calibration = module->getAttrOfType<StringAttr>("jq.calibration");
+    auto queries = module->getAttrOfType<ArrayAttr>("jq.queries");
+    if (!calibration || !queries) {
+      module.emitError("expected jq.calibration and jq.queries");
+      return signalPassFailure();
+    }
+    auto model = CostModel::parse(calibration);
+    auto fail = [&](llvm::Error e) {
+      module.emitError(llvm::toString(std::move(e)));
+      signalPassFailure();
+    };
+    if (!model)
+      return fail(model.takeError());
+    for (auto q : queries) {
+      auto words = cast<StringAttr>(q).getValue();
+      auto [name, params] = words.split(' ');
+      auto eval = [&]() -> llvm::Expected<double> {
+        if (name == "first")
+          return model->firstPage(params);
+        if (name == "hop")
+          return model->hop(params);
+        if (name == "step")
+          return model->stepTime("w13", 1.5, 64, params);
+        if (name == "dispatch")
+          return model->dispatchOverhead();
+        if (name == "claim")
+          return model->claim(true);
+        if (name == "ring") {
+          auto best = model->selectRing({{64, 8192, 6}, {128, 16384, 2}}, 2, 2);
+          if (!best)
+            return best.takeError();
+          return best->depth;
+        }
+        if (name == "variants") {
+          auto v = model->selectVariants(256, 256, 3);
+          if (!v)
+            return v.takeError();
+          return v->removed.empty() ? 0 : v->removed.front();
+        }
+        if (name == "stream") {
+          double page;
+          if (!params.getAsDouble(page))
+            return model->streamRate(page, 114688, 0.625);
+        }
+        return llvm::createStringError("unknown query %s", words.str().c_str());
+      };
+      auto result = eval();
+      if (!result)
+        return fail(result.takeError());
+      llvm::outs() << llvm::formatv("{0} = {1:F2}\n", words, *result);
+    }
+  }
+};
+} // namespace
+void registerTestCostModel() { PassRegistration<TestCostModel>(); }
+} // namespace jq
