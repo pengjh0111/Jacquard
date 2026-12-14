@@ -37,4 +37,13 @@ def Sched_Events : SchedLayout<"events">;
 def Sched_Workspace : SchedLayout<"workspace">;
 def Sched_Smem : SchedLayout<"smem">;
 
+def Sched_Table : SchedOp<"table"> {
+  let arguments = (ins DenseI64ArrayAttr:$offsets, DenseI64ArrayAttr:$commands);
+  let assemblyFormat = "`offsets` $offsets `commands` $commands attr-dict";
+}
+def Sched_Planning : SchedOp<"planning"> {
+  let arguments = (ins I64Attr:$variants, I64Attr:$router_units, I64Attr:$shared_units, DenseI64ArrayAttr:$select_owners);
+  let assemblyFormat = "`variants` $variants `router` $router_units `shared` $shared_units `select` $select_owners attr-dict";
+}
+
 #endif

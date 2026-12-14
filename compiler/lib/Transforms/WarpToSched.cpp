@@ -2,6 +2,7 @@
 #include "jq/Dialect/Tile/Tile.h"
 #include "jq/Dialect/Warp/Warp.h"
 #include "jq/Support/DeviceInfo.h"
+#include "jq/Support/Geometry.h"
 #include "jq/Support/IR.h"
 #include "jq/Support/Policy.h"
 #include "jq/Support/Schema.h"
@@ -44,6 +45,8 @@ public:
         b(layer.getContext()), loc(layer.getLoc()) {}
 
   llvm::Error build() {
+    if (!layer.getOps<tile::Contract>().empty())
+      return scheduleObjects();
     auto &body = layer.getBody().front();
     auto configs = body.getOps<warp::Config>();
     auto plans = body.getOps<tile::RoutePlan>();
@@ -176,6 +179,170 @@ public:
   }
 
 private:
+  llvm::Error scheduleObjects() {
+    auto dims = layer.getDims();
+    int64_t bMax = integer(dims, schema::Bmax), h = integer(dims, schema::H);
+    auto pairs = bMax * integer(dims, schema::K);
+    auto configs = layer.getOps<warp::Config>();
+    if (std::distance(configs.begin(), configs.end()) != int64_t(layer.getBuckets().size()))
+      return llvm::createStringError("expected a configuration per bucket");
+    int64_t splits = 1;
+    for (auto config : configs)
+      splits = std::max(splits, Geometry::read(config.getChoicesAttr()).splits);
+    for (auto config : configs) {
+      auto g = Geometry::read(config.getChoicesAttr());
+      Layout events(b), workspace(b);
+      for (auto event : layer.getOps<tile::Event>()) {
+        int64_t n = 1;
+        switch (*event.getGranularity()) {
+        case tile::Granularity::global:
+          break;
+        case tile::Granularity::expert:
+          n = integer(dims, schema::E);
+          break;
+        case tile::Granularity::token_row:
+          n = llvm::divideCeil(bMax, g.combineTokens) * llvm::divideCeil(h, g.m);
+          break;
+        case tile::Granularity::local:
+          continue;
+        }
+        events.add(event.getSymName(), n);
+      }
+      events.add(schema::cta_done, 1);
+      workspace.add(schema::events, events.bytes() * 4);
+      for (auto buf : layer.getOps<tile::Buffer>()) {
+        using Kind = tile::BufferKind;
+        switch (buf.getKind()) {
+        case Kind::logits:
+        case Kind::slots:
+        case Kind::h:
+        case Kind::shared_out:
+          break;
+        default:
+          continue;
+        }
+        int64_t bytes = buf.getDtype().getIntOrFloatBitWidth() / 8;
+        for (auto d : buf.getDims())
+          if (auto i = dyn_cast<IntegerAttr>(d))
+            bytes *= i.getInt();
+          else
+            bytes *= cast<tile::SymDimAttr>(d).getValue() == tile::SymDim::tokens ? bMax : pairs;
+        if (buf.getKind() == Kind::logits)
+          bytes *= splits;
+        workspace.add(buf.getSymName(), bytes, policy.align.workspace);
+      }
+      if (trace)
+        workspace.add(schema::trace,
+                      (policy.recordsPerWarp + 1) * config.getWarps() * device.numSms * 40,
+                      policy.align.workspace);
+      NamedAttrList regions;
+      auto smem =
+          g.shared(dims, policy.align.smem, [&](StringRef name, int64_t offset, int64_t size) {
+            regions.append(name, b.getDenseI64ArrayAttr({offset, size}));
+          });
+      if (smem > std::min(target.smemPerCtaMax, device.smemPerBlockOptin))
+        return llvm::createStringError("shared memory %lld exceeds hardware budget",
+                                       (long long)smem);
+      b.setInsertionPointToEnd(&layer.getBody().front());
+      auto kernel = createOp<sched::Kernel>(
+          b, loc,
+          {text("sym_name", "jq_moe_b" + std::to_string(g.batch)),
+           ref("config", config.getSymName()), text("target_name", target.name),
+           text("nvcc_arch", target.nvccArch),
+           attr("compute_capability", b.getDenseI64ArrayAttr(device.capability)),
+           num("grid", g.grid), num("threads", config.getWarps() * 32), num("smem_bytes", smem),
+           attr("buckets", b.getDenseI64ArrayAttr({g.batch})),
+           attr("static_placement", sched::StaticPlacementAttr::get(
+                                        b.getContext(), sched::StaticPlacement::round_robin))},
+          {}, {}, true);
+      b.setInsertionPointToEnd(&kernel.getBody().front());
+      createOp<sched::Events>(b, loc, {attr("ranges", events.attr())});
+      auto space = createOp<sched::Workspace>(b, loc, {attr("ranges", workspace.attr())});
+      space->setAttr("bytes", b.getI64IntegerAttr(workspace.bytes()));
+      createOp<sched::Smem>(b, loc, {attr("ranges", regions.getDictionary(b.getContext()))});
+      auto event = [&](tile::Goal goal) -> int64_t {
+        for (auto dep : layer.getOps<tile::Dep>())
+          if (dep.getGoal() == goal && dep.getEventAttr())
+            return events.attr().getAs<DenseI64ArrayAttr>(dep.getEventAttr().getValue())[0];
+        return UINT32_MAX;
+      };
+      int64_t mask = 0, dot = 0, run = 0;
+      for (auto op : config.getOps<warp::Opcode>()) {
+        if (op.getAction() == warp::Action::step) {
+          run = op.getCode();
+          if (auto variants = op.getVariantsAttr())
+            for (auto n : variants.asArrayRef())
+              mask |= n;
+        } else if (op.getAction() == warp::Action::router)
+          dot = op.getCode();
+      }
+      if (!mask)
+        return llvm::createStringError("missing variants from jq-warp-roles");
+      int64_t sharedUnits = 0, routerUnits = 0;
+      SmallVector<int64_t> owners;
+      std::vector<SmallVector<int64_t>> records(g.grid);
+      // Each row starts with the destination WG, then the 14 command fields.
+      // A zero-length partner drains a paired activation without storing a row.
+      for (auto program : config.getOps<warp::StaticProgram>()) {
+        auto source = layer.lookupSymbol(program.getSource());
+        if (isa<tile::Select>(source)) {
+          for (int t = 0; t < g.batch; t += g.selectTokens)
+            owners.push_back(g.replica ? 0 : t / g.selectTokens % g.grid);
+          continue;
+        }
+        auto c = cast<tile::Contract>(source);
+        int64_t line = std::distance(layer.getBody().front().begin(), c->getIterator());
+        bool router = c.getEpilogue() == tile::Finish::logits;
+        bool down = c.getEpilogue() == tile::Finish::store_f32;
+        int64_t signal =
+            down ? UINT32_MAX : event(router ? tile::Goal::router_units : tile::Goal::shared_rows);
+        if (router && g.gemv) {
+          routerUnits = std::min<int64_t>(c.getRows(), g.grid);
+          for (int rank = 0; rank < routerUnits; ++rank) {
+            int64_t begin = c.getRows() * rank / routerUnits,
+                    end = c.getRows() * (rank + 1) / routerUnits;
+            records[rank].append(
+                {0, dot, 3, line, 0, 0, 0, 0, 0, 0, end - begin, begin, UINT32_MAX, 0, signal});
+          }
+          continue;
+        }
+        int64_t pages = c.getDepth() / g.pageK;
+        int64_t span = router ? policy.router.kblocksPerTask * g.panel / g.pageK : pages;
+        int64_t rows = llvm::divideCeil(c.getRows(), g.rows());
+        int64_t unit = 0;
+        for (int64_t first = 0; first < g.batch; first += g.width)
+          for (int64_t page = 0; page < pages; page += span)
+            for (int64_t row = 0; row < rows; row += g.pair, ++unit)
+              for (int64_t partner = 0; partner < g.pair; ++partner) {
+                int64_t wg = g.pair == 1 ? unit / g.grid % g.groups : partner;
+                bool live = row + partner < rows;
+                int64_t len = live ? std::min(g.width, g.batch - first) : 0;
+                int64_t variant = llvm::Log2_64(g.width);
+                records[unit % g.grid].append({wg, run, 3, line, variant, page / span,
+                                               first / g.width, live ? row + partner : row, page,
+                                               std::min(pages - page, span), len, first,
+                                               down ? event(tile::Goal::shared_rows) : UINT32_MAX,
+                                               down ? sharedUnits : 0, live ? signal : UINT32_MAX});
+                if (live && !down)
+                  ++(router ? routerUnits : sharedUnits);
+              }
+      }
+      SmallVector<int64_t> commands, offsets{0};
+      for (auto &r : records) {
+        commands.append(r);
+        offsets.push_back(commands.size() / 15);
+      }
+      createOp<sched::Table>(b, loc,
+                             {attr("offsets", b.getDenseI64ArrayAttr(offsets)),
+                              attr("commands", b.getDenseI64ArrayAttr(commands))});
+      createOp<sched::Planning>(b, loc,
+                                {num("variants", mask), num("router_units", routerUnits),
+                                 num("shared_units", sharedUnits),
+                                 attr("select_owners", b.getDenseI64ArrayAttr(owners))});
+    }
+    return llvm::Error::success();
+  }
+
   static bool isDynamic(warp::Family family) {
     return llvm::any_of(family.getDomain().getAsRange<tile::VarAttr>(),
                         [](auto v) { return v.getKind() == tile::ExtentKind::chains; });

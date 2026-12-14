@@ -1,0 +1,20 @@
+// RUN: jq-opt %inputs/internal.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched >%t
+// RUN: jq-opt %t | FileCheck %s
+// RUN: sed 's/table offsets \[0,/table offsets [1,/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=INVALID
+// RUN: sed 's/planning variants [0-9]*/planning variants 0/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=PLAN
+// RUN: jq-opt %inputs/external.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched | FileCheck %s --check-prefix=EXT
+// RUN: jq-opt %inputs/small_f16.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched | FileCheck %s --check-prefix=F16
+// RUN: jq-opt %inputs/synthetic.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched | FileCheck %s --check-prefix=SYN
+// CHECK: jq_sched.kernel @jq_moe_b1 config(@cfg1) grid(132) threads(384)
+// CHECK: jq_sched.table offsets [0, 1, 2, 3
+// CHECK: jq_sched.planning variants 8 router 128 shared 0 select [0]
+// CHECK: jq_sched.kernel @jq_moe_b256
+// CHECK: jq_sched.events {{.*}}ready_merge = array<i64: 130, 512>
+// CHECK: jq_sched.workspace {{.*}}events = array<i64: 0, 2572>
+// CHECK: jq_sched.smem {{.*}}plan_pairs = array<i64: {{[0-9]+}}, 8192>
+// CHECK: jq_sched.planning variants 408 router 16 shared 0 select [0, 1, 2, 3
+// INVALID: invalid static command offsets
+// PLAN: invalid planning variants
+// EXT: jq_sched.planning variants 216 router 0 shared 16 select []
+// F16: jq_sched.planning variants 120 router 3 shared 0 select [0, 1, 2, 3]
+// SYN: jq_sched.planning variants 408 router 12 shared 0 select [0, 1, 2, 3

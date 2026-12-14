@@ -278,6 +278,14 @@
   - Impact: M4 must add slots for prefix commands. M5 must revisit the bound for dynamic ownership.
   - Commit: d732be9
 
+- M3-D35 Per-rank offsets and common workspace
+  - Where: §§6.2, 7.2 and 8.2, WarpToSched.cpp
+  - Options: Separate per-role arrays or rank offsets into a command stream. Per-bucket workspace or common high-water layout.
+  - Choice: Index an immutable table with grid plus one rank offsets. Store select owners separately. Allocate counters at offset zero and size the shared workspace for the largest bucket and largest split count.
+  - Evidence: sched/objects.mlir checks table bounds, shared counts, split tails and workspace ranges. Common offsets prevent stale counters after a bucket change.
+  - Impact: M5 can replace round robin without changing the queue ABI.
+  - Commit: this change
+
 ## Deviations
 
 - D01. Self-references use the convention in M3-D01. The two original v3 files were supplied beside the repository. Both are preserved byte for byte under docs/plan.
