@@ -34,8 +34,8 @@ def Tile_Buffer : TileOp<"buffer", [Symbol]> {
 }
 
 def Tile_Event : TileOp<"event", [Symbol]> {
-  let arguments = (ins SymbolNameAttr:$sym_name, ArrayAttr:$indices);
-  let assemblyFormat = "$sym_name custom<EventDims>($indices) attr-dict";
+  let arguments = (ins SymbolNameAttr:$sym_name, ArrayAttr:$indices, OptionalAttr<Tile_GranularityAttr>:$granularity);
+  let assemblyFormat = "$sym_name custom<EventDims>($indices) (`scope` $granularity^)? attr-dict";
   let hasVerifier = 1;
 }
 
@@ -143,4 +143,12 @@ def Tile_Join : TileOp<"join", [Symbol]> {
   let hasVerifier = 1;
 }
 
+
+def Tile_Dep : TileOp<"dep"> {
+  let arguments = (ins FlatSymbolRefAttr:$source, FlatSymbolRefAttr:$sink,
+    FlatSymbolRefAttr:$buffer, OptionalAttr<FlatSymbolRefAttr>:$event,
+    Tile_GranularityAttr:$granularity, Tile_GoalAttr:$goal);
+  let assemblyFormat = "$source `->` $sink `via` $buffer (`event` $event^)? `scope` $granularity `goal` $goal attr-dict";
+  let hasVerifier = 1;
+}
 #endif

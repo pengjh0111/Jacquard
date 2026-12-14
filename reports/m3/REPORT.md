@@ -164,7 +164,7 @@
   - Choice: Use symbol references for contractions and data, explicit expert, token and input indexing enums, and a finish enum. Keep ABI results separate from the local replica buffers. Valid is an implicit KernelParams input.
   - Evidence: tile/program.mlir covers all four input shapes, route references and invalid attributes.
   - Impact: The symbols can change independently of execution. M5 consumes the menus on these contracts.
-  - Commit: this change
+  - Commit: 8054f9c
 
 - M3-D21 combine.token_block
   - Where: §10.4, compiler/config/policy.yaml
@@ -172,6 +172,14 @@
   - Choice: Group 16 consecutive tokens per counter row, retaining the previous combine task size as an initial policy.
   - Evidence: test_combine_unit exercises partial blocks. No measurement.
   - Impact: M5 replaces this default.
+  - Commit: 8054f9c
+
+- M3-D22 Count expressions and event identity
+  - Where: §5.2, TileEvents.cpp and Tile.td
+  - Options: Attach arithmetic expressions or represent the finite set of targets as enums
+  - Choice: Use a typed goal per edge. Key joint W2 events by the sink and routing events by the writer. Local plan edges reference the ID buffer. Replicated placement elides the global ID counter at scheduling.
+  - Evidence: tile/dependencies.mlir checks each edge, both shared contributions and local scope rejection.
+  - Impact: M5 may replace the routing placement without changing the semantic dependencies.
   - Commit: this change
 
 ## Deviations

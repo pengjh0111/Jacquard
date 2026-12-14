@@ -149,4 +149,21 @@ def Tile_SelectPlace : JqTile_Enum<"SelectPlace", [
   I32EnumAttrCase<"distributed", 1>]>;
 def Tile_SelectPlaceAttr : EnumAttr<JqTile_Dialect, Tile_SelectPlace, "select_place">;
 
+def Tile_Granularity : JqTile_Enum<"Granularity", [
+  I32EnumAttrCase<"global", 0>,
+  I32EnumAttrCase<"expert", 1>,
+  I32EnumAttrCase<"token_row", 2>,
+  I32EnumAttrCase<"local", 3>]>;
+def Tile_GranularityAttr : EnumAttr<JqTile_Dialect, Tile_Granularity, "granularity">;
+
+def Tile_Goal : JqTile_Enum<"Goal", [
+  I32EnumAttrCase<"router_units", 0>,
+  I32EnumAttrCase<"valid_tasks", 1>,
+  I32EnumAttrCase<"expert_rows", 2>,
+  I32EnumAttrCase<"shared_rows", 3>,
+  I32EnumAttrCase<"valid_pairs", 4>,
+  I32EnumAttrCase<"valid_tokens", 5>,
+  I32EnumAttrCase<"local", 6>]>;
+def Tile_GoalAttr : EnumAttr<JqTile_Dialect, Tile_Goal, "goal">;
+
 #endif

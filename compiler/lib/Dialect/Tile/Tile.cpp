@@ -363,6 +363,8 @@ LogicalResult Buffer::verify() {
   return success();
 }
 LogicalResult Event::verify() {
+  if (getGranularity() == Granularity::local)
+    return emitOpError("local dependencies cannot allocate counters");
   if (getIndices().size() > 1)
     return emitOpError("expected at most one event index: ") << getIndices();
   for (auto idx : getIndices()) {
@@ -525,6 +527,39 @@ LogicalResult Join::verify() {
       !bufferAt(*this, getOut()) || (getSharedOut() && !bufferAt(*this, *getSharedOut())) ||
       getTokenBlockAttr().getInt() < 1 || getKAttr().getInt() < 1)
     return emitOpError("expected valid combine bindings, token block and top-k");
+  return success();
+}
+} // namespace jq::tile
+
+namespace jq::tile {
+LogicalResult Dep::verify() {
+  auto *parent = (*this)->getParentOp();
+  if (!SymbolTable::lookupSymbolIn(parent, getSource()) ||
+      !SymbolTable::lookupSymbolIn(parent, getSink()) || !bufferAt(*this, getBuffer()) ||
+      getSource() == getSink())
+    return emitOpError("invalid dependency bindings");
+  auto expected = Granularity::global;
+  switch (getGoal()) {
+  case Goal::local:
+    expected = Granularity::local;
+    break;
+  case Goal::expert_rows:
+    expected = Granularity::expert;
+    break;
+  case Goal::valid_pairs:
+  case Goal::valid_tokens:
+    expected = Granularity::token_row;
+    break;
+  default:
+    break;
+  }
+  if (getGranularity() != expected || bool(getEvent()) != (expected != Granularity::local))
+    return emitOpError("goal and event scope disagree");
+  if (auto name = getEvent()) {
+    auto event = dyn_cast_or_null<Event>(SymbolTable::lookupSymbolIn(parent, *name));
+    if (!event || event.getGranularity() != expected)
+      return emitOpError("invalid counter ") << *name;
+  }
   return success();
 }
 } // namespace jq::tile
