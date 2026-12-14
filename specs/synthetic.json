@@ -1,0 +1,22 @@
+{
+  "hidden": 1536,
+  "intermediate": 320,
+  "num_experts": 40,
+  "routing": {
+    "mode": "internal",
+    "top_k": 5,
+    "score": "softmax",
+    "renorm": false,
+    "logits_dtype": "bf16"
+  },
+  "dtype": "bf16",
+  "activation": "silu_mul",
+  "shared": null,
+  "buckets": [
+    1,
+    3,
+    17,
+    64,
+    300
+  ]
+}

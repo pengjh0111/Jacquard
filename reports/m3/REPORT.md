@@ -324,7 +324,7 @@
   - Choice: Delete the broadcast pipeline, its registry entries and policy keys in the switch. Exercise the supported two and three WG geometries, a register-limited multi-block run, ring depths, and per-rank planning. Use the common single-state step in the four existing probes and continuation test.
   - Evidence: The prompt mandates removal of the old interface. The new program, dependencies, lower, roles, objects and commands lit files replace checks specific to deleted IR. tests/e2e/test_policy_variants.py checks the new overrides.
   - Impact: No compatibility path. M5 replaces fixed placement and thresholds.
-  - Commit: this change
+  - Commit: b613db9
 
 - M3-D41 Wait attribution and configuration index
   - Where: §7.7, trace.cuh and RoleLoops.h
@@ -332,6 +332,22 @@
   - Choice: Include the route wait in the planning command, clear counts at entry, and use one byte each for the width exponent and configuration index in every record.
   - Evidence: test_trace failed on the first integrated run with a wait exceeding the measured interval. It passes with unchanged assertions after moving the start. This limits compilations to 256 bucket entries.
   - Impact: M5 may separate the control wait into its own command.
+  - Commit: b613db9
+
+- M3-D42 Router partial length
+  - Where: §§8.2 and 13, compiler/config/policy.yaml
+  - Options: Four, two or one K panel per split
+  - Choice: Use one panel per split. Keep FP32 WGMMA and the original BF16 rounding point and tolerances.
+  - Evidence: test_internal at 1000 and 1024 valid tokens exposed token 954 of the skew fixture. A controlled 1024-token rerun with four and two panels missed a BF16 rounding boundary for expert 6. With one panel the maximum weight error fell from 0.002983 to below 0.000001.
+  - Impact: More splits and logits workspace, fewer admissible page widths on internal MMA. M5 must include accuracy in the split decision.
+  - Commit: this change
+
+- M3-D43 Acceptance matrix
+  - Where: §13, tests/e2e, specs and tests/python/test_frontend.py
+  - Options: Split slow tests or keep a single gate
+  - Choice: Run all cases at every commit. Reuse the benchmark distribution generator in tests, add missing whole blocks, repeated byte comparisons, dynamic non-bucket sizes and an empty package calibration search.
+  - Evidence: The complete suite runs in less than the 30 minute limit. test_no_arrivals exercises an external layer without a shared contributor.
+  - Impact: No impact on M5.
   - Commit: this change
 
 ## Deviations
@@ -356,6 +372,8 @@
 - §§2, 13 and 15.4 conflict where the M1.5 tests require removed interfaces. The replacement is detailed in the object cutover decision. In particular the one-WG geometry is outside §7.1, and the old full-tile count, fixed task ordering and phase checks no longer describe the program. The supported parameter variants and route/reference assertions are retained. The optional checkpoint test still requires JQ_QWEN3_30B_A3B_PATH.
 - §§5.2 and 8.3. A fixed SM assignment clears units with no contributing pair through CombineUnit after target construction. This includes fully padded blocks. The last contributor clears partially padded units. No independent zeroing opcode is needed.
 - §7.7. The initial isolated integration run failed the wait-cycle assertion. Plan timing was corrected at source and the complete Python suite was rerun. Trace truncation is surfaced as an error. See the wait attribution decision.
+
+- §§8.2, 13. The first expanded run failed both large skew cases. The router partial length decision changes the default split size from four K panels to one, including on earlier buckets. No tolerance, input distribution, seed or reference changed. The split count and queue expectations in sched/objects.mlir now reflect the new default.
 
 ## Commit checks
 

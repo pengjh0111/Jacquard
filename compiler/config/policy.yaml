@@ -1,5 +1,5 @@
 tile: {bk_bytes: 128}
-router: {kblocks_per_task: 4, gemv_max_tokens: 4}
+router: {kblocks_per_task: 1, gemv_max_tokens: 4}
 warps: {compute_wgs: 2, producer_regs: 40, compute_reserve_regs: 64}
 align: {smem: 1024, workspace: 256}
 debug: {timeout_ms: 2000}

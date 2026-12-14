@@ -48,3 +48,18 @@ def test_extra_aten_rejected():
     graph = torch.export.export(Unsupported(), (torch.empty(2, 128),), strict=False)
     with pytest.raises(FrontendError, match="aten.add.Tensor"):
         to_graph_ir(graph, (1, 2))
+
+
+def test_missing_calibration(monkeypatch, tmp_path):
+    import os
+
+    from jacquard import driver
+
+    package = driver.package_dir()
+    (tmp_path / "targets").symlink_to(package / "targets", target_is_directory=True)
+    monkeypatch.setattr(driver, "package_dir", lambda: tmp_path)
+    with pytest.raises(
+        jq.CompileError, match=r"missing calibration .*python -m jqcalibrate .*--out"
+    ):
+        spec = jq.MoESpec.from_json(Path(__file__).parents[2] / "specs" / "small_f16.json")
+        jq.compile(spec, device=int(os.getenv("JQ_TEST_DEVICE", "0").split(":")[-1]))

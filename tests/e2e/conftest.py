@@ -13,6 +13,7 @@ SPECS = {
     for name, filename in (
         ("qwen3", "qwen3_30b_a3b"),
         ("small_f16", "small_f16"),
+        ("synthetic", "synthetic"),
         ("shared_ext", "shared_ext"),
     )
 }

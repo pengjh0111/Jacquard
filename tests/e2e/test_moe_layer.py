@@ -1,8 +1,13 @@
+from dataclasses import replace
+
 import jacquard as jq
 import pytest
 import torch
 from checks import assert_close_to_reference, assert_routing_valid
+from conftest import SPECS
 from jacquard import reference
+from jacquard.runtime import weights_from_block
+from jqbench.routing import make_ids
 
 
 def inputs(block, valid, device, skew=False, seed=121):
@@ -39,29 +44,39 @@ def check_internal(result, x, block, valid):
 @pytest.mark.parametrize("skew", [False, True], ids=["natural", "skew"])
 @pytest.mark.parametrize(
     ("name", "valid"),
-    [("qwen3", n) for n in (1, 7, 64, 256)] + [("small_f16", n) for n in (1, 7, 64)],
+    [("qwen3", n) for n in (1, 7, 64, 100, 256, 300, 512, 1000, 1024)]
+    + [("small_f16", n) for n in (1, 7, 64)]
+    + [("synthetic", n) for n in (1, 2, 7, 64, 100, 300)],
 )
 def test_internal(build_engine, device, name, valid, skew):
     engine, block = build_engine(name, skew)
     x, count = inputs(block, valid, device, skew)
-    check_internal(engine.forward(0, x, count), x, block, valid)
+    first = engine.forward(0, x, count)
+    check_internal(first, x, block, valid)
+    for a, b in zip(first, engine.forward(0, x, count), strict=True):
+        assert torch.equal(a.view(torch.uint8), b.view(torch.uint8))
 
 
-@pytest.mark.parametrize("routing", ["uniform", "skew", "missing"])
-@pytest.mark.parametrize("valid", [1, 16, 100])
+@pytest.mark.parametrize("routing", ["uniform", "zipf:1.2", "hot:8", "all-same", "missing"])
+@pytest.mark.parametrize("valid", [1, 7, 16, 100])
 def test_external(build_engine, device, valid, routing):
     engine, block = build_engine("shared_ext")
     x, count = inputs(block, valid, device)
     k, e = block.spec.routing.top_k, block.spec.num_experts
     ids = torch.full((x.shape[0], k), -1, dtype=torch.int32, device=device)
-    ids[:valid] = torch.arange(k, device=device)[None, :]
-    if routing != "skew":
-        ids[:valid] = (ids[:valid] + torch.arange(valid, device=device)[:, None]) % e
+    if routing == "all-same":
+        ids[:valid] = torch.arange(k, device=device)
+    else:
+        dist = "uniform" if routing == "missing" else routing
+        ids[:valid] = make_ids(dist, valid, e, k, 17).to(device)
     if routing == "missing":
         ids[:valid:2, 0] = -1
+        ids[: min(valid, 16)] = -1
     weights = torch.full(ids.shape, 1 / k, dtype=torch.float32, device=device)
     out = engine.forward_routed(0, x, ids, weights, count)
     check_experts(out, x, ids, weights, block, valid)
+    replay = engine.forward_routed(0, x, ids, weights, count)
+    assert torch.equal(out.view(torch.uint8), replay.view(torch.uint8))
 
 
 def test_multichain(build_engine, device):
@@ -72,13 +87,21 @@ def test_multichain(build_engine, device):
     check_internal(engine.forward(0, x, count), x, block, 64)
 
 
-def test_determinism(build_engine, device):
-    engine, block = build_engine("small_f16")
-    x, count = inputs(block, 7, device)
-    first = engine.forward(0, x, count)
-    second = engine.forward(0, x, count)
-    for left, right in zip(first, second, strict=True):
-        assert torch.equal(left.view(torch.uint8), right.view(torch.uint8))
+def test_no_arrivals(device):
+    spec = replace(
+        SPECS["small_f16"],
+        routing=jq.Routing(jq.RoutingMode.external, 4),
+        buckets=(64,),
+    )
+    block = jq.JqMoEBlock.random(spec, device, seed=19)
+    engine = jq.Engine(jq.compile(spec, device=device.index), device.index)
+    engine.set_layer(0, weights_from_block(block, engine.artifact.manifest))
+    x, count = inputs(block, 33, device)
+    ids = torch.full((len(x), spec.routing.top_k), -1, dtype=torch.int32, device=device)
+    ids[16:32, 0] = 0
+    weights = torch.ones_like(ids, dtype=torch.float32)
+    out = engine.forward_routed(0, x, ids, weights, count)
+    check_experts(out, x, ids, weights, block, 33)
 
 
 def test_debug(build_engine, device):

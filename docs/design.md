@@ -453,7 +453,7 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Delete the broadcast pipeline, its registry entries and policy keys in the switch. Exercise the supported two and three WG geometries, a register-limited multi-block run, ring depths, and per-rank planning. Use the common single-state step in the four existing probes and continuation test.
   - Evidence: The prompt mandates removal of the old interface. The new program, dependencies, lower, roles, objects and commands lit files replace checks specific to deleted IR. tests/e2e/test_policy_variants.py checks the new overrides.
   - Impact: No compatibility path. M5 replaces fixed placement and thresholds.
-  - Commit: this change
+  - Commit: b613db9
 
 - M3-D41 Wait attribution and configuration index
   - Where: §7.7, trace.cuh and RoleLoops.h
@@ -461,4 +461,20 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Include the route wait in the planning command, clear counts at entry, and use one byte each for the width exponent and configuration index in every record.
   - Evidence: test_trace failed on the first integrated run with a wait exceeding the measured interval. It passes with unchanged assertions after moving the start. This limits compilations to 256 bucket entries.
   - Impact: M5 may separate the control wait into its own command.
+  - Commit: b613db9
+
+- M3-D42 Router partial length
+  - Where: §§8.2 and 13, compiler/config/policy.yaml
+  - Options: Four, two or one K panel per split
+  - Choice: Use one panel per split. Keep FP32 WGMMA and the original BF16 rounding point and tolerances.
+  - Evidence: test_internal at 1000 and 1024 valid tokens exposed token 954 of the skew fixture. A controlled 1024-token rerun with four and two panels missed a BF16 rounding boundary for expert 6. With one panel the maximum weight error fell from 0.002983 to below 0.000001.
+  - Impact: More splits and logits workspace, fewer admissible page widths on internal MMA. M5 must include accuracy in the split decision.
+  - Commit: this change
+
+- M3-D43 Acceptance matrix
+  - Where: §13, tests/e2e, specs and tests/python/test_frontend.py
+  - Options: Split slow tests or keep a single gate
+  - Choice: Run all cases at every commit. Reuse the benchmark distribution generator in tests, add missing whole blocks, repeated byte comparisons, dynamic non-bucket sizes and an empty package calibration search.
+  - Evidence: The complete suite runs in less than the 30 minute limit. test_no_arrivals exercises an external layer without a shared contributor.
+  - Impact: No impact on M5.
   - Commit: this change
