@@ -24,7 +24,8 @@ void checkRuntime(cudaError_t result, const char *api) {
 }
 
 Engine::Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
-               std::vector<int64_t> buckets, int64_t bytes, int weights, int hidden, int k,
+               std::vector<int64_t> buckets, int64_t bytes,
+               std::vector<std::array<int64_t, 5>> maps, int weights, int hidden, int k,
                at::ScalarType dtype, bool external, bool debug, int layers, int device,
                std::array<int, 2> capability)
     : numWeights(weights), hidden(hidden), k(k), layers(layers), device(device), external(external),
@@ -45,9 +46,18 @@ Engine::Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
               device);
   auto options = at::TensorOptions().dtype(at::kByte).device(at::kCUDA, device);
   workspace = at::zeros({bytes}, options);
+  for (const auto &[offset, rows, cols, bk, n] : maps) {
+    TORCH_CHECK(offset >= 0 && n > 0 && bk > 0 && rows > 0 && cols > 0 && offset <= bytes &&
+                    rows <= (bytes - offset) / cols / int64_t(c10::elementSize(dtype)),
+                "jacquard invalid activation map at ", offset);
+    activationMaps += n;
+  }
   descriptors = at::empty(
-      {static_cast<int64_t>(layers) * weights * static_cast<int64_t>(sizeof(CUtensorMap))},
-      options);
+      {(activationMaps + int64_t(layers) * weights) * int64_t(sizeof(CUtensorMap))}, options);
+  int slot = 0;
+  for (const auto &[offset, rows, cols, bk, n] : maps)
+    for (int height = 1; height <= n; ++height)
+      encodeMap(slot++, workspace.data_ptr<uint8_t>() + offset, rows, cols, bk, height);
   addresses = at::empty({int64_t(layers) * weights}, options.dtype(at::kLong));
   owners.resize(static_cast<size_t>(layers) * weights);
   try {

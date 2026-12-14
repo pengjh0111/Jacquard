@@ -37,12 +37,13 @@ PYBIND11_MODULE(_C, module) {
     return values;
   });
   module.def("create_engine", [](const py::bytes &cubin, std::vector<LaunchSpec> specs, int sms,
-                                 std::vector<int64_t> buckets, int64_t bytes, int weights,
-                                 int hidden, int k, at::ScalarType dtype, bool external, bool debug,
-                                 int layers, int device, std::array<int, 2> capability) {
-    return addEngine(std::make_shared<Engine>(std::string(cubin), std::move(specs), sms,
-                                              std::move(buckets), bytes, weights, hidden, k, dtype,
-                                              external, debug, layers, device, capability));
+                                 std::vector<int64_t> buckets, int64_t bytes,
+                                 std::vector<std::array<int64_t, 5>> maps, int weights, int hidden,
+                                 int k, at::ScalarType dtype, bool external, bool debug, int layers,
+                                 int device, std::array<int, 2> capability) {
+    return addEngine(std::make_shared<Engine>(
+        std::string(cubin), std::move(specs), sms, std::move(buckets), bytes, std::move(maps),
+        weights, hidden, k, dtype, external, debug, layers, device, capability));
   });
   module.def("set_layer_weight",
              [](int64_t handle, int layer, int index, const at::Tensor &tensor, int bk, int bm) {

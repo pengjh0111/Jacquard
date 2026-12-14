@@ -7,6 +7,7 @@
 #include "jq/l2/ctrl/plan_lines.cuh"
 #include "jq/l2/mem/gather_rows.cuh"
 #include "jq/l2/mem/tma_page.cuh"
+#include "jq/l2/mem/tma_rows.cuh"
 #include "jq/l2/mma/mma_step.cuh"
 #include "jq/l2/route/router_rows.cuh"
 #include "jq/l2/route/topk_select.cuh"
@@ -21,14 +22,13 @@ template <class... Operations> struct OpList {
   static constexpr std::array<OpTraits, sizeof...(Operations)> traits{Operations::kTraits...};
 };
 
-using Operations =
-    OpList<l2::mma::MmaStep<cutlass::bfloat16_t, 64, 1, 8>,
-           l2::mem::TmaPage<cutlass::bfloat16_t, 64, 64>,
-           l2::mem::GatherRows<cutlass::bfloat16_t, 8, 64>,
-           l2::xform::EpiSwiGLUStore<cutlass::bfloat16_t, 64, 8>, l2::xform::EpiStoreF32<64, 8>,
-           l2::route::RouterRows<cutlass::bfloat16_t>, l2::route::TopkSelect<16, 32>,
-           l2::xform::EpiWeightedSlot<64, 1, 8>, l2::route::CombineUnit<cutlass::bfloat16_t>,
-           l2::ctrl::PlanLines, l2::xform::Partial, l1::WgRing<2>, l1::CommandQueue, l1::FillQueue,
-           l1::Counters, l1::StateTransfer<l1::Channel::cta>,
-           l1::StateTransfer<l1::Channel::cluster>, l1::StateTransfer<l1::Channel::global>>;
+using Operations = OpList<
+    l2::mma::MmaStep<cutlass::bfloat16_t, 64, 1, 8>, l2::mem::TmaPage<cutlass::bfloat16_t, 64, 64>,
+    l2::mem::GatherRows<cutlass::bfloat16_t, 8, 64>, l2::mem::TmaRows<cutlass::bfloat16_t, 8, 64>,
+    l2::xform::EpiSwiGLUStore<cutlass::bfloat16_t, 64, 8>, l2::xform::EpiStoreF32<64, 8>,
+    l2::route::RouterRows<cutlass::bfloat16_t>, l2::route::TopkSelect<16, 32>,
+    l2::xform::EpiWeightedSlot<64, 1, 8>, l2::route::CombineUnit<cutlass::bfloat16_t>,
+    l2::ctrl::PlanLines, l2::xform::Partial, l1::WgRing<2>, l1::CommandQueue, l1::FillQueue,
+    l1::Counters, l1::StateTransfer<l1::Channel::cta>, l1::StateTransfer<l1::Channel::cluster>,
+    l1::StateTransfer<l1::Channel::global>>;
 } // namespace jq::reg

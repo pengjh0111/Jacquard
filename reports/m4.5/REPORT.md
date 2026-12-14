@@ -68,7 +68,7 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Each issuing lane contributes one deferred arrival. After the full wait, every consumer fences the async proxy before its first matrix access.
   - Evidence: The PTX proxy and arrive-on ordering rules in Operand retirement and test_gather_rows. Producer return does not establish completion.
   - Impact: M5 can vary the number of activation slots without changing visibility or adding waits on the issuer.
-  - Commit: this change
+  - Commit: 6c4e5d6
 
 - M4.5-D08 Joint ring choice
   - Where: §4.2, ObjectLowering.cpp and CostModel.cpp
@@ -76,6 +76,14 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Enumerate activation depths two and three alongside all admissible page widths and weight depths. Prefer higher calibrated stream rate, breaking ties by smaller total storage.
   - Evidence: E3 WP3 showed over 77 percent median operand wait at 256 tokens with natural routing. The stream table measures weight bandwidth only. TestCostModel checks the selection.
   - Impact: M5 replaces the score and supplies both depths independently. E3 compares forced activation depths before freezing defaults.
+  - Commit: 6c4e5d6
+
+- M4.5-D09 Workspace tensor maps
+  - Where: §4.3, runtime/csrc/tma.cpp, ObjectEmitter.cpp and lib/jq/l2/mem/tma_rows.cuh
+  - Options: Read a fixed full width across adjacent experts, or bound each transfer by its live CSR span
+  - Choice: Create one bank per hidden matrix shared across all layers and buckets. Index by live rows. A partial transfer explicitly clears the suffix, with all lanes contributing to the full barrier. Keep hardware out-of-bounds fill at the matrix boundary.
+  - Evidence: [CUDA tensor map encoding](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__TENSOR__MEMORY.html) fixes boxDim in the descriptor. Arbitrary interior tails have no tensor boundary, and the next expert can still be writing. test_tma_rows exercises both boundaries.
+  - Impact: M5 can use any supported N without changing descriptor ownership. The storage cost is one map per possible live length per matrix.
   - Commit: this change
 
 ## Deviations
@@ -101,6 +109,12 @@ pipeline, routing, planning, widths, spills and resource isolation.
   A one-slot streaming ring cannot issue the second page before the first
   slot retires. The cumulative E3 change includes that resource difference.
   The K comparison must hold activation depth at three or more. See M4.5-D05.
+
+- §4.3. A single immutable tiled descriptor cannot encode every N or
+  zero-fill at an interior expert boundary. The activation bank in
+  KernelParams.tmaps is shared across layers and buckets. Transfers use
+  box height len for partial blocks with explicit shared zero fill. One
+  map per length also covers shared hidden states. See M4.5-D09.
 
 ## Process
 

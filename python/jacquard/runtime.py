@@ -61,6 +61,7 @@ class Engine:
             manifest["device"]["num_sms"],
             manifest["buckets"],
             manifest["workspace"]["bytes"],
+            manifest["activation_maps"],
             len(manifest["weights"]),
             layer["hidden"],
             layer["top_k"],

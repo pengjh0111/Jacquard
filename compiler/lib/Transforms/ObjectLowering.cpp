@@ -172,6 +172,9 @@ struct Lowering {
     g.pair = !g.cuts && g.width >= p.pairMin ? 2 : 1;
     g.elementBytes = layer.getDtype().getIntOrFloatBitWidth() / 8;
     g.panel = p.tile.bkBytes / g.elementBytes;
+    if ((dim(schema::I) * g.elementBytes) % 16)
+      return llvm::createStringError(
+          "jq-tile-to-warp: I times element size must be a multiple of 16 bytes");
     g.gemv = layer.getMode() == graph::Mode::internal && g.batch <= p.router.gemvMax;
     g.replica = layer.getMode() == graph::Mode::internal && g.batch <= p.select.replicateMax;
     g.pdl = target.has({"launch.pdl"});
@@ -360,9 +363,17 @@ struct Lowering {
           opcode("load", RoleKind::weight, Action::fill, Scope::cta,
                  select("jq_warp.fill.weight",
                         {text("T", dtype), number("Rows", g.rows()), number("PageK", g.pageK)}));
-      auto act = opcode(
-          "gather", RoleKind::act, Action::fill, Scope::cta,
-          select("jq_warp.fill.act", {text("T", dtype), number("BK_bytes", p.tile.bkBytes)}));
+      auto activation = [&](tile::ActsIndex index) {
+        auto key = tile::stringifyActsIndex(index);
+        auto impl =
+            select("jq_warp.fill.act",
+                   {text("T", dtype), number("BK_bytes", p.tile.bkBytes), text("index", key)});
+        auto attr = tile::ActsIndexAttr::get(ctx, index);
+        return opcode(index == tile::ActsIndex::pair ? "rows" : "gather", RoleKind::act,
+                      Action::fill, Scope::cta, impl, {named("index", attr)});
+      };
+      auto act = activation(tile::ActsIndex::token);
+      auto contiguous = activation(tile::ActsIndex::pair);
       auto step = opcode("step", RoleKind::compute, Action::step, Scope::wg, stepImpl,
                          {number("M", g.m), number("S", g.states)});
       opcode("wait", RoleKind::compute, Action::wait, Scope::gpu, select("jq_warp.counter"));
@@ -405,6 +416,13 @@ struct Lowering {
           program(c.getSymName(), {rows});
           continue;
         }
+        bool continuous =
+            c.getActsIndex() == tile::ActsIndex::pair ||
+            layer.lookupSymbol<tile::Buffer>(c.getActs()).getKind() == tile::BufferKind::h;
+        if (continuous && (c.getDepth() * g.elementBytes) % 16)
+          return llvm::createStringError(
+              "jq-tile-to-warp: @%s activation stride must be a multiple of 16 bytes",
+              c.getSymName().str().c_str());
         auto end = finish(c.getEpilogue());
         createOp<Line>(b, loc,
                        {name((c.getSymName() + "_line").str()),
@@ -416,7 +434,7 @@ struct Lowering {
             c.getEpilogue() == tile::Finish::swiglu)
           program(c.getSymName(), {weight});
         if (c.getTokens() == tile::Tokens::all)
-          program(c.getSymName(), {weight, act, step, end});
+          program(c.getSymName(), {weight, continuous ? contiguous : act, step, end});
       }
       for (auto s : layer.getOps<tile::Select>()) {
         int64_t e = dim(schema::E);

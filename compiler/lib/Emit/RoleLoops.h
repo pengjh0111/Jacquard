@@ -171,14 +171,13 @@ inline constexpr llvm::StringLiteral producer = R"cuda(
 template<int N>
 JQ_DEVICE void gather(Context &c,l1::Command cmd,uint8_t *slot,int page,uint64_t *barrier){
   CsrPairs pairs{int(cmd.offset),c.sm<uint32_t>(sh_plan_pairs),K};
-    if(cmd.line==Up)
-      Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,CsrTokens{pairs},cmd.len,page,barrier);
-    else if(cmd.line==Down)
-      Gather<N>::template issue<PageK/BK>(slot,c.ws<T>(Hidden),I,pairs,cmd.len,page,barrier);
-    else if(Shared && int(cmd.line)==SharedDown)
-      Gather<N>::template issue<PageK/BK>(slot,c.ws<T>(SharedHidden),Is,Dense{int(cmd.offset)},cmd.len,page,barrier);
-    else
-      Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,Dense{int(cmd.offset)},cmd.len,page,barrier);
+  if(cmd.line==Down || (Shared && cmd.line==SharedDown)){
+    const auto *map=c.p.tmaps+(cmd.line==Down?0:MapHeights)+cmd.len-1;
+    TmaRows<N>::issue(slot,map,barrier,cmd.offset,page*PageK,cmd.len);
+  }else if(cmd.line==Up)
+    Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,CsrTokens{pairs},cmd.len,page,barrier);
+  else
+    Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,Dense{int(cmd.offset)},cmd.len,page,barrier);
 }
 template<bool A>
 JQ_DEVICE void producer(Context &c){
@@ -210,7 +209,7 @@ JQ_DEVICE void producer(Context &c){
       }
       if(!__shfl_sync(fullWarpMask,ready,0))continue;
       int page=cmd.page+pos[r];
-      int code=A?Act:Load;
+      int code=A?((cmd.line==Down || (Shared && cmd.line==SharedDown))?Contiguous:Act):Load;
       c.start(code,cursor[r]);
       if constexpr (A){
         __syncwarp();
@@ -220,7 +219,7 @@ inline constexpr llvm::StringLiteral afterGather = R"cuda(
         }
       }else if(!c.lane){
         int idx=weightIndex(cmd.line);
-        auto *map=c.p.tmaps+c.p.layer*NumWeights+idx;
+        auto *map=c.p.tmaps+WeightBase+c.p.layer*NumWeights+idx;
         int row=cmd.row*Rows;
         if(cmd.line==Up)row+=cmd.expert*2*I;
         if(cmd.line==Down)row+=cmd.expert*H;
@@ -311,7 +310,7 @@ inline constexpr llvm::StringLiteral finish = R"cuda(
     CsrPairs pairs{int(cmd.offset),c.sm<uint32_t>(sh_plan_pairs),K};
     Dense dense{int(cmd.offset)};
     if(cmd.line==Up){
-      Gate<N>::finish(mma.acc,c.ws<T>(Hidden),I,pairs,cmd.len,cmd.row);
+      Gate<N>::finish(mma.acc,c.ws<T>(Hidden),I,dense,cmd.len,cmd.row);
       c.mark(5);
     }else if(cmd.line==Down){
       int done=Slot<N>::run(mma.acc,pairs,cmd.len,cmd.row,c.weights(),c.ws<float>(Slots),
@@ -422,7 +421,7 @@ inline constexpr llvm::StringLiteral seed = R"cuda(
       if constexpr(Seeded){
         if(!c.lane)for(int j=0;j<PrefixPages;++j){
           PipeState<SeedDepth> st{i*PrefixPages+j};
-          WeightPage::issue<M>(r.slot(st),p.tmaps+index,r.full+st.index,e*2*I,j*PageK,l0::evict_last());
+          WeightPage::issue<M>(r.slot(st),p.tmaps+WeightBase+index,r.full+st.index,e*2*I,j*PageK,l0::evict_last());
           r.put_exit_tx(st,WeightBytes);
         }
       }else{

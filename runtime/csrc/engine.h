@@ -21,11 +21,13 @@ struct Launch {
 };
 struct Engine {
   Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
-         std::vector<int64_t> buckets, int64_t bytes, int weights, int hidden, int k,
-         at::ScalarType dtype, bool external, bool debug, int layers, int device,
-         std::array<int, 2> capability);
+         std::vector<int64_t> buckets, int64_t bytes, std::vector<std::array<int64_t, 5>> maps,
+         int weights, int hidden, int k, at::ScalarType dtype, bool external, bool debug,
+         int layers, int device, std::array<int, 2> capability);
   ~Engine();
 
+  int64_t activationMaps = 0;
+  void encodeMap(int64_t slot, void *ptr, int64_t rows, int64_t columns, int bk, int bm);
   void setWeight(int layer, int index, const at::Tensor &tensor, int bk, int bm);
   Outputs forward(int64_t layer, const at::Tensor &x, const at::Tensor &valid,
                   const at::Tensor &ids = {}, const at::Tensor &weights = {});

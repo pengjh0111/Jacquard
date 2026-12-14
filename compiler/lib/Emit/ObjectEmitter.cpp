@@ -41,6 +41,7 @@ struct Generator {
   llvm::StringMap<DictionaryAttr> ops;
   llvm::StringMap<int> weights;
   json::Array launches;
+  int64_t mapHeights = 0;
   int64_t bytes = 0;
   DictionaryAttr workspace;
   Generator(tile::Layer layer, const Policy &policy)
@@ -94,6 +95,10 @@ struct Generator {
     constant("Internal", layer.getMode() == graph::Mode::internal);
     constant("Shared", dim(schema::Is) > 0);
     constant("NumWeights", weights.size());
+    for (auto cfg : layer.getOps<Config>())
+      mapHeights = std::max(mapHeights, Geometry::read(cfg.getChoicesAttr()).width);
+    constant("MapHeights", mapHeights);
+    constant("WeightBase", mapHeights * (1 + (dim(schema::Is) > 0)));
     constant("Marker", 0xff00);
     constant("TraceCapacity", policy.recordsPerWarp);
     out << "inline constexpr uint64_t Timeout = " << policy.timeoutMs * 1000000 << "ull;\n";
@@ -290,8 +295,10 @@ struct Generator {
       switch (kind) {
       case Action::fill: {
         bool weight = cfg.lookupSymbol<Role>(op.getRole()).getKind() == RoleKind::weight;
-        label = weight ? "Load" : "Act";
-        alias = weight ? "WeightPage" : "Gather";
+        bool rows = !weight && op.getParams().getAs<tile::ActsIndexAttr>("index").getValue() ==
+                                   tile::ActsIndex::pair;
+        label = weight ? "Load" : rows ? "Contiguous" : "Act";
+        alias = weight ? "WeightPage" : rows ? "TmaRows" : "Gather";
         break;
       }
       case Action::step:
@@ -549,6 +556,15 @@ struct Generator {
       writer.attribute("inputs", std::move(inputs));
       writer.attribute("outputs", std::move(outputs));
       writer.attribute("weights", std::move(params));
+      json::Array activationMaps;
+      for (auto experts : {tile::Experts::routed, tile::Experts::none})
+        for (auto c : layer.getOps<tile::Contract>())
+          if (c.getEpilogue() == tile::Finish::swiglu && c.getExperts() == experts)
+            activationMaps.push_back(
+                array({offset(workspace, c.getDest()),
+                       dim(schema::Bmax) * (experts == tile::Experts::routed ? dim(schema::K) : 1),
+                       int64_t(c.getRows() / 2), geometry.panel, mapHeights}));
+      writer.attribute("activation_maps", std::move(activationMaps));
       writer.attribute("markers", std::move(marks));
       writer.attribute("debug", debug);
       writer.attribute(schema::trace, bool(trace));
