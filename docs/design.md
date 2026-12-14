@@ -213,7 +213,7 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Publish fixed 32-byte commands through a block-scope release tail. Acquire readers keep an index. A four-byte fill identifies an immutable command range, ring and cache policy, sharing the command coordinates.
   - Evidence: test_commands interleaves static and dynamic publication. No wrap means a reader cannot encounter an overwritten descriptor.
   - Impact: Bounds belong to each variant. M5 must recompute them when adding dynamic scheduling.
-  - Commit: this change
+  - Commit: b162605
 
 - M3-D11 Slot ownership
   - Where: §§7.4 and 7.6, lib/jq/l1/ring.cuh and counters.cuh
@@ -221,4 +221,12 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Use mbarrier.test_wait.parity for nonblocking producer probes. Use tight GPU acquire polling and an acquire-release fetch-add for last arrival.
   - Evidence: test_ring forces the second ring to drain before the first. test_counters observes one final arrival over two launches. M2 K14 covers tight polling.
   - Impact: Common synchronization applies during migration and after cutover. M5 can retain these operations.
+  - Commit: b162605
+
+- M3-D12 Panel and state order
+  - Where: §§6.3 and 11, mma_step.cuh and tma_page.cuh
+  - Options: Encode a wide TMA box or concatenate SW128 panels
+  - Choice: Keep one 128-byte K span per box. TmaPage issues all panels against one transaction barrier. MmaStep takes T,M,S,N and reuses B across the S consecutive M-row states of each panel.
+  - Evidence: test_tma_page checks two panels and OOB rows. test_mma_step covers both input types, both state counts and all six widths.
+  - Impact: The step grid includes S=2,N=256 for measurement. This exceeds the register budget for production and cannot enter its menu.
   - Commit: this change
