@@ -68,6 +68,7 @@ M4 加入跨 SM 的对象机制，使规划可以在完整的菜单中选择。M
 - [ ] **M4.1** cluster 启动：大小 2 加 cooperative；grid 由 DeviceInfo 计算；支持 CUDA graph 捕获；SM 在工作线上按 (cluster 编号, cluster 内编号) 排序。
 - [ ] **M4.2** 切口：工作线可以在行组内部切开。切口归约有两条通道：同 cluster 用 st.async 推送，所有者按固定顺序求和；跨 cluster 用全局槽位加最后到达者。所有者是持有该行组最后一个 k 块的 SM，负责归约与 finish。吸附规则按边界类型取阈值 σ，M4 由 policy 参数给出。
 - [ ] **M4.3** 状态移动：挂起、恢复、同 CTA 的 WG 之间交接、跨 SM 转移（同 cluster 用 st.async，其余经全局内存）；N\_move 由标定给出。
+  - M4-D02. Prompt 2 §9.3 defers local suspend and resume until an operation needs them. M4 implements only handoff and transfer.
 - [ ] **M4.4** 共享与缓存策略：页表加入缓存策略（单读者 evict\_first，多读者 evict\_last）；c\_e > N\_max 时 token 块的两种排列：空间共享（相邻 SM，时间对齐）与时间共享（同一 SM 依次处理）。
 - [ ] **M4.5** 静态前缀：L2 预取（带策略）与直接入环两种形式；PDL wait 之前预取 Wr；前缀大小由 policy 参数给出，M5 改由静态综合决定。
 - [ ] **M4.6** 多配置：每个批大小档编译一个 kernel 变体，主机按 B 选择；setmaxnreg 只在静态确定的切换点重分寄存器。
