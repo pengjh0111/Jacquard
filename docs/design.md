@@ -654,4 +654,20 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Emit a seed immediately before ordinary work on its expert. Inactive entries DROP. Use the same scope rule for seeds and ordinary fragments with one remote sender per owner. Choose the last nonempty remote interval if no seed uses that slot. A self transfer does not wait on itself.
   - Evidence: test_plan_lines compares seed recipients to observed owners. Scratch trace and reference checks passed for skewed Qwen3 with temporal order, ring prefixes and simultaneous cuts at valid counts 1, 7, 64 and 1000.
   - Impact: M5 must preserve a common order for blocking transfers.
+  - Commit: 1c6d23b
+
+- M4-D16 Matched mechanism comparisons
+  - Where: §§10.1 and 15.3, reports/m4/experiments
+  - Options: Compare complete configurations only or include a control for each mechanism and isolate the activation cache hint.
+  - Choice: Measure natural routes for the sweep. Add repeated external experts for order. Compare activation hints in ABBA order using a temporary include overlay, leaving jq-lib unchanged. Reuse the exact clean-gate test outcomes for determinism. Measure 20 traced launches per balance point.
+  - Evidence: The all-same distribution guarantees repeated pages in both large buckets. Measurement-only scripts avoid checking product outputs.
+  - Impact: Retain both distributions and control points for M5.
+  - Commit: this change
+
+- M4-D17 Cost comparison boundaries
+  - Where: §15.3 E2, experiments/e2_costs
+  - Options: Time a whole MoE or use separate samples of P4, P5 and P7 with explicit model queries.
+  - Choice: Use jq-test-cost-model for estimates. For hinted prefixes, combine the predicted hit fraction at the mean in-range page age with the two first-page estimates. Record the hint issue span separately.
+  - Evidence: The model predicts hit probability. It has no independent hint issue term. Comparing the read after the hint is possible within the existing interface.
+  - Impact: M5 needs an issue cost and a model for concurrent traffic.
   - Commit: this change
