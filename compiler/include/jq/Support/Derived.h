@@ -15,6 +15,7 @@ struct LayerShape {
   std::optional<int64_t> sharedIntermediate;
   mlir::Type dtype;
   llvm::ArrayRef<int64_t> buckets;
+  llvm::Error validate(const Policy &) const;
 };
 
 struct RegisterBudget {
@@ -22,15 +23,6 @@ struct RegisterBudget {
   int64_t producerRegs, computeRegs, threads;
   static llvm::Expected<RegisterBudget> get(const TargetSpec &, const Policy &);
   int64_t width(const TargetSpec &, const Policy &, int64_t states) const;
-};
-struct Derived {
-  bool realloc;
-  int64_t elementBytes, bk, bm, bmw, kbH, kbI, kbIs, r, s, g13, g2, g13s;
-  int64_t producerRegs, computeRegs, nReg, nMax, bMax, threads, grid;
-  std::vector<int64_t> templates;
-
-  static llvm::Expected<Derived> compute(const LayerShape &layer, const TargetSpec &target,
-                                         const DeviceInfo &device, const Policy &policy);
 };
 } // namespace jq
 

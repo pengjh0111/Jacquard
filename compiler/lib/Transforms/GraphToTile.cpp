@@ -15,12 +15,11 @@ namespace jq {
 namespace {
 class TileBuilder {
 public:
-  TileBuilder(func::FuncOp func, graph::MoeLayer layer, const LayerShape &shape, const Derived &d,
+  TileBuilder(func::FuncOp func, graph::MoeLayer layer, const LayerShape &shape,
               const Policy &policy)
-      : func(func), graphLayer(layer), b(func), loc(layer.getLoc()), shape(shape), d(d),
-        policy(policy) {}
+      : func(func), graphLayer(layer), b(func), loc(layer.getLoc()), shape(shape), policy(policy) {}
 
-  LogicalResult lower(bool objects) {
+  LogicalResult lower() {
     auto mode = graphLayer.getRouting().getMode();
     bool internal = mode == graph::Mode::internal;
     auto checkInput = [&](Value value, llvm::StringRef expected) -> LogicalResult {
@@ -49,23 +48,15 @@ public:
     int64_t h = shape.hidden, i = shape.intermediate, e = shape.experts, k = shape.topK;
     int64_t is = shape.sharedIntermediate.value_or(0);
     NamedAttrList dims({num(schema::H, h), num(schema::I, i), num(schema::E, e), num(schema::K, k),
-                        num(schema::BM, d.bm), num(schema::BK, d.bk), num(schema::Nmax, d.nMax),
-                        num(schema::Bmax, d.bMax), num(schema::G13, d.g13), num(schema::G2, d.g2)});
-    if (internal) {
-      dims.append(num(schema::R, d.r));
-      dims.append(num(schema::S, d.s));
-    }
-    if (shared) {
+                        num(schema::Bmax, shape.buckets.back())});
+    if (shared)
       dims.append(num(schema::Is, is));
-      dims.append(num(schema::G13s, d.g13s));
-    }
     auto layer = createOp<tile::Layer>(b, loc,
                                        {s("sym_name", func.getSymName()),
                                         named("dims", dims.getDictionary(b.getContext())),
                                         named("dtype", TypeAttr::get(shape.dtype)),
                                         named("mode", graph::ModeAttr::get(b.getContext(), mode)),
-                                        named("buckets", b.getDenseI64ArrayAttr(shape.buckets)),
-                                        named("templates", b.getDenseI64ArrayAttr(d.templates))},
+                                        named("buckets", b.getDenseI64ArrayAttr(shape.buckets))},
                                        {}, {}, true);
     b.setInsertionPointToEnd(&layer.getBody().front());
     using namespace tile;
@@ -99,112 +90,55 @@ public:
         dimensions.push_back(n(dim));
       buffer(name, BufferKind::weight, dimensions, shape.dtype, {}, type.getLayout(), param);
     }
-    if (objects) {
-      if (internal) {
-        buffer("logits", BufferKind::logits, {tokens, n(e)}, f32);
-        buffer("local_ids", BufferKind::route_ids, {tokens, n(k)}, b.getI32Type());
-        buffer("local_weights", BufferKind::route_weights, {tokens, n(k)}, f32);
-      }
-      buffer("hidden", BufferKind::h, {pairs, n(i)}, shape.dtype);
-      buffer("slots", BufferKind::slots, {pairs, n(h)}, f32);
-      if (shared) {
-        buffer("shared_h", BufferKind::h, {tokens, n(is)}, shape.dtype);
-        buffer("shared_out", BufferKind::shared_out, {tokens, n(h)}, f32);
-      }
-      auto contract = [&](StringRef name, StringRef w, StringRef a, StringRef dst, int64_t rows,
-                          int64_t depth, Finish finish, bool routed, ActsIndex index) {
-        createOp<Contract>(
-            b, loc,
-            {s("sym_name", name), ref("weights", w), ref("acts", a), ref("dest", dst),
-             num("rows", rows), num("depth", depth),
-             named("experts", ExpertsAttr::get(ctx, routed ? Experts::routed : Experts::none)),
-             named("tokens", TokensAttr::get(ctx, routed ? Tokens::routed : Tokens::all)),
-             named("acts_index", ActsIndexAttr::get(ctx, index)),
-             named("epilogue", FinishAttr::get(ctx, finish))});
-      };
-      if (internal) {
-        contract("router", "w_router", "x", "logits", e, h, Finish::logits, false,
-                 ActsIndex::token);
-        auto r = graphLayer.getRouting();
-        createOp<tile::Select>(b, loc,
-                               {s("sym_name", "selection"), ref("logits", "logits"),
-                                ref("ids", "topk_ids"), ref("weights", "topk_w"), num("k", k),
-                                named("score", graph::ScoreAttr::get(ctx, *r.getScore())),
-                                named("renorm", b.getBoolAttr(*r.getRenorm())),
-                                named("logits_dtype", TypeAttr::get(r.getLogits()))});
-      }
-      if (shared) {
-        contract("shared_up", "ws13", "x", "shared_h", 2 * is, h, Finish::swiglu, false,
-                 ActsIndex::token);
-        contract("shared_down", "ws2", "shared_h", "shared_out", h, is, Finish::store_f32, false,
-                 ActsIndex::token);
-      }
-      createOp<Plan>(b, loc,
-                     {s("sym_name", "plan"), ref("ids", "topk_ids"), ref("weights", "topk_w"),
-                      named("lines", b.getArrayAttr({FlatSymbolRefAttr::get(ctx, "up"),
-                                                     FlatSymbolRefAttr::get(ctx, "down")}))});
-      contract("up", "w13", "x", "hidden", 2 * i, h, Finish::swiglu, true, ActsIndex::token);
-      contract("down", "w2", "hidden", "slots", h, i, Finish::weighted_slot, true, ActsIndex::pair);
-      NamedAttrList args({s("sym_name", "merge"), ref("slots", "slots"), ref("ids", "topk_ids"),
-                          ref("out", "out"), num("k", k), num("token_block", policy.combineBlock)});
-      if (shared)
-        args.append(ref("shared_out", "shared_out"));
-      createOp<Join>(b, loc, args.getAttrs());
-      func.erase();
-      return success();
-    }
-    if (internal)
-      buffer("partials", BufferKind::workspace, {n(d.s), tokens, n(e)}, f32);
-    buffer("h1", BufferKind::workspace, {pairs, n(i)}, shape.dtype);
-    if (shared)
-      buffer("h1s", BufferKind::workspace, {tokens, n(is)}, shape.dtype);
-    Attribute stagingRows = shared ? SymDimAttr::get(ctx, SymDim::pairs_plus_tokens) : pairs;
-    buffer("staging", BufferKind::workspace, {stagingRows, n(h)}, f32);
-
-    createOp<tile::RoutePlan>(b, loc, {s("sym_name", "plan"), ref("buffer", "topk_ids")});
-    auto tb = VarAttr::get(ctx, b.getStringAttr("tb"), ExtentKind::token_blocks, {}, {});
-    auto c = VarAttr::get(ctx, b.getStringAttr("c"), ExtentKind::chains, {}, b.getStringAttr("e"));
-    auto expert = domain("e", e);
-    auto dense = rows(RowsKind::dense, {"tb"});
-    auto kAll = KRangeAttr::get(ctx, KRangeKind::all, {}, {});
     if (internal) {
-      auto split = KRangeAttr::get(ctx, KRangeKind::split, b.getStringAttr("s"),
-                                   policy.router.kblocksPerTask);
-      auto router = graphLayer.getRouting();
-      mmaFamily("router", {domain("r", d.r), domain("s", d.s), tb}, "w_router", "x", "partials",
-                dense, dense, "r", split, false, false);
-      auto count = policy.tokens.topkTask;
-      auto topk = family("topk", {tokenTask(count)});
-      OpBuilder::InsertionGuard guard(b);
-      b.setInsertionPointToStart(&topk.getBody().front());
-      createOp<tile::TopkSelect>(
-          b, loc,
-          {ref("partials", "partials"), ref("ids", "topk_ids"), ref("weights", "topk_w"),
-           num("task_size", count), num("splits", d.s),
-           named("score", graph::ScoreAttr::get(b.getContext(), *router.getScore())),
-           named("renorm", b.getBoolAttr(*router.getRenorm())),
-           named("logits_type", TypeAttr::get(router.getLogits()))});
+      buffer("logits", BufferKind::logits, {tokens, n(e)}, f32);
+      buffer("local_ids", BufferKind::route_ids, {tokens, n(k)}, b.getI32Type());
+      buffer("local_weights", BufferKind::route_weights, {tokens, n(k)}, f32);
     }
+    buffer("hidden", BufferKind::h, {pairs, n(i)}, shape.dtype);
+    buffer("slots", BufferKind::slots, {pairs, n(h)}, f32);
+    if (shared) {
+      buffer("shared_h", BufferKind::h, {tokens, n(is)}, shape.dtype);
+      buffer("shared_out", BufferKind::shared_out, {tokens, n(h)}, f32);
+    }
+    auto contract = [&](StringRef name, StringRef w, StringRef a, StringRef dst, int64_t rows,
+                        int64_t depth, Finish finish, bool routed, ActsIndex index) {
+      createOp<Contract>(
+          b, loc,
+          {s("sym_name", name), ref("weights", w), ref("acts", a), ref("dest", dst),
+           num("rows", rows), num("depth", depth),
+           named("experts", ExpertsAttr::get(ctx, routed ? Experts::routed : Experts::none)),
+           named("tokens", TokensAttr::get(ctx, routed ? Tokens::routed : Tokens::all)),
+           named("acts_index", ActsIndexAttr::get(ctx, index)),
+           named("epilogue", FinishAttr::get(ctx, finish))});
+    };
+    if (internal) {
+      contract("router", "w_router", "x", "logits", e, h, Finish::logits, false, ActsIndex::token);
+      auto r = graphLayer.getRouting();
+      createOp<tile::Select>(b, loc,
+                             {s("sym_name", "selection"), ref("logits", "logits"),
+                              ref("ids", "topk_ids"), ref("weights", "topk_w"), num("k", k),
+                              named("score", graph::ScoreAttr::get(ctx, *r.getScore())),
+                              named("renorm", b.getBoolAttr(*r.getRenorm())),
+                              named("logits_dtype", TypeAttr::get(r.getLogits()))});
+    }
+    if (shared) {
+      contract("shared_up", "ws13", "x", "shared_h", 2 * is, h, Finish::swiglu, false,
+               ActsIndex::token);
+      contract("shared_down", "ws2", "shared_h", "shared_out", h, is, Finish::store_f32, false,
+               ActsIndex::token);
+    }
+    createOp<Plan>(b, loc,
+                   {s("sym_name", "plan"), ref("ids", "topk_ids"), ref("weights", "topk_w"),
+                    named("lines", b.getArrayAttr({FlatSymbolRefAttr::get(ctx, "up"),
+                                                   FlatSymbolRefAttr::get(ctx, "down")}))});
+    contract("up", "w13", "x", "hidden", 2 * i, h, Finish::swiglu, true, ActsIndex::token);
+    contract("down", "w2", "hidden", "slots", h, i, Finish::weighted_slot, true, ActsIndex::pair);
+    NamedAttrList args({s("sym_name", "merge"), ref("slots", "slots"), ref("ids", "topk_ids"),
+                        ref("out", "out"), num("k", k), num("token_block", policy.combineBlock)});
     if (shared)
-      mmaFamily("shared_w13", {domain("g", d.g13s), tb}, "ws13", "x", "h1s", dense, dense, "g",
-                kAll, true, false);
-    auto slots = rows(RowsKind::csr_slots, {"e", "c"});
-    mmaFamily("w13", {expert, domain("g", d.g13), c}, "w13", "x", "h1",
-              rows(RowsKind::csr_tokens, {"e", "c"}), slots, "g", kAll, true, true);
-    if (shared)
-      mmaFamily("shared_w2", {domain("g", d.g2), tb}, "ws2", "h1s", "staging", dense,
-                rows(RowsKind::shared_rows, {"tb"}), "g", kAll, false, false);
-    mmaFamily("w2", {expert, domain("g", d.g2), c}, "w2", "h1", "staging", slots,
-              rows(RowsKind::csr_pairs, {"e", "c"}), "g", kAll, false, true);
-
-    auto combine = family("combine", {tokenTask(policy.tokens.combineTask)});
-    b.setInsertionPointToStart(&combine.getBody().front());
-    NamedAttrList combineAttrs({ref("staging", "staging"), ref("ids", "topk_ids"),
-                                ref("weights", "topk_w"), ref("out", "out"),
-                                num("task_size", policy.tokens.combineTask)});
-    if (shared)
-      combineAttrs.append(named("shared", b.getUnitAttr()));
-    createOp<tile::Combine>(b, loc, combineAttrs.getAttrs());
+      args.append(ref("shared_out", "shared_out"));
+    createOp<Combine>(b, loc, args.getAttrs());
     func.erase();
     return success();
   }
@@ -218,23 +152,6 @@ private:
   NamedAttribute num(llvm::StringRef key, int64_t value) { return named(key, n(value)); }
   NamedAttribute ref(llvm::StringRef key, llvm::StringRef value) {
     return named(key, FlatSymbolRefAttr::get(b.getContext(), value));
-  }
-  tile::RowsAttr rows(tile::RowsKind kind, llvm::ArrayRef<llvm::StringRef> indices) {
-    return tile::RowsAttr::get(b.getContext(), kind, llvm::map_to_vector(indices, [&](auto index) {
-                                 return b.getStringAttr(index);
-                               }));
-  }
-  tile::VarAttr domain(llvm::StringRef var, int64_t extent) {
-    return tile::VarAttr::get(b.getContext(), b.getStringAttr(var), tile::ExtentKind::static_,
-                              extent, {});
-  }
-  tile::VarAttr tokenTask(int64_t size) {
-    return tile::VarAttr::get(b.getContext(), b.getStringAttr("t"), tile::ExtentKind::token_tasks,
-                              size, {});
-  }
-  tile::Family family(llvm::StringRef name, llvm::ArrayRef<Attribute> domain) {
-    return createOp<tile::Family>(
-        b, loc, {s("family_name", name), named("domain", b.getArrayAttr(domain))}, {}, {}, true);
   }
   void buffer(llvm::StringRef name, tile::BufferKind kind, llvm::ArrayRef<Attribute> dims,
               Type dtype, std::optional<tile::Abi> abi = {}, Attribute layout = {},
@@ -250,43 +167,12 @@ private:
       attrs.append(named("param", param));
     createOp<tile::Buffer>(b, loc, attrs.getAttrs());
   }
-  void mmaFamily(llvm::StringRef name, llvm::ArrayRef<Attribute> domain, llvm::StringRef weight,
-                 llvm::StringRef input, llvm::StringRef output, tile::RowsAttr inRows,
-                 tile::RowsAttr outRows, llvm::StringRef row, tile::KRangeAttr kb, bool swiglu,
-                 bool routed) {
-    auto program = family(name, domain);
-    OpBuilder::InsertionGuard guard(b);
-    b.setInsertionPointToStart(&program.getBody().front());
-    auto ctx = b.getContext();
-    NamedAttrList loadAttrs({ref("buffer", weight), s("row_tile", row), named("k_range", kb)});
-    if (routed)
-      loadAttrs.append(s("expert", "e"));
-    auto w = createOp<tile::LoadW>(b, loc, loadAttrs.getAttrs(), {},
-                                   tile::WeightStreamType::get(ctx, {d.bm, d.bk}, shape.dtype));
-    auto a = createOp<tile::Gather>(
-        b, loc, {ref("buffer", input), named("rows", inRows), named("k_range", kb)}, {},
-        tile::ActStreamType::get(ctx, {d.bk}, shape.dtype));
-    auto mma = createOp<tile::Mma>(b, loc, {}, {w.getStream(), a.getStream()},
-                                   tile::AccumulatorType::get(ctx, {d.bm}, b.getF32Type()));
-    auto epi = createOp<tile::Epilogue>(
-        b, loc,
-        {named("kind", tile::EpilogueKindAttr::get(ctx, swiglu ? tile::EpilogueKind::swiglu
-                                                               : tile::EpilogueKind::identity))},
-        mma.getAcc(),
-        tile::OutputType::get(ctx, {swiglu ? d.bm / 2 : d.bm},
-                              swiglu ? shape.dtype : b.getF32Type()));
-    NamedAttrList storeAttrs({ref("buffer", output), named("rows", outRows), s("col_tile", row)});
-    if (kb.getVar())
-      storeAttrs.append("split", kb.getVar());
-    createOp<tile::Store>(b, loc, storeAttrs.getAttrs(), epi.getOutput());
-  }
-
   func::FuncOp func;
   graph::MoeLayer graphLayer;
   OpBuilder b;
   Location loc;
   LayerShape shape;
-  const Derived &d;
+
   const Policy &policy;
 };
 
@@ -317,6 +203,8 @@ private:
         std::adjacent_find(buckets.asArrayRef().begin(), buckets.asArrayRef().end(),
                            std::greater_equal<>()) != buckets.asArrayRef().end())
       return llvm::createStringError("jq.buckets must be positive and strictly increasing");
+    if (buckets.size() > UINT8_MAX + 1)
+      return llvm::createStringError("bucket count exceeds trace configuration index");
     for (auto func : llvm::make_early_inc_range(module.getOps<func::FuncOp>())) {
       auto layers = func.getOps<graph::MoeLayer>();
       if (!llvm::hasSingleElement(layers))
@@ -331,14 +219,9 @@ private:
       LayerShape shape{
           x.getDimSize(1),    w13[1] / 2,          w13[0], layer.getRouting().getTopK(), shared,
           x.getElementType(), buckets.asArrayRef()};
-      auto d = Derived::compute(shape, *target, *device, *policy);
-      if (!d)
-        return d.takeError();
-      if (2 * shape.intermediate % d->bm || (shared && 2 * *shared % d->bm))
-        return llvm::createStringError(
-            "2I, 2Is must divide into BM=%lld row tiles, got I=%lld, Is=%lld", (long long)d->bm,
-            (long long)shape.intermediate, (long long)shared.value_or(0));
-      if (failed(TileBuilder(func, layer, shape, *d, *policy).lower(objects)))
+      if (auto error = shape.validate(*policy))
+        return error;
+      if (failed(TileBuilder(func, layer, shape, *policy).lower()))
         return llvm::createStringError("unable to lower the layer bindings");
     }
     return llvm::Error::success();

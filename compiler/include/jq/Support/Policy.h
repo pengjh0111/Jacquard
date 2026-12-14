@@ -12,18 +12,11 @@ class DictionaryAttr;
 namespace jq {
 struct Policy {
   struct {
-    int64_t bm, bkBytes;
+    int64_t bkBytes;
   } tile;
-  struct {
-    int64_t chainMax, topkTask, combineTask;
-    std::vector<int64_t> templates;
-  } tokens;
   struct {
     int64_t kblocksPerTask, gemvMax;
   } router;
-  struct {
-    int64_t weightStages, actStages, taskSlots;
-  } pipeline;
   struct {
     int64_t computeWgs, producerRegs, computeReserveRegs;
   } warps;

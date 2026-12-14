@@ -38,7 +38,7 @@ class WarpRoles : public impl::WarpRolesBase<WarpRoles> {
     Builder b(&getContext());
     for (auto layer : module.getOps<tile::Layer>()) {
       for (auto cfg : layer.getOps<Config>()) {
-        if (!cfg.getChoicesAttr())
+        if (!cfg.getChoicesAttr().get("batch"))
           return llvm::createStringError("expected object configuration choices");
         auto g = Geometry::read(cfg.getChoicesAttr());
         auto &block = cfg.getBody().front();

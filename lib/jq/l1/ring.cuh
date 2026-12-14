@@ -102,35 +102,4 @@ template <int Stages> struct WgRing {
 };
 
 } // namespace l1
-template <int Stages> struct CpAsyncPublisher {
-  const l1::WgRing<Stages> &channel;
-  PipeState<Stages> previous;
-
-  template <int Groups>
-  __device__ __forceinline__ void publish(PipeState<Stages> state, int lane) const {
-    l0::cp_async_wait<Groups>();
-    l0::fence_proxy_async_shared();
-    __syncwarp();
-    if (lane == 0)
-      channel.put_exit(state);
-  }
-
-  __device__ __forceinline__ void commit(PipeState<Stages> state, bool first, int lane) {
-    l0::cp_async_commit();
-    // WGMMA holds the prior slot until the next one is published.
-    // Deferring publication by one copy therefore needs a third slot.
-    if constexpr (Stages == 2) {
-      publish<0>(state, lane);
-    } else {
-      if (!first)
-        publish<1>(previous, lane);
-      previous = state;
-    }
-  }
-
-  __device__ __forceinline__ void finish(int lane) const {
-    if constexpr (Stages > 2)
-      publish<0>(previous, lane);
-  }
-};
 } // namespace jq

@@ -11,51 +11,6 @@ using namespace mlir;
 #include "jq/Dialect/Warp/WarpEnums.cpp.inc"
 #define GET_ATTRDEF_CLASSES
 #include "jq/Dialect/Warp/WarpAttrs.cpp.inc"
-namespace jq::warp {
-using tile::parseDomain;
-using tile::parseIndex;
-using tile::parseKRange;
-using tile::printDomain;
-using tile::printIndex;
-using tile::printKRange;
-
-LogicalResult ArgAttr::verify(llvm::function_ref<InFlightDiagnostic()> emit, ArgKind kind,
-                              StringAttr var) {
-  if ((kind == ArgKind::var) != bool(var))
-    return emit() << "jq_warp.arg: variable required only for var, got " << stringifyArgKind(kind);
-  return success();
-}
-
-static ParseResult parseArgs(AsmParser &p, ArrayAttr &args) {
-  SmallVector<Attribute> values;
-  if (p.parseCommaSeparatedList(AsmParser::Delimiter::Paren, [&]() -> ParseResult {
-        auto kind = FieldParser<ArgKind>::parse(p);
-        if (failed(kind))
-          return failure();
-        StringAttr name;
-        if (*kind == ArgKind::var) {
-          StringRef word;
-          if (p.parseLParen() || p.parseKeyword(&word) || p.parseRParen())
-            return failure();
-          name = p.getBuilder().getStringAttr(word);
-        }
-        values.push_back(ArgAttr::get(p.getContext(), *kind, name));
-        return success();
-      }))
-    return failure();
-  args = p.getBuilder().getArrayAttr(values);
-  return success();
-}
-static void printArgs(AsmPrinter &p, Operation *, ArrayAttr args) {
-  p << "(";
-  llvm::interleaveComma(args.getAsRange<ArgAttr>(), p, [&](ArgAttr arg) {
-    p << stringifyArgKind(arg.getKind());
-    if (arg.getVar())
-      p << "(" << arg.getVar().getValue() << ")";
-  });
-  p << ")";
-}
-} // namespace jq::warp
 #define GET_OP_CLASSES
 #include "jq/Dialect/Warp/WarpOps.cpp.inc"
 
@@ -79,7 +34,7 @@ LogicalResult Config::verify() {
   int64_t covered = 0, total = 0;
   llvm::SmallVector<int64_t> perWarp;
   unsigned controllers = 0, computes = 0;
-  llvm::StringMap<unsigned> counts;
+  llvm::SmallDenseSet<RoleKind> seen;
   for (auto role : getBody().front().getOps<Role>()) {
     auto kind = role.getKind();
     if (role.getBegin() != covered || role.getEnd() <= role.getBegin() ||
@@ -87,8 +42,9 @@ LogicalResult Config::verify() {
       return role.emitOpError("invalid warp interval: ")
              << role.getBegin() << ", " << role.getEnd();
     auto count = role.getEnd() - role.getBegin();
-    counts[role.getSymName()] = count;
-    if (kind == RoleKind::controller || kind == RoleKind::control)
+    if (!seen.insert(kind).second)
+      return role.emitOpError("duplicate role kind");
+    if (kind == RoleKind::control)
       ++controllers;
     if (kind == RoleKind::compute) {
       ++computes;
@@ -96,7 +52,7 @@ LogicalResult Config::verify() {
         return role.emitOpError("compute requires whole aligned warpgroups, got ")
                << role.getBegin() << ", " << role.getEnd();
     }
-    if ((kind == RoleKind::controller || kind == RoleKind::memory) && count != 1)
+    if (kind != RoleKind::compute && count != 1)
       return role.emitOpError("expected one warp for ")
              << stringifyRoleKind(kind) << ", got " << count;
     auto regs = static_cast<int64_t>(role.getRegs());
@@ -110,10 +66,10 @@ LogicalResult Config::verify() {
     total += regs * warpSize * (role.getEnd() - role.getBegin());
     covered = role.getEnd();
   }
-  if (controllers != 1 || computes != 1)
+  if (controllers != 1 || computes != 1 || seen.size() != 5)
     return emitOpError("expected one controller and one compute role, got ")
            << controllers << ", " << computes;
-  if (getChoicesAttr()) {
+  {
     llvm::SmallDenseSet<int64_t> codes;
     for (auto code : getBody().front().getOps<Opcode>()) {
       if (!codes.insert(code.getCode()).second)
@@ -130,30 +86,11 @@ LogicalResult Config::verify() {
             return role.emitOpError("foreign opcode ") << ref;
         }
   }
-  for (auto channel : (*this)->getBlock()->getOps<Channel>()) {
-    if (!counts.contains(channel.getProducer()))
-      return channel.emitOpError("unknown producer @") << channel.getProducer();
-    unsigned expected = 0;
-    for (auto entry : channel.getConsumers()) {
-      auto ref = llvm::dyn_cast<FlatSymbolRefAttr>(entry);
-      if (!ref || !counts.contains(ref.getValue()))
-        return channel.emitOpError("unknown consumer ") << entry;
-      expected += counts.lookup(ref.getValue());
-    }
-    if (expected != channel.getArrivals())
-      return channel.emitOpError("expected arrivals ")
-             << expected << ", got " << channel.getArrivals();
-  }
   if (covered != getWarps() || covered % warpsPerGroup != 0 || total > target->regs.filePerSm)
     return emitOpError("invalid configuration: ") << covered << " warps, " << total << " registers";
   return success();
 }
 
-LogicalResult Channel::verify() {
-  if (getStages() < 1 || getSlotBytes() < 1 || getArrivals() < 1 || getConsumers().empty())
-    return emitOpError("invalid channel capacity or arrivals");
-  return success();
-}
 } // namespace jq::warp
 
 namespace jq::warp {
@@ -196,6 +133,26 @@ LogicalResult Opcode::verify() {
   auto role = resolve<Role>(*this, getRole());
   if (!role || getCode() > 255)
     return emitOpError("invalid role or command code");
+  auto expected = Scope::wg;
+  switch (getAction()) {
+  case Action::fill:
+  case Action::plan:
+    expected = Scope::cta;
+    break;
+  case Action::wait:
+  case Action::reduce:
+    expected = Scope::gpu;
+    break;
+  case Action::select:
+    if (getScope() != Scope::cta && getScope() != Scope::gpu)
+      return emitOpError("selection requires CTA or GPU scope");
+    expected = getScope();
+    break;
+  default:
+    break;
+  }
+  if (getScope() != expected)
+    return emitOpError("scope does not match object operation");
   if (getAction() == Action::fill && role.getKind() != RoleKind::weight &&
       role.getKind() != RoleKind::act)
     return emitOpError("fill must belong to an operand producer");
@@ -216,6 +173,10 @@ LogicalResult Line::verify() {
   return success();
 }
 LogicalResult StaticProgram::verify() {
+  auto layer = (*this)->getParentOfType<tile::Layer>();
+  auto *source = layer ? SymbolTable::lookupSymbolIn(layer, getSource()) : nullptr;
+  if (!isa_and_nonnull<tile::Contract, tile::Select>(source))
+    return emitOpError("invalid static program source ") << getSource();
   if (getOpcodes().empty())
     return emitOpError("empty static program");
   for (auto ref : getOpcodes())

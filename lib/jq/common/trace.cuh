@@ -6,7 +6,8 @@
 namespace jq {
 struct TraceRecord {
   uint64_t begin, end;
-  uint16_t sm, warp, kind, phase;
+  uint16_t sm, warp, kind;
+  uint8_t variant, config;
   uint32_t seq, cycles, wait_channel_cycles, wait_event_cycles;
 };
 static_assert(sizeof(TraceRecord) == 40);
@@ -20,22 +21,23 @@ struct TraceWriter {
   __device__ __forceinline__ void reset() const { *reinterpret_cast<uint32_t *>(shard) = 0; }
 
   __device__ __forceinline__ void start() {
+    waitChannel = waitEvent = 0;
     beginNs = l0::globaltimer_ns();
     beginCycle = clock64();
   }
 
-  __device__ __forceinline__ void emit(uint16_t warp, uint16_t kind, uint16_t phase,
-                                       uint32_t sequence) {
+  __device__ __forceinline__ void emit(uint16_t warp, uint16_t kind, uint8_t variant,
+                                       uint8_t config, uint32_t sequence) {
     uint32_t cycles = clock64() - beginCycle;
     auto end = l0::globaltimer_ns();
     auto *count = reinterpret_cast<uint32_t *>(shard);
     if (*count >= capacity) {
       *count |= 0x80000000;
     } else {
-      shard[*count + 1] = {beginNs,  end,    static_cast<uint16_t>(blockIdx.x),
-                           warp,     kind,   phase,
-                           sequence, cycles, waitChannel,
-                           waitEvent};
+      shard[*count + 1] = {beginNs,     end,      static_cast<uint16_t>(blockIdx.x),
+                           warp,        kind,     variant,
+                           config,      sequence, cycles,
+                           waitChannel, waitEvent};
       ++*count;
     }
     waitChannel = waitEvent = 0;

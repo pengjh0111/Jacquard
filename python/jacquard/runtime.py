@@ -43,12 +43,13 @@ class Engine:
         self.device = torch.device("cuda", device)
         self.num_layers = num_layers
         manifest = artifact.manifest
-        kernel = manifest["kernel"]
         layer = manifest["layer"]
         self._handle = _C.create_engine(
-            (artifact.dir / kernel["cubin"]).read_bytes(),
-            [(kernel["name"], kernel["grid"], kernel["threads"], kernel["smem_bytes"], False)]
-            * len(manifest["buckets"]),
+            (artifact.dir / manifest["cubin"]).read_bytes(),
+            [
+                (k["name"], k["grid"], k["threads"], k["smem_bytes"], k["pdl"])
+                for k in manifest["kernels"]
+            ],
             manifest["device"]["num_sms"],
             manifest["buckets"],
             manifest["workspace"]["bytes"],
@@ -114,12 +115,13 @@ class Engine:
             record = _C.read_debug(self._handle)
             if record is None:
                 raise DeviceError(str(exc)) from exc
-            kinds = self.artifact.manifest["task_kinds"]
-            task = record["task_kind"]
-            if record["kind"] in ("route_id", "valid_tokens"):
-                record["task_kind"] = "plan_moe"
-            else:
-                record["task_kind"] = kinds[task]["family"] if task < len(kinds) else str(task)
+            labels = {
+                op["name"]
+                for kernel in self.artifact.manifest["kernels"]
+                for op in kernel["opcodes"]
+                if op["id"] == record["task_kind"]
+            }
+            record["opcode"] = sorted(labels)
             details = ", ".join(f"{key}={value}" for key, value in record.items())
             raise DeviceError(f"Jacquard device failure ({details})") from exc
 

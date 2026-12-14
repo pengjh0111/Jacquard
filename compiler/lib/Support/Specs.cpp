@@ -280,14 +280,7 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   Reader root(attrs, source);
   Policy policy{};
   auto tile = root.child("tile");
-  policy.tile = {tile.number("bm"), tile.number("bk_bytes")};
-  auto tokens = root.child("tokens");
-  policy.tokens = {tokens.number("chain_max"), tokens.number("topk_task"),
-                   tokens.number("combine_task"), tokens.numbers("templates")};
-  const auto &templates = policy.tokens.templates;
-  tokens.check(std::adjacent_find(templates.begin(), templates.end(), std::greater_equal<>()) ==
-                   templates.end(),
-               "templates", "expected strictly increasing template sizes");
+  policy.tile = {tile.number("bk_bytes")};
   auto router = root.child("router");
   policy.router = {router.number("kblocks_per_task"), router.number("gemv_max_tokens", 0)};
   auto ring = root.child("ring");
@@ -299,9 +292,6 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   states.check(llvm::all_of(policy.states, [](auto n) { return n == 1 || n == 2; }), "per_wg",
                "expected one or two states");
   policy.pairMin = root.child("act").number("pair_min_n");
-  auto pipeline = root.child("pipeline");
-  policy.pipeline = {pipeline.number("weight_stages"), pipeline.number("act_stages"),
-                     pipeline.number("task_slots")};
   auto warps = root.child("warps");
   policy.warps = {warps.number("compute_wgs"), warps.number("producer_regs"),
                   warps.number("compute_reserve_regs", 0)};

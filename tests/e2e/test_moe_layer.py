@@ -65,7 +65,9 @@ def test_external(build_engine, device, valid, routing):
 
 
 def test_multichain(build_engine, device):
-    engine, block = build_engine("qwen3", True, overrides={"tokens.chain_max": 16})
+    engine, block = build_engine(
+        "qwen3", True, buckets=(64,), overrides={"warps.compute_reserve_regs": 224}
+    )
     x, count = inputs(block, 64, device, True)
     check_internal(engine.forward(0, x, count), x, block, 64)
 
@@ -90,7 +92,7 @@ def test_debug(build_engine, device):
 def test_trace(build_engine, device, tmp_path):
     import json
 
-    from jacquard.tools.trace import CONTROLLER, to_chrome
+    from jacquard.tools.trace import to_chrome
 
     engine, block = build_engine("small_f16", trace=True)
     x, count = inputs(block, 7, device)
@@ -98,12 +100,15 @@ def test_trace(build_engine, device, tmp_path):
     records = engine.read_trace()
     manifest = engine.artifact.manifest
     assert records.size > 0
-    kinds = {item["id"] for item in manifest["task_kinds"]}
-    assert set(records["kind"].tolist()) <= kinds | {CONTROLLER}
-    controller = records[records["kind"] == CONTROLLER]
-    phases = [phase["index"] for phase in manifest["phases"]]
-    for sm in range(manifest["kernel"]["grid"]):
-        assert controller[controller["sm"] == sm]["phase"].tolist() == phases
+    index = manifest["buckets"].index(len(x))
+    assert set(records["config"]) == {index}
+    kernel = manifest["kernels"][index]
+    markers = {m["name"]: m["id"] for m in manifest["markers"]}
+    kinds = {item["id"] for item in kernel["opcodes"]}
+    assert set(records["kind"].tolist()) <= kinds | set(markers.values())
+    assert set(markers.values()) <= set(records["kind"])
+    plans = records[records["kind"] == markers["plan_done"]]
+    assert sorted(plans["sm"]) == list(range(kernel["grid"]))
     for field in ("wait_channel_cycles", "wait_event_cycles"):
         assert (records[field] <= records["cycles"]).all()
     path = tmp_path / "timeline.json"

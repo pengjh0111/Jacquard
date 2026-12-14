@@ -69,8 +69,8 @@ struct Lowering {
   MLIRContext *ctx;
   StringRef dtype;
   int64_t code = 0;
-  llvm::SmallDenseMap<RoleKind, FlatSymbolRefAttr> roles;
-  llvm::SmallDenseMap<tile::Finish, FlatSymbolRefAttr> finishes;
+  llvm::SmallDenseMap<RoleKind, FlatSymbolRefAttr> roles{};
+  llvm::SmallDenseMap<tile::Finish, FlatSymbolRefAttr> finishes{};
   std::string diagnostic;
 
   NamedAttribute named(StringRef k, Attribute value) { return b.getNamedAttr(k, value); }
@@ -130,6 +130,9 @@ struct Lowering {
     g.selectTokens = p.select.taskTokens;
     g.combineTokens = p.combineBlock;
     g.splits = g.gemv ? 1 : llvm::divideCeil(dim(schema::H), g.panel * p.router.kblocksPerTask);
+    if (g.batch > UINT16_MAX || dim(schema::E) > UINT16_MAX || g.splits > UINT16_MAX)
+      return llvm::createStringError(
+          "bucket, experts or split index exceeds 16-bit command coordinates");
     int64_t pairs = g.batch * dim(schema::K);
     int64_t blocks = std::min(pairs, dim(schema::E) + pairs / g.width);
     // An interval rounds twice, first at CTA and then WG boundaries.
@@ -140,6 +143,9 @@ struct Lowering {
                                        c.getSymName().str().c_str(), (long long)g.states,
                                        (long long)g.pair);
       auto rows = llvm::divideCeil(c.getRows(), g.rows());
+      if (rows > UINT16_MAX || c.getDepth() / g.panel > UINT16_MAX)
+        return llvm::createStringError("row or page coordinate exceeds 16-bit command for @%s",
+                                       c.getSymName().str().c_str());
       if (c.getExperts() == tile::Experts::routed) {
         auto perGroup = llvm::divideCeil(rows * blocks, g.grid * g.groups) + 2;
         g.capacity += perGroup * (c.getEpilogue() == tile::Finish::weighted_slot ? 2 : 1);
@@ -280,9 +286,9 @@ struct Lowering {
           opcode("load", RoleKind::weight, Action::fill, Scope::cta,
                  select("jq_warp.fill.weight",
                         {text("T", dtype), number("Rows", g.rows()), number("PageK", g.pageK)}));
-      auto act = opcode("gather", RoleKind::act, Action::fill, Scope::cta,
-                        select(tile::Gather::getOperationName(),
-                               {text("T", dtype), number("BK_bytes", p.tile.bkBytes)}));
+      auto act = opcode(
+          "gather", RoleKind::act, Action::fill, Scope::cta,
+          select("jq_warp.fill.act", {text("T", dtype), number("BK_bytes", p.tile.bkBytes)}));
       auto step = opcode("step", RoleKind::compute, Action::step, Scope::wg, stepImpl,
                          {number("M", g.m), number("S", g.states)});
       opcode("wait", RoleKind::compute, Action::wait, Scope::gpu, select("jq_warp.counter"));
@@ -315,8 +321,8 @@ struct Lowering {
       for (auto s : layer.getOps<tile::Select>()) {
         int64_t e = dim(schema::E);
         auto impl =
-            registry.select(tile::TopkSelect::getOperationName(),
-                            {text("score", graph::stringifyScore(s.getScore()))}, {}, s.getK(), e);
+            registry.select("jq_warp.select", {text("score", graph::stringifyScore(s.getScore()))},
+                            {}, s.getK(), e);
         if (!impl)
           return impl.takeError();
         auto entry = opcode("choose", RoleKind::aux, Action::select,

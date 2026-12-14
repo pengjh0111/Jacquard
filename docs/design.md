@@ -445,4 +445,20 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Resolve one function and its PDL flag per bucket on engine creation. Upload a parallel address table for GEMV and prefetch at set_layer time.
   - Evidence: The existing CUDA graph tests require a capture-safe hot path. Tensor maps do not expose an address for a warp dot product.
   - Impact: No hot path copies. The transition adapter expands the old manifest until the switch. M4 can add cluster dimensions per function.
+  - Commit: 97bdda0
+
+- M3-D40 Object cutover and replaced tests
+  - Where: §§2, 10.4, 11, 13 and 15.4, compiler, lib and tests
+  - Options: Retain legacy entry points for old tests or migrate their assertions to the new contract
+  - Choice: Delete the broadcast pipeline, its registry entries and policy keys in the switch. Exercise the supported two and three WG geometries, a register-limited multi-block run, ring depths, and per-rank planning. Use the common single-state step in the four existing probes and continuation test.
+  - Evidence: The prompt mandates removal of the old interface. The new program, dependencies, lower, roles, objects and commands lit files replace checks specific to deleted IR. tests/e2e/test_policy_variants.py checks the new overrides.
+  - Impact: No compatibility path. M5 replaces fixed placement and thresholds.
+  - Commit: this change
+
+- M3-D41 Wait attribution and configuration index
+  - Where: §7.7, trace.cuh and RoleLoops.h
+  - Options: Begin plan timing before route acquisition or discard that wait
+  - Choice: Include the route wait in the planning command, clear counts at entry, and use one byte each for the width exponent and configuration index in every record.
+  - Evidence: test_trace failed on the first integrated run with a wait exceeding the measured interval. It passes with unchanged assertions after moving the start. This limits compilations to 256 bucket entries.
+  - Impact: M5 may separate the control wait into its own command.
   - Commit: this change

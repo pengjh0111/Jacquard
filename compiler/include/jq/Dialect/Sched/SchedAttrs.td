@@ -21,9 +21,4 @@ def Sched_StaticPlacement : JqSched_Enum<"StaticPlacement", [
   I32EnumAttrCase<"round_robin", 0>]>;
 def Sched_StaticPlacementAttr : EnumAttr<JqSched_Dialect, Sched_StaticPlacement, "static_placement">;
 
-def Sched_Placement : JqSched_Enum<"Placement", [
-  I32EnumAttrCase<"static_", 0, "static">,
-  I32EnumAttrCase<"tile_rr", 1>]>;
-def Sched_PlacementAttr : EnumAttr<JqSched_Dialect, Sched_Placement, "placement">;
-
 #endif

@@ -4,7 +4,7 @@
 // RUN: jq-opt %inputs/synthetic.mlir %program --jq-tile-events | FileCheck %s
 // RUN: jq-opt %inputs/external.mlir %program --jq-tile-events | jq-opt | FileCheck %s --check-prefix=EXT
 // RUN: sed 's/goal expert_rows/goal local/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=BAD
-// RUN: sed 's/\[\] scope expert/[] scope local/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=LOCAL
+// RUN: sed 's/event @ready_up scope expert/event @ready_up scope local/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=LOCAL
 // CHECK: jq_tile.dep @router -> @selection via @logits event @ready_router scope global goal router_units
 // CHECK: jq_tile.dep @selection -> @plan via @topk_ids event @ready_selection scope global goal valid_tasks
 // CHECK: jq_tile.dep @selection -> @plan via @topk_w event @ready_selection scope global goal valid_tasks

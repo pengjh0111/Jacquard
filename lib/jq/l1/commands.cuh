@@ -24,6 +24,9 @@ template <class Entry> struct Publication {
   Entry *entries;
   uint32_t *tail;
   using Tail = cuda::atomic_ref<uint32_t, cuda::thread_scope_block>;
+  __device__ __forceinline__ uint32_t next() const {
+    return Tail(*tail).load(cuda::memory_order_relaxed);
+  }
   __device__ __forceinline__ void publish(uint32_t index, Entry value) const {
     entries[index] = value;
     Tail(*tail).store(index + 1, cuda::memory_order_release);

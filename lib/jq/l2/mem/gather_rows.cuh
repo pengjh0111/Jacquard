@@ -16,7 +16,7 @@ template <class T, int N, int BK> struct GatherRows {
       .requirements = R"json({"copy.cp_async":true})json",
       .params = R"json({"T":["bf16","f16"],"N":{"min":8,"max":256,"step":8},"BK_bytes":[128]})json",
       .stream = "activations",
-      .implements = "jq_tile.gather",
+      .implements = "jq_warp.fill.act",
       .templ = "T,N,BK",
       .fill = "cp_async"};
 

@@ -57,12 +57,12 @@ struct Context {
   }
   JQ_DEVICE void finish(int code,int variant,int seq) {
 #ifdef JQ_KERNEL_TRACE
-    if(!lane)trace.emit(warp,code,variant,seq);
+    if(!lane)trace.emit(warp,code,variant,p.bucket,seq);
 #endif
   }
   JQ_DEVICE void mark(int index) {
 #ifdef JQ_KERNEL_TRACE
-    if(!lane){ auto m=trace; m.waitChannel=m.waitEvent=0; m.start(); m.emit(warp,Marker+index,0,0); }
+    if(!lane){ auto m=trace; m.waitChannel=m.waitEvent=0; m.start(); m.emit(warp,Marker+index,0,p.bucket,0); }
 #endif
   }
   JQ_DEVICE auto combine() const {
@@ -78,14 +78,14 @@ struct Publish {
   Context &c;
   JQ_DEVICE void operator()(int wg,l1::Command cmd) {
     auto q=c.queue(wg);
-    uint32_t index=*q.tail;
+    uint32_t index=q.next();
     q.publish(index,cmd);
     if(cmd.opcode!=Step && cmd.opcode!=End)return;
     auto w=c.fills<false>(wg);
-    w.publish(*w.tail,{uint16_t(index),uint8_t(wg),0});
+    w.publish(w.next(),{uint16_t(index),uint8_t(wg),0});
     if(!(wg%Pair)){
       auto a=c.fills<true>(wg/Pair);
-      a.publish(*a.tail,{uint16_t(index),uint8_t(wg/Pair),0});
+      a.publish(a.next(),{uint16_t(index),uint8_t(wg/Pair),0});
     }
   }
 };
@@ -95,12 +95,12 @@ JQ_DEVICE void control(Context &c){
     for(int i=offsets[c.rank];i<offsets[c.rank+1];++i)
       push(table[i].wg,table[i].cmd);
   __syncwarp();
+  c.start(Plan,0);
   if constexpr (Internal){
     if constexpr (Replica)c.await(0);
     else c.events.wait(uint32_t(IdsReady),(c.valid+SelectTokens-1)/SelectTokens);
     c.mark(2);
   }
-  c.start(Plan,0);
   Planner planner{c.sm<uint32_t>(sh_plan_counts),c.sm<uint32_t>(sh_plan_offsets),
                   c.sm<uint32_t>(sh_plan_pairs),c.sm<uint32_t>(sh_targets)};
 #ifdef JQ_KERNEL_DEBUG
@@ -124,8 +124,10 @@ JQ_DEVICE void control(Context &c){
 
 inline constexpr llvm::StringLiteral select = R"cuda(
 JQ_DEVICE void selection(Context &c){
+  c.start(Choose,0);
   c.events.wait(LogitsDone,RouterUnits);
   c.mark(1);
+  c.finish(Choose,0,0);
   for(int i=0;i<SelectUnits;++i){
     if(!Replica && owners[i]!=c.rank)continue;
     int start=i*SelectTokens;

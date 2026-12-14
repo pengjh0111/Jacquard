@@ -19,7 +19,8 @@ def traffic(spec: MoESpec, ids: torch.Tensor, policy: dict) -> dict:
         weights += e * h * size
         io += valid * k * 8
         split_bytes = policy["tile"]["bk_bytes"] * policy["router"]["kblocks_per_task"]
-        extra += 2 * ceil(h * size / split_bytes) * valid * e * 4
+        splits = 1 if valid <= policy["router"]["gemv_max_tokens"] else ceil(h * size / split_bytes)
+        extra += 2 * splits * valid * e * 4
     return {
         "active_experts": active,
         "weight_bytes": weights,

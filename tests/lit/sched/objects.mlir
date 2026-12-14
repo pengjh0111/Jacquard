@@ -6,6 +6,7 @@
 // RUN: jq-opt %inputs/small_f16.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched | FileCheck %s --check-prefix=F16
 // RUN: jq-opt %inputs/synthetic.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched | FileCheck %s --check-prefix=SYN
 // CHECK: jq_sched.kernel @jq_moe_b1 config(@cfg1) grid(132) threads(384)
+// CHECK-NOT: ready_selection
 // CHECK: jq_sched.table offsets [0, 1, 2, 3
 // CHECK: jq_sched.planning variants 8 router 128 shared 0 select [0]
 // CHECK: jq_sched.kernel @jq_moe_b256

@@ -1,7 +1,7 @@
 #include "common/streamer.cuh"
 #include "jq/l0/bulk.cuh"
 #include "jq/l0/fence.cuh"
-#include "jq/l2/mma/mma_chain_ss.cuh"
+#include "jq/l2/mma/mma_step.cuh"
 using namespace probe;
 namespace {
 constexpr int resident = 8, loops = 32, space = resident * pageBytes + 64 * 128;
@@ -35,12 +35,13 @@ __device__ uint4 fragment(unsigned char *a, int k, bool remote) {
 }
 template <int N> __device__ void multiply(unsigned char *a, unsigned char *b, int path) {
   using T = cutlass::bfloat16_t;
-  jq::l2::mma::MmaChainSS<T, 64, N> mma;
+  jq::l2::mma::MmaStep<T, 64, 1, N> mma;
   for (int m = 0; m < 2; m++) {
     auto half = a + m * pageBytes / 2;
-    if (path == 1)
-      mma.step(half, b, true);
-    else {
+    if (path == 1) {
+      mma.zero();
+      mma.step(half, b);
+    } else {
       auto desc = desc_sw128_kmajor(b);
       uint4 buf[2];
       buf[0] = fragment(half, 0, path == 3);
@@ -49,15 +50,15 @@ template <int N> __device__ void multiply(unsigned char *a, unsigned char *b, in
       for (int k = 0; k < 4; k++) {
         if (k < 3)
           buf[(k + 1) % 2] = fragment(half, k + 1, path == 3);
-        wgmma_rs<T, N>(buf[k % 2], desc, mma.acc, k != 0);
+        wgmma_rs<T, N>(buf[k % 2], desc, mma.acc[0], k != 0);
         desc.bitfield.start_address_ += 2;
       }
       wgmma_commit();
     }
     wgmma_wait<0>();
-    mma.fence_accumulator();
+    mma.fence();
     __shared__ volatile float sink[128];
-    sink[threadIdx.x] = mma.acc[0];
+    sink[threadIdx.x] = mma.acc[0][0];
   }
 }
 __global__ void readPages(Sample *out, int readers, int host, int path, int n, Watch watch) {

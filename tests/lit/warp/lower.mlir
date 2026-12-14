@@ -3,7 +3,7 @@
 // RUN: jq-opt %inputs/synthetic.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp | FileCheck %s --check-prefix=SYN
 // RUN: jq-opt %inputs/small_f16.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp | FileCheck %s --check-prefix=HALF
 // RUN: sed 's/per_wg: 1/per_wg: 2/' %jq_policy > %t
-// RUN: jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile=objects --jq-tile-decompose --jq-tile-to-warp | FileCheck %s --check-prefix=TWO
+// RUN: jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-decompose --jq-tile-to-warp | FileCheck %s --check-prefix=TWO
 // CHECK: placement = [#jq_tile<select_place replicated>
 // CHECK: jq_warp.config @cfg1
 // CHECK-SAME: gemv = true

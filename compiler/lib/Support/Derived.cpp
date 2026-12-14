@@ -5,70 +5,25 @@
 
 using namespace jq;
 
-llvm::Expected<Derived> Derived::compute(const LayerShape &layer, const TargetSpec &target,
-                                         const DeviceInfo &device, const Policy &policy) {
-  Derived d{};
-  if (!layer.dtype.isBF16() && !layer.dtype.isF16())
+llvm::Error LayerShape::validate(const Policy &policy) const {
+  if (!dtype.isBF16() && !dtype.isF16())
     return llvm::createStringError("jq-graph-to-tile: expected bf16 or f16 element type");
-  d.elementBytes = layer.dtype.getIntOrFloatBitWidth() / 8;
-  if (policy.tile.bkBytes % d.elementBytes != 0)
+  int64_t elementBytes = dtype.getIntOrFloatBitWidth() / 8;
+  if (policy.tile.bkBytes % elementBytes != 0)
     return llvm::createStringError(
         "jq-graph-to-tile: tile.bk_bytes=%lld is not aligned to %lld bytes",
-        (long long)policy.tile.bkBytes, (long long)d.elementBytes);
-  d.bk = policy.tile.bkBytes / d.elementBytes;
-  d.bm = policy.tile.bm;
-  d.bmw = d.bm / policy.warps.computeWgs;
+        (long long)policy.tile.bkBytes, (long long)elementBytes);
+  int64_t bk = policy.tile.bkBytes / elementBytes;
   for (auto [name, dimension] :
-       {std::pair{"hidden", layer.hidden}, std::pair{"intermediate", layer.intermediate},
-        std::pair{"shared.intermediate", layer.sharedIntermediate.value_or(d.bk)}}) {
-    if (dimension % d.bk != 0)
+       {std::pair{"hidden", hidden}, std::pair{"intermediate", intermediate},
+        std::pair{"shared.intermediate", sharedIntermediate.value_or(bk)}}) {
+    if (dimension % bk != 0)
       return llvm::createStringError("jq-graph-to-tile: %s=%lld must be divisible by BK=%lld", name,
-                                     (long long)dimension, (long long)d.bk);
+                                     (long long)dimension, (long long)bk);
   }
-  d.kbH = layer.hidden / d.bk;
-  d.kbI = layer.intermediate / d.bk;
-  d.kbIs = layer.sharedIntermediate.value_or(0) / d.bk;
-  d.r = llvm::divideCeil(layer.experts, d.bm);
-  d.s = llvm::divideCeil(d.kbH, policy.router.kblocksPerTask);
-  d.g13 = 2 * layer.intermediate / d.bm;
-  d.g2 = llvm::divideCeil(layer.hidden, d.bm);
-  d.g13s = 2 * layer.sharedIntermediate.value_or(0) / d.bm;
-  auto regs = RegisterBudget::get(target, policy);
-  if (!regs)
-    return regs.takeError();
-  d.threads = regs->threads;
-  d.grid = device.numSms;
-  d.producerRegs = regs->producerRegs;
-  d.computeRegs = regs->computeRegs;
-  d.realloc = regs->realloc;
-  if (d.bmw <= 0 || d.computeRegs <= policy.warps.computeReserveRegs)
-    return llvm::createStringError(
-        "jq-graph-to-tile: no accumulator budget with compute_regs=%lld, "
-        "reserve=%lld, BMw=%lld",
-        (long long)d.computeRegs, (long long)policy.warps.computeReserveRegs, (long long)d.bmw);
-  int64_t n = (d.computeRegs - policy.warps.computeReserveRegs) * threadsPerGroup / d.bmw;
-  n = std::min(n, target.mma.n.max);
-  d.nReg = n / target.mma.n.step * target.mma.n.step;
-  auto limit = std::min(policy.tokens.chainMax, d.nReg);
-  for (int64_t size : policy.tokens.templates) {
-    if (size > limit)
-      break;
-    if (!target.mma.n.contains(size))
-      return llvm::createStringError("jq-graph-to-tile: tokens.templates entry %lld is outside "
-                                     "target mma.n [%lld, %lld] step %lld",
-                                     (long long)size, (long long)target.mma.n.min,
-                                     (long long)target.mma.n.max, (long long)target.mma.n.step);
-    d.templates.push_back(size);
-  }
-  if (d.templates.empty())
-    return llvm::createStringError(
-        "jq-graph-to-tile: no tokens.templates entry <= min(chain_max=%lld, N_reg=%lld)",
-        (long long)policy.tokens.chainMax, (long long)d.nReg);
-  d.nMax = d.templates.back();
-  if (layer.buckets.empty())
-    return llvm::createStringError("jq-graph-to-tile: jq.buckets is empty");
-  d.bMax = layer.buckets.back();
-  return d;
+  if (buckets.empty())
+    return llvm::createStringError("jq.buckets is empty");
+  return llvm::Error::success();
 }
 
 llvm::Expected<RegisterBudget> RegisterBudget::get(const TargetSpec &target, const Policy &policy) {

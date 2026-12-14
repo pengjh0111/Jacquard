@@ -2,7 +2,7 @@
 #define JQ_DIALECT_SCHED_TD
 
 include "jq/Dialect/Sched/SchedAttrs.td"
-include "jq/Dialect/Tile/TileAttrs.td"
+
 
 
 class SchedOp<string name, list<Trait> traits = []> : Op<JqSched_Dialect, name, traits>;
@@ -15,17 +15,6 @@ def Sched_Kernel : SchedOp<"kernel", [Symbol, SymbolTable, SingleBlock, NoTermin
   let regions = (region AnyRegion:$body);
   let assemblyFormat = "$sym_name `config` `(` $config `)` `grid` `(` $grid `)` `threads` `(` $threads `)` `smem_bytes` `(` $smem_bytes `)` `placement` `(` $static_placement `)` attr-dict-with-keyword $body";
   let hasVerifier = 1;
-}
-
-def Sched_Phase : SchedOp<"phase", [Symbol]> {
-  let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$family, Sched_PlacementAttr:$placement);
-  let assemblyFormat = "$sym_name `family` `(` $family `)` $placement attr-dict";
-}
-
-def Sched_Plan : SchedOp<"plan", [Symbol]> {
-  let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$callee, FlatSymbolRefAttr:$buffer, DictionaryAttr:$registry,
-                       OptionalAttr<FlatSymbolRefAttr>:$event, OptionalAttr<Tile_Count>:$target);
-  let assemblyFormat = "$sym_name (`wait` `(` $event^ `,` $target `)`)? attr-dict";
 }
 
 class SchedLayout<string name> : SchedOp<name> {

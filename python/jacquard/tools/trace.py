@@ -6,7 +6,6 @@ from typing import Any
 
 import numpy as np
 
-CONTROLLER = 0xFFFF
 RECORD = np.dtype(
     [
         ("t_begin", "<u8"),
@@ -14,7 +13,8 @@ RECORD = np.dtype(
         ("sm", "<u2"),
         ("warp", "<u2"),
         ("kind", "<u2"),
-        ("phase", "<u2"),
+        ("variant", "u1"),
+        ("config", "u1"),
         ("seq", "<u4"),
         ("cycles", "<u4"),
         ("wait_channel_cycles", "<u4"),
@@ -24,26 +24,27 @@ RECORD = np.dtype(
 
 
 def decode_records(raw: np.ndarray, manifest: dict[str, Any]) -> np.ndarray:
-    spec = manifest["kernel"]
-    shards = raw.reshape(spec["grid"] * (spec["threads"] // 32), -1, RECORD.itemsize)
+    shards = raw.reshape(-1, manifest["records_per_warp"] + 1, RECORD.itemsize)
     records = []
     for shard in shards:
-        count = int(shard[0, :4].view("<u4")[0]) & 0x7FFFFFFF
+        count = int(shard[0, :4].view("<u4")[0])
+        if count & 0x80000000:
+            raise ValueError("trace buffer overflow, raise trace.records_per_warp")
         if count:
             records.append(shard[1 : count + 1].view(RECORD).ravel())
     return np.concatenate(records) if records else np.empty(0, dtype=RECORD)
 
 
 def to_chrome(records: np.ndarray, manifest: dict[str, Any], path: str | Path) -> None:
-    kinds = {entry["id"]: entry for entry in manifest["task_kinds"]}
+    labels = [
+        {entry["id"]: entry["name"] for entry in kernel["opcodes"] + manifest["markers"]}
+        for kernel in manifest["kernels"]
+    ]
     events = []
     for record in records:
-        if record["kind"] == CONTROLLER:
-            phase = manifest["phases"][int(record["phase"])]
-            name = phase["family"] or phase["kind"]
-        else:
-            kind = kinds[int(record["kind"])]
-            name = kind["family"] if kind["n"] is None else f"{kind['family']}_n{kind['n']}"
+        name = labels[int(record["config"])][int(record["kind"])]
+        if log_n := int(record["variant"]):
+            name += f"_n{1 << log_n}"
         begin, end = int(record["t_begin"]), int(record["t_end"])
         ns_per_cycle = (end - begin) / int(record["cycles"])
         events.append(

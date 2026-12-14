@@ -3,7 +3,7 @@
 #include "jq/l0/bulk.cuh"
 #include "jq/l0/fence.cuh"
 #include "jq/l0/sync.cuh"
-#include "jq/l2/mma/mma_chain_ss.cuh"
+#include "jq/l2/mma/mma_step.cuh"
 using namespace probe;
 namespace {
 constexpr int length = 64;
@@ -21,12 +21,15 @@ struct Trial {
   Watch watch;
 };
 template <int N> __device__ void consume(void *w, void *a) {
-  jq::l2::mma::MmaChainSS<cutlass::bfloat16_t, 64, N> chain;
-  chain.step(w, a, true);
+  jq::l2::mma::MmaStep<cutlass::bfloat16_t, 64, 1, N> chain;
+  {
+    chain.zero();
+    chain.step(w, a);
+  }
   wgmma_wait<0>();
-  chain.fence_accumulator();
+  chain.fence();
   __shared__ volatile float sink[384];
-  sink[threadIdx.x] = chain.acc[0];
+  sink[threadIdx.x] = chain.acc[0][0];
 }
 __global__ void pages(Trial x) {
   extern __shared__ __align__(1024) unsigned char sm[];

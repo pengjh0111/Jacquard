@@ -1,7 +1,7 @@
 #include "common/probe.cuh"
 #include "jq/l0/fence.cuh"
 #include "jq/l0/sync.cuh"
-#include "jq/l2/mma/mma_chain_ss.cuh"
+#include "jq/l2/mma/mma_step.cuh"
 #include <random>
 using namespace probe;
 namespace {
@@ -28,16 +28,17 @@ template <int S, int H> __device__ __noinline__ float handler(float seed, unsign
     return seed;
   } else {
     constexpr int n = 8 * (1 + H / 2);
-    jq::l2::mma::MmaChainSS<cutlass::bfloat16_t, 64, n> chain;
+    jq::l2::mma::MmaStep<cutlass::bfloat16_t, 64, 1, n> chain;
     if constexpr (H % 2) {
 #pragma unroll
-      for (auto &f : chain.acc)
+      for (auto &f : chain.acc[0])
         f = seed;
-    }
-    chain.step(data, data + 8192, H % 2 == 0);
+    } else
+      chain.zero();
+    chain.step(data, data + 8192);
     wgmma_wait<0>();
-    chain.fence_accumulator();
-    return chain.acc[0];
+    chain.fence();
+    return chain.acc[0][0];
   }
 }
 

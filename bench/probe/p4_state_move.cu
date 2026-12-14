@@ -5,7 +5,7 @@
 #include "jq/l0/fence.cuh"
 #include "jq/l0/reduce.cuh"
 #include "jq/l0/sync.cuh"
-#include "jq/l2/mma/mma_chain_ss.cuh"
+#include "jq/l2/mma/mma_step.cuh"
 using namespace probe;
 namespace {
 enum Path { Direct, S1a, S1b, S2a, S2b, S3a, S3b };
@@ -56,8 +56,8 @@ template <int N> __global__ void handoff(Transfer x) {
     cluster_wait();
   }
   if (x.stream.ready() && (send || take)) {
-    jq::l2::mma::MmaChainSS<cutlass::bfloat16_t, 64, N> state;
-    auto &f = state.acc;
+    jq::l2::mma::MmaStep<cutlass::bfloat16_t, 64, 1, N> state;
+    auto &f = state.acc[0];
 #pragma unroll
     for (int i = 0; i < N / 2; i++)
       f[i] = float(t + i);
@@ -73,10 +73,13 @@ template <int N> __global__ void handoff(Transfer x) {
     auto start = globaltimer_ns();
     auto localStart = clock64();
     if (send && x.chain) {
-      state.step(mem, mem + 8192, true);
+      {
+        state.zero();
+        state.step(mem, mem + 8192);
+      }
       if (x.path != Direct) {
         wgmma_wait<0>();
-        state.fence_accumulator();
+        state.fence();
       }
     }
     auto tx = globaltimer_ns();
@@ -133,15 +136,15 @@ template <int N> __global__ void handoff(Transfer x) {
         f[j * 4 + 2] = __uint_as_float(v.z);
         f[j * 4 + 3] = __uint_as_float(v.w);
       }
-      state.fence_accumulator();
+      state.fence();
       sync();
     }
     auto localReady = clock64();
     auto ready = globaltimer_ns();
     if (take && x.chain) {
-      state.step(mem, mem + 8192, false);
+      state.step(mem, mem + 8192);
       wgmma_wait<0>();
-      state.fence_accumulator();
+      state.fence();
       sync();
     }
     auto localEnd = clock64();

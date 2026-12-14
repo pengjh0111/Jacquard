@@ -6,7 +6,7 @@
 #include "jq/l0/mbarrier.cuh"
 #include "jq/l0/reduce.cuh"
 #include "jq/l0/sync.cuh"
-#include "jq/l2/mma/mma_chain_ss.cuh"
+#include "jq/l2/mma/mma_step.cuh"
 #include <cstring>
 using namespace jq::l0;
 namespace {
@@ -29,13 +29,16 @@ __global__ void continuation(int route, uint4 *slot, unsigned *flag, float4 *out
   fence_proxy_async_shared();
   cluster_arrive();
   cluster_wait();
-  jq::l2::mma::MmaChainSS<cutlass::bfloat16_t, 64, 8> state;
+  jq::l2::mma::MmaStep<cutlass::bfloat16_t, 64, 1, 8> state;
   if (producer) {
-    state.step(matrix, matrix, true);
+    {
+      state.zero();
+      state.step(matrix, matrix);
+    }
     if (route != Direct) {
       wgmma_wait<0>();
-      state.fence_accumulator();
-      auto &a = state.acc;
+      state.fence();
+      auto &a = state.acc[0];
       auto v = make_uint4(__float_as_uint(a[0]), __float_as_uint(a[1]), __float_as_uint(a[2]),
                           __float_as_uint(a[3]));
       if (route == Push)
@@ -74,15 +77,15 @@ __global__ void continuation(int route, uint4 *slot, unsigned *flag, float4 *out
       }
       named_bar_sync(2, 128);
       auto v = route == Global ? ld_global(slot + t) : ld_shared(data + t);
-      state.acc[0] = __uint_as_float(v.x);
-      state.acc[1] = __uint_as_float(v.y);
-      state.acc[2] = __uint_as_float(v.z);
-      state.acc[3] = __uint_as_float(v.w);
+      state.acc[0][0] = __uint_as_float(v.x);
+      state.acc[0][1] = __uint_as_float(v.y);
+      state.acc[0][2] = __uint_as_float(v.z);
+      state.acc[0][3] = __uint_as_float(v.w);
     }
-    state.step(matrix, matrix, false);
+    state.step(matrix, matrix);
     wgmma_wait<0>();
-    state.fence_accumulator();
-    out[t] = make_float4(state.acc[0], state.acc[1], state.acc[2], state.acc[3]);
+    state.fence();
+    out[t] = make_float4(state.acc[0][0], state.acc[0][1], state.acc[0][2], state.acc[0][3]);
   }
   cluster_arrive();
   cluster_wait();

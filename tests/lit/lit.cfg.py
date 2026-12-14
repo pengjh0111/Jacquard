@@ -52,6 +52,6 @@ config.substitutions.insert(
         '--jq-attach-specs="calibration=%inputs/calibration_synthetic.json '
         "target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json "
         'policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout '
-        "--jq-graph-to-tile=objects",
+        "--jq-graph-to-tile",
     ),
 )

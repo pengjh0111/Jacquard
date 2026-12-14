@@ -29,7 +29,7 @@ LogicalResult Kernel::verify() {
     return emitOpError("invalid launch configuration");
   Block &body = getBody().front();
   auto tables = body.getOps<Table>();
-  if (!tables.empty()) {
+  {
     auto plans = body.getOps<Planning>();
     if (!llvm::hasSingleElement(tables) || !llvm::hasSingleElement(plans))
       return emitOpError("expected one static table and planning record");
@@ -43,8 +43,7 @@ LogicalResult Kernel::verify() {
           return rank < 0 || rank >= int64_t(getGrid());
         }))
       return emitOpError("invalid planning variants or select owner");
-  } else if (!llvm::hasSingleElement(body.getOps<Plan>()))
-    return emitOpError("missing plan");
+  }
   if (!llvm::hasSingleElement(body.getOps<Events>()) ||
       !llvm::hasSingleElement(body.getOps<Workspace>()) ||
       !llvm::hasSingleElement(body.getOps<Smem>()))

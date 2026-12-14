@@ -316,6 +316,22 @@
   - Choice: Resolve one function and its PDL flag per bucket on engine creation. Upload a parallel address table for GEMV and prefetch at set_layer time.
   - Evidence: The existing CUDA graph tests require a capture-safe hot path. Tensor maps do not expose an address for a warp dot product.
   - Impact: No hot path copies. The transition adapter expands the old manifest until the switch. M4 can add cluster dimensions per function.
+  - Commit: 97bdda0
+
+- M3-D40 Object cutover and replaced tests
+  - Where: §§2, 10.4, 11, 13 and 15.4, compiler, lib and tests
+  - Options: Retain legacy entry points for old tests or migrate their assertions to the new contract
+  - Choice: Delete the broadcast pipeline, its registry entries and policy keys in the switch. Exercise the supported two and three WG geometries, a register-limited multi-block run, ring depths, and per-rank planning. Use the common single-state step in the four existing probes and continuation test.
+  - Evidence: The prompt mandates removal of the old interface. The new program, dependencies, lower, roles, objects and commands lit files replace checks specific to deleted IR. tests/e2e/test_policy_variants.py checks the new overrides.
+  - Impact: No compatibility path. M5 replaces fixed placement and thresholds.
+  - Commit: this change
+
+- M3-D41 Wait attribution and configuration index
+  - Where: §7.7, trace.cuh and RoleLoops.h
+  - Options: Begin plan timing before route acquisition or discard that wait
+  - Choice: Include the route wait in the planning command, clear counts at entry, and use one byte each for the width exponent and configuration index in every record.
+  - Evidence: test_trace failed on the first integrated run with a wait exceeding the measured interval. It passes with unchanged assertions after moving the start. This limits compilations to 256 bucket entries.
+  - Impact: M5 may separate the control wait into its own command.
   - Commit: this change
 
 ## Deviations
@@ -336,6 +352,10 @@
 - §§6.3, 8.4 and 10.3. M3 specializes kernels per bucket so M4 inherits the split. The activation pairing threshold applies to the bucket configuration width. Smaller commands in a paired configuration retain paired ownership, which keeps their consumer counts fixed for the life of that ring.
 
 - The first draft of the emitter placed setmaxnreg before the role branches. A standalone small_f16 assembly reported C7507. Moving it inside each role branch removed this diagnostic in the retest. The final E4 audit checks the generated functions. Trace builds explicitly observe two page arrivals on the weight producer, as detailed under PDL trigger and page observation.
+
+- §§2, 13 and 15.4 conflict where the M1.5 tests require removed interfaces. The replacement is detailed in the object cutover decision. In particular the one-WG geometry is outside §7.1, and the old full-tile count, fixed task ordering and phase checks no longer describe the program. The supported parameter variants and route/reference assertions are retained. The optional checkpoint test still requires JQ_QWEN3_30B_A3B_PATH.
+- §§5.2 and 8.3. A fixed SM assignment clears units with no contributing pair through CombineUnit after target construction. This includes fully padded blocks. The last contributor clears partially padded units. No independent zeroing opcode is needed.
+- §7.7. The initial isolated integration run failed the wait-cycle assertion. Plan timing was corrected at source and the complete Python suite was rerun. Trace truncation is surfaced as an error. See the wait attribution decision.
 
 ## Commit checks
 

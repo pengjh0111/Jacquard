@@ -19,8 +19,8 @@ __global__ void run(unsigned *out) {
       Command cmd{};
       cmd.opcode = i + 1;
       cmd.notify = 10 * i;
-      q.publish(i, cmd);
-      f.publish(i, {uint16_t(i), 1, 2});
+      q.publish(q.next(), cmd);
+      f.publish(f.next(), {uint16_t(i), 1, 2});
     }
   } else if (threadIdx.x == 32) {
     for (unsigned i = 0; i < 2; ++i) {

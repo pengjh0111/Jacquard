@@ -3,7 +3,6 @@
 from statistics import mean, median
 
 import numpy as np
-from jacquard.tools.trace import CONTROLLER
 
 
 def _span(records):
@@ -21,25 +20,18 @@ def _busy(records):
 
 
 def summarize(records: np.ndarray, manifest: dict) -> dict:
-    controller = records["kind"] == CONTROLLER
-    phases = []
-    for phase in manifest["phases"]:
-        current = records["phase"] == phase["index"]
-        submission = records[current & controller]
-        tasks = submission if phase["kind"] == "plan" else records[current & ~controller]
-        phases.append(
-            {
-                "name": phase["family"] or phase["kind"],
-                "span_ns": _span(tasks),
-                "task_ns": int((tasks["t_end"] - tasks["t_begin"]).sum()),
-                "submission_ns": _span(submission),
-            }
-        )
-
+    kernel = manifest["kernels"][int(records["config"][0])]
+    commands = {}
+    for opcode in kernel["opcodes"]:
+        part = records[records["kind"] == opcode["id"]]
+        commands[opcode["name"]] = {
+            "span_ns": _span(part),
+            "duration_ns": int((part["t_end"] - part["t_begin"]).sum()),
+            "records": len(part),
+        }
+    records = records[np.isin(records["kind"], [x["id"] for x in kernel["opcodes"]])]
     roles = {}
-    for role in manifest["roles"]:
-        if role["kind"] == "idle":
-            continue
+    for role in kernel["roles"]:
         lo, hi = role["warps"]
         part = records[(lo <= records["warp"]) & (records["warp"] < hi)]
         cycles = int(part["cycles"].sum())
@@ -51,13 +43,13 @@ def summarize(records: np.ndarray, manifest: dict) -> dict:
             compute = part
 
     busy, last = zip(
-        *(_busy(compute[compute["sm"] == sm]) for sm in range(manifest["kernel"]["grid"])),
+        *(_busy(compute[compute["sm"] == sm]) for sm in range(kernel["grid"])),
         strict=True,
     )
     active = [end for end in last if end]
     return {
         "span_ns": _span(records),
-        "phases": phases,
+        "commands": commands,
         "roles": roles,
         "compute_busy_ns": busy,
         "imbalance": max(busy) / mean(busy),

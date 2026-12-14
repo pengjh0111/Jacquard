@@ -36,15 +36,15 @@ def test_json_roundtrip(shared):
 
 
 def test_policy_override():
-    policy = load_policy(POLICY, {"tokens.chain_max": 16, "warps.compute_wgs": 1})
-    assert policy["tokens"]["chain_max"] == 16
+    policy = load_policy(POLICY, {"select.replicate_max_tokens": 16, "warps.compute_wgs": 1})
+    assert policy["select"]["replicate_max_tokens"] == 16
     assert policy["warps"]["compute_wgs"] == 1
-    assert policy["tokens"]["topk_task"] == 16
-    assert load_policy(POLICY)["tokens"]["chain_max"] == 256
+    assert policy["select"]["task_tokens"] == 16
+    assert load_policy(POLICY)["select"]["replicate_max_tokens"] == 4
 
 
 @pytest.mark.parametrize(
-    "key", ["missing.chain_max", "tokens.missing", "tokens", "tokens.chain_max.x"]
+    "key", ["missing.task_tokens", "select.missing", "select", "select.replicate_max_tokens.x"]
 )
 def test_unknown_override(key):
     with pytest.raises(SpecError, match="unknown override"):

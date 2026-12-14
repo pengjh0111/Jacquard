@@ -52,7 +52,9 @@ int main(int argc, char **argv) {
   passes.push_back(jq::createGraphLayout());
   passes.push_back(jq::createGraphToTile());
   passes.push_back(jq::createTileEvents());
+  passes.push_back(jq::createTileDecompose());
   passes.push_back(jq::createTileToWarp());
+  passes.push_back(jq::createWarpRoles());
   jq::WarpToSchedOptions scheduling;
   scheduling.trace = trace;
   passes.push_back(jq::createWarpToSched(scheduling));

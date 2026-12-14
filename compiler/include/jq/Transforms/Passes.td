@@ -26,7 +26,6 @@ def GraphLayout : Pass<"jq-graph-layout", "::mlir::ModuleOp"> {
 
 def GraphToTile : Pass<"jq-graph-to-tile", "::mlir::ModuleOp"> {
   let summary = "Lower a layer to whole-program contractions";
-  let options = [Option<"objects", "objects", "bool", "false", "Lower the object program">];
   let dependentDialects = ["::jq::tile::JqTileDialect"];
 }
 def TileEvents : Pass<"jq-tile-events", "::mlir::ModuleOp"> {
@@ -36,14 +35,14 @@ def TileDecompose : Pass<"jq-tile-decompose", "::mlir::ModuleOp"> {
   let summary = "Enumerate legal contract decompositions independently of costs";
 }
 def TileToWarp : Pass<"jq-tile-to-warp", "::mlir::ModuleOp"> {
-  let summary = "Assign tile operators to warp role programs";
+  let summary = "Bind contractions to object lines and warp resources";
   let dependentDialects = ["::jq::warp::JqWarpDialect"];
 }
 def WarpRoles : Pass<"jq-warp-roles", "::mlir::ModuleOp"> {
   let summary = "Assign register budgets, opcodes and handler variants to each role";
 }
 def WarpToSched : Pass<"jq-warp-to-sched", "::mlir::ModuleOp"> {
-  let summary = "Place tasks and allocate kernel memory";
+  let summary = "Place static commands and allocate kernel storage";
   let dependentDialects = ["::jq::sched::JqSchedDialect"];
   let options = [Option<"trace", "trace", "bool", "false", "Allocate trace records">];
 }

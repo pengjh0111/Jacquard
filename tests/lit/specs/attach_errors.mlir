@@ -39,4 +39,4 @@ name: missing_nvcc_arch
  "mem_clock_khz":1000000, "driver_version":"synthetic", "cooperative_launch":true,
  "max_active_clusters":{"1":4}}
 //--- policy.yaml
-tile: {bm: 128, bk_bytes: wide}
+tile: {bk_bytes: wide}
