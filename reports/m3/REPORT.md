@@ -28,6 +28,14 @@
   - Choice: Use nvcc device assertions for every target. Host parsing sees declarations. Macro presence follows the advertised value independently of verification status.
   - Evidence: test_capability_macros compiles for both targets without launching code. The offline result does not imply runtime availability.
   - Impact: The planner still gates unverified features. No change for M5.
+  - Commit: 8184b5a
+
+- M3-D04 Device occupancy query
+  - Where: §3.3, runtime/csrc/residency.cu and module.cpp
+  - Options: Measure residency via launches or query CUDA with a probe entry
+  - Choice: Use the occupancy API with a grid divisible by the requested size. Report CUDA driver API version and device clock attributes. Use an explicit device guard.
+  - Evidence: M2 K1 distinguishes host capacity from actual coverage. The probe needs no execution.
+  - Impact: These are device properties. Loading the actual kernel requires a second query in M4.
   - Commit: this change
 
 ## Deviations

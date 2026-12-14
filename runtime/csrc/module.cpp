@@ -1,4 +1,5 @@
 #include "engine.h"
+#include <c10/cuda/CUDAGuard.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <torch/csrc/utils/pybind.h>
@@ -8,6 +9,33 @@ using namespace jq::runtime;
 
 PYBIND11_MODULE(_C, module) {
   module.doc() = "Jacquard CUDA runtime";
+  module.def(
+      "query_clusters",
+      [](int device, int cluster, int bytes, int threads) {
+        c10::cuda::CUDAGuard guard(device);
+        int sms;
+        checkRuntime(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device),
+                     "cudaDevAttrMultiProcessorCount");
+        TORCH_CHECK(cluster > 0 && (cluster & (cluster - 1)) == 0 && cluster <= sms,
+                    "jacquard query_clusters invalid cluster size ", cluster, " for ", sms, " SMs");
+        TORCH_CHECK(threads > 0 && bytes >= 0, "jacquard query_clusters invalid threads ", threads,
+                    " or shared bytes ", bytes);
+        return clusterCapacity(cluster, bytes, threads, sms);
+      },
+      py::arg("device"), py::arg("cluster_size"), py::arg("smem_bytes"), py::arg("threads"));
+  module.def("device_attributes", [](int device) {
+    c10::cuda::CUDAGuard guard(device);
+    cudaDeviceProp props{};
+    checkRuntime(cudaGetDeviceProperties(&props, device), "cudaGetDeviceProperties");
+    int driver;
+    checkRuntime(cudaDriverGetVersion(&driver), "cudaDriverGetVersion");
+    py::dict values;
+    values["sm_clock_khz"] = props.clockRate;
+    values["mem_clock_khz"] = props.memoryClockRate;
+    values["cooperative_launch"] = bool(props.cooperativeLaunch);
+    values["driver_version"] = std::to_string(driver);
+    return values;
+  });
   module.def("create_engine", [](const py::bytes &cubin, const std::string &kernel, int grid,
                                  int threads, int smem, std::vector<int64_t> buckets, int64_t bytes,
                                  int weights, int hidden, int k, at::ScalarType dtype,

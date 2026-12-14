@@ -35,6 +35,7 @@ struct Engine {
   std::vector<at::Tensor> owners;
 };
 
+int clusterCapacity(int size, int bytes, int threads, int sms);
 void checkDriver(CUresult result, const char *api);
 void checkRuntime(cudaError_t result, const char *api);
 int64_t addEngine(std::shared_ptr<Engine> engine);
