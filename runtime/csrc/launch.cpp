@@ -64,9 +64,12 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
                       reinterpret_cast<const CUtensorMap *>(descriptors.data_ptr()),
                       debugDevice,
                       static_cast<int>(layer),
-                      static_cast<int>(bucket - buckets.begin())};
+                      static_cast<int>(bucket - buckets.begin()),
+                      reinterpret_cast<const void *const *>(addresses.data_ptr())};
+  const auto &[function, grid, threads, smem, pdl] = launches[params.bucket];
   void *args[]{&params};
-  CUlaunchAttribute cooperative{};
+  CUlaunchAttribute attrs[2]{};
+  auto &cooperative = attrs[0];
   cooperative.id = CU_LAUNCH_ATTRIBUTE_COOPERATIVE;
   cooperative.value.cooperative = 1;
   CUlaunchConfig config{};
@@ -76,8 +79,13 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
   config.blockDimY = config.blockDimZ = 1;
   config.sharedMemBytes = smem;
   config.hStream = current;
-  config.attrs = &cooperative;
+  config.attrs = attrs;
   config.numAttrs = 1;
+  if (pdl) {
+    auto &dependency = attrs[config.numAttrs++];
+    dependency.id = CU_LAUNCH_ATTRIBUTE_PROGRAMMATIC_STREAM_SERIALIZATION;
+    dependency.value.programmaticStreamSerializationAllowed = 1;
+  }
   checkDriver(cuLaunchKernelEx(&config, function, args, nullptr), "cuLaunchKernelEx");
   return {out, ids, weights};
 }

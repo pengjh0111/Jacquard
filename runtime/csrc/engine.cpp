@@ -23,20 +23,20 @@ void checkRuntime(cudaError_t result, const char *api) {
   TORCH_CHECK(result == cudaSuccess, "jacquard ", api, " failed: ", cudaGetErrorString(result));
 }
 
-Engine::Engine(const std::string &cubin, const std::string &kernel, int grid, int threads, int smem,
+Engine::Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
                std::vector<int64_t> buckets, int64_t bytes, int weights, int hidden, int k,
                at::ScalarType dtype, bool external, bool debug, int layers, int device,
                std::array<int, 2> capability)
-    : grid(grid), threads(threads), smem(smem), numWeights(weights), hidden(hidden), k(k),
-      layers(layers), device(device), external(external), dtype(dtype),
-      buckets(std::move(buckets)) {
-  TORCH_CHECK(grid > 0 && threads > 0 && smem > 0 && bytes > 0 && weights > 0 && layers > 0,
+    : numWeights(weights), hidden(hidden), k(k), layers(layers), device(device), external(external),
+      dtype(dtype), buckets(std::move(buckets)) {
+  TORCH_CHECK(!specs.empty() && specs.size() == this->buckets.size() && bytes > 0 && weights > 0 &&
+                  layers > 0,
               "jacquard create_engine invalid manifest allocation parameters");
   TORCH_CHECK(dtype == at::kBFloat16 || dtype == at::kHalf, "jacquard unsupported dtype ", dtype);
   c10::cuda::CUDAGuard guard(device);
   cudaDeviceProp props{};
   checkRuntime(cudaGetDeviceProperties(&props, device), "cudaGetDeviceProperties");
-  TORCH_CHECK(props.multiProcessorCount == grid, "jacquard expected ", grid, " SMs, got ",
+  TORCH_CHECK(props.multiProcessorCount == sms, "jacquard expected ", sms, " SMs, got ",
               props.multiProcessorCount);
   TORCH_CHECK(props.major == capability[0] && props.minor == capability[1],
               "jacquard expected compute capability ", capability[0], '.', capability[1], ", got ",
@@ -48,12 +48,19 @@ Engine::Engine(const std::string &cubin, const std::string &kernel, int grid, in
   descriptors = at::empty(
       {static_cast<int64_t>(layers) * weights * static_cast<int64_t>(sizeof(CUtensorMap))},
       options);
+  addresses = at::empty({int64_t(layers) * weights}, options.dtype(at::kLong));
   owners.resize(static_cast<size_t>(layers) * weights);
   try {
     checkDriver(cuModuleLoadData(&module, cubin.data()), "cuModuleLoadData");
-    checkDriver(cuModuleGetFunction(&function, module, kernel.c_str()), "cuModuleGetFunction");
-    checkDriver(cuFuncSetAttribute(function, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, smem),
-                "cuFuncSetAttribute");
+    for (auto &[kernel, grid, threads, smem, pdl] : specs) {
+      TORCH_CHECK(grid > 0 && threads > 0 && smem > 0, "jacquard invalid dimensions for ", kernel);
+      CUfunction function = nullptr;
+      checkDriver(cuModuleGetFunction(&function, module, kernel.c_str()), "cuModuleGetFunction");
+      checkDriver(
+          cuFuncSetAttribute(function, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, smem),
+          "cuFuncSetAttribute");
+      launches.push_back({function, grid, threads, smem, pdl});
+    }
     if (debug) {
       checkRuntime(cudaHostAlloc(reinterpret_cast<void **>(&debugHost), sizeof(*debugHost),
                                  cudaHostAllocMapped),

@@ -11,8 +11,14 @@
 namespace jq::runtime {
 using Outputs = std::tuple<at::Tensor, at::Tensor, at::Tensor>;
 
+using LaunchSpec = std::tuple<std::string, int, int, int, bool>;
+struct Launch {
+  CUfunction function;
+  int grid, threads, smem;
+  bool pdl;
+};
 struct Engine {
-  Engine(const std::string &cubin, const std::string &kernel, int grid, int threads, int smem,
+  Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
          std::vector<int64_t> buckets, int64_t bytes, int weights, int hidden, int k,
          at::ScalarType dtype, bool external, bool debug, int layers, int device,
          std::array<int, 2> capability);
@@ -25,13 +31,13 @@ struct Engine {
 
   std::mutex mutex;
   CUmodule module = nullptr;
-  CUfunction function = nullptr;
+  std::vector<Launch> launches;
   DebugRecord *debugHost = nullptr, *debugDevice = nullptr;
-  int grid, threads, smem, numWeights, hidden, k, layers, device;
+  int numWeights, hidden, k, layers, device;
   bool external;
   at::ScalarType dtype;
   std::vector<int64_t> buckets;
-  at::Tensor workspace, descriptors;
+  at::Tensor workspace, descriptors, addresses;
   std::vector<at::Tensor> owners;
 };
 

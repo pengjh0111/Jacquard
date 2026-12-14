@@ -28,6 +28,10 @@ void Engine::setWeight(int layer, int index, const at::Tensor &tensor, int bk, i
   auto *dest = descriptors.data_ptr<uint8_t>() + slot * sizeof(CUtensorMap);
   checkRuntime(cudaMemcpy(dest, &map, sizeof(map), cudaMemcpyHostToDevice),
                "cudaMemcpy tensor map");
+  auto ptr = tensor.data_ptr();
+  checkRuntime(
+      cudaMemcpy(addresses.data_ptr<int64_t>() + slot, &ptr, sizeof(ptr), cudaMemcpyHostToDevice),
+      "cudaMemcpy weight pointer");
   owners[slot] = tensor;
 }
 } // namespace jq::runtime

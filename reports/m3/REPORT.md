@@ -292,7 +292,7 @@
   - Choice: Trigger at entry. Prefetch router rows before the dependency wait. In a trace build observe the first weight and first down-projection transfer on the producer before advancing it.
   - Evidence: M2 K4 measures the launch window. Only the full barrier establishes page arrival. Synchronous observation can perturb the producer in trace builds.
   - Impact: E2 reports observed completion and not issue time. No extra waits in production.
-  - Commit: this change
+  - Commit: f1466d8
 
 - M3-D37 Uniform descriptor height
   - Where: §§6.3 and 7.4, tma_page.cuh and ObjectEmitter.cpp
@@ -300,7 +300,7 @@
   - Choice: Use a common M-row box for every variant, and issue one transaction per state per SW128 panel into the same barrier.
   - Evidence: test_tma_page checks both single and double boxes. Per-bucket state counts need not agree.
   - Impact: M5 can compare the transaction count with wider boxes.
-  - Commit: this change
+  - Commit: f1466d8
 
 - M3-D38 Trace record encoding
   - Where: §7.7, RoleLoops.h and manifest
@@ -308,6 +308,14 @@
   - Choice: Use 40-byte records with opcode and log2 width. Reserve IDs starting at 0xff00 for point markers. Retain rank, warp, sequence and both cycle counts.
   - Evidence: The three clocks can be recorded without growing the workspace. Point markers carry zero waits.
   - Impact: Use the first or last marker across ranks in E2. M5 may need additional ownership coordinates.
+  - Commit: f1466d8
+
+- M3-D39 Per-bucket launch ABI
+  - Where: §§7.1, 8.2 and 8.4, engine.h and runtime.py
+  - Options: One function pointer for all buckets or a lookup table of functions
+  - Choice: Resolve one function and its PDL flag per bucket on engine creation. Upload a parallel address table for GEMV and prefetch at set_layer time.
+  - Evidence: The existing CUDA graph tests require a capture-safe hot path. Tensor maps do not expose an address for a warp dot product.
+  - Impact: No hot path copies. The transition adapter expands the old manifest until the switch. M4 can add cluster dimensions per function.
   - Commit: this change
 
 ## Deviations

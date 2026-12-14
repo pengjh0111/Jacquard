@@ -36,12 +36,11 @@ PYBIND11_MODULE(_C, module) {
     values["driver_version"] = std::to_string(driver);
     return values;
   });
-  module.def("create_engine", [](const py::bytes &cubin, const std::string &kernel, int grid,
-                                 int threads, int smem, std::vector<int64_t> buckets, int64_t bytes,
-                                 int weights, int hidden, int k, at::ScalarType dtype,
-                                 bool external, bool debug, int layers, int device,
-                                 std::array<int, 2> capability) {
-    return addEngine(std::make_shared<Engine>(std::string(cubin), kernel, grid, threads, smem,
+  module.def("create_engine", [](const py::bytes &cubin, std::vector<LaunchSpec> specs, int sms,
+                                 std::vector<int64_t> buckets, int64_t bytes, int weights,
+                                 int hidden, int k, at::ScalarType dtype, bool external, bool debug,
+                                 int layers, int device, std::array<int, 2> capability) {
+    return addEngine(std::make_shared<Engine>(std::string(cubin), std::move(specs), sms,
                                               std::move(buckets), bytes, weights, hidden, k, dtype,
                                               external, debug, layers, device, capability));
   });

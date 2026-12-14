@@ -47,10 +47,9 @@ class Engine:
         layer = manifest["layer"]
         self._handle = _C.create_engine(
             (artifact.dir / kernel["cubin"]).read_bytes(),
-            kernel["name"],
-            kernel["grid"],
-            kernel["threads"],
-            kernel["smem_bytes"],
+            [(kernel["name"], kernel["grid"], kernel["threads"], kernel["smem_bytes"], False)]
+            * len(manifest["buckets"]),
+            manifest["device"]["num_sms"],
             manifest["buckets"],
             manifest["workspace"]["bytes"],
             len(manifest["weights"]),
