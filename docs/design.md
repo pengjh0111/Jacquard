@@ -229,4 +229,12 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Keep one 128-byte K span per box. TmaPage issues all panels against one transaction barrier. MmaStep takes T,M,S,N and reuses B across the S consecutive M-row states of each panel.
   - Evidence: test_tma_page checks two panels and OOB rows. test_mma_step covers both input types, both state counts and all six widths.
   - Impact: The step grid includes S=2,N=256 for measurement. This exceeds the register budget for production and cannot enter its menu.
+  - Commit: 64d6cd7
+
+- M3-D13 Resident and inline probe boundaries
+  - Where: §4.2, bench/probe/p10_step.cu and p11_dispatch.cu
+  - Options: A CUDA event around every step or many steps in one timing region. Indirect calls or inline dispatch
+  - Choice: P10 times 64 dependent SS panels including waits with globaltimer. P11 times 256 published commands with clock64 against the same handler sequence statically expanded outside the switch. One handler per width in multiples of eight.
+  - Evidence: test_mma_step supplies the arithmetic check. P11 emits separate direct and queued kernels without C7509 or C7510.
+  - Impact: The difference includes command acquisition and varying compiler optimizations. M5 should validate extrapolation to finish handlers.
   - Commit: this change
