@@ -108,7 +108,7 @@ def compile(
     if trace:
         dev_options.append("--trace")
         nvcc_options.append("-DJQ_KERNEL_TRACE")
-    _run(
+    log = _run(
         [
             str(pkg / "bin" / "jq-compile"),
             str(directory / "input.mlir"),
@@ -127,6 +127,7 @@ def compile(
             *dev_options,
         ]
     )
+    (directory / "compiler.log").write_text(log)
     manifest = json.loads((directory / "manifest.json").read_text())
     cuda = os.environ.get("CUDA_HOME")
     nvcc = str(Path(cuda) / "bin" / "nvcc") if cuda else shutil.which("nvcc")

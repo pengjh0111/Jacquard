@@ -204,7 +204,7 @@
   - Choice: Specialize per bucket in M3. Use two compute groups by default and dedicate the fourth producer warp to selection. Keep the requested three-group choice for unpaired configurations.
   - Evidence: warp/lower.mlir checks roles, the small GEMV and large split-K cases. M2 K19 motivates keeping unreachable opcodes out of a kernel. No M3 timing yet.
   - Impact: M4 can reuse per-bucket function selection. M5 must replace the policy thresholds.
-  - Commit: this change
+  - Commit: d732be9
 
 - M3-D26 ring.page_k
   - Where: §§6.3 and 10.4, policy.yaml and ObjectLowering.cpp
@@ -212,7 +212,7 @@
   - Choice: Offer 64, 128 and 256 elements. Keep only divisors of every K and the split span. Query only calibrated page sizes and in-flight levels.
   - Evidence: warp/lower.mlir checks a 320-element projection and two-state menus. test_tma_page exercises multiple SW128 panels.
   - Impact: M5 may evaluate zero-filled tails.
-  - Commit: this change
+  - Commit: d732be9
 
 - M3-D27 ring.min_depth
   - Where: §10.4, policy.yaml
@@ -220,7 +220,7 @@
   - Choice: Require at least two weight pages per independent ring.
   - Evidence: test_ring exercises two slots while stalling one reader. No performance measurement.
   - Impact: M5 replaces this lower bound.
-  - Commit: this change
+  - Commit: d732be9
 
 - M3-D28 ring.act_depth
   - Where: §10.4, policy.yaml
@@ -228,7 +228,7 @@
   - Choice: Use one activation slot per ring. The reader waits for all WGMMA using the panel before release.
   - Evidence: A second slot doubles activation space for large widths. No performance measurement.
   - Impact: M5 should explore deeper rings.
-  - Commit: this change
+  - Commit: d732be9
 
 - M3-D29 router.gemv_max_tokens
   - Where: §10.4, policy.yaml
@@ -236,7 +236,7 @@
   - Choice: Use row dots up to four tokens.
   - Evidence: test_router_rows checks warp reductions. No performance measurement.
   - Impact: M5 replaces this crossover.
-  - Commit: this change
+  - Commit: d732be9
 
 - M3-D30 select.replicate_max_tokens
   - Where: §10.4, policy.yaml
@@ -244,7 +244,7 @@
   - Choice: Replicate up to four tokens.
   - Evidence: The two local arrays consume eight bytes per pair. No timing measurement.
   - Impact: M5 replaces this crossover.
-  - Commit: this change
+  - Commit: d732be9
 
 - M3-D31 select.task_tokens
   - Where: §10.4, policy.yaml
@@ -252,7 +252,7 @@
   - Choice: Use sixteen tokens per task.
   - Evidence: Preserves the previous top-k unit size. No measurement.
   - Impact: M5 replaces this task size.
-  - Commit: this change
+  - Commit: d732be9
 
 - M3-D32 states.per_wg
   - Where: §10.4, policy.yaml and Policy::read
@@ -260,7 +260,7 @@
   - Choice: Use one by default. Accept a scalar or one value per bucket.
   - Evidence: tile/decompose.mlir demonstrates reduced width for S=2 and odd tile counts.
   - Impact: M5 replaces this rule.
-  - Commit: this change
+  - Commit: d732be9
 
 - M3-D33 act.pair_min_n
   - Where: §10.4, policy.yaml and ObjectLowering.cpp
@@ -268,7 +268,7 @@
   - Choice: Pair at a bucket width of at least 128. Require a legal paired menu on every contraction.
   - Evidence: warp/lower.mlir checks the shared activation ring and two independent weight rings. No measurement.
   - Impact: M5 can choose a consumer set by contraction and token count.
-  - Commit: this change
+  - Commit: d732be9
 
 - M3-D34 Queue bound and page budget
   - Where: §6.3, Geometry.h and ObjectLowering.cpp
@@ -276,7 +276,7 @@
   - Choice: Bound blocks by the lesser of pairs and experts plus pairs divided by width. Add slack for two boundary roundings and up to one wait per down projection row. Subtract all other regions before choosing a weight depth.
   - Evidence: test_plan_lines checks actual intervals. The compiler rejects capacity beyond the fill index range.
   - Impact: M4 must add slots for prefix commands. M5 must revisit the bound for dynamic ownership.
-  - Commit: this change
+  - Commit: d732be9
 
 ## Deviations
 
