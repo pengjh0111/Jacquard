@@ -1,0 +1,880 @@
+{
+  "stamp": {
+    "command": "python reports/m3/experiments/e1_latency/bucket_profile.py --spec specs/qwen3_30b_a3b.json --device 1 --out /tmp/jq34/results3/e1_profile.json",
+    "commit": "d7114f5e9575206e3c750002e755f9888d3d04cc",
+    "dirty": false,
+    "gpu": {
+      "index": "1",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-14T05:27:50.943146+00:00"
+  },
+  "rows": [
+    {
+      "bucket": 1,
+      "routing": "natural",
+      "first_routed_ns": 16672,
+      "trace_span_ns": 72576,
+      "imbalance": 1.0944293384175758,
+      "compute_wait": {
+        "wait_channel_fraction": 0.5465331464832418,
+        "wait_event_fraction": 0.06579574837952723
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.125,
+      "max_pairs": 1
+    },
+    {
+      "bucket": 2,
+      "routing": "natural",
+      "first_routed_ns": 23552,
+      "trace_span_ns": 112576,
+      "imbalance": 1.0828989367809494,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6467689192562633,
+        "wait_event_fraction": 0.03840479043986899
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.13333333333333333,
+      "max_pairs": 2
+    },
+    {
+      "bucket": 4,
+      "routing": "natural",
+      "first_routed_ns": 28288,
+      "trace_span_ns": 184992,
+      "imbalance": 1.117031025226661,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6811271365116855,
+        "wait_event_fraction": 0.027477219462331264
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.13793103448275862,
+      "max_pairs": 2
+    },
+    {
+      "bucket": 8,
+      "routing": "natural",
+      "first_routed_ns": 65024,
+      "trace_span_ns": 572576,
+      "imbalance": 1.086690643508341,
+      "compute_wait": {
+        "wait_channel_fraction": 0.8106837203083851,
+        "wait_event_fraction": 0.010565075811099552
+      },
+      "page_k": 64,
+      "depth": 4,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.1509433962264151,
+      "max_pairs": 3
+    },
+    {
+      "bucket": 16,
+      "routing": "natural",
+      "first_routed_ns": 123744,
+      "trace_span_ns": 999680,
+      "imbalance": 1.2051363316127444,
+      "compute_wait": {
+        "wait_channel_fraction": 0.8243339571863247,
+        "wait_event_fraction": 0.006093990992731065
+      },
+      "page_k": 64,
+      "depth": 4,
+      "variants": [
+        8,
+        16
+      ],
+      "pair_fill": 0.1927710843373494,
+      "max_pairs": 4
+    },
+    {
+      "bucket": 32,
+      "routing": "natural",
+      "first_routed_ns": 137120,
+      "trace_span_ns": 1293376,
+      "imbalance": 1.1621700966435813,
+      "compute_wait": {
+        "wait_channel_fraction": 0.8333145050290466,
+        "wait_event_fraction": 0.005888918932226758
+      },
+      "page_k": 64,
+      "depth": 4,
+      "variants": [
+        8,
+        16,
+        32
+      ],
+      "pair_fill": 0.2962962962962963,
+      "max_pairs": 6
+    },
+    {
+      "bucket": 64,
+      "routing": "natural",
+      "first_routed_ns": 143360,
+      "trace_span_ns": 1581888,
+      "imbalance": 1.253294049973097,
+      "compute_wait": {
+        "wait_channel_fraction": 0.8357562097573611,
+        "wait_event_fraction": 0.0035182404320030047
+      },
+      "page_k": 64,
+      "depth": 4,
+      "variants": [
+        8,
+        32,
+        64
+      ],
+      "pair_fill": 0.512,
+      "max_pairs": 8
+    },
+    {
+      "bucket": 128,
+      "routing": "natural",
+      "first_routed_ns": 152224,
+      "trace_span_ns": 1491744,
+      "imbalance": 1.4563919286482383,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7002331986974922,
+        "wait_event_fraction": 0.006926316190671063
+      },
+      "page_k": 64,
+      "depth": 4,
+      "variants": [
+        8,
+        64,
+        128
+      ],
+      "pair_fill": 0.2397003745318352,
+      "max_pairs": 16
+    },
+    {
+      "bucket": 256,
+      "routing": "natural",
+      "first_routed_ns": 172608,
+      "trace_span_ns": 1984416,
+      "imbalance": 1.1942668811480803,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7065695884952449,
+        "wait_event_fraction": 0.0043610650621584745
+      },
+      "page_k": 64,
+      "depth": 4,
+      "variants": [
+        8,
+        128,
+        256
+      ],
+      "pair_fill": 0.125,
+      "max_pairs": 25
+    },
+    {
+      "bucket": 512,
+      "routing": "natural",
+      "first_routed_ns": 210848,
+      "trace_span_ns": 2318048,
+      "imbalance": 1.2923048705490563,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6658439596893329,
+        "wait_event_fraction": 0.004145063264892687
+      },
+      "page_k": 64,
+      "depth": 4,
+      "variants": [
+        8,
+        128,
+        256
+      ],
+      "pair_fill": 0.25,
+      "max_pairs": 53
+    },
+    {
+      "bucket": 1024,
+      "routing": "natural",
+      "first_routed_ns": 297664,
+      "trace_span_ns": 3054080,
+      "imbalance": 1.5039021558295915,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6027900331492964,
+        "wait_event_fraction": 0.0038591216395758884
+      },
+      "page_k": 64,
+      "depth": 4,
+      "variants": [
+        8,
+        128,
+        256
+      ],
+      "pair_fill": 0.5,
+      "max_pairs": 96
+    },
+    {
+      "bucket": 1,
+      "routing": "uniform",
+      "first_routed_ns": 4160,
+      "trace_span_ns": 58400,
+      "imbalance": 1.0770220614517951,
+      "compute_wait": {
+        "wait_channel_fraction": 0.5809363584957321,
+        "wait_event_fraction": 0.0641768342017541
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.125,
+      "max_pairs": 1
+    },
+    {
+      "bucket": 2,
+      "routing": "uniform",
+      "first_routed_ns": 3712,
+      "trace_span_ns": 92672,
+      "imbalance": 1.065563634780337,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6951995666655307,
+        "wait_event_fraction": 0.031295786032424965
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.125,
+      "max_pairs": 1
+    },
+    {
+      "bucket": 4,
+      "routing": "uniform",
+      "first_routed_ns": 3808,
+      "trace_span_ns": 166592,
+      "imbalance": 1.1474304007317213,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7136831851338917,
+        "wait_event_fraction": 0.022878017462272245
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.13333333333333333,
+      "max_pairs": 2
+    },
+    {
+      "bucket": 8,
+      "routing": "uniform",
+      "first_routed_ns": 4416,
+      "trace_span_ns": 296064,
+      "imbalance": 1.2617476394558833,
+      "compute_wait": {
+        "wait_channel_fraction": 0.73389121192558,
+        "wait_event_fraction": 0.015905872397693276
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.15384615384615385,
+      "max_pairs": 3
+    },
+    {
+      "bucket": 16,
+      "routing": "uniform",
+      "first_routed_ns": 8800,
+      "trace_span_ns": 516160,
+      "imbalance": 1.2528123739594823,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7625450141087118,
+        "wait_event_fraction": 0.010250633296483147
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16
+      ],
+      "pair_fill": 0.1839080459770115,
+      "max_pairs": 4
+    },
+    {
+      "bucket": 32,
+      "routing": "uniform",
+      "first_routed_ns": 10528,
+      "trace_span_ns": 740704,
+      "imbalance": 1.3751212676014064,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7663278836376384,
+        "wait_event_fraction": 0.008235275014334763
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        32
+      ],
+      "pair_fill": 0.2857142857142857,
+      "max_pairs": 7
+    },
+    {
+      "bucket": 64,
+      "routing": "uniform",
+      "first_routed_ns": 14848,
+      "trace_span_ns": 1209440,
+      "imbalance": 1.644451511717632,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7266443229481166,
+        "wait_event_fraction": 0.004540574689589858
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        32,
+        64
+      ],
+      "pair_fill": 0.5,
+      "max_pairs": 13
+    },
+    {
+      "bucket": 128,
+      "routing": "uniform",
+      "first_routed_ns": 24736,
+      "trace_span_ns": 975904,
+      "imbalance": 1.3770015239542557,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6299853699107729,
+        "wait_event_fraction": 0.0046154433910603875
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        64,
+        128
+      ],
+      "pair_fill": 0.7231638418079096,
+      "max_pairs": 15
+    },
+    {
+      "bucket": 256,
+      "routing": "uniform",
+      "first_routed_ns": 41728,
+      "trace_span_ns": 1847232,
+      "imbalance": 1.598671795561533,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6355600391388746,
+        "wait_event_fraction": 0.02262158596564075
+      },
+      "page_k": 128,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        128,
+        256
+      ],
+      "pair_fill": 0.23104693140794225,
+      "max_pairs": 27
+    },
+    {
+      "bucket": 512,
+      "routing": "uniform",
+      "first_routed_ns": 78880,
+      "trace_span_ns": 2079520,
+      "imbalance": 1.3029522654767687,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6740138230380647,
+        "wait_event_fraction": 0.004413958544847053
+      },
+      "page_k": 128,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        128,
+        256
+      ],
+      "pair_fill": 0.25,
+      "max_pairs": 46
+    },
+    {
+      "bucket": 1024,
+      "routing": "uniform",
+      "first_routed_ns": 167584,
+      "trace_span_ns": 2900640,
+      "imbalance": 1.5270930592128118,
+      "compute_wait": {
+        "wait_channel_fraction": 0.5989878324015088,
+        "wait_event_fraction": 0.004053696055970266
+      },
+      "page_k": 128,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        128,
+        256
+      ],
+      "pair_fill": 0.5,
+      "max_pairs": 83
+    },
+    {
+      "bucket": 1,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 3648,
+      "trace_span_ns": 56064,
+      "imbalance": 1.0669745958429562,
+      "compute_wait": {
+        "wait_channel_fraction": 0.5800617283412037,
+        "wait_event_fraction": 0.06257192664376647
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.125,
+      "max_pairs": 1
+    },
+    {
+      "bucket": 2,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 3904,
+      "trace_span_ns": 92032,
+      "imbalance": 1.0793240834689668,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6628671708027468,
+        "wait_event_fraction": 0.040418570022428955
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.13333333333333333,
+      "max_pairs": 2
+    },
+    {
+      "bucket": 4,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 3904,
+      "trace_span_ns": 143712,
+      "imbalance": 1.1319200763293666,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7020212735075667,
+        "wait_event_fraction": 0.02736903035000447
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.16,
+      "max_pairs": 4
+    },
+    {
+      "bucket": 8,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 4320,
+      "trace_span_ns": 227776,
+      "imbalance": 1.335074787505745,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7273296623116804,
+        "wait_event_fraction": 0.018456873020448655
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.2222222222222222,
+      "max_pairs": 8
+    },
+    {
+      "bucket": 16,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 8544,
+      "trace_span_ns": 450080,
+      "imbalance": 1.7063576638559828,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7432060858341488,
+        "wait_event_fraction": 0.015130224961044962
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16
+      ],
+      "pair_fill": 0.2857142857142857,
+      "max_pairs": 16
+    },
+    {
+      "bucket": 32,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 9920,
+      "trace_span_ns": 1051552,
+      "imbalance": 2.97005008631868,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7421116983786948,
+        "wait_event_fraction": 0.011035342983215454
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        32
+      ],
+      "pair_fill": 0.3855421686746988,
+      "max_pairs": 30
+    },
+    {
+      "bucket": 64,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 14080,
+      "trace_span_ns": 1682240,
+      "imbalance": 2.9583018948507322,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7010303013752576,
+        "wait_event_fraction": 0.012614994548768257
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        32,
+        64
+      ],
+      "pair_fill": 0.48120300751879697,
+      "max_pairs": 61
+    },
+    {
+      "bucket": 128,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 23488,
+      "trace_span_ns": 2127712,
+      "imbalance": 3.7970929504157485,
+      "compute_wait": {
+        "wait_channel_fraction": 0.552228102608196,
+        "wait_event_fraction": 0.017400766499847967
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        64,
+        128
+      ],
+      "pair_fill": 0.4942084942084942,
+      "max_pairs": 119
+    },
+    {
+      "bucket": 256,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 39296,
+      "trace_span_ns": 3886016,
+      "imbalance": 4.4622793912845315,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6024562196522064,
+        "wait_event_fraction": 0.028470877825453062
+      },
+      "page_k": 128,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        128,
+        256
+      ],
+      "pair_fill": 0.45796064400715564,
+      "max_pairs": 240
+    },
+    {
+      "bucket": 512,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 74048,
+      "trace_span_ns": 5823232,
+      "imbalance": 4.655093901112139,
+      "compute_wait": {
+        "wait_channel_fraction": 0.5850528834420922,
+        "wait_event_fraction": 0.029918038840766197
+      },
+      "page_k": 128,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        128,
+        256
+      ],
+      "pair_fill": 0.5094527363184079,
+      "max_pairs": 482
+    },
+    {
+      "bucket": 1024,
+      "routing": "zipf:1.2",
+      "first_routed_ns": 157632,
+      "trace_span_ns": 7611968,
+      "imbalance": 4.006846221466575,
+      "compute_wait": {
+        "wait_channel_fraction": 0.577971654948034,
+        "wait_event_fraction": 0.024446203340156646
+      },
+      "page_k": 128,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        128,
+        256
+      ],
+      "pair_fill": 0.5369690613529103,
+      "max_pairs": 956
+    },
+    {
+      "bucket": 1,
+      "routing": "hot:8",
+      "first_routed_ns": 3808,
+      "trace_span_ns": 57568,
+      "imbalance": 1.0820680018630646,
+      "compute_wait": {
+        "wait_channel_fraction": 0.5759915852263916,
+        "wait_event_fraction": 0.06362665333915654
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.125,
+      "max_pairs": 1
+    },
+    {
+      "bucket": 2,
+      "routing": "hot:8",
+      "first_routed_ns": 3840,
+      "trace_span_ns": 91264,
+      "imbalance": 1.07801786733249,
+      "compute_wait": {
+        "wait_channel_fraction": 0.686734128640878,
+        "wait_event_fraction": 0.0318972774187687
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.125,
+      "max_pairs": 1
+    },
+    {
+      "bucket": 4,
+      "routing": "hot:8",
+      "first_routed_ns": 3872,
+      "trace_span_ns": 151072,
+      "imbalance": 1.1837480285487585,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7313228978436317,
+        "wait_event_fraction": 0.016931945713180005
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.14814814814814814,
+      "max_pairs": 2
+    },
+    {
+      "bucket": 8,
+      "routing": "hot:8",
+      "first_routed_ns": 4320,
+      "trace_span_ns": 267200,
+      "imbalance": 1.3806313933205971,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7408578287475955,
+        "wait_event_fraction": 0.013256252996870046
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8
+      ],
+      "pair_fill": 0.18604651162790697,
+      "max_pairs": 5
+    },
+    {
+      "bucket": 16,
+      "routing": "hot:8",
+      "first_routed_ns": 8480,
+      "trace_span_ns": 565792,
+      "imbalance": 1.7127244951918368,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7627051402615754,
+        "wait_event_fraction": 0.010880745798809502
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16
+      ],
+      "pair_fill": 0.2318840579710145,
+      "max_pairs": 10
+    },
+    {
+      "bucket": 32,
+      "routing": "hot:8",
+      "first_routed_ns": 9952,
+      "trace_span_ns": 739520,
+      "imbalance": 1.674268447766064,
+      "compute_wait": {
+        "wait_channel_fraction": 0.7559864284667988,
+        "wait_event_fraction": 0.010179213104224519
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        32
+      ],
+      "pair_fill": 0.32323232323232326,
+      "max_pairs": 16
+    },
+    {
+      "bucket": 64,
+      "routing": "hot:8",
+      "first_routed_ns": 14336,
+      "trace_span_ns": 1376672,
+      "imbalance": 2.049171084869479,
+      "compute_wait": {
+        "wait_channel_fraction": 0.70681310477998,
+        "wait_event_fraction": 0.01098426136562316
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        32,
+        64
+      ],
+      "pair_fill": 0.45714285714285713,
+      "max_pairs": 28
+    },
+    {
+      "bucket": 128,
+      "routing": "hot:8",
+      "first_routed_ns": 23648,
+      "trace_span_ns": 1542624,
+      "imbalance": 2.511534665480139,
+      "compute_wait": {
+        "wait_channel_fraction": 0.5804946074270693,
+        "wait_event_fraction": 0.010189479131272638
+      },
+      "page_k": 256,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        64,
+        128
+      ],
+      "pair_fill": 0.6701570680628273,
+      "max_pairs": 64
+    },
+    {
+      "bucket": 256,
+      "routing": "hot:8",
+      "first_routed_ns": 40160,
+      "trace_span_ns": 2774144,
+      "imbalance": 3.6144802438986035,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6467393578359342,
+        "wait_event_fraction": 0.010857962718275993
+      },
+      "page_k": 128,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        128,
+        256
+      ],
+      "pair_fill": 0.8,
+      "max_pairs": 126
+    },
+    {
+      "bucket": 512,
+      "routing": "hot:8",
+      "first_routed_ns": 75520,
+      "trace_span_ns": 7495328,
+      "imbalance": 5.098185489113802,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6263448325182233,
+        "wait_event_fraction": 0.02138660687727206
+      },
+      "page_k": 128,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        128,
+        256
+      ],
+      "pair_fill": 0.31143552311435524,
+      "max_pairs": 237
+    },
+    {
+      "bucket": 1024,
+      "routing": "hot:8",
+      "first_routed_ns": 160576,
+      "trace_span_ns": 5832768,
+      "imbalance": 2.888539433446876,
+      "compute_wait": {
+        "wait_channel_fraction": 0.6222667345530818,
+        "wait_event_fraction": 0.00997003335799415
+      },
+      "page_k": 128,
+      "depth": 2,
+      "variants": [
+        8,
+        16,
+        128,
+        256
+      ],
+      "pair_fill": 0.42105263157894735,
+      "max_pairs": 468
+    }
+  ]
+}

@@ -1,0 +1,224 @@
+{
+  "stamp": {
+    "command": "python -m jqbench.latency --spec specs/qwen3_30b_a3b.json --device 1 --mode internal --routing natural --out /tmp/jq34/results3/m3_internal.json",
+    "commit": "d7114f5e9575206e3c750002e755f9888d3d04cc",
+    "dirty": false,
+    "gpu": {
+      "index": "1",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-14T05:26:41.507882+00:00"
+  },
+  "bandwidth_Bps": 3039488476487.908,
+  "config": {
+    "spec": {
+      "hidden": 2048,
+      "intermediate": 768,
+      "num_experts": 128,
+      "routing": {
+        "mode": "internal",
+        "top_k": 8,
+        "score": "softmax",
+        "renorm": true,
+        "logits_dtype": "bf16"
+      },
+      "dtype": "bf16",
+      "activation": "silu_mul",
+      "shared": null,
+      "buckets": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ]
+    },
+    "mode": "internal",
+    "routing": "natural",
+    "overrides": {},
+    "engine": "jacquard",
+    "layers": {
+      "1": 3,
+      "2": 2,
+      "4": 2,
+      "8": 2,
+      "16": 2,
+      "32": 2,
+      "64": 2,
+      "128": 2,
+      "256": 2,
+      "512": 2,
+      "1024": 2
+    },
+    "trace": false
+  },
+  "rows": [
+    {
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 76030016,
+      "jq_extra_bytes": 156672,
+      "latency_us": {
+        "median": 59.509334464867905,
+        "p10": 59.04426574707031,
+        "p90": 59.87413475910822
+      },
+      "sol_us": 25.01408266164962,
+      "ratio": 2.379033253780069
+    },
+    {
+      "bucket": 2,
+      "valid": 2,
+      "active_experts": 15,
+      "sol_bytes": 142098560,
+      "jq_extra_bytes": 313344,
+      "latency_us": {
+        "median": 97.92399778962135,
+        "p10": 96.95519730448723,
+        "p90": 106.64720311760902
+      },
+      "sol_us": 46.75081386200653,
+      "ratio": 2.0945945043579717
+    },
+    {
+      "bucket": 4,
+      "valid": 4,
+      "active_experts": 29.5,
+      "sol_bytes": 278954240,
+      "jq_extra_bytes": 626688,
+      "latency_us": {
+        "median": 170.7480028271675,
+        "p10": 168.63679438829422,
+        "p90": 172.80880510807037
+      },
+      "sol_us": 91.77670590228004,
+      "ratio": 1.8604721225119234
+    },
+    {
+      "bucket": 8,
+      "valid": 8,
+      "active_experts": 51,
+      "sol_bytes": 481886720,
+      "jq_extra_bytes": 1507328,
+      "latency_us": {
+        "median": 416.36399924755096,
+        "p10": 412.04958856105804,
+        "p90": 420.1216131448746
+      },
+      "sol_us": 158.5420453894315,
+      "ratio": 2.626205548344124
+    },
+    {
+      "bucket": 16,
+      "valid": 16,
+      "active_experts": 83,
+      "sol_bytes": 783942656,
+      "jq_extra_bytes": 3014656,
+      "latency_us": {
+        "median": 727.292001247406,
+        "p10": 718.231189250946,
+        "p90": 735.0999891757965
+      },
+      "sol_us": 257.91927229342093,
+      "ratio": 2.819843568804757
+    },
+    {
+      "bucket": 32,
+      "valid": 32,
+      "active_experts": 112,
+      "sol_bytes": 1057753088,
+      "jq_extra_bytes": 6029312,
+      "latency_us": {
+        "median": 956.8800032138824,
+        "p10": 949.4416177272797,
+        "p90": 966.5264248847961
+      },
+      "sol_us": 348.00365133222044,
+      "ratio": 2.749626331651332
+    },
+    {
+      "bucket": 64,
+      "valid": 64,
+      "active_experts": 126,
+      "sol_bytes": 1190137856,
+      "jq_extra_bytes": 12058624,
+      "latency_us": {
+        "median": 1339.6239876747131,
+        "p10": 1326.632809638977,
+        "p90": 1353.0608415603638
+      },
+      "sol_us": 391.5586011285655,
+      "ratio": 3.4212605311531825
+    },
+    {
+      "bucket": 128,
+      "valid": 128,
+      "active_experts": 128,
+      "sol_bytes": 1209540608,
+      "jq_extra_bytes": 24117248,
+      "latency_us": {
+        "median": 1217.1279788017273,
+        "p10": 1215.8455610275269,
+        "p90": 1230.3536415100098
+      },
+      "sol_us": 397.94215946415085,
+      "ratio": 3.0585549931192295
+    },
+    {
+      "bucket": 256,
+      "valid": 256,
+      "active_experts": 128,
+      "sol_bytes": 1210597376,
+      "jq_extra_bytes": 48234496,
+      "latency_us": {
+        "median": 1731.8519949913025,
+        "p10": 1721.2055563926697,
+        "p90": 1742.7487969398499
+      },
+      "sol_us": 398.2898390188439,
+      "ratio": 4.348220379554712
+    },
+    {
+      "bucket": 512,
+      "valid": 512,
+      "active_experts": 128,
+      "sol_bytes": 1212710912,
+      "jq_extra_bytes": 96468992,
+      "latency_us": {
+        "median": 2166.7400598526,
+        "p10": 2148.1640100479126,
+        "p90": 2178.615927696228
+      },
+      "sol_us": 398.98519812823,
+      "ratio": 5.430627677461435
+    },
+    {
+      "bucket": 1024,
+      "valid": 1024,
+      "active_experts": 128,
+      "sol_bytes": 1216937984,
+      "jq_extra_bytes": 192937984,
+      "latency_us": {
+        "median": 2801.356077194214,
+        "p10": 2751.9224166870117,
+        "p90": 2845.2192544937134
+      },
+      "sol_us": 400.37591634700226,
+      "ratio": 6.996814650475388
+    }
+  ]
+}

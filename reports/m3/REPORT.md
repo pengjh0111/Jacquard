@@ -2,7 +2,27 @@
 
 ## Summary
 
+The whole-layer compiler emits one cooperative function per bucket. Each group consumes an independent command stream and each output unit is summed by its final contributor. The full conformance gate passed with one optional checkpoint skip. Qwen3 natural medians were 59.5 µs at one token and 2801.4 µs at 1024 tokens ([m3_internal.json](results/m3_internal.json)). Across all four distributions 23 of the 36 comparable points were slower than 422210a. E1 lists each comparison and the diagnostic trace. PDL and all four required calibration groups are in use or available. The placement rules remain provisional.
+
 ## Implemented items
+
+| TODO v3 | Prompt | Implementation | Status | Commits |
+|---|---|---|---|---|
+| Guide | 0, 1 | Preserve plans and owner requirements | done | 6a2d4a4 |
+| M3.1 | 3.1–2 | Capability evidence, l0 gates and PTX compile tests | done | a6dfc13, 8184b5a |
+| M3.2 | 3.3 | Occupancy and runtime device snapshot | done | 963137d, f0c44ea |
+| M3.3 | 3.4 | Profile identity, loader, packaging and driver | done | ec3f8e5, d302e73 |
+| M3.4 | 4.1 | Grid queries, ring and variant selection | done | d23aa18, d732be9, 1c907cc |
+| M3.5 | 4.2 | Resident, queue, synchronization and bandwidth calibration | done | 697f55a, 7b667b2, 66ac56f |
+| M3.6 | 5 | Whole program, dependencies and legal options | done | 8054f9c, ee3bd9a, e6ff9de |
+| M3.7 | 6 | Scoped objects, instructions, roles, per-bucket storage and tables | done | 3e57e99, d732be9, 1c907cc, 5370a0a |
+| M3.8 | 7.1–5 | Publish command and fill queues, emit inline interpreters | done | b162605, 64d6cd7, f1466d8, b613db9 |
+| M3.9 | 7.6 | Tight polling and acquire-release final contributions | done | b162605, a994fae |
+| M3.10 | 8.1 | Deterministic CSR and local command generation | done | a4a9537 |
+| M3.11 | 7.7, 8.2–4 | Router, selection, PDL, combination, rank-matched traces | done | bb2968b, a994fae, f1466d8, 97bdda0, 0054fb6 |
+| M3.12 | 11 | Object library and retirement of replaced operations | done | b162605, 64d6cd7, bb2968b, a4a9537, a994fae, b613db9 |
+| M3.13 | 13 | Four fixtures, negative tests, CUDA tests and routing matrix | done | 8184b5a, d23aa18, a4a9537, 8054f9c, ee3bd9a, e6ff9de, 3e57e99, d732be9, 1c907cc, 5370a0a, f1466d8, b613db9, f1f4880, 0054fb6, d084db5 |
+| Experiments | 14–16 | Reproduction, design and measurements | done | 48faf68, d7114f5 |
 
 ## Decisions
 
@@ -396,7 +416,7 @@
   - Choice: Keep the current pipeline, probe instructions and M3 decisions in the design. Cite earlier reports for historical choices. Scope the removed-symbol scan to live sources, tests and interfaces.
   - Evidence: The copied plans must be byte-identical and prior published reports are immutable. Both contain descriptions of replaced interfaces.
   - Impact: No M5 change.
-  - Commit: this change
+  - Commit: d7114f5
 
 ## Deviations
 
@@ -431,12 +451,244 @@
 
 ## Commit checks
 
+| Commit | Commit date and subject | scripts/check.sh | Time (s) |
+|---|---|---|---:|
+| 6a2d4a4 | 2026-12-14 11:51:05 +0800 [docs] adopt the v3 plan and milestone evidence rules | passed | 184 |
+| a6dfc13 | 2026-12-14 11:54:13 +0800 [compiler] require evidence for target capabilities | passed | 184 |
+| 8184b5a | 2026-12-14 11:57:59 +0800 [lib] centralize architecture feature gates in l0 | passed | 224 |
+| 963137d | 2026-12-14 12:01:07 +0800 [runtime] expose device attributes and cluster occupancy queries | passed | 185 |
+| f0c44ea | 2026-12-14 12:04:16 +0800 [frontend] query and validate device residency and clock data | passed | 188 |
+| ec3f8e5 | 2026-12-14 12:07:29 +0800 [compiler] validate schema and device identity for calibration | passed | 190 |
+| d23aa18 | Earlier attempt | failed | 15 |
+| d23aa18 | 2026-12-14 12:11:54 +0800 [compiler] interpolate measured costs and select rings and variants | passed | 195 |
+| b162605 | 2026-12-14 12:15:45 +0800 [lib] publish per-group commands and poll rings independently | passed | 228 |
+| 64d6cd7 | 2026-12-14 12:18:57 +0800 [lib] load panelized weight pages and step multiple MMA states | passed | 188 |
+| 697f55a | 2026-12-14 12:21:45 +0800 [bench] measure resident steps and inline command dispatch | passed | 164 |
+| 7b667b2 | 2026-12-14 12:24:57 +0800 [bench] calibrate stream sync step and dispatch on the target device | passed | 186 |
+| 66ac56f | 2026-12-14 12:28:14 +0800 [bench] record four measured device calibration groups | passed | 181 |
+| d302e73 | 2026-12-14 12:31:33 +0800 [frontend] require calibration and reject unsafe WGMMA diagnostics | passed | 193 |
+| bb2968b | 2026-12-14 12:34:43 +0800 [lib] add warp router dots and replicated top-k selection | passed | 186 |
+| a4a9537 | 2026-12-14 12:37:55 +0800 [lib] plan deterministic page intervals and per-group commands | passed | 189 |
+| a994fae | 2026-12-14 12:41:16 +0800 [lib] finish multiple states and combine on final arrival | passed | 196 |
+| 8054f9c | 2026-12-14 12:44:19 +0800 [compiler] represent whole-layer contractions and route bindings | passed | 179 |
+| ee3bd9a | 2026-12-14 12:47:25 +0800 [compiler] derive object dependencies from buffer access | passed | 182 |
+| e6ff9de | 2026-12-14 12:50:40 +0800 [compiler] enumerate legal contraction decompositions | passed | 189 |
+| 3e57e99 | 2026-12-14 12:53:47 +0800 [compiler] type warp resources opcodes and static programs | passed | 183 |
+| d732be9 | 2026-12-14 12:56:52 +0800 [compiler] select bucket menus and allocate operand rings | passed | 182 |
+| 1c907cc | 2026-12-14 12:59:59 +0800 [compiler] restrict role interpreters to budgeted variants | passed | 184 |
+| 5370a0a | 2026-12-14 13:03:19 +0800 [compiler] schedule static commands and object storage by bucket | passed | 197 |
+| f1466d8 | 2026-12-14 13:06:32 +0800 [compiler] emit inline command interpreters and independent rings | passed | 189 |
+| 97bdda0 | 2026-12-14 13:09:51 +0800 [runtime] load per-bucket functions and launch with PDL attributes | passed | 197 |
+| b613db9 | 2026-12-14 13:12:38 +0800 [compiler] switch to object programs and remove broadcast lowering | passed | 161 |
+| f1f4880 | 2026-12-14 13:14:43 +0800 [tests] cover large skew and missing routes with short router splits | passed | 121 |
+| 0054fb6 | 2026-12-14 13:16:59 +0800 [compiler] correlate weight arrivals with consumer waits in traces | passed | 131 |
+| d084db5 | 2026-12-14 13:19:10 +0800 [compiler] verify schedule interval bounds and launch bindings | passed | 126 |
+| 48faf68 | 2026-12-14 13:21:16 +0800 [reports] add latency timeline calibration and SASS experiments | passed | 124 |
+| d7114f5 | 2026-12-14 13:23:22 +0800 [docs] describe object lowering and the persistent runtime | passed | 124 |
+| Report | This report commit | See the commit body for the gate outcome and elapsed seconds | see body |
+
 ## Self-checks
 
+- The ordered Git log and the gate records above agree for 31 pre-report commits. Each recorded duration is wall time. See M3-D01 for the final report row.
+- The section 16 device-constant expression had no matches under compiler, runtime or lib. The only Calibration.h references are in CostModel.cpp and AttachSpecs.cpp.
+- The eight removed identifiers had no matches in compiler, runtime, lib, python, tests, bench, specs or the current design. Historical reports and the original plans were excluded.
+- No C7509 or C7510 appeared in the clean log. The driver also rejects these codes when compiling any kernel.
+- A recursive audit of §3.1 capabilities, shared-memory and thread limits found provenance for sm120a 26/26, sm90a 26/26 entries. The six unverified entries on sm120a are both cluster limits, DSMEM, st.async, remote arrival and PDL. Multicast is documented false. Both device-pass macro checks passed.
+- lit uses synthetic calibration. Renaming the installed matching JSON during an isolated compile raised CompileError with `PYTHONPATH=bench python -m jqcalibrate --device 0 --groups stream,sync,step,dispatch --out calibration/nvidia-h800-cc90-sm132-mem2619.json`. The file was restored in a finally block.
+- The decision records match docs/design.md and point to the introducing commits. Deviations and the M5 list follow the priority rules. Both owner-supplied v3 files match byte for byte. `cmp AGENTS.md CLAUDE.md` succeeded.
+- The clean log and environment identify d7114f5e9575206e3c750002e755f9888d3d04cc. All 12 JSON results are stamped clean and total 279,249 bytes. None exceeds 5 MiB. Reproduction uses an output directory outside the checkout until measurement ends.
+
 ## Test results
+
+[check.log](check.log) begins with `d7114f5e9575206e3c750002e755f9888d3d04cc`. A clean build after removing build/ took 181 s. PYTEST_ADDOPTS=-rA exposes individual outcomes. The full gate fits within 30 minutes, so there is no separate check_full.sh.
+
+| Suite | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| lit | 25 | 0 | 0 |
+| CTest | 22 | 0 | 0 |
+| pytest tests/python | 32 | 0 | 0 |
+| pytest tests/e2e | 67 | 0 | 1 |
+
+The only skip is the optional checkpoint because JQ_QWEN3_30B_A3B_PATH was unset. Ruff and clang-format passed.
 
 - The first check for the cost model failed specs/costs.mlir because the synthetic fixture lacked dispatch.handler_bytes. Added that input to the same change and reran the full check. No tolerance changed.
 
 ## Experiments
 
+### E1. Qwen3 by bucket
+
+**Question.** How did untraced per-layer latency change relative to M1.5?
+
+**Setup.** Use the independent 422210a worktree with its own installed package for the baseline. Run the [driver](experiments/e1_latency/run.sh) from each checkout root with JQ_BENCH_DEVICE=1 and JQ_RESULTS pointing outside the checkout. The baseline invocation passes m15 to the driver. The M3 invocation takes no arguments. Both use the same graph method, five warmups and 50 individually timed replays of two passes over random layers. The last two buckets have no baseline.
+
+```sh
+JQ_BENCH_DEVICE=1 JQ_RESULTS=../results3 "$M3_ROOT/reports/m3/experiments/e1_latency/run.sh" m15
+JQ_BENCH_DEVICE=1 JQ_RESULTS=../results3 reports/m3/experiments/e1_latency/run.sh
+```
+
+**Measurements.** Latencies come from rows[].latency_us in [m15_internal.json](results/m15_internal.json), [m15_external.json](results/m15_external.json), [m3_internal.json](results/m3_internal.json) and [m3_external.json](results/m3_external.json). Change is the ratio of medians minus one. The next four columns come from [e1_profile.json](results/e1_profile.json), joined on routing and bucket. They show time from input readiness to the first routed step, compute channel wait fraction, useful pairs divided by evaluated token positions, and maximum over mean rank busy time.
+
+| Route | B | M1.5 µs | M3 median (p10–p90) µs | Change | Start µs | Channel | Fill | Max/mean | Slower cases |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| natural | 1 | 89.8 | 59.5 (59.0–59.9) | -33.7% | 16.7 | 55% | 12% | 1.09 |  |
+| natural | 2 | 119.5 | 97.9 (97.0–106.6) | -18.0% | 23.6 | 65% | 13% | 1.08 |  |
+| natural | 4 | 179.1 | 170.7 (168.6–172.8) | -4.7% | 28.3 | 68% | 14% | 1.12 |  |
+| natural | 8 | 274.0 | 416.4 (412.0–420.1) | +51.9% | 65.0 | 81% | 15% | 1.09 | R W N |
+| natural | 16 | 426.8 | 727.3 (718.2–735.1) | +70.4% | 123.7 | 82% | 19% | 1.21 | R W N |
+| natural | 32 | 544.4 | 956.9 (949.4–966.5) | +75.8% | 137.1 | 83% | 30% | 1.16 | R W N |
+| natural | 64 | 602.7 | 1339.6 (1326.6–1353.1) | +122.3% | 143.4 | 84% | 51% | 1.25 | R W |
+| natural | 128 | 639.4 | 1217.1 (1215.8–1230.4) | +90.4% | 152.2 | 70% | 24% | 1.46 | R W N |
+| natural | 256 | 887.9 | 1731.9 (1721.2–1742.7) | +95.0% | 172.6 | 71% | 12% | 1.19 | R W N |
+| natural | 512 | — | 2166.7 (2148.2–2178.6) | — | 210.8 | 67% | 25% | 1.29 |  |
+| natural | 1024 | — | 2801.4 (2751.9–2845.2) | — | 297.7 | 60% | 50% | 1.50 |  |
+| uniform | 1 | 75.8 | 54.9 (54.6–55.4) | -27.5% | 4.2 | 58% | 12% | 1.08 |  |
+| uniform | 2 | 125.3 | 89.6 (88.9–98.8) | -28.5% | 3.7 | 70% | 12% | 1.07 |  |
+| uniform | 4 | 178.3 | 155.9 (155.1–157.3) | -12.6% | 3.8 | 71% | 13% | 1.15 |  |
+| uniform | 8 | 265.9 | 260.2 (255.7–267.3) | -2.1% | 4.4 | 73% | 15% | 1.26 |  |
+| uniform | 16 | 426.1 | 463.8 (455.1–469.9) | +8.8% | 8.8 | 76% | 18% | 1.25 | W N |
+| uniform | 32 | 519.2 | 618.9 (609.0–634.8) | +19.2% | 10.5 | 77% | 29% | 1.38 | W N |
+| uniform | 64 | 577.4 | 989.3 (985.2–1002.1) | +71.4% | 14.8 | 73% | 50% | 1.64 | I W |
+| uniform | 128 | 627.2 | 949.7 (904.1–990.1) | +51.4% | 24.7 | 63% | 72% | 1.38 | W |
+| uniform | 256 | 926.2 | 1693.3 (1668.2–1776.2) | +82.8% | 41.7 | 64% | 23% | 1.60 | I W N |
+| uniform | 512 | — | 1828.3 (1806.3–1859.0) | — | 78.9 | 67% | 25% | 1.30 |  |
+| uniform | 1024 | — | 2756.6 (2724.7–2780.3) | — | 167.6 | 60% | 50% | 1.53 |  |
+| zipf:1.2 | 1 | 77.1 | 54.3 (53.7–54.8) | -29.5% | 3.6 | 58% | 12% | 1.07 |  |
+| zipf:1.2 | 2 | 105.2 | 85.8 (84.9–93.3) | -18.5% | 3.9 | 66% | 13% | 1.08 |  |
+| zipf:1.2 | 4 | 145.9 | 125.3 (123.7–126.9) | -14.1% | 3.9 | 70% | 16% | 1.13 |  |
+| zipf:1.2 | 8 | 198.4 | 212.1 (204.3–214.6) | +6.9% | 4.3 | 73% | 22% | 1.34 | W N |
+| zipf:1.2 | 16 | 306.7 | 391.1 (387.2–402.3) | +27.5% | 8.5 | 74% | 29% | 1.71 | I W N |
+| zipf:1.2 | 32 | 400.2 | 811.5 (808.1–813.9) | +102.8% | 9.9 | 74% | 39% | 2.97 | I W N |
+| zipf:1.2 | 64 | 575.8 | 1747.1 (1728.9–1776.4) | +203.4% | 14.1 | 70% | 48% | 2.96 | I W N |
+| zipf:1.2 | 128 | 748.0 | 1938.4 (1921.8–1967.2) | +159.1% | 23.5 | 55% | 49% | 3.80 | I W N |
+| zipf:1.2 | 256 | 1302.8 | 3881.7 (3835.8–3920.8) | +198.0% | 39.3 | 60% | 46% | 4.46 | I W N |
+| zipf:1.2 | 512 | — | 5328.0 (5317.2–5336.8) | — | 74.0 | 59% | 51% | 4.66 |  |
+| zipf:1.2 | 1024 | — | 6897.5 (6552.2–7251.5) | — | 157.6 | 58% | 54% | 4.01 |  |
+| hot:8 | 1 | 78.9 | 54.2 (53.6–54.7) | -31.2% | 3.8 | 58% | 12% | 1.08 |  |
+| hot:8 | 2 | 122.1 | 89.3 (88.5–97.7) | -26.9% | 3.8 | 69% | 12% | 1.08 |  |
+| hot:8 | 4 | 163.8 | 146.9 (145.2–148.2) | -10.3% | 3.9 | 73% | 15% | 1.18 |  |
+| hot:8 | 8 | 226.1 | 238.7 (234.0–240.5) | +5.6% | 4.3 | 74% | 19% | 1.38 | W N |
+| hot:8 | 16 | 355.0 | 398.1 (392.6–404.1) | +12.1% | 8.5 | 76% | 23% | 1.71 | I W N |
+| hot:8 | 32 | 466.4 | 759.0 (756.6–766.6) | +62.7% | 10.0 | 76% | 32% | 1.67 | I W N |
+| hot:8 | 64 | 608.8 | 1273.3 (1271.5–1276.1) | +109.2% | 14.3 | 71% | 46% | 2.05 | I W N |
+| hot:8 | 128 | 778.4 | 1423.0 (1395.2–1446.1) | +82.8% | 23.6 | 58% | 67% | 2.51 | I W |
+| hot:8 | 256 | 814.4 | 2909.0 (2894.6–2961.0) | +257.2% | 40.2 | 65% | 80% | 3.61 | I W |
+| hot:8 | 512 | — | 6039.0 (6026.2–6055.3) | — | 75.5 | 63% | 31% | 5.10 |  |
+| hot:8 | 1024 | — | 6135.5 (6108.0–6152.4) | — | 160.6 | 62% | 42% | 2.89 |  |
+
+**Interpretation.** The last column identifies possible contributors for every regression. The thresholds below describe the report and have no role in compilation.
+
+- R marks the internal split router. Above four tokens, each K panel produces its own FP32 partial, versus four panels per split on 422210a. This increases both partial traffic and work before selection. The start column includes planning too.
+- W marks at least half of compute cycles in operand waits. The independent rings have one activation stage, the producer waits for each gather panel, and compute drains the MMA group per page. These serialization points limit overlap.
+- I marks a busy-time ratio above 1.5. Equal-byte intervals include no token-width weighting or redistribution. A rank assigned wide experts can outlast ranks with equal page counts.
+- N marks less than half the evaluated positions occupied by routed pairs. This includes the minimum-width effect and rounding to the next retained width. The exact sets and the hottest expert counts are in the profile.
+- Q means these thresholds do not isolate a dominant factor. Queue publication and dispatch changed too. The cause in that case remains unresolved.
+
+The profile uses a separate traced first-layer call. Producer observation waits perturb it. Rank busy intervals include waits, and thread counts and register pressure differ between builds. These associations cannot apportion a regression exactly. A shared machine and separate measurement times leave clock and host-load uncertainty. No threshold was used to reject slow measurements.
+
+### E2. One-token timeline
+
+**Question.** Can a weight reach a consumer before it returns from its hidden-state wait? Does a shared contraction overlap planning?
+
+**Setup.** Run `JQ_BENCH_DEVICE=1 reports/m3/experiments/e2_timeline/run.sh`. Use one layer, five warmups and 30 separate traced eager calls for each case. Use natural internal routing and fixed uniform external IDs. Each call subtracts its earliest x_ready. Use the earliest observation for readiness and first arrivals, and the latest for last finishes and final combination. Times below are medians of those differences in [e2_timeline.json](results/e2_timeline.json) at rows[].median, in ns. A dash means that the external route has no router.
+
+| Marker | Qwen3 ns | Shared external ns |
+|---|---:|---:|
+| x_ready | 0 | 0 |
+| logits_done | 5856 | — |
+| ids_visible | 9984 | 128 |
+| plan_done | 14672 | 3136 |
+| first_weight | 13792 | 2352 |
+| last_w13 | 48768 | 25520 |
+| h_ready | 45904 | 14512 |
+| first_w2_weight | 16784 | 4560 |
+| last_w2 | 62592 | 28752 |
+| combine_done | 64960 | 30832 |
+
+**qwen3_30b_a3b.** The median number of first W2 pages observed before a matching wait returned was 132.0 of 132.0. The median within-call lead was 26328 ns.
+
+**shared_ext.** The median number of first W2 pages observed before a matching wait returned was 96.0 of 96.0. The median within-call lead was 9048 ns. Shared work spanned 1472 to 17568 ns. A median 64.0 shared warp intervals intersected the input-to-first-plan window.
+
+**Interpretation.** A positive lead on matching rank, group and expert is direct evidence of producer lookahead relative to the waiting consumer. The counter may have reached its target before the consumer checked it. No timestamp identifies the exact transition. The shared interval includes command execution waits, so overlap does not establish simultaneous tensor-core use. Trace acquisition serializes first-page observation and copies data after each call.
+
+### E3. Device calibration
+
+**Question.** What costs are available to select a ring and code variants? Are the repeated probes consistent with [M2](../m2/REPORT.md)?
+
+**Setup.** `JQ_BENCH_DEVICE=0 reports/m3/experiments/e3_calibration/run.sh` runs the four groups with five warmups and 30 samples per point. The committed profile comes from 7b667b2 before the compiler required one. To reproduce the old probe exactly, build that revision and invoke the driver from this report. The [method and units](../../docs/calibration.md) describe grids and interpolation. The sum of measured group durations was 2.63 s, excluding setup. Every raw point includes p10 and p90.
+
+**Measurements.** [Stream](results/calibration_stream.json) covers 8, 16 and 32 KiB pages, 32–192 KiB in flight at 32 KiB intervals and 25%, 50% and 100% active ranks. The single-CTA first transfer took 992 ns cold and 416 ns on repeat. For the M2 comparison below, delivered TB/s uses depth four. Rates per active rank multiply by actual active ranks. [Sync](results/calibration_sync.json) values are ns. The M2 tight flag column uses its cross-far class as a reference. The calibration uses the extreme visible SM identifiers, so this is not a controlled pair match.
+
+| Observation | M2 | M3 | Difference |
+|---|---:|---:|---:|
+| K6 16 KiB, 100% TB/s | 2.227 | 2.220 | -0.3% |
+| K6 16 KiB, 25% TB/s | 0.986 | 0.983 | -0.3% |
+| K6 32 KiB, 100% TB/s | 2.622 | 2.625 | +0.1% |
+| K6 32 KiB, 25% TB/s | 1.618 | 1.659 | +2.5% |
+| P6 gpu ns | 690.20 | 627.82 | -9.0% |
+| P6 cluster ns | 500.30 | 502.50 | +0.4% |
+| P6 barrier ns | 385.30 | 386.88 | +0.4% |
+| P6 claim ns | 380.56 | 302.11 | -20.6% |
+| P6 contended ns | 348.03 | 354.51 | +1.9% |
+
+**Location control.** `JQ_BENCH_DEVICE=0 reports/m3/experiments/e3_calibration/run.sh claims` reran the same P6 contention kernel on one issuer and one work array with 33 counter offsets. Results in [claims.json](results/claims.json), rows[].ns_op.median, ranged from 287.1 to 413.1 ns. The range spans 126.0 ns, compared with the historical single-issuer difference of 78.4 ns. Counter address alone with the associated untimed gate is sufficient to cause a change of this scale. The physical addresses in the earlier calls are unavailable, so the explanation is plausible and unconfirmed. The [M2 P6](../m2/results/p6_signal.json) one-line 132-issuer p10–p90 range was 294.88–397.50 ns.
+
+[Step](results/calibration_step.json), group.ss, measures 64 dependent resident steps with a wait after each on a single warpgroup. Each column below is ns per page.
+
+| States | 8 | 16 | 32 | 64 | 128 | 256 |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 69.00 | 74.50 | 85.50 | 107.75 | 179.00 | 321.50 |
+| 2 | 77.00 | 82.50 | 94.50 | 116.50 | 187.50 | 330.00 |
+
+M2 P3 reported 708.7 cycles at N=8 for the local SS path. Its 16 KiB iteration accessed two row halves and included cluster participation. P10 S=1 handles one 8 KiB panel with no cluster protocol. P10 S=2 uses two states with one commit and wait for both states per panel. The two timings do not isolate the same operation. The large S=2, N=256 microbenchmark exceeds the production register budget. The legality pass excludes this combination.
+
+[Dispatch](results/calibration_dispatch.json), rows[].cycles.median, reports queued minus direct cycles per command.
+
+| Inline handlers | Run 1 | Run 4 | Run 16 | M2 switch run 1 |
+|---|---:|---:|---:|---:|
+| 1 | 143.8 | 187.3 | 198.2 | 297.9 |
+| 2 | 145.0 | 172.0 | 178.8 | 341.7 |
+| 4 | 192.2 | 211.0 | 215.7 | 377.2 |
+| 8 | 269.0 | 275.6 | 277.5 | 397.8 |
+| 16 | 292.6 | 297.1 | 298.5 | 407.3 |
+
+The dispatch scalar is 187.31 cycles, the threshold is 9344 bytes and the endpoint estimate is 708.27 bytes per handler. The difference from M2 P8 exceeds 10% under the changed control. P8 used separate callees, a command ring and an average of individual direct-handler medians. P11 uses inlined code, a published array and the same grouped handler sequence on both sides. The result includes queue access and code-generation effects. It does not isolate instruction-cache penalties.
+
+### E4. Code and resources
+
+**Question.** How does production code size compare with the active handler estimate?
+
+**Setup.** `JQ_BENCH_DEVICE=1 reports/m3/experiments/e4_code/run.sh` compiles all four default specs. The [inventory](results/e4_code.json) contains one row per entry point. The handlers object gives SASS bytes, peak live registers and local load/store instruction counts for each inline source frame. Allocated registers and spill bytes come from the enclosing ptxas entry. The attributed column sums step and epilogue frames only. All sizes are bytes except registers per thread.
+
+| Spec | B | Estimate | Attributed | Whole entry | Registers | Stack | Spill writes / reads |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| qwen3_30b_a3b | 1 | 2125 | 6736 | 78848 | 168 | 16 | 12 / 12 |
+| qwen3_30b_a3b | 2 | 2125 | 6832 | 76288 | 168 | 16 | 16 / 16 |
+| qwen3_30b_a3b | 4 | 2125 | 6832 | 76288 | 168 | 16 | 16 / 16 |
+| qwen3_30b_a3b | 8 | 2834 | 5120 | 75520 | 168 | 8 | 8 / 8 |
+| qwen3_30b_a3b | 16 | 5667 | 12480 | 92928 | 168 | 8 | 8 / 8 |
+| qwen3_30b_a3b | 32 | 8500 | 24144 | 115840 | 168 | 8 | 4 / 4 |
+| qwen3_30b_a3b | 64 | 8500 | 38160 | 131328 | 168 | 8 | 8 / 8 |
+| qwen3_30b_a3b | 128 | 8500 | 63312 | 142848 | 168 | 8 | 8 / 8 |
+| qwen3_30b_a3b | 256 | 8500 | 117936 | 198400 | 168 | 8 | 8 / 8 |
+| qwen3_30b_a3b | 512 | 8500 | 117472 | 198272 | 168 | 8 | 8 / 8 |
+| qwen3_30b_a3b | 1024 | 8500 | 117904 | 198400 | 168 | 8 | 8 / 8 |
+| shared_ext | 1 | 2834 | 10960 | 64384 | 168 | 8 | 28 / 28 |
+| shared_ext | 16 | 5667 | 24144 | 94336 | 168 | 48 | 100 / 144 |
+| shared_ext | 128 | 8500 | 102224 | 176384 | 168 | 8 | 8 / 8 |
+| small_f16 | 1 | 2125 | 5328 | 64768 | 168 | 24 | 20 / 24 |
+| small_f16 | 8 | 2834 | 6240 | 61056 | 168 | 16 | 16 / 16 |
+| small_f16 | 64 | 8500 | 40816 | 118528 | 168 | 16 | 16 / 16 |
+| synthetic | 1 | 2125 | 5600 | 69504 | 168 | 16 | 16 / 16 |
+| synthetic | 3 | 2125 | 5936 | 67072 | 168 | 24 | 20 / 20 |
+| synthetic | 17 | 8500 | 26688 | 108800 | 168 | 16 | 12 / 12 |
+| synthetic | 64 | 8500 | 40928 | 124928 | 168 | 8 | 8 / 8 |
+| synthetic | 300 | 8500 | 122000 | 191616 | 168 | 8 | 8 / 8 |
+
+**Observations.** None of these production builds emitted C7509 or C7510. The measured whole entries are larger than the dispatch microbenchmark budget. That budget applies to the estimated active handlers. The microbenchmark omits production planning, producers and epilogue work. Source locations can be shared across widths by optimization, so an individual attribution is approximate. A local access is not by itself evidence of a specific spill. Per-handler allocation and spill bytes remain unconfirmed.
+
 ## Open issues
+
+- M5 must replace the provisional rules for `ring.page_k`, `ring.min_depth`, `ring.act_depth`, `router.gemv_max_tokens`, `select.replicate_max_tokens`, `select.task_tokens`, `states.per_wg`, `act.pair_min_n` and `combine.token_block`. The split size `router.kblocks_per_task` affects accuracy. Keep the two large skew regression cases.
+- E1 shows substantial wide-bucket regressions. Per-rank load, dispatch, producer serialization and width padding require controlled M5 measurements. The present partition charges weight bytes only. M5 must include initial static load, costed snapping and tail claims.
+- E3 and E4 show the limits of the small dispatch probe. M5 needs a production footprint model, a plan query and a sensitivity analysis for single-address claims. M4 must add move, reduce, retention, share and launch costs before those paths can be priced.
+- The capture and synthetic suites ran without a local Qwen3 checkpoint. Repeat the opt-in test when that data is available. Runtime verification of the other architecture remains scheduled for M8.

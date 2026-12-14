@@ -1,0 +1,597 @@
+{
+  "stamp": {
+    "command": "python -m jqbench.latency --spec specs/qwen3_30b_a3b.json --device 1 --mode external --routing uniform --routing zipf:1.2 --routing hot:8 --out /tmp/jq34/results3/m3_external.json",
+    "commit": "d7114f5e9575206e3c750002e755f9888d3d04cc",
+    "dirty": false,
+    "gpu": {
+      "index": "1",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-14T05:27:12.216514+00:00"
+  },
+  "bandwidth_Bps": 3039488348278.1074,
+  "config": {
+    "spec": {
+      "hidden": 2048,
+      "intermediate": 768,
+      "num_experts": 128,
+      "routing": {
+        "mode": "external",
+        "top_k": 8,
+        "score": "softmax",
+        "renorm": false,
+        "logits_dtype": "f32"
+      },
+      "dtype": "bf16",
+      "activation": "silu_mul",
+      "shared": null,
+      "buckets": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ]
+    },
+    "mode": "external",
+    "routing": [
+      "uniform",
+      "zipf:1.2",
+      "hot:8"
+    ],
+    "overrides": {},
+    "engine": "jacquard",
+    "layers": {
+      "uniform": {
+        "1": 3,
+        "2": 2,
+        "4": 2,
+        "8": 2,
+        "16": 2,
+        "32": 2,
+        "64": 2,
+        "128": 2,
+        "256": 2,
+        "512": 2,
+        "1024": 2
+      },
+      "zipf:1.2": {
+        "1": 3,
+        "2": 2,
+        "4": 2,
+        "8": 2,
+        "16": 2,
+        "32": 2,
+        "64": 2,
+        "128": 2,
+        "256": 2,
+        "512": 2,
+        "1024": 2
+      },
+      "hot:8": {
+        "1": 3,
+        "2": 2,
+        "4": 2,
+        "8": 2,
+        "16": 2,
+        "32": 2,
+        "64": 2,
+        "128": 2,
+        "256": 2,
+        "512": 2,
+        "1024": 2
+      }
+    },
+    "trace": false
+  },
+  "rows": [
+    {
+      "routing": "uniform",
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 75505664,
+      "jq_extra_bytes": 155648,
+      "latency_us": {
+        "median": 54.930667082468666,
+        "p10": 54.55306718746821,
+        "p90": 55.43093432982762
+      },
+      "sol_us": 24.841570471153315,
+      "ratio": 2.211239709915104
+    },
+    {
+      "routing": "uniform",
+      "bucket": 2,
+      "valid": 2,
+      "active_experts": 16,
+      "sol_bytes": 151011328,
+      "jq_extra_bytes": 311296,
+      "latency_us": {
+        "median": 89.59199860692024,
+        "p10": 88.89359906315804,
+        "p90": 98.77999797463417
+      },
+      "sol_us": 49.68314094230663,
+      "ratio": 1.803267605624146
+    },
+    {
+      "routing": "uniform",
+      "bucket": 4,
+      "valid": 4,
+      "active_experts": 30,
+      "sol_bytes": 283148288,
+      "jq_extra_bytes": 622592,
+      "latency_us": {
+        "median": 155.86800128221512,
+        "p10": 155.05200326442719,
+        "p90": 157.26960599422455
+      },
+      "sol_us": 93.15656306443998,
+      "ratio": 1.673183253598517
+    },
+    {
+      "routing": "uniform",
+      "bucket": 8,
+      "valid": 8,
+      "active_experts": 51,
+      "sol_bytes": 481361920,
+      "jq_extra_bytes": 1245184,
+      "latency_us": {
+        "median": 260.2280080318451,
+        "p10": 255.67519068717957,
+        "p90": 267.2591894865036
+      },
+      "sol_us": 158.36939143810014,
+      "ratio": 1.643171105658742
+    },
+    {
+      "routing": "uniform",
+      "bucket": 16,
+      "valid": 16,
+      "active_experts": 82.5,
+      "sol_bytes": 778698752,
+      "jq_extra_bytes": 2490368,
+      "latency_us": {
+        "median": 463.7800008058548,
+        "p10": 455.13521134853363,
+        "p90": 469.9312090873718
+      },
+      "sol_us": 256.19402437951067,
+      "ratio": 1.8102686115693258
+    },
+    {
+      "routing": "uniform",
+      "bucket": 32,
+      "valid": 32,
+      "active_experts": 110,
+      "sol_bytes": 1038352384,
+      "jq_extra_bytes": 4980736,
+      "latency_us": {
+        "median": 618.9320087432861,
+        "p10": 608.9912176132202,
+        "p90": 634.8471939563751
+      },
+      "sol_us": 341.62078120425576,
+      "ratio": 1.811751634550667
+    },
+    {
+      "routing": "uniform",
+      "bucket": 64,
+      "valid": 64,
+      "active_experts": 125.5,
+      "sol_bytes": 1184890880,
+      "jq_extra_bytes": 9961472,
+      "latency_us": {
+        "median": 989.3400073051453,
+        "p10": 985.1760029792786,
+        "p90": 1002.0552515983582
+      },
+      "sol_us": 389.83234815532336,
+      "ratio": 2.537860216030498
+    },
+    {
+      "routing": "uniform",
+      "bucket": 128,
+      "valid": 128,
+      "active_experts": 128,
+      "sol_bytes": 1209008128,
+      "jq_extra_bytes": 19922944,
+      "latency_us": {
+        "median": 949.7320055961609,
+        "p10": 904.0975987911224,
+        "p90": 990.0544166564941
+      },
+      "sol_us": 397.76698886998923,
+      "ratio": 2.387659187843218
+    },
+    {
+      "routing": "uniform",
+      "bucket": 256,
+      "valid": 256,
+      "active_experts": 128,
+      "sol_bytes": 1210056704,
+      "jq_extra_bytes": 39845888,
+      "latency_us": {
+        "median": 1693.343997001648,
+        "p10": 1668.1968331336975,
+        "p90": 1776.2296199798584
+      },
+      "sol_us": 398.11197324888775,
+      "ratio": 4.253436497231445
+    },
+    {
+      "routing": "uniform",
+      "bucket": 512,
+      "valid": 512,
+      "active_experts": 128,
+      "sol_bytes": 1212153856,
+      "jq_extra_bytes": 79691776,
+      "latency_us": {
+        "median": 1828.279972076416,
+        "p10": 1806.2943816184998,
+        "p90": 1859.004008769989
+      },
+      "sol_us": 398.8019420066848,
+      "ratio": 4.584430965598884
+    },
+    {
+      "routing": "uniform",
+      "bucket": 1024,
+      "valid": 1024,
+      "active_experts": 128,
+      "sol_bytes": 1216348160,
+      "jq_extra_bytes": 159383552,
+      "latency_us": {
+        "median": 2756.5799951553345,
+        "p10": 2724.675989151001,
+        "p90": 2780.2551984786987
+      },
+      "sol_us": 400.18187952227885,
+      "ratio": 6.888317877975958
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 75505664,
+      "jq_extra_bytes": 155648,
+      "latency_us": {
+        "median": 54.327999552090965,
+        "p10": 53.705066939195,
+        "p90": 54.77013438940048
+      },
+      "sol_us": 24.841570471153315,
+      "ratio": 2.1869792658712166
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 2,
+      "valid": 2,
+      "active_experts": 14,
+      "sol_bytes": 132136960,
+      "jq_extra_bytes": 311296,
+      "latency_us": {
+        "median": 85.76000109314919,
+        "p10": 84.93520021438599,
+        "p90": 93.34240108728409
+      },
+      "sol_us": 43.47342212213334,
+      "ratio": 1.9726995692268439
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 4,
+      "valid": 4,
+      "active_experts": 23,
+      "sol_bytes": 217088000,
+      "jq_extra_bytes": 622592,
+      "latency_us": {
+        "median": 125.31600147485733,
+        "p10": 123.69360327720642,
+        "p90": 126.88880115747452
+      },
+      "sol_us": 71.42254719383345,
+      "ratio": 1.7545719999983
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 8,
+      "valid": 8,
+      "active_experts": 35,
+      "sol_bytes": 330366976,
+      "jq_extra_bytes": 1245184,
+      "latency_us": {
+        "median": 212.09200471639633,
+        "p10": 204.27519530057907,
+        "p90": 214.59200531244278
+      },
+      "sol_us": 108.69164087671378,
+      "ratio": 1.9513184547187674
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 16,
+      "valid": 16,
+      "active_experts": 53.5,
+      "sol_bytes": 505020416,
+      "jq_extra_bytes": 2490368,
+      "latency_us": {
+        "median": 391.09599590301514,
+        "p10": 387.18399703502655,
+        "p90": 402.3400127887726
+      },
+      "sol_us": 166.1531014869979,
+      "ratio": 2.35382904323107
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 32,
+      "valid": 32,
+      "active_experts": 70.5,
+      "sol_bytes": 665583616,
+      "jq_extra_bytes": 4980736,
+      "latency_us": {
+        "median": 811.5399777889252,
+        "p10": 808.1407785415649,
+        "p90": 813.9192223548889
+      },
+      "sol_us": 218.9788345058332,
+      "ratio": 3.7060201714029457
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 64,
+      "valid": 64,
+      "active_experts": 95,
+      "sol_bytes": 897056768,
+      "jq_extra_bytes": 9961472,
+      "latency_us": {
+        "median": 1747.107982635498,
+        "p10": 1728.9448261260986,
+        "p90": 1776.3888359069824
+      },
+      "sol_us": 295.1341361476807,
+      "ratio": 5.91970825686281
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 128,
+      "valid": 128,
+      "active_experts": 114,
+      "sol_bytes": 1076887552,
+      "jq_extra_bytes": 19922944,
+      "latency_us": {
+        "median": 1938.4199976921082,
+        "p10": 1921.8352317810059,
+        "p90": 1967.2071695327759
+      },
+      "sol_us": 354.29895712877624,
+      "ratio": 5.471142261893689
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 256,
+      "valid": 256,
+      "active_experts": 122,
+      "sol_bytes": 1153433600,
+      "jq_extra_bytes": 39845888,
+      "latency_us": {
+        "median": 3881.7039728164673,
+        "p10": 3835.7943058013916,
+        "p90": 3920.7743167877197
+      },
+      "sol_us": 379.4828167883679,
+      "ratio": 10.228932117844053
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 512,
+      "valid": 512,
+      "active_experts": 128,
+      "sol_bytes": 1212153856,
+      "jq_extra_bytes": 79691776,
+      "latency_us": {
+        "median": 5328.039884567261,
+        "p10": 5317.231798171997,
+        "p90": 5336.844158172607
+      },
+      "sol_us": 398.8019420066848,
+      "ratio": 13.360115193415862
+    },
+    {
+      "routing": "zipf:1.2",
+      "bucket": 1024,
+      "valid": 1024,
+      "active_experts": 128,
+      "sol_bytes": 1216348160,
+      "jq_extra_bytes": 159383552,
+      "latency_us": {
+        "median": 6897.4761962890625,
+        "p10": 6552.183818817139,
+        "p90": 7251.494979858398
+      },
+      "sol_us": 400.18187952227885,
+      "ratio": 17.235853368780703
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 1,
+      "valid": 1,
+      "active_experts": 8,
+      "sol_bytes": 75505664,
+      "jq_extra_bytes": 155648,
+      "latency_us": {
+        "median": 54.22133207321167,
+        "p10": 53.55733384688695,
+        "p90": 54.65173125267029
+      },
+      "sol_us": 24.841570471153315,
+      "ratio": 2.1826853554277057
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 2,
+      "valid": 2,
+      "active_experts": 15.5,
+      "sol_bytes": 146292736,
+      "jq_extra_bytes": 311296,
+      "latency_us": {
+        "median": 89.27600085735321,
+        "p10": 88.54080364108086,
+        "p90": 97.69440218806267
+      },
+      "sol_us": 48.13071123726331,
+      "ratio": 1.8548656058137527
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 4,
+      "valid": 4,
+      "active_experts": 26.5,
+      "sol_bytes": 250118144,
+      "jq_extra_bytes": 622592,
+      "latency_us": {
+        "median": 146.8920037150383,
+        "p10": 145.21920680999756,
+        "p90": 148.1536015868187
+      },
+      "sol_us": 82.28955512913672,
+      "ratio": 1.7850625572652712
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 8,
+      "valid": 8,
+      "active_experts": 42.5,
+      "sol_bytes": 401145856,
+      "jq_extra_bytes": 1245184,
+      "latency_us": {
+        "median": 238.6999949812889,
+        "p10": 234.03600454330444,
+        "p90": 240.49599319696426
+      },
+      "sol_us": 131.97808645236364,
+      "ratio": 1.8086335496873993
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 16,
+      "valid": 16,
+      "active_experts": 66,
+      "sol_bytes": 622985216,
+      "jq_extra_bytes": 2490368,
+      "latency_us": {
+        "median": 398.11600744724274,
+        "p10": 392.5792068243027,
+        "p90": 404.1016012430191
+      },
+      "sol_us": 204.96384411308097,
+      "ratio": 1.942371881099173
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 32,
+      "valid": 32,
+      "active_experts": 91.5,
+      "sol_bytes": 863764480,
+      "jq_extra_bytes": 4980736,
+      "latency_us": {
+        "median": 758.9679956436157,
+        "p10": 756.5751910209656,
+        "p90": 766.5711760520935
+      },
+      "sol_us": 284.1808821176528,
+      "ratio": 2.6707215136639553
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 64,
+      "valid": 64,
+      "active_experts": 115.5,
+      "sol_bytes": 1090519040,
+      "jq_extra_bytes": 9961472,
+      "latency_us": {
+        "median": 1273.3439803123474,
+        "p10": 1271.4671969413757,
+        "p90": 1276.1135697364807
+      },
+      "sol_us": 358.78375405445695,
+      "ratio": 3.549056962370366
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 128,
+      "valid": 128,
+      "active_experts": 127.5,
+      "sol_bytes": 1204289536,
+      "jq_extra_bytes": 19922944,
+      "latency_us": {
+        "median": 1422.972023487091,
+        "p10": 1395.1671838760376,
+        "p90": 1446.1175799369812
+      },
+      "sol_us": 396.2145591649459,
+      "ratio": 3.5914178077810144
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 256,
+      "valid": 256,
+      "active_experts": 128,
+      "sol_bytes": 1210056704,
+      "jq_extra_bytes": 39845888,
+      "latency_us": {
+        "median": 2909.0200662612915,
+        "p10": 2894.5641040802,
+        "p90": 2961.0392570495605
+      },
+      "sol_us": 398.11197324888775,
+      "ratio": 7.307039882577605
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 512,
+      "valid": 512,
+      "active_experts": 128,
+      "sol_bytes": 1212153856,
+      "jq_extra_bytes": 79691776,
+      "latency_us": {
+        "median": 6038.991928100586,
+        "p10": 6026.163101196289,
+        "p90": 6055.321788787842
+      },
+      "sol_us": 398.8019420066848,
+      "ratio": 15.142834805953276
+    },
+    {
+      "routing": "hot:8",
+      "bucket": 1024,
+      "valid": 1024,
+      "active_experts": 128,
+      "sol_bytes": 1216348160,
+      "jq_extra_bytes": 159383552,
+      "latency_us": {
+        "median": 6135.471820831299,
+        "p10": 6108.03017616272,
+        "p90": 6152.358245849609
+      },
+      "sol_us": 400.18187952227885,
+      "ratio": 15.331708242651017
+    }
+  ]
+}

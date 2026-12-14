@@ -532,4 +532,4 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Keep the current pipeline, probe instructions and M3 decisions in the design. Cite earlier reports for historical choices. Scope the removed-symbol scan to live sources, tests and interfaces.
   - Evidence: The copied plans must be byte-identical and prior published reports are immutable. Both contain descriptions of replaced interfaces.
   - Impact: No M5 change.
-  - Commit: this change
+  - Commit: d7114f5
