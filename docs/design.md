@@ -132,3 +132,13 @@ mv "$JQ_PROBE_INPUT"/*.json reports/m2/results/
 ```
 
 For a rerun after publication, use the code commit on the first line of `reports/m2/check.log` in a separate worktree. The four top-level JSON fields are stamp, device, config and rows. Each row records its coordinates and status. A timeout includes the waiter and observed and expected state. A profiler diagnostic belongs to the separate ncu row. Tensor bandwidth uses decimal GB/s and TB/s. Storage sizes use powers of two. All experiment grids and postprocessing reside in the corresponding run.sh and in `bench/probe/driver.py` and `topology.py`.
+
+### M3 decisions
+
+- M3-D01 Commit references and check times
+  - Where: prompt sections 1.4 and 15.1, reports/m3/REPORT.md
+  - Options: amend a commit after computing its hash or resolve references in the following change
+  - Choice: Record the decision with its change and resolve the reference in the following change. Store the gate duration in the commit body.
+  - Evidence: A Git commit includes its tree, so adding its own hash changes its identity. No measurement.
+  - Impact: The release report refers to its own commit by subject and the duration in its body. No M5 action.
+  - Commit: this change

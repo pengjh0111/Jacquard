@@ -34,6 +34,14 @@ Read docs/design.md before changing any interface.
    domain variables or registry ops. Only the pass that creates a name chooses it.
 9. Measured performance. A change made for performance cites an experiment in the milestone
    report with numbers before and after the change.
+10. Calibration. Measured hardware quantities live only in calibration files produced by
+    jq-calibrate (calibration/*.json). Legality checks never read calibration; only the cost
+    model does. Source code and TargetSpec contain no measured values.
+11. WGMMA code never crosses a non-inlined call boundary. The compile driver fails when ptxas
+    reports C7509 or C7510.
+12. Decisions. Record every choice a prompt leaves open at the time it is made, in the
+    milestone report under Decisions and in docs/design.md under Decisions, in the format
+    defined by the active prompt.
 
 ## Milestone reports
 
@@ -94,6 +102,6 @@ is committed. Reports of earlier milestones change only to correct factual error
 
 ## Precedence
 
-When instructions conflict: the current milestone prompt > docs/design.md > existing code.
-Record any decision a prompt leaves open in docs/design.md under "Decisions" and in the
-milestone report under Deviations.
+When instructions conflict: the current milestone prompt > docs/plan (technical plan, TODO) > docs/design.md > existing code.
+Record every decision in docs/design.md and in the milestone report under Decisions.
+Record every deviation in the milestone report under Deviations.
