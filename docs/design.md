@@ -165,4 +165,12 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Use the occupancy API with a grid divisible by the requested size. Report CUDA driver API version and device clock attributes. Use an explicit device guard.
   - Evidence: M2 K1 distinguishes host capacity from actual coverage. The probe needs no execution.
   - Impact: These are device properties. Loading the actual kernel requires a second query in M4.
+  - Commit: 963137d
+
+- M3-D05 Device snapshot
+  - Where: §3.3, python/jacquard/spec.py and compiler/lib/Support/Specs.cpp
+  - Options: Enumerate every size or query powers of two up to the declared maximum
+  - Choice: Query powers of two with 128 threads and the device opt-in allocation. Represent occupancy as an object keyed by decimal size. Reject impossible capacity, shared memory and cooperative launch values.
+  - Evidence: M2 K1 and tests/lit/specs/attach_errors.mlir. The queried shape constrains residency to one CTA per SM.
+  - Impact: A zero capacity excludes that cluster size. M5 has no dependency on a measured occupancy constant.
   - Commit: this change

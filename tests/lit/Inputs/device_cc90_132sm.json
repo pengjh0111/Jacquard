@@ -1,2 +1,22 @@
-{"compute_capability": [9, 0], "num_sms": 132, "smem_per_block_optin": 232448,
- "l2_bytes": 52428800, "regs_per_sm": 65536}
+{
+  "compute_capability": [
+    9,
+    0
+  ],
+  "num_sms": 132,
+  "smem_per_block_optin": 232448,
+  "l2_bytes": 52428800,
+  "regs_per_sm": 65536,
+  "name": "Synthetic",
+  "sm_clock_khz": 2000000,
+  "mem_clock_khz": 1000000,
+  "driver_version": "synthetic",
+  "cooperative_launch": true,
+  "max_active_clusters": {
+    "1": 132,
+    "2": 66,
+    "4": 30,
+    "8": 15,
+    "16": 7
+  }
+}

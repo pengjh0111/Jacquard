@@ -1,3 +1,10 @@
+// The large cc90 occupancy fixture uses M2 K1. Clock fields are synthetic.
+// RUN: sed 's/"8": 15/"8": 17/' %inputs/device_cc90_132sm.json >%t.grid
+// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%t.grid policy=%jq_policy ops=%jq_ops" 2>&1 | FileCheck %s --check-prefix=GRID
+// RUN: sed 's/232448/232449/' %inputs/device_cc90_132sm.json >%t.smem
+// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%t.smem policy=%jq_policy ops=%jq_ops" 2>&1 | FileCheck %s --check-prefix=SMEM
+// GRID: invalid max_active_clusters[8]=17
+// SMEM: smem_per_block_optin=232449 exceeds target limit 232448
 // RUN: split-file %s %t
 // RUN: jq-opt %t/input.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/empty-ops.json" | FileCheck %s --check-prefix=OK
 // RUN: not jq-opt %t/input.mlir --jq-attach-specs="target=%t/missing.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=MISSING
@@ -28,6 +35,8 @@ name: missing_nvcc_arch
  "l2_bytes": 1, "regs_per_sm": 65536}
 //--- regs.json
 {"compute_capability": [9, 0], "num_sms": 4, "smem_per_block_optin": 232448,
- "l2_bytes": 1, "regs_per_sm": 32768}
+ "l2_bytes": 1, "regs_per_sm": 32768, "name":"Synthetic", "sm_clock_khz":2000000,
+ "mem_clock_khz":1000000, "driver_version":"synthetic", "cooperative_launch":true,
+ "max_active_clusters":{"1":4}}
 //--- policy.yaml
 tile: {bm: 128, bk_bytes: wide}

@@ -224,6 +224,24 @@ llvm::Expected<DeviceInfo> DeviceInfo::read(DictionaryAttr attrs, llvm::StringRe
   Reader root(attrs, source);
   DeviceInfo device{root.capability(), root.number("num_sms"), root.number("smem_per_block_optin"),
                     root.number("l2_bytes"), root.number("regs_per_sm")};
+  device.name = root.text("name");
+  device.driverVersion = root.text("driver_version");
+  device.smClockKHz = root.number("sm_clock_khz");
+  device.memClockKHz = root.number("mem_clock_khz");
+  device.cooperative = root.boolean("cooperative_launch");
+  auto capacity = root.child("max_active_clusters");
+  if (attrs)
+    if (auto map = attrs.getAs<DictionaryAttr>("max_active_clusters"))
+      for (auto entry : map) {
+        auto key = entry.getName().getValue();
+        int64_t size;
+        if (key.getAsInteger(10, size) || size <= 0 || !llvm::isPowerOf2_64(size)) {
+          capacity.check(false, key, "expected a power-of-two cluster size");
+          break;
+        }
+        device.maxActiveClusters[size] = capacity.number(key, 0);
+      }
+  capacity.check(device.maxActiveClusters.contains(1), "1", "missing single-CTA capacity");
   return root.finish(device);
 }
 
@@ -237,6 +255,18 @@ llvm::Error DeviceInfo::verify(const TargetSpec &target, llvm::StringRef source)
     return llvm::createStringError(
         "%s: regs_per_sm=%lld does not match target regs.file_per_sm=%lld", source.str().c_str(),
         (long long)regsPerSm, (long long)target.regs.filePerSm);
+  if (!cooperative)
+    return llvm::createStringError("%s: cooperative_launch=false", source.str().c_str());
+  if (smemPerBlockOptin > target.smemPerCtaMax)
+    return llvm::createStringError("%s: smem_per_block_optin=%lld exceeds target limit %lld",
+                                   source.str().c_str(), (long long)smemPerBlockOptin,
+                                   (long long)target.smemPerCtaMax);
+  for (auto [size, count] : maxActiveClusters)
+    if (size > target.clusterMax || count > numSms / size || (size == 1 && count != numSms))
+      return llvm::createStringError(
+          "%s: invalid max_active_clusters[%lld]=%lld for %lld SMs and cluster limit %lld",
+          source.str().c_str(), (long long)size, (long long)count, (long long)numSms,
+          (long long)target.clusterMax);
   return llvm::Error::success();
 }
 

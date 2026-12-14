@@ -3,6 +3,7 @@
 import json
 from dataclasses import asdict, dataclass
 from enum import Enum
+from importlib.metadata import distribution
 from pathlib import Path
 from typing import Any
 
@@ -129,9 +130,30 @@ class MoESpec:
         return spec
 
 
-def query_device(index: int) -> dict[str, int | list[int]]:
+def query_device(index: int, *, target: Path | None = None) -> dict[str, Any]:
+    from . import _C
+
     props = torch.cuda.get_device_properties(index)
+    if target is None:
+        targets = Path(distribution("jacquard").locate_file("jacquard/targets"))
+        choices = [
+            path
+            for path in targets.glob("*.yaml")
+            if yaml.safe_load(path.read_text())["compute_capability"] == [props.major, props.minor]
+        ]
+        if len(choices) != 1:
+            raise SpecError(f"query_device needs one target for CC {props.major}.{props.minor}")
+        target = choices[0]
+    limit = yaml.safe_load(target.read_text())["cluster"]["max_nonportable"]
+    counts = {}
+    size = 1
+    while size <= min(limit, props.multi_processor_count):
+        counts[str(size)] = _C.query_clusters(index, size, props.shared_memory_per_block_optin, 128)
+        size *= 2
     return {
+        **_C.device_attributes(index),
+        "name": props.name,
+        "max_active_clusters": counts,
         "compute_capability": [props.major, props.minor],
         "num_sms": props.multi_processor_count,
         "smem_per_block_optin": props.shared_memory_per_block_optin,

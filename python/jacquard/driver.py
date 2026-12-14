@@ -76,7 +76,7 @@ def compile(
     directory = Path(out_dir if temporary is None else temporary.name).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "input.mlir").write_text(ir)
-    (directory / "device.json").write_text(json.dumps(query_device(device)))
+    (directory / "device.json").write_text(json.dumps(query_device(device, target=target_path)))
     tuning = load_policy(pkg / "data" / "policy.yaml", policy_overrides)
     (directory / "policy.yaml").write_text(yaml.safe_dump(tuning))
     dev_options = []
