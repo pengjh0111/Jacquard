@@ -176,7 +176,6 @@ struct Lowering {
     g.replica = layer.getMode() == graph::Mode::internal && g.batch <= p.select.replicateMax;
     g.pdl = target.has({"launch.pdl"});
     g.inflight = p.mmaInflight;
-    g.actDepth = p.ring.actDepth;
     g.selectTokens = p.select.taskTokens;
     g.combineTokens = p.combineBlock;
     g.splits = g.gemv ? 1 : llvm::divideCeil(dim(schema::H), g.panel * p.router.kblocksPerTask);
@@ -236,16 +235,22 @@ struct Lowering {
         continue;
       g.pageK = k;
       g.depth = 0;
-      auto left = limit - g.shared(layer.getDims(), p.align.smem, [](auto...) {});
-      int64_t depth = left / (g.groups * (g.weightBytes() + 16));
-      if (depth >= minDepth)
-        candidates.push_back({k, g.weightBytes(), depth});
+      for (auto act : p.ring.actDepth) {
+        if (act <= g.inflight)
+          continue;
+        g.actDepth = act;
+        auto left = limit - g.shared(layer.getDims(), p.align.smem, [](auto...) {});
+        int64_t depth = left / (g.groups * (g.weightBytes() + 16));
+        if (depth >= minDepth)
+          candidates.push_back({k, g.weightBytes(), depth, act, limit - left});
+      }
     }
     auto ring = cost.selectRing(candidates, g.groups, minDepth);
     if (!ring)
       return ring.takeError();
     g.pageK = ring->pageK;
     g.depth = ring->depth;
+    g.actDepth = ring->actDepth;
     return g;
   }
 

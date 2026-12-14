@@ -20,22 +20,28 @@ template <class T, int N, int BK> struct GatherRows {
       .templ = "T,N,BK",
       .fill = "cp_async"};
 
-  template <class Rows>
+  template <int Panels, class Rows>
   __device__ __forceinline__ static void issue(uint8_t *slot, const T *base, int ld, Rows rows,
-                                               int len, int kb) {
+                                               int len, int page, uint64_t *barrier) {
     static_assert(BK * sizeof(T) == swizzleSpanBytes);
     constexpr int chunks = BK * sizeof(T) / copyChunkBytes;
     int lane = threadIdx.x % warpSize;
-    for (int flat = lane; flat < N * chunks; flat += warpSize) {
-      int n = flat / chunks;
-      int chunk = flat % chunks;
-      bool valid = n < len;
-      const T *src = base;
-      if (valid)
-        src +=
-            static_cast<int64_t>(rows.row(n)) * ld + kb * BK + chunk * copyChunkBytes / sizeof(T);
-      l0::cp_async_16_zfill(slot + sw128_offset(n, chunk), src, valid ? copyChunkBytes : 0);
+#pragma unroll
+    for (int panel = 0; panel < Panels; ++panel) {
+      int kb = page * Panels + panel;
+      for (int flat = lane; flat < N * chunks; flat += warpSize) {
+        int n = flat / chunks;
+        int chunk = flat % chunks;
+        bool valid = n < len;
+        const T *src = base;
+        if (valid)
+          src +=
+              static_cast<int64_t>(rows.row(n)) * ld + kb * BK + chunk * copyChunkBytes / sizeof(T);
+        l0::cp_async_16_zfill(slot + panel * N * swizzleSpanBytes + sw128_offset(n, chunk), src,
+                              valid ? copyChunkBytes : 0);
+      }
     }
+    l0::cp_async_arrive(barrier);
   }
 };
 } // namespace jq::l2::mem

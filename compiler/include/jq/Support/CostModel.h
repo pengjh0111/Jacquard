@@ -10,10 +10,11 @@ namespace jq {
 struct RingChoice {
   int64_t pageK, depth, bytes;
   double rate;
+  int64_t actDepth, shared;
 };
 
 struct RingCandidate {
-  int64_t pageK, bytesPerPage, maxDepth;
+  int64_t pageK, bytesPerPage, maxDepth, actDepth, fixedBytes;
 };
 
 struct Variants {

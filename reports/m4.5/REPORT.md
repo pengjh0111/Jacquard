@@ -52,7 +52,7 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Use one group per page and FIFO release cursors. Start E3 with one in flight and two activation slots. Reject a streaming depth that cannot issue the next page.
   - Evidence: test_ring and test_mma_step passed on device. The two-group alternative requires three slots. E3 compares the feasible depths.
   - Impact: M5 sets kernel.mma_inflight and the two depths. Overlapping epilogues would need another accumulator bank and remains an M6 candidate.
-  - Commit: this change
+  - Commit: 37fb679
 
 - M4.5-D06 Step measurement
   - Where: §§3 and 13.1, bench/probe/p10_step.cu
@@ -60,6 +60,22 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Use 8 and 64 resident pages and retain signed intercepts and both raw duration summaries for each group count.
   - Evidence: A single length conflates command setup and steady state. E5 compares this fit with the M4 measurement.
   - Impact: M5 can use separate command and per-page estimates. A production fit still needs actual memory traffic.
+  - Commit: 37fb679
+
+- M4.5-D07 Activation completion
+  - Where: §4.1, lib/jq/l2/mem/gather_rows.cuh and RoleLoops.h
+  - Options: A producer fence or a consumer fence after observing all arrivals
+  - Choice: Each issuing lane contributes one deferred arrival. After the full wait, every consumer fences the async proxy before its first matrix access.
+  - Evidence: The PTX proxy and arrive-on ordering rules in Operand retirement and test_gather_rows. Producer return does not establish completion.
+  - Impact: M5 can vary the number of activation slots without changing visibility or adding waits on the issuer.
+  - Commit: this change
+
+- M4.5-D08 Joint ring choice
+  - Where: §4.2, ObjectLowering.cpp and CostModel.cpp
+  - Options: Pick the depths separately or score feasible tuples in the shared budget
+  - Choice: Enumerate activation depths two and three alongside all admissible page widths and weight depths. Prefer higher calibrated stream rate, breaking ties by smaller total storage.
+  - Evidence: E3 WP3 showed over 77 percent median operand wait at 256 tokens with natural routing. The stream table measures weight bandwidth only. TestCostModel checks the selection.
+  - Impact: M5 replaces the score and supplies both depths independently. E3 compares forced activation depths before freezing defaults.
   - Commit: this change
 
 ## Deviations

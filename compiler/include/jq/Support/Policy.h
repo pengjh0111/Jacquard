@@ -25,7 +25,8 @@ struct Policy {
   } align;
   struct {
     std::vector<int64_t> pageK;
-    int64_t minDepth, actDepth;
+    int64_t minDepth;
+    std::vector<int64_t> actDepth;
   } ring;
   struct {
     int64_t replicateMax, taskTokens;

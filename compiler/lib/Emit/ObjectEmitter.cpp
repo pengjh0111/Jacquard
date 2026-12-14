@@ -392,7 +392,7 @@ struct Generator {
     out << emit::producer;
     for (auto n : widths)
       out << "case " << llvm::Log2_64(n) << ": gather<" << n
-          << ">(c,cmd,pipe.slot(state),page); break;\n";
+          << ">(c,cmd,pipe.slot(state),page,pipe.full+state.index); break;\n";
     out << emit::afterGather << emit::compute;
     if (g.cuts)
       out << emit::merge;

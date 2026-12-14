@@ -59,7 +59,7 @@ struct TestCostModel : PassWrapper<TestCostModel, OperationPass<ModuleOp>> {
         if (name == "claim")
           return model->claim(true);
         if (name == "ring") {
-          auto best = model->selectRing({{64, 8192, 6}, {128, 16384, 2}}, 2, 2);
+          auto best = model->selectRing({{64, 8192, 6, 2, 8192}, {128, 16384, 2, 3, 24576}}, 2, 2);
           if (!best)
             return best.takeError();
           return best->depth;

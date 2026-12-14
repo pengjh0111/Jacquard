@@ -169,24 +169,16 @@ JQ_DEVICE void selection(Context &c){
 
 inline constexpr llvm::StringLiteral producer = R"cuda(
 template<int N>
-JQ_DEVICE void gather(Context &c,l1::Command cmd,uint8_t *ptr,int page){
+JQ_DEVICE void gather(Context &c,l1::Command cmd,uint8_t *slot,int page,uint64_t *barrier){
   CsrPairs pairs{int(cmd.offset),c.sm<uint32_t>(sh_plan_pairs),K};
-  for(int part=0;part<PageK/BK;++part){
-    int kb=page*(PageK/BK)+part;
-    auto *slot=ptr+part*N*BK*sizeof(T);
     if(cmd.line==Up)
-      Gather<N>::issue(slot,static_cast<const T*>(c.p.x),H,CsrTokens{pairs},cmd.len,kb);
+      Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,CsrTokens{pairs},cmd.len,page,barrier);
     else if(cmd.line==Down)
-      Gather<N>::issue(slot,c.ws<T>(Hidden),I,pairs,cmd.len,kb);
+      Gather<N>::template issue<PageK/BK>(slot,c.ws<T>(Hidden),I,pairs,cmd.len,page,barrier);
     else if(Shared && int(cmd.line)==SharedDown)
-      Gather<N>::issue(slot,c.ws<T>(SharedHidden),Is,Dense{int(cmd.offset)},cmd.len,kb);
+      Gather<N>::template issue<PageK/BK>(slot,c.ws<T>(SharedHidden),Is,Dense{int(cmd.offset)},cmd.len,page,barrier);
     else
-      Gather<N>::issue(slot,static_cast<const T*>(c.p.x),H,Dense{int(cmd.offset)},cmd.len,kb);
-    l0::cp_async_commit();
-    l0::cp_async_wait<0>();
-  }
-  l0::fence_proxy_async_shared();
-  __syncwarp();
+      Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,Dense{int(cmd.offset)},cmd.len,page,barrier);
 }
 template<bool A>
 JQ_DEVICE void producer(Context &c){
@@ -226,7 +218,6 @@ JQ_DEVICE void producer(Context &c){
 )cuda";
 inline constexpr llvm::StringLiteral afterGather = R"cuda(
         }
-        if(!c.lane)pipe.put_exit(state);
       }else if(!c.lane){
         int idx=weightIndex(cmd.line);
         auto *map=c.p.tmaps+c.p.layer*NumWeights+idx;
@@ -290,6 +281,7 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
       ws.advance();
     }
     a.get_enter(as);
+    l0::fence_proxy_async_shared();
     mma.template step<PageK/BK>(weight,a.slot(as));
     as.advance();
     l0::wgmma_wait<Inflight>();
@@ -401,7 +393,7 @@ JQ_DEVICE void run(KernelParams p,uint8_t *storage){
 #endif
   if(threadIdx.x==0){
     for(int i=0;i<Groups;++i)c.ring<false>(i).init(1);
-    for(int i=0;i<ActRings;++i)c.ring<true>(i).init(Pair);
+    for(int i=0;i<ActRings;++i)c.ring<true>(i).init(Pair,jq::warpSize);
     for(int i=0;i<Groups*2+ActRings+2;++i)c.tails()[i]=0;
 )cuda";
 inline constexpr llvm::StringLiteral initialized = R"cuda(

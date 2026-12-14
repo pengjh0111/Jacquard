@@ -65,9 +65,9 @@ template <int Stages> struct WgRing {
 #endif
   }
 
-  __device__ __forceinline__ void init(int arrivals) const {
+  __device__ __forceinline__ void init(int arrivals, int fullArrivals = 1) const {
     for (int i = 0; i < Stages; ++i) {
-      l0::mbar_init(full + i, 1);
+      l0::mbar_init(full + i, fullArrivals);
       l0::mbar_init(empty + i, arrivals);
     }
   }

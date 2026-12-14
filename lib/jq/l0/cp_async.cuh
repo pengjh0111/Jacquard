@@ -13,12 +13,9 @@ __device__ __forceinline__ void cp_async_16_zfill(void *dst, const void *src, ui
                : "memory");
 }
 
-__device__ __forceinline__ void cp_async_commit() {
-  asm volatile("cp.async.commit_group;" ::: "memory");
-}
-
-template <int Groups> __device__ __forceinline__ void cp_async_wait() {
-  asm volatile("cp.async.wait_group %0;" : : "n"(Groups) : "memory");
+__device__ __forceinline__ void cp_async_arrive(uint64_t *barrier) {
+  auto address = static_cast<uint32_t>(__cvta_generic_to_shared(barrier));
+  asm volatile("cp.async.mbarrier.arrive.noinc.shared::cta.b64 [%0];" : : "r"(address) : "memory");
 }
 #endif
 } // namespace jq::l0

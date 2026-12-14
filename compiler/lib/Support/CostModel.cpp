@@ -191,8 +191,9 @@ Expected<RingChoice> CostModel::selectRing(ArrayRef<RingCandidate> candidates, i
       auto rate = streamRate(c.bytesPerPage, bytes, 1.0);
       if (!rate)
         return rate.takeError();
-      if (*rate > best.rate || (*rate == best.rate && bytes < best.bytes))
-        best = {c.pageK, d, bytes, *rate};
+      const int64_t shared = c.fixedBytes + bytes + d * groups * 16;
+      if (*rate > best.rate || (*rate == best.rate && shared < best.shared))
+        best = {c.pageK, d, bytes, *rate, c.actDepth, shared};
     }
   }
   if (!best.depth)

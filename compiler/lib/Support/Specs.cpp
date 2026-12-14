@@ -321,12 +321,12 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   auto router = root.child("router");
   policy.router = {router.number("kblocks_per_task"), router.number("gemv_max_tokens", 0)};
   auto ring = root.child("ring");
-  policy.ring = {ring.numbers("page_k"), ring.number("min_depth"), ring.number("act_depth")};
+  policy.ring = {ring.numbers("page_k"), ring.number("min_depth"), ring.series("act_depth")};
   auto kernel = root.child("kernel");
   policy.mmaInflight = kernel.number("mma_inflight");
   kernel.check(policy.mmaInflight <= 2, "mma_inflight", "expected 1 or 2");
-  ring.check(policy.ring.actDepth > policy.mmaInflight, "act_depth",
-             "must exceed kernel.mma_inflight");
+  ring.check(llvm::any_of(policy.ring.actDepth, [&](int64_t d) { return d > policy.mmaInflight; }),
+             "act_depth", "must exceed kernel.mma_inflight");
   auto select = root.child("select");
   policy.select = {select.number("replicate_max_tokens", 0), select.number("task_tokens")};
   auto states = root.child("states");
