@@ -88,7 +88,7 @@ LogicalResult Config::verify() {
              << role.getBegin() << ", " << role.getEnd();
     auto count = role.getEnd() - role.getBegin();
     counts[role.getSymName()] = count;
-    if (kind == RoleKind::controller)
+    if (kind == RoleKind::controller || kind == RoleKind::control)
       ++controllers;
     if (kind == RoleKind::compute) {
       ++computes;
@@ -113,6 +113,23 @@ LogicalResult Config::verify() {
   if (controllers != 1 || computes != 1)
     return emitOpError("expected one controller and one compute role, got ")
            << controllers << ", " << computes;
+  if (getChoicesAttr()) {
+    llvm::SmallDenseSet<int64_t> codes;
+    for (auto code : getBody().front().getOps<Opcode>()) {
+      if (!codes.insert(code.getCode()).second)
+        return code.emitOpError("duplicate opcode number");
+      if (code.getScope() == Scope::cluster && !target->has({"cluster.max_portable"}))
+        return code.emitOpError("cluster scope unavailable or unverified");
+    }
+    for (auto role : getBody().front().getOps<Role>())
+      if (auto list = role.getInterpreterAttr())
+        for (auto ref : list) {
+          auto code = dyn_cast_or_null<Opcode>(
+              mlir::SymbolTable::lookupSymbolIn(*this, cast<FlatSymbolRefAttr>(ref)));
+          if (!code || code.getRole() != role.getSymName())
+            return role.emitOpError("foreign opcode ") << ref;
+        }
+  }
   for (auto channel : (*this)->getBlock()->getOps<Channel>()) {
     if (!counts.contains(channel.getProducer()))
       return channel.emitOpError("unknown producer @") << channel.getProducer();
@@ -135,6 +152,75 @@ LogicalResult Config::verify() {
 LogicalResult Channel::verify() {
   if (getStages() < 1 || getSlotBytes() < 1 || getArrivals() < 1 || getConsumers().empty())
     return emitOpError("invalid channel capacity or arrivals");
+  return success();
+}
+} // namespace jq::warp
+
+namespace jq::warp {
+namespace {
+template <class Op> Op resolve(Operation *op, StringRef name) {
+  return dyn_cast_or_null<Op>(mlir::SymbolTable::lookupSymbolIn(op->getParentOp(), name));
+}
+LogicalResult registered(Operation *op, StringRef impl) {
+  auto module = op->getParentOfType<ModuleOp>();
+  auto ops = module->getAttrOfType<ArrayAttr>("jq.ops");
+  if (ops)
+    for (auto value : ops) {
+      auto entry = dyn_cast<DictionaryAttr>(value);
+      auto name = entry ? entry.getAs<StringAttr>("name") : StringAttr();
+      if (name && name.getValue() == impl)
+        return success();
+    }
+  return op->emitOpError("unknown registry implementation @") << impl;
+}
+} // namespace
+LogicalResult Ring::verify() {
+  int64_t groups = 0;
+  for (auto r : (*this)->getParentOp()->getRegion(0).getOps<Role>())
+    if (r.getKind() == RoleKind::compute)
+      groups = (r.getEnd() - r.getBegin()) / warpsPerGroup;
+  if (getSlotsAttr().getInt() < 1 || getSlotBytesAttr().getInt() < 1 ||
+      getConsumersAttr().getInt() < 1 || getConsumers() > groups || getGroup() >= groups ||
+      getScope() != Scope::cta || (getOperand() == Operand::weight && getConsumers() != 1))
+    return emitOpError("invalid CTA ring capacity, group or consumers");
+  return registered(*this, getImpl());
+}
+LogicalResult Queue::verify() {
+  if (getCapacityAttr().getInt() < 1 || getScope() != Scope::cta ||
+      (getKind() == QueueKind::fill) != bool(getRing()) ||
+      (getRing() && !resolve<Ring>(*this, *getRing())))
+    return emitOpError("invalid CTA queue capacity or ring");
+  return registered(*this, getImpl());
+}
+LogicalResult Opcode::verify() {
+  auto role = resolve<Role>(*this, getRole());
+  if (!role || getCode() > 255)
+    return emitOpError("invalid role or command code");
+  if (getAction() == Action::fill && role.getKind() != RoleKind::weight &&
+      role.getKind() != RoleKind::act)
+    return emitOpError("fill must belong to an operand producer");
+  if ((getAction() == Action::step || getAction() == Action::finish) &&
+      role.getKind() != RoleKind::compute)
+    return emitOpError("MMA operations require a compute role");
+  return registered(*this, getImpl());
+}
+LogicalResult Line::verify() {
+  auto layer = (*this)->getParentOfType<tile::Layer>();
+  auto step = resolve<Opcode>(*this, getStep()), finish = resolve<Opcode>(*this, getFinish());
+  if (!layer ||
+      !isa_and_nonnull<tile::Contract>(mlir::SymbolTable::lookupSymbolIn(layer, getContract())) ||
+      !step || step.getAction() != Action::step || !finish ||
+      finish.getAction() != Action::finish || getRowsAttr().getInt() < 1 ||
+      getPagesAttr().getInt() < 1 || getPageKAttr().getInt() < 1)
+    return emitOpError("invalid contract, geometry or line operations");
+  return success();
+}
+LogicalResult StaticProgram::verify() {
+  if (getOpcodes().empty())
+    return emitOpError("empty static program");
+  for (auto ref : getOpcodes())
+    if (!resolve<Opcode>(*this, cast<FlatSymbolRefAttr>(ref).getValue()))
+      return emitOpError("unknown static opcode ") << ref;
   return success();
 }
 } // namespace jq::warp

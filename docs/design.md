@@ -317,4 +317,12 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Exclude paired routed lines with incomplete pairs. Enumerate aligned states and widths from the register file before any cost queries. The row GEMV option has a scalar width.
   - Evidence: tile/decompose.mlir checks the two resource bounds, two targets and an odd row count.
   - Impact: M5 must select a compatible group across the routed projections.
+  - Commit: e6ff9de
+
+- M3-D24 Typed resources and opcodes
+  - Where: §6.2, Warp.td and Warp.cpp
+  - Options: Embed command bodies or reference registry entries
+  - Choice: Give opcodes consecutive numbers in creation order, with roles, operations and scopes explicit. A line refers to the contract and to step and finish opcodes. Interpreter lists reference opcodes in the same configuration.
+  - Evidence: warp/objects.mlir exercises round trips and rejects invalid bindings, consumer counts, registry entries, static commands and foreign roles.
+  - Impact: M5 can assign another program without changing the object vocabulary.
   - Commit: this change

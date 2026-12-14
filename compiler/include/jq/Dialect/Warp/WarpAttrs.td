@@ -21,7 +21,9 @@ def Warp_RoleKind : JqWarp_Enum<"RoleKind", [
   I32EnumAttrCase<"controller", 0>,
   I32EnumAttrCase<"memory", 1>,
   I32EnumAttrCase<"compute", 2>,
-  I32EnumAttrCase<"idle", 3>]>;
+  I32EnumAttrCase<"idle", 3>,
+  I32EnumAttrCase<"control", 4>, I32EnumAttrCase<"weight", 5>,
+  I32EnumAttrCase<"act", 6>, I32EnumAttrCase<"aux", 7>]>;
 def Warp_RoleKindAttr : EnumAttr<JqWarp_Dialect, Warp_RoleKind, "role_kind">;
 
 def Warp_Fill : JqWarp_Enum<"Fill", [
@@ -46,5 +48,36 @@ def Warp_Arg : AttrDef<JqWarp_Dialect, "Arg"> {
   let assemblyFormat = "`<` $kind (`(` $var^ `)`)? `>`";
   let genVerifyDecl = 1;
 }
+
+def Warp_Scope : JqWarp_Enum<"Scope", [
+  I32EnumAttrCase<"wg", 0>,
+  I32EnumAttrCase<"cta", 1>,
+  I32EnumAttrCase<"cluster", 2>,
+  I32EnumAttrCase<"gpu", 3>]>;
+def Warp_ScopeAttr : EnumAttr<JqWarp_Dialect, Warp_Scope, "scope">;
+
+def Warp_Operand : JqWarp_Enum<"Operand", [
+  I32EnumAttrCase<"weight", 0>,
+  I32EnumAttrCase<"act", 1>]>;
+def Warp_OperandAttr : EnumAttr<JqWarp_Dialect, Warp_Operand, "operand">;
+
+def Warp_QueueKind : JqWarp_Enum<"QueueKind", [
+  I32EnumAttrCase<"command", 0>,
+  I32EnumAttrCase<"fill", 1>]>;
+def Warp_QueueKindAttr : EnumAttr<JqWarp_Dialect, Warp_QueueKind, "queue_kind">;
+
+def Warp_Action : JqWarp_Enum<"Action", [
+  I32EnumAttrCase<"fill", 0>,
+  I32EnumAttrCase<"step", 1>,
+  I32EnumAttrCase<"finish", 2>,
+  I32EnumAttrCase<"reduce", 3>,
+  I32EnumAttrCase<"move", 4>,
+  I32EnumAttrCase<"select", 5>,
+  I32EnumAttrCase<"plan", 6>,
+  I32EnumAttrCase<"wait", 7>,
+  I32EnumAttrCase<"drop", 8>,
+  I32EnumAttrCase<"end", 9>,
+  I32EnumAttrCase<"router", 10>]>;
+def Warp_ActionAttr : EnumAttr<JqWarp_Dialect, Warp_Action, "action">;
 
 #endif
