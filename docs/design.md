@@ -245,7 +245,7 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Use 30 launches per point. Measure each 32 KiB increment of total in-flight bytes. Time the first 16 KiB transaction with a single active CTA. Sample the global flag between the first and last visible SM.
   - Evidence: The grid divides evenly for each page size. M2 K6 and K14 define the comparison. Hit status is inferred from access order.
   - Impact: M5 can increase density if the rate varies sharply. First-page cost has no page-size axis.
-  - Commit: this change
+  - Commit: 7b667b2
 
 - M3-D15 Dispatch threshold
   - Where: §4.2, jqcalibrate.dispatch
@@ -253,4 +253,4 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Take the median over run lengths, count 16 bytes per queued SASS instruction and use the first over-threshold kernel size. Use the endpoint slope for marginal bytes.
   - Evidence: P11 includes the identical set of widths in both timed paths. An absent crossing is recorded explicitly as a censored observation.
   - Impact: The budget includes the common kernel body. M5 should revisit it with production handlers.
-  - Commit: this change
+  - Commit: 7b667b2
