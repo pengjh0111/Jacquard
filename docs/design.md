@@ -744,3 +744,21 @@ Decisions for previous releases remain in their milestone reports.
   - Evidence: M4 E1, results/e1_activation.json. The two-run means of graph medians, default/hinted microseconds at B=1,64,1024, were 56.15/55.64, 1177.19/1224.18, 2737.76/2770.51. The paired order controls some timing drift. This run uses two layers and three buckets.
   - Impact: M5 may revisit per-bucket hints. Weight cache policy is independent.
   - Commit: 039fc8f
+
+### M4.5 decisions
+
+- M4.5-D01 Source evidence
+  - Where: Prompt 3 §0 and WP1, reports/m4.5/REPORT.md
+  - Options: Wait for original reviews or proceed from the supplied prompt and audited releases with owner approval
+  - Choice: Use the second option. Leave the missing originals unmodified and unrepresented.
+  - Evidence: The owner confirmed this scope. The baseline is 27c3cf2. No measurement.
+  - Impact: M5 can use the implementation and measurements. References to the reviews rely on the excerpts in Prompt 3.
+  - Commit: this change
+
+- M4.5-D02 Comparison admission
+  - Where: Prompt 3 §§1.2 and 16.7, docs/benchmarking.md
+  - Options: Interpret rule 4 as excluding all checks or apply the specific comparison requirement
+  - Choice: Apply rule 14 to compared methods and keep independent calibration and ablations free of extra reference checks.
+  - Evidence: The comparison requires the same input layout and an admission result. No measurement.
+  - Impact: M5 can reuse the same admission and timing procedure for synthesized schedules.
+  - Commit: this change

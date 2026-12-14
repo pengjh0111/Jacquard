@@ -42,6 +42,13 @@ Read docs/design.md before changing any interface.
 12. Decisions. Record every choice a prompt leaves open at the time it is made, in the
     milestone report under Decisions and in docs/design.md under Decisions, in the format
     defined by the active prompt.
+13. Schedules. Every scheduling decision (configuration, static placement, runtime
+    partition, command order, claims, cache policy) lives in the schedule. Passes, the
+    emitter and jq-lib read decisions from it and never choose. Only the schedule
+    chooser reads policy thresholds.
+14. Baselines. Performance comparisons follow docs/benchmarking.md: same device, same
+    data, CUDA graphs, tuned baseline configurations, recorded versions and an output
+    check before timing.
 
 ## Milestone reports
 
@@ -71,8 +78,9 @@ is committed. Reports of earlier milestones change only to correct factual error
 - Scopes: build, compiler, lib, runtime, frontend, tests, bench, reports, docs, scripts.
 - English, imperative mood, at most 72 characters, no trailing period. Add a body only when the
   reason is not obvious, at most 3 lines.
-- One logical change per commit. Commit each change as soon as scripts/check.sh passes for it.
-  Never create commits in bulk at the end of a milestone and never rewrite pushed history.
+- One logical change per commit. Never rewrite pushed history.
+- Every commit passes scripts/check.sh on its own, and the milestone report lists each
+  commit's gate result. Push at the end of every work package of the active prompt.
 - Use only the repository owner's Git identity for authorship. Omit co-author trailers.
 - Continue the active milestone through completion. Pause only for an unresolved environment
   blocker or conflicting requirements. Keep the implementation within the milestone prompt.
