@@ -84,7 +84,7 @@
   - Choice: Default to spatial to preserve the original ordering. Accept one entry per bucket as well. Within paired activation groups, temporal order traverses token blocks within a row pair. Weight fills use evict_last for reused experts and the prefetched first row, otherwise evict_first.
   - Evidence: test_plan_lines checks the temporal page order. M2 K17 measured L2 hints on weight streams. No measurement establishes a preferred activation hint, so activation gathers retain their default.
   - Impact: M5 replaces the fixed order and should measure activation reuse.
-  - Commit: this change
+  - Commit: 07858d3
 
 - M4-D11 prefix.pages
   - Where: §10.2, policy.yaml and RoleLoops.h
@@ -92,7 +92,7 @@
   - Choice: Use zero. Positive counts assign W13 experts round-robin with one strided prefetch per weight row for the L2 form.
   - Evidence: No measurement. With sparse routing, static pages also cover inactive experts. E1 separately measures the cost.
   - Impact: M5 selects the length.
-  - Commit: this change
+  - Commit: 07858d3
 
 - M4-D12 prefix.ring
   - Where: §10.2, policy.yaml and Geometry.h
@@ -100,6 +100,14 @@
   - Choice: Default to false. Reserve separate static ring slots per CTA so that router and shared work never wait on unresolved prefix occupancy. Prepartition expert assignments between the compute WGs. Require a nonempty W13 suffix. A slot is released by either the owner of a prefix command or DROP.
   - Evidence: Forced skew execution and test_plan_lines. Shared memory accounts for all slots including inactive assignments.
   - Impact: M5 must include reserved bytes and prefix transfer cost.
+  - Commit: 07858d3
+
+- M4-D13 Calibration grid and timing boundaries
+  - Where: §4, bench/calibrate and CostModel.cpp
+  - Options: Use nominal delays or bin measured issue-to-issue ages. Use sender start or last contribution for reduction.
+  - Choice: Use 30 repetitions, five cache treatments and seven age bins from 0 to 200 microseconds. Reverse the second traversal to sample short ages on large sets. Reduce each repetition before computing percentiles. Use last contribution to completion for reduction and secondary entry minus primary end for PDL.
+  - Evidence: P7 records both issue times and the initial scan duration. A forward traversal of 16 MiB can itself exceed a requested short delay. TestCostModel checks all six queries.
+  - Impact: M5 must price these timing boundaries consistently. Cache hit classifications use the midpoint of two latency baselines.
   - Commit: this change
 
 ## Deviations
@@ -113,6 +121,8 @@
 - §§9.2 and 10.2. Prefix fragments always use the global transfer mechanism, including cases where the destination is nearby. Static assignments can form cycles. M4-D09 keeps credit-based local and remote sends for the ordered line only.
 
 - §§5.3 and 10.2. The tile menu lists eligible channels, orders and prefix forms as typed axes on each routed contract. Exact capacity depends on the bucket and page choice and is checked during object lowering. M4-D12 requires P to leave at least one dynamic page for the owner and uses a dedicated prefix ring.
+
+- §4.2. The retention collector uses a reverse traversal and nearest age bins to give large sets short-age observations. Zero denotes the shortest bin, not an instantaneous re-read. See M4-D13. A scratch collection retained expanded samples beyond the report size limit. The collector now persists latency and age distributions, sample counts and per-bin percentiles.
 
 ## Commit checks
 

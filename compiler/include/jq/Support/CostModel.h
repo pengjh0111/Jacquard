@@ -40,6 +40,13 @@ public:
   llvm::Expected<double> handlerBudgetBytes() const;
   llvm::Expected<double> hop(llvm::StringRef scope) const;
   llvm::Expected<double> claim(bool contended = false) const;
+  llvm::Expected<double> move(llvm::StringRef path, double bytes) const;
+  llvm::Expected<double> reduce(llvm::StringRef mechanism, double producers, double bytes) const;
+  llvm::Expected<double> retention(llvm::StringRef policy, double setBytes, double ageNs) const;
+  llvm::Expected<double> shareRatio(double consumers, double paceNs,
+                                    llvm::StringRef placement) const;
+  llvm::Expected<double> launchGap() const;
+  llvm::Expected<double> pdlOffset() const;
   llvm::Expected<RingChoice> selectRing(llvm::ArrayRef<RingCandidate> candidates, int64_t groups,
                                         int64_t minDepth) const;
   llvm::Expected<Variants> selectVariants(int64_t batch, int64_t maxN, int64_t projections) const;

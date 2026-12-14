@@ -29,6 +29,25 @@ struct TestCostModel : PassWrapper<TestCostModel, OperationPass<ModuleOp>> {
       auto words = cast<StringAttr>(q).getValue();
       auto [name, params] = words.split(' ');
       auto eval = [&]() -> llvm::Expected<double> {
+        if (name == "gap")
+          return model->launchGap();
+        if (name == "pdl")
+          return model->pdlOffset();
+        auto [kind, rest] = params.split(' ');
+        auto [left, right] = rest.split(' ');
+        double a, b;
+        if (!left.getAsDouble(a)) {
+          if (name == "move")
+            return model->move(kind, a);
+          if (!right.getAsDouble(b)) {
+            if (name == "reduce")
+              return model->reduce(kind, a, b);
+            if (name == "retention")
+              return model->retention(kind, a, b);
+            if (name == "share")
+              return model->shareRatio(a, b, kind);
+          }
+        }
         if (name == "first")
           return model->firstPage(params);
         if (name == "hop")

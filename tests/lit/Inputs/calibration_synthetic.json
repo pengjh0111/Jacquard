@@ -11,6 +11,11 @@
     },
     "sync": {"gpu":600,"cluster":400,"barrier":300,"claim":100,"contended":500},
     "step": {"ss":{"axes":[[1,2],[8,256]],"values":[10,320,20,640]}},
+    "move":{"cta":{"axes":[[2048,8192]],"values":[200,500]}},
+    "reduce":{"slots":{"axes":[[2,8],[2048,8192]],"values":[200,500,400,700]}},
+    "share":{"cluster":{"axes":[[2,8],[0,2000]],"values":[1,2,2,3]}},
+    "retention":{"default":{"axes":[[1024,2048],[0,2000]],"values":[1,0,1,0]}},
+    "launch":{"gap":2000,"pdl":-100},
     "dispatch":{"cycles":200,"handler_bytes":16384,"budget_bytes":262144}
   }
 }

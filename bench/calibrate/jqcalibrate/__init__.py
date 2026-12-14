@@ -120,7 +120,136 @@ def dispatch(s: Session) -> dict:
     }
 
 
-GROUPS = {"stream": stream, "sync": sync, "step": step, "dispatch": dispatch}
+def share(s: Session) -> dict:
+    axes = [[2, 4, 8], [0, 500, 2000]]
+    cases = [
+        dict(variant=v, k=k, delay=delay, kb=16, depth=4, percent=100)
+        for k, delay in product(*axes)
+        for v in ("V1", "V2")
+    ]
+    rows = s.run("p2_pages", cases)
+    return {
+        "cluster": table(
+            axes,
+            [
+                b["delivered_TBs"] / a["delivered_TBs"]
+                for a, b in zip(rows[::2], rows[1::2], strict=True)
+            ],
+        )
+    }
+
+
+def move(s: Session) -> dict:
+    widths = [8, 16, 32, 64, 128]
+    paths = {"cta": 2, "cluster": 3, "global": 5}
+    rows = iter(
+        s.run("p4_state_move", [dict(path=p, n=n) for p, n in product(paths.values(), widths)])
+    )
+    return {
+        name: table(
+            [[64 * n * 4 for n in widths]], [next(rows)["latency_ns"]["median"] for _ in widths]
+        )
+        for name in paths
+    }
+
+
+def reduce(s: Session) -> dict:
+    methods = {"push": 1, "slots": 6}
+    axes = [[2, 3, 8], [8, 64]]
+    cases = [dict(r=r, p=p, n=n) for r, p, n in product(methods.values(), *axes)]
+    rows = iter(s.run("p5_reduce", cases))
+    return {
+        name: table(
+            [axes[0], [64 * n * 4 for n in axes[1]]],
+            [next(rows)["last_ns"]["median"] for _ in product(*axes)],
+        )
+        for name in methods
+    }
+
+
+def launch(s: Session) -> dict:
+    config = dict(cs=2, coop=1, kb=200)
+    gap, pdl = s.run(
+        "p1_topology",
+        [
+            dict(test="launch", **config),
+            dict(test="pdl", us=50, pct=50, mib=8, prior_kb=96, **config),
+        ],
+    )
+    return {"gap": gap["gap_ns"]["median"], "pdl": pdl["start_end_ns"]["median"]}
+
+
+def retention(s: Session) -> dict:
+    import numpy as np
+
+    sizes = [512, 4096, 16384]
+    delays = [0, 5, 15, 35, 70, 120, 170, 200]
+    policies = {"default": 0, "evict_last": 1, "evict_first": 2, "both": 3, "prefetch": 5}
+    centers = np.array([0, 10, 25, 50, 100, 150, 200]) * 1000
+    bounds = (centers[1:] + centers[:-1]) / 2
+    cases = [
+        dict(test="L1", mode=mode, kb=size, bg=1, reverse=1)
+        for size, mode in product(sizes, [0, 1])
+    ]
+    cases += [
+        dict(test="L1", mode=2, kb=size, bg=1, reverse=1, policy=p, us=delay)
+        for p, size, delay in product(policies.values(), sizes, delays)
+    ]
+    rows = iter(s.run("p7_l2", cases))
+    cut = {}
+    for size in sizes:
+        cold, hot = next(rows), next(rows)
+        for baseline in (cold, hot):
+            baseline.pop("samples")
+        cut[size] = (cold["latency_ns"]["median"] + hot["latency_ns"]["median"]) / 2
+    curves = {}
+    s.probes["p7_l2"]["threshold_ns_per_kib"] = cut
+    for policy in policies:
+        values = []
+        for size in sizes:
+            hits = np.zeros((REPS, len(centers)))
+            counts = np.zeros_like(hits)
+            for _ in delays:
+                row = next(rows)
+                ages = np.reshape(row.pop("ages"), (REPS, -1))
+                lat = np.reshape(row.pop("samples"), ages.shape)
+                row["threshold_ns"] = cut[size]
+                bins = np.searchsorted(bounds, ages)
+                for i in range(len(centers)):
+                    mask = (bins == i) & (ages <= 225000)
+                    counts[:, i] += mask.sum(axis=1)
+                    hits[:, i] += (mask & (lat < cut[size])).sum(axis=1)
+            stats = []
+            for i, age in enumerate(centers):
+                valid = counts[:, i] > 0
+                if valid.sum() < 20:
+                    raise RuntimeError(f"{policy=} {size=} {age=} has {valid.sum()} repetitions")
+                ratios = hits[valid, i] / counts[valid, i]
+                p10, med, p90 = np.percentile(ratios, [10, 50, 90])
+                values.append(med)
+                stats.append(
+                    dict(
+                        age_ns=int(age),
+                        reps=int(valid.sum()),
+                        pages=int(counts[:, i].sum()),
+                        median=med,
+                        p10=p10,
+                        p90=p90,
+                    )
+                )
+            s.probes["p7_l2"].setdefault("bins", []).append(
+                dict(policy=policy, kib=size, bins=stats)
+            )
+        curves[policy] = table([[size * KIB for size in sizes], centers.tolist()], values)
+    for row in s.rows:
+        row.pop("samples", None)
+        row.pop("ages", None)
+    return curves
+
+
+M4 = {"share": share, "retention": retention, "move": move, "reduce": reduce, "launch": launch}
+
+GROUPS = {**M4, "stream": stream, "sync": sync, "step": step, "dispatch": dispatch}
 
 
 def main() -> None:
@@ -147,7 +276,12 @@ def main() -> None:
         s.probes.clear()
         start = time.monotonic()
         groups[name] = GROUPS[name](s)
-        path = Path("reports/m3/results") / f"calibration_{name}.json"
+        path = (
+            Path("reports")
+            / ("m4" if name in M4 else "m3")
+            / "results"
+            / f"calibration_{name}.json"
+        )
         write(
             path,
             {

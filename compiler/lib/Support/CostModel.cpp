@@ -158,6 +158,21 @@ Expected<double> CostModel::claim(bool contended) const {
   return query(contended ? "sync.contended" : "sync.claim");
 }
 
+Expected<double> CostModel::move(StringRef path, double bytes) const {
+  return query(("move." + path).str(), {bytes});
+}
+Expected<double> CostModel::reduce(StringRef mechanism, double p, double bytes) const {
+  return query(("reduce." + mechanism).str(), {p, bytes});
+}
+Expected<double> CostModel::retention(StringRef policy, double setBytes, double ageNs) const {
+  return query(("retention." + policy).str(), {setBytes, ageNs});
+}
+Expected<double> CostModel::shareRatio(double consumers, double paceNs, StringRef placement) const {
+  return query(("share." + placement).str(), {consumers, paceNs});
+}
+Expected<double> CostModel::launchGap() const { return query("launch.gap"); }
+Expected<double> CostModel::pdlOffset() const { return query("launch.pdl"); }
+
 Expected<RingChoice> CostModel::selectRing(ArrayRef<RingCandidate> candidates, int64_t groups,
                                            int64_t minDepth) const {
   auto table = tables.find("stream.rate");

@@ -50,6 +50,8 @@ struct Window {
   const unsigned char *source;
   unsigned *flag;
   unsigned *latency;
+  Tick *issued, *observed;
+  bool reverse;
   int pages, delay, policy, mode;
   Traffic bg;
 };
@@ -71,7 +73,10 @@ __global__ void retain(Window w) {
     if (w.mode == Timed) {
       auto hint = (w.policy & 1) ? evict_last() : 0;
       for (int i = 0; i < w.pages; i++) {
-        if (w.policy == 4)
+        w.issued[i] = globaltimer_ns();
+        if (w.policy == 5)
+          prefetch_l2_hint(w.source + pageBytes * i, pageBytes, hint);
+        else if (w.policy == 4)
           prefetch_l2(w.source + pageBytes * i, pageBytes);
         else {
           mbar_arrive_expect_tx(bar, pageBytes);
@@ -83,6 +88,7 @@ __global__ void retain(Window w) {
             return;
         }
       }
+      w.issued[w.pages] = globaltimer_ns();
       delay_ns(w.delay);
     }
     st_release_gpu(w.flag, 1);
@@ -90,7 +96,9 @@ __global__ void retain(Window w) {
     if (!w.bg.watch.flag(w.flag, 1))
       return;
     int phase = 0;
-    for (int i = 0; i < w.pages; i++) {
+    for (int pos = 0; pos < w.pages; ++pos) {
+      int i = w.reverse ? w.pages - 1 - pos : pos;
+      w.observed[i] = globaltimer_ns();
       for (int j = 0; j < 1 + (w.mode == Hot); ++j) {
         mbar_arrive_expect_tx(bar, pageBytes);
         auto t = clock64();
@@ -108,16 +116,21 @@ __global__ void retain(Window w) {
 int main(int argc, char **argv) {
   return program(argc, argv, [](Device &d, auto handle) {
     Streamer bg(d);
-    Pages x(4 * MiB);
+    Pages x(16 * MiB);
     auto desc = x.encode(128);
-    Buffer<unsigned> flag(1), latency(4 * MiB / pageBytes);
+    Buffer<unsigned> flag(1), latency(x.src.n * sizeof(unsigned) / pageBytes);
+    Buffer<Tick> issued(latency.n + 1), observed(latency.n);
     opt_in(retain, d.one);
     handle([&](Args &a) {
       auto test = a.get("test");
       if (test == "L3")
         return partition(d);
-      int sender = a.num("a"), receiver = a.num("b"), pages = a.num("kb") * KiB / pageBytes;
+      int sender = a.num("a", d.ids.front()), receiver = a.num("b", d.ids.back()),
+          pages = a.num("kb") * KiB / pageBytes;
       int mode = a.num("mode"), policy = a.num("policy"), delay = a.num("us") * 1000;
+      if (pages <= 0 || pages > latency.n)
+        throw std::runtime_error("P7: invalid page count");
+      bool reverse = a.num("reverse");
       bool stream = a.num("bg");
       Roles roles(d);
       roles.assign(sender, 0);
@@ -127,12 +140,15 @@ int main(int argc, char **argv) {
                reinterpret_cast<unsigned char *>(x.src.p),
                flag.p,
                latency.p,
+               issued.p,
+               observed.p,
+               reverse,
                pages,
                delay,
                policy,
                mode,
                bg.setup(d, 1, stream ? d.sms - 2 : 0)};
-      Samples bandwidth, ns;
+      Samples bandwidth, ns, ages, spans;
       auto times = d.measure([&]() { check(Launch(d.sms, 32, d.one, 0, true).launch(retain, w)); },
                              [&]() {
                                flag.zero();
@@ -141,11 +157,22 @@ int main(int argc, char **argv) {
                              [&](int) {
                                for (auto c : latency.read(pages))
                                  ns.push_back(c / d.frequency[receiver]);
+                               if (mode == Timed) {
+                                 auto start = issued.read(pages + 1), end = observed.read(pages);
+                                 spans.push_back(start.back() - start.front());
+                                 for (int i = 0; i < pages; ++i)
+                                   ages.push_back(end[i] - start[i]);
+                               }
                                bandwidth.push_back(bg.bandwidth());
                              },
                              true, true);
-      return Json()
-          .add("event_us", stats(times))
+      Json row;
+      if (mode == Timed) {
+        row.add("reader_span_ns", stats(spans)).add("age_ns", stats(ages));
+        if (reverse)
+          row.add("ages", ages);
+      }
+      return row.add("event_us", stats(times))
           .add("latency_ns", stats(ns))
           .add("samples", ns)
           .add("bg_GBs", quantile(bandwidth));
