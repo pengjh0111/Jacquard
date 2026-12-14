@@ -34,6 +34,12 @@ __global__ void plan(const int *ids, int b, int experts, int pair, Record *recor
   for (int i = threadIdx.x; i * tb < b; i += blockDim.x)
     out->targets[i] = targets[i];
   Writer emit{out};
+  if (pair == 0) {
+    planner.emit({0, 10, 11, maxN, variants, groups, 1, run, wait, stop, 12, 1, 0, 0, 0},
+                 {1, 16, 5, maxN, variants, groups, 1, run, wait, stop, 12, 1, 0, 0, 0}, blockIdx.x,
+                 grid, emit);
+    return;
+  }
   planner.emit({0, 10, 11, maxN, variants, groups, pair, run, wait, stop, 12},
                {1, 16, 5, maxN, variants, groups, pair, run, wait, stop, 12}, blockIdx.x, grid,
                emit);
@@ -77,6 +83,38 @@ bool test(int *ids, Record *records, int b, int experts, int dist) {
                         (size + maxN - 1) / maxN});
     }
     ordered.insert(ordered.end(), csr[e].begin(), csr[e].end());
+  }
+  check(cudaMemset(records, 0, sizeof(Record) * grid));
+  plan<<<grid, 32>>>(ids, b, experts, 0, records);
+  check(cudaDeviceSynchronize());
+  for (int line : {0, 1}) {
+    int rows = line ? 16 : 10, pages = line ? 5 : 11, at = 0;
+    int total = blocks.size() * rows * pages;
+    for (int rank = 0; rank < grid; ++rank) {
+      int a = total * rank / grid, end = total * (rank + 1) / grid;
+      for (int wg = 0; wg < groups; ++wg) {
+        auto &r = records[rank];
+        if (r.count[wg] > slots)
+          return false;
+        for (int j = 0; j < r.count[wg]; ++j) {
+          auto cmd = r.entries[wg][j];
+          if (cmd.line != line || cmd.opcode != run)
+            continue;
+          if (at >= total || cmd.page != at % pages || cmd.row != at / pages % rows ||
+              cmd.expert != blocks[at / pages / rows].e ||
+              cmd.block != blocks[at / pages / rows].index ||
+              bool(cmd.flags & jq::l1::First) != (cmd.page == 0) ||
+              bool(cmd.flags & jq::l1::Last) != (cmd.page + cmd.pages == pages) ||
+              (!line && (cmd.notify != jq::kNoEvent) != bool(cmd.flags & jq::l1::Last)))
+            return false;
+          at += cmd.pages;
+        }
+        if (at != a + (end - a) * (wg + 1) / groups)
+          return false;
+      }
+    }
+    if (at != total)
+      return false;
   }
   for (int pair : {1, 2}) {
     check(cudaMemset(records, 0, sizeof(Record) * grid));

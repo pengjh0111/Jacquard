@@ -9,6 +9,39 @@ struct Line {
   int id, rows, pages, maxN, variants, groups, pair;
   int run, wait, finish;
   uint32_t event;
+  // M5 replaces these Q16 snapping thresholds with transfer costs.
+  int cluster = 1, ctaSnap = 65536, clusterSnap = 65536, globalSnap = 65536;
+};
+// Intervals are half open. A boundary shared by adjacent workers is
+// evaluated from exactly the same integer inputs on both CTAs.
+struct Division {
+  Line line;
+  int blocks, grid;
+  __device__ __forceinline__ static int snap(int point, int stride, int sigma) {
+    int near = (point + stride / 2) / stride * stride;
+    return int64_t(abs(near - point)) * 65536 < int64_t(sigma) * stride ? near : point;
+  }
+  __device__ __forceinline__ int edge(int rank, int sigma) const {
+    int point = int64_t(blocks) * line.rows * line.pages * rank / grid;
+    return snap(point, line.pages * line.pair, sigma);
+  }
+  __device__ __forceinline__ int cta(int rank) const {
+    int last = rank / line.cluster * line.cluster;
+    int boundary = edge(last, line.globalSnap);
+    if (line.cluster == 1 || !rank)
+      return boundary;
+    // The prefix maximum of two monotone sequences prevents crossed
+    // boundaries when adjacent ranks use different thresholds.
+    return max(boundary, edge(rank - (rank == last), line.clusterSnap));
+  }
+  __device__ __forceinline__ int split(int w) const {
+    int rank = w / line.groups, wg = w % line.groups;
+    int a = cta(rank);
+    if (!wg)
+      return a;
+    int b = cta(rank + 1);
+    return max(a, min(b, snap(a + (b - a) * wg / line.groups, line.pages, line.ctaSnap)));
+  }
 };
 struct PlanLines {
   static constexpr reg::OpTraits kTraits{.name = "plan_lines",
@@ -96,31 +129,18 @@ struct PlanLines {
     __syncwarp();
   }
 
-  // M5 replaces equal-byte intervals and nearest-boundary snapping.
-  __device__ __forceinline__ static int boundary(int rows, int pages, int rank, int workers,
-                                                 int granularity) {
-    int64_t point = int64_t(rows) * pages * rank / workers;
-    int stride = pages * granularity;
-    return int((point + stride / 2) / stride) * granularity;
-  }
-
   // Only lane zero publishes. Every CTA derives its interval locally.
   template <class Publish>
   __device__ __forceinline__ void segment(Line l, int priorRows, int rank, int grid, int wg,
                                           Publish &publish) const {
-    const int total = blocks * l.rows;
-    int begin = boundary(total, l.pages, rank, grid, l.pair);
-    int end = boundary(total, l.pages, rank + 1, grid, l.pair);
-    if (l.pair == 1) {
-      int a = boundary(end - begin, l.pages, wg, l.groups, 1);
-      end = begin + boundary(end - begin, l.pages, wg + 1, l.groups, 1);
-      begin += a;
-    } else
-      begin += wg;
+    Division d{l, blocks, grid};
+    int worker = rank * l.groups + wg;
+    int begin = l.pair == 1 ? d.split(worker) : d.cta(rank) + wg * l.pages;
+    int end = l.pair == 1 ? d.split(worker + 1) : d.cta(rank + 1);
     int base = 0;
     for (int a = 0; a < active && begin < end; ++a) {
       int e = scratch[a], count = offsets[e + 1] - offsets[e], nb = (count + l.maxN - 1) / l.maxN;
-      int limit = base + l.rows * nb;
+      int limit = base + l.rows * nb * l.pages;
       if (begin < limit) {
         uint32_t event = l.event + e;
         uint32_t target = priorRows * nb;
@@ -129,18 +149,23 @@ struct PlanLines {
         cmd.expert = e;
         cmd.wait = priorRows ? event : kNoEvent;
         cmd.target = target;
-        cmd.notify = priorRows ? kNoEvent : event;
+        cmd.notify = kNoEvent;
         if (priorRows) {
           cmd.opcode = l.wait;
           publish(wg, cmd);
         }
         cmd.opcode = l.run;
-        cmd.flags = l1::First | l1::Last;
-        cmd.pages = l.pages;
+
         int width = 32 - __clz(min(count, l.maxN) - 1);
         cmd.variant = __ffs(l.variants & (-1u << width)) - 1;
-        for (; begin < min(end, limit); begin += l.pair) {
-          int index = begin - base;
+        while (begin < min(end, limit)) {
+          int index = (begin - base) / l.pages;
+          cmd.page = (begin - base) % l.pages;
+          cmd.pages = min(l.pages - cmd.page, end - begin);
+          cmd.flags =
+              (!cmd.page ? l1::First : 0) | (cmd.page + cmd.pages == l.pages ? l1::Last : 0);
+          cmd.notify = !priorRows && (cmd.flags & l1::Last) ? event : kNoEvent;
+          begin += cmd.pages + (l.pair - 1) * l.pages;
           cmd.row = index % l.rows;
           cmd.block = index / l.rows;
           int first = cmd.block * l.maxN;

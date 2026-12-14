@@ -20,6 +20,14 @@
   - Choice: Grant credit for one receiving slot per worker. Use a fresh global slot per sender. Defer local suspend and resume and omit mid-kernel register changes.
   - Evidence: test_state_transfer repeated bit comparisons across all three scopes. No config requests other register allocations within a kernel.
   - Impact: M5 should revisit local suspension only with a consumer.
+  - Commit: bf7e713
+
+- M4-D03 Stable page boundaries
+  - Where: §§9.2 and 11, plan_lines.cuh and partial.cuh
+  - Options: Allow independent thresholds to cross or take the monotone envelope. Store peer lists or reconstruct them from boundaries.
+  - Choice: Take the prefix maximum of snapped CTA boundaries with separate maxima for intra-cluster and inter-cluster edges. Clamp WG edges inside the CTA interval. Reconstruct nonempty peers and reduce in increasing page order after the owner's own fragment.
+  - Evidence: test_plan_lines compares page coverage on all distributions. test_partial uses a cancellation case that distinguishes the order. The scratch test initially misaligned its float4 slot and passed after 16-byte alignment.
+  - Impact: M5 replaces the equal division and fixed Q16 thresholds. The ordering invariant remains.
   - Commit: this change
 
 ## Deviations
