@@ -1038,6 +1038,7 @@ private:
 };
 } // namespace
 
+llvm::Expected<CudaArtifacts> emitObjects(tile::Layer, const Policy &, bool);
 llvm::Expected<CudaArtifacts> emitCuda(ModuleOp module, bool debug) {
   auto policy = Policy::read(module->getAttrOfType<DictionaryAttr>("jq.policy"), "jq.policy");
   if (!policy)
@@ -1046,6 +1047,8 @@ llvm::Expected<CudaArtifacts> emitCuda(ModuleOp module, bool debug) {
   if (!llvm::hasSingleElement(layers))
     return llvm::createStringError("jq-emit: expected a single jq_tile.layer");
   auto layer = *layers.begin();
+  if (!layer.getOps<tile::Contract>().empty())
+    return emitObjects(layer, *policy, debug);
   auto kernels = layer.getBody().front().getOps<sched::Kernel>();
   if (!llvm::hasSingleElement(kernels))
     return llvm::createStringError("jq-emit: expected a single jq_sched.kernel");

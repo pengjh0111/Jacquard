@@ -1,0 +1,358 @@
+#pragma once
+#include "llvm/ADT/StringRef.h"
+
+namespace jq::emit {
+// The generated program binds each type here to a selected registry entry.
+// Each producer walks its own set of rings without blocking on other groups.
+inline constexpr llvm::StringLiteral context = R"cuda(
+struct Context {
+  KernelParams p;
+  uint8_t *s;
+  int rank, warp, lane, valid;
+  Counter events;
+#ifdef JQ_KERNEL_DEBUG
+  DebugState debug;
+#endif
+#ifdef JQ_KERNEL_TRACE
+  TraceWriter trace;
+#endif
+  template<class V> JQ_DEVICE V *sm(int offset) const { return reinterpret_cast<V*>(s+offset); }
+  template<class V> JQ_DEVICE V *ws(int offset) const {
+    return offset<0?nullptr:reinterpret_cast<V*>(p.workspace+offset);
+  }
+  JQ_DEVICE uint32_t *tails() const {return sm<uint32_t>(sh_tails);}
+  JQ_DEVICE int32_t *ids() const {
+    return Replica?sm<int32_t>(ReplicaIds):p.topk_ids;
+  }
+  JQ_DEVICE float *weights() const {
+    return Replica?sm<float>(ReplicaWeights):p.topk_weights;
+  }
+  JQ_DEVICE Commands queue(int group) const {
+    return {{sm<l1::Command>(sh_commands)+group*Capacity,tails()+group}};
+  }
+  template<bool A> JQ_DEVICE Fills fills(int ring) const {
+    return {{sm<l1::Fill>(A?sh_act_fills:sh_weight_fills)+ring*Capacity,
+             tails()+(A?2*Groups:Groups)+ring}};
+  }
+  template<bool A> JQ_DEVICE auto ring(int index) {
+    constexpr int stages=A?ActDepth:Depth;
+    constexpr int bytes=A?ActBytes:WeightBytes;
+    auto *base=sm<uint64_t>(sh_barriers)+2*((A?Groups*Depth:0)+index*stages);
+    Ring<stages> r{s+(A?sh_act_slots:sh_weight_slots)+index*stages*bytes,bytes,base,base+stages};
+#ifdef JQ_KERNEL_DEBUG
+    r.debug=&debug;
+#endif
+#ifdef JQ_KERNEL_TRACE
+    r.waitCycles=&trace.waitChannel;
+#endif
+    return r;
+  }
+  JQ_DEVICE void start(int code,int seq) {
+#ifdef JQ_KERNEL_DEBUG
+    debug.task=code;debug.seq=seq;
+#endif
+#ifdef JQ_KERNEL_TRACE
+    trace.start();
+#endif
+  }
+  JQ_DEVICE void finish(int code,int variant,int seq) {
+#ifdef JQ_KERNEL_TRACE
+    if(!lane)trace.emit(warp,code,variant,seq);
+#endif
+  }
+  JQ_DEVICE void mark(int index) {
+#ifdef JQ_KERNEL_TRACE
+    if(!lane){ auto m=trace; m.waitChannel=m.waitEvent=0; m.start(); m.emit(warp,Marker+index,0,0); }
+#endif
+  }
+  JQ_DEVICE auto combine() const {
+    return Combine{ids(),ws<float>(Slots),ws<float>(SharedOut),static_cast<T*>(p.out),
+                   sm<uint32_t>(sh_targets),events,CombineBase,H,K,B,valid,CombineTokens,Rows};
+  }
+  using Tail = l1::Publication<l1::Command>::Tail;
+  JQ_DEVICE void signal(int i) { Tail(tails()[Groups*2+ActRings+i]).store(1,cuda::memory_order_release); }
+  JQ_DEVICE void await(int i) { while(!Tail(tails()[Groups*2+ActRings+i]).load(cuda::memory_order_acquire)){} }
+};
+
+struct Publish {
+  Context &c;
+  JQ_DEVICE void operator()(int wg,l1::Command cmd) {
+    auto q=c.queue(wg);
+    uint32_t index=*q.tail;
+    q.publish(index,cmd);
+    if(cmd.opcode!=Step && cmd.opcode!=End)return;
+    auto w=c.fills<false>(wg);
+    w.publish(*w.tail,{uint16_t(index),uint8_t(wg),0});
+    if(!(wg%Pair)){
+      auto a=c.fills<true>(wg/Pair);
+      a.publish(*a.tail,{uint16_t(index),uint8_t(wg/Pair),0});
+    }
+  }
+};
+JQ_DEVICE void control(Context &c){
+  Publish push{c};
+  if(!c.lane)
+    for(int i=offsets[c.rank];i<offsets[c.rank+1];++i)
+      push(table[i].wg,table[i].cmd);
+  __syncwarp();
+  if constexpr (Internal){
+    if constexpr (Replica)c.await(0);
+    else c.events.wait(uint32_t(IdsReady),(c.valid+SelectTokens-1)/SelectTokens);
+    c.mark(2);
+  }
+  c.start(Plan,0);
+  Planner planner{c.sm<uint32_t>(sh_plan_counts),c.sm<uint32_t>(sh_plan_offsets),
+                  c.sm<uint32_t>(sh_plan_pairs),c.sm<uint32_t>(sh_targets)};
+#ifdef JQ_KERNEL_DEBUG
+  for (int i=c.lane;i<c.valid*K;i+=warpSize) {
+    int e=c.ids()[i];
+    if(e < -1 || e>=E)c.debug.fail(FailureKind::routeId,i,E,e,l0::globaltimer_ns());
+  }
+#endif
+  planner.build(c.ids(),E,K,B,c.valid,Width,CombineTokens,Shared);
+  if(!c.lane)c.signal(1);
+  planner.emit(upLine,downLine,c.rank,Grid,push);
+  __syncwarp();
+  c.finish(Plan,0,0);
+  c.mark(3);
+  auto unit=c.combine();
+  for(int tb=c.rank;tb*CombineTokens<B;tb+=Grid)
+    if(!planner.targets[tb])
+      for(int tile=0;tile*Rows<H;++tile)unit.sum(tb,tile);
+}
+)cuda";
+
+inline constexpr llvm::StringLiteral select = R"cuda(
+JQ_DEVICE void selection(Context &c){
+  c.events.wait(LogitsDone,RouterUnits);
+  c.mark(1);
+  for(int i=0;i<SelectUnits;++i){
+    if(!Replica && owners[i]!=c.rank)continue;
+    int start=i*SelectTokens;
+    c.start(Choose,i);
+    ChooseOp::unit<Logit,Replica>(c.ws<float>(Logits),c.p.topk_ids,c.p.topk_weights,
+        c.ids(),c.weights(),c.rank==owners[i],start,min(B,start+SelectTokens),B,c.valid,BMax,
+        E,K,Splits,Renorm);
+    if(!Replica && !c.lane && start<c.valid)c.events.notify(IdsReady);
+    c.finish(Choose,0,i);
+  }
+  if(Replica && !c.lane)c.signal(0);
+}
+)cuda";
+
+inline constexpr llvm::StringLiteral producer = R"cuda(
+template<int N>
+JQ_DEVICE void gather(Context &c,l1::Command cmd,uint8_t *ptr,int page){
+  CsrPairs pairs{int(cmd.offset),c.sm<uint32_t>(sh_plan_pairs),K};
+  for(int part=0;part<PageK/BK;++part){
+    int kb=page*(PageK/BK)+part;
+    auto *slot=ptr+part*N*BK*sizeof(T);
+    if(cmd.line==Up)
+      Gather<N>::issue(slot,static_cast<const T*>(c.p.x),H,CsrTokens{pairs},cmd.len,kb);
+    else if(cmd.line==Down)
+      Gather<N>::issue(slot,c.ws<T>(Hidden),I,pairs,cmd.len,kb);
+    else if(Shared && int(cmd.line)==SharedDown)
+      Gather<N>::issue(slot,c.ws<T>(SharedHidden),Is,Dense{int(cmd.offset)},cmd.len,kb);
+    else
+      Gather<N>::issue(slot,static_cast<const T*>(c.p.x),H,Dense{int(cmd.offset)},cmd.len,kb);
+    l0::cp_async_commit();
+    l0::cp_async_wait<0>();
+  }
+  l0::fence_proxy_async_shared();
+  __syncwarp();
+}
+template<bool A>
+JQ_DEVICE void producer(Context &c){
+  constexpr int nr=A?ActRings:Groups;
+  PipeState<A?ActDepth:Depth> states[nr]{};
+  int cursor[nr]{},pos[nr]{};
+  int live=(1<<nr)-1;
+#ifdef JQ_KERNEL_TRACE
+  bool sawWeight=false,sawDown=false;
+#endif
+  while(live){
+#pragma unroll
+    for(int r=0;r<nr;++r){
+      if(!(live&(1<<r)))continue;
+      auto queue=c.fills<A>(r);
+      int ready=!c.lane && queue.ready(cursor[r]);
+      if(!__shfl_sync(fullWarpMask,ready,0))continue;
+      if(c.lane)Context::Tail(*queue.tail).load(cuda::memory_order_acquire);
+      auto item=queue.entries[cursor[r]];
+      int wg=A?r*Pair:r;
+      auto cmd=c.queue(wg).entries[item.command];
+      if(cmd.opcode==End){live &= ~(1<<r);continue;}
+      auto pipe=c.ring<A>(r);
+      auto &state=states[r];
+      ready=!c.lane && pipe.try_put(state);
+      if constexpr (A){
+        if(ready && cmd.wait!=kNoEvent)
+          ready=l0::ld_acquire_gpu(c.events.base+cmd.wait)>=cmd.target;
+      }
+      if(!__shfl_sync(fullWarpMask,ready,0))continue;
+      int page=cmd.page+pos[r];
+      int code=A?Act:Load;
+      c.start(code,cursor[r]);
+      if constexpr (A){
+        __syncwarp();
+        switch(cmd.variant){
+)cuda";
+inline constexpr llvm::StringLiteral afterGather = R"cuda(
+        }
+        if(!c.lane)pipe.put_exit(state);
+      }else if(!c.lane){
+        int idx=weightIndex(cmd.line);
+        auto *map=c.p.tmaps+c.p.layer*NumWeights+idx;
+        int row=cmd.row*Rows;
+        if(cmd.line==Up)row+=cmd.expert*2*I;
+        if(cmd.line==Down)row+=cmd.expert*H;
+        WeightPage::issue<M>(pipe.slot(state),map,pipe.full+state.index,row,page*PageK);
+        pipe.put_exit_tx(state,WeightBytes);
+#ifdef JQ_KERNEL_TRACE
+        if(!sawWeight || (!sawDown && cmd.line==Down)){
+          pipe.get_enter(state);
+          if(!sawWeight)c.mark(4);
+          sawWeight=true;
+          if(cmd.line==Down){sawDown=true;c.mark(7);}
+        }
+#endif
+      }
+      c.finish(code,cmd.variant,cursor[r]);
+      state.advance();
+      if(++pos[r]==cmd.pages){++cursor[r];pos[r]=0;}
+    }
+  }
+}
+)cuda";
+inline constexpr llvm::StringLiteral compute = R"cuda(
+template<int N>
+JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
+                       PipeState<ActDepth> &as){
+  auto w=c.ring<false>(wg);
+  auto a=c.ring<true>(wg/Pair);
+  int barrier=wg+1;
+  bool leader=threadIdx.x%threadsPerGroup==0;
+  Math<N> mma;
+  mma.zero();
+  for(int i=0;i<cmd.pages;++i){
+    w.get_enter(ws);
+    a.get_enter(as);
+#pragma unroll
+    for(int part=0;part<PageK/BK;++part)
+      mma.step(w.slot(ws)+part*Rows*BK*sizeof(T),a.slot(as)+part*N*BK*sizeof(T));
+    l0::wgmma_wait<0>();
+    mma.fence();
+    l0::named_bar_sync(barrier,threadsPerGroup);
+    if(leader){w.get_exit(ws);a.get_exit(as);}
+    ws.advance();
+    as.advance();
+  }
+  if(cmd.len){
+    CsrPairs pairs{int(cmd.offset),c.sm<uint32_t>(sh_plan_pairs),K};
+    Dense dense{int(cmd.offset)};
+    if(cmd.line==Up){
+      Gate<N>::finish(mma.acc,c.ws<T>(Hidden),I,pairs,cmd.len,cmd.row);
+      c.mark(5);
+    }else if(cmd.line==Down){
+      int done=Slot<N>::run(mma.acc,pairs,cmd.len,cmd.row,c.weights(),c.ws<float>(Slots),
+                            c.combine(),barrier);
+      c.mark(8);
+      if(done)c.mark(9);
+    }
+)cuda";
+inline constexpr llvm::StringLiteral staticFinish = R"cuda(
+    else if(cmd.line==SharedUp){
+      Gate<N>::finish(mma.acc,c.ws<T>(SharedHidden),Is,dense,cmd.len,cmd.row);
+    }else if(cmd.line==SharedDown){
+#pragma unroll
+      for(int s=0;s<S;++s)
+        Store<N>::run(mma.acc[s],s,c.ws<float>(SharedOut),H,dense,cmd.len,cmd.row*Rows,H);
+      c.await(1);
+      if(c.combine().arrive(dense,min(int(cmd.len),max(0,c.valid-dense.start)),cmd.row,barrier))
+        c.mark(9);
+    }
+)cuda";
+inline constexpr llvm::StringLiteral logitsFinish = R"cuda(
+    else if(cmd.line==Router){
+#pragma unroll
+      for(int s=0;s<S;++s)
+        Store<N>::run(mma.acc[s],s,c.ws<float>(Logits)+cmd.expert*BMax*E,E,dense,cmd.len,
+                      cmd.row*Rows,E);
+    }
+)cuda";
+inline constexpr llvm::StringLiteral interpreter = R"cuda(
+  }
+}
+JQ_DEVICE void compute(Context &c,int wg){
+  auto commands=c.queue(wg);
+  PipeState<Depth> ws;
+  PipeState<ActDepth> as;
+  int barrier=wg+1;
+  bool leader=threadIdx.x%threadsPerGroup==0;
+  for(int seq=0;;++seq){
+    l1::Command cmd=commands.get(seq);
+    c.start(cmd.opcode,seq);
+    switch(cmd.opcode){
+      case End:
+        c.finish(End,0,seq);
+        return;
+      case Wait:
+        if(leader)c.events.wait(cmd.wait,cmd.target);
+        l0::named_bar_sync(barrier,threadsPerGroup);
+        c.mark(6);
+        break;
+      case Step:
+        switch(cmd.variant){
+)cuda";
+inline constexpr llvm::StringLiteral dot = R"cuda(
+      case Dot:
+        Dots::run(static_cast<const T*>(c.p.x),
+                  static_cast<const T*>(c.p.weights[c.p.layer*NumWeights+weightIndex(cmd.line)]),
+                  c.ws<float>(Logits),H,E,c.valid,cmd.offset,cmd.len,
+                  c.warp%warpsPerGroup,warpsPerGroup);
+        break;
+)cuda";
+inline constexpr llvm::StringLiteral afterDispatch = R"cuda(
+    }
+    l0::named_bar_sync(barrier,threadsPerGroup);
+    if(leader && cmd.notify!=kNoEvent)c.events.notify(cmd.notify);
+    c.finish(cmd.opcode,cmd.variant,seq);
+  }
+}
+JQ_DEVICE void run(KernelParams p,uint8_t *storage){
+  Context c{p,storage,int(blockIdx.x),int(threadIdx.x)/warpSize,int(threadIdx.x)%warpSize,0,
+            {reinterpret_cast<uint32_t*>(p.workspace+Events)}};
+#ifdef JQ_KERNEL_DEBUG
+  c.debug={p.debug,Timeout};
+  c.events.debug=&c.debug;
+#endif
+#ifdef JQ_KERNEL_TRACE
+  c.trace={c.ws<TraceRecord>(Trace)+(c.rank*Warps+c.warp)*(TraceCapacity+1),TraceCapacity};
+  if(!c.lane)c.trace.reset();
+  c.events.waitCycles=&c.trace.waitEvent;
+#endif
+  if(threadIdx.x==0){
+    for(int i=0;i<Groups;++i)c.ring<false>(i).init(1);
+    for(int i=0;i<ActRings;++i)c.ring<true>(i).init(Pair);
+    for(int i=0;i<Groups*2+ActRings+2;++i)c.tails()[i]=0;
+    l0::fence_mbar_init();
+    l0::fence_proxy_async_shared();
+  }
+)cuda";
+inline constexpr llvm::StringLiteral afterPrefetch = R"cuda(
+  __syncthreads();
+  c.valid=*p.valid_tokens;
+#ifdef JQ_KERNEL_DEBUG
+  if(c.valid<0 || c.valid>B)
+    c.debug.fail(FailureKind::validTokens,0,B,c.valid,l0::globaltimer_ns());
+#endif
+)cuda";
+inline constexpr llvm::StringLiteral nonCompute = R"cuda(
+  if(c.warp==ControlWarp){
+    c.mark(0);
+    if(!Internal)c.mark(2);
+    control(c);
+  }else if(c.warp==WeightWarp)producer<false>(c);
+  else if(c.warp==ActWarp)producer<true>(c);
+)cuda";
+} // namespace jq::emit

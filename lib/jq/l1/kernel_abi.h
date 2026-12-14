@@ -32,5 +32,6 @@ struct KernelParams {
   DebugRecord *debug;
   int32_t layer;
   int32_t bucket;
+  const void *const *weights = nullptr;
 };
 } // namespace jq

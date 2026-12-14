@@ -16,7 +16,8 @@ template <int bm> __global__ void load(const CUtensorMap *desc, uint16_t *output
     jq::l0::mbar_init(&full, 1);
     jq::l0::fence_mbar_init();
     jq::l0::mbar_arrive_expect_tx(&full, sizeof(tile));
-    jq::l2::mem::TmaPage<T, bm, bk>::issue(tile, desc, &full, 0, 0, jq::l0::evict_last());
+    jq::l2::mem::TmaPage<T, bm, bk>::template issue<64>(tile, desc, &full, 0, 0,
+                                                        jq::l0::evict_last());
   }
   __syncthreads();
   jq::l0::mbar_wait_parity(&full, 0);
@@ -38,7 +39,7 @@ template <int bm> int run() {
   check(cudaMemcpy(in, input.data(), input.size() * sizeof(uint16_t), cudaMemcpyHostToDevice));
   alignas(64) CUtensorMap map;
   cuuint64_t dimensions[]{bk, rows}, strides[]{bk * sizeof(T)};
-  cuuint32_t box[]{64, bm}, elements[]{1, 1};
+  cuuint32_t box[]{64, 64}, elements[]{1, 1};
   auto result = cuTensorMapEncodeTiled(
       &map, CU_TENSOR_MAP_DATA_TYPE_BFLOAT16, 2, in, dimensions, strides, box, elements,
       CU_TENSOR_MAP_INTERLEAVE_NONE, CU_TENSOR_MAP_SWIZZLE_128B, CU_TENSOR_MAP_L2_PROMOTION_L2_256B,

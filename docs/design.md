@@ -413,4 +413,28 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Index an immutable table with grid plus one rank offsets. Store select owners separately. Allocate counters at offset zero and size the shared workspace for the largest bucket and largest split count.
   - Evidence: sched/objects.mlir checks table bounds, shared counts, split tails and workspace ranges. Common offsets prevent stale counters after a bucket change.
   - Impact: M5 can replace round robin without changing the queue ABI.
+  - Commit: 5370a0a
+
+- M3-D36 PDL trigger and page observation
+  - Where: §§7.7 and 8.2, ObjectEmitter.cpp and RoleLoops.h
+  - Options: Trigger at entry or after input consumption. Record issue or observe transaction completion.
+  - Choice: Trigger at entry. Prefetch router rows before the dependency wait. In a trace build observe the first weight and first down-projection transfer on the producer before advancing it.
+  - Evidence: M2 K4 measures the launch window. Only the full barrier establishes page arrival. Synchronous observation can perturb the producer in trace builds.
+  - Impact: E2 reports observed completion and not issue time. No extra waits in production.
+  - Commit: this change
+
+- M3-D37 Uniform descriptor height
+  - Where: §§6.3 and 7.4, tma_page.cuh and ObjectEmitter.cpp
+  - Options: Encode multiple TMA tables or partition a multi-state page into M-row boxes
+  - Choice: Use a common M-row box for every variant, and issue one transaction per state per SW128 panel into the same barrier.
+  - Evidence: test_tma_page checks both single and double boxes. Per-bucket state counts need not agree.
+  - Impact: M5 can compare the transaction count with wider boxes.
+  - Commit: this change
+
+- M3-D38 Trace record encoding
+  - Where: §7.7, RoleLoops.h and manifest
+  - Options: Enlarge trace records or store the width index in the old phase slot
+  - Choice: Use 40-byte records with opcode and log2 width. Reserve IDs starting at 0xff00 for point markers. Retain rank, warp, sequence and both cycle counts.
+  - Evidence: The three clocks can be recorded without growing the workspace. Point markers carry zero waits.
+  - Impact: Use the first or last marker across ranks in E2. M5 may need additional ownership coordinates.
   - Commit: this change

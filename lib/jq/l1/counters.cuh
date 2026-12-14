@@ -30,7 +30,7 @@ struct Counters {
 #ifdef JQ_KERNEL_DEBUG
     uint64_t begin = l0::globaltimer_ns();
 #endif
-    uint32_t observed;
+    [[maybe_unused]] uint32_t observed;
     while ((observed = l0::ld_acquire_gpu(base + index)) < target) {
 #ifdef JQ_KERNEL_DEBUG
       if (debug) {
@@ -57,12 +57,11 @@ struct Counters {
   }
 
   __device__ __forceinline__ void resetLastCTA(uint32_t doneIndex, uint32_t grid) const {
-    __shared__ bool last;
+    bool last = false;
     __syncthreads();
     if (threadIdx.x == 0)
       last = arrive_last(doneIndex, 1, grid);
-    __syncthreads();
-    if (last)
+    if (__syncthreads_or(last))
       for (uint32_t index = threadIdx.x; index <= doneIndex; index += blockDim.x)
         base[index] = 0;
   }

@@ -16,6 +16,7 @@ add_library(jq-compiler STATIC
     lib/Dialect/Warp/Warp.cpp
     lib/Dialect/Sched/Sched.cpp
     lib/Emit/CudaEmitter.cpp
+    lib/Emit/ObjectEmitter.cpp
     lib/Support/OpRegistry.cpp
     lib/Support/Derived.cpp
     lib/Support/CostModel.cpp

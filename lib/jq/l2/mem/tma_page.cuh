@@ -19,15 +19,20 @@ template <class T, int Rows, int PageK> struct TmaPage {
       .fill = "tma"};
   static constexpr int span = swizzleSpanBytes / sizeof(T);
   static_assert(PageK % span == 0);
+  template <int BoxRows = Rows>
   __device__ __forceinline__ static void issue(void *slot, const CUtensorMap *map, uint64_t *bar,
                                                int row, int col, uint64_t policy = 0) {
 #pragma unroll
     for (int offset = 0; offset < PageK; offset += span) {
-      void *panel = static_cast<T *>(slot) + offset * Rows;
-      if (policy)
-        l0::tma_hint(panel, map, bar, col + offset, row, policy);
-      else
-        l0::tma_load_2d(panel, map, bar, col + offset, row);
+      static_assert(Rows % BoxRows == 0);
+#pragma unroll
+      for (int r = 0; r < Rows; r += BoxRows) {
+        void *panel = static_cast<T *>(slot) + offset * Rows + r * span;
+        if (policy)
+          l0::tma_hint(panel, map, bar, col + offset, row + r, policy);
+        else
+          l0::tma_load_2d(panel, map, bar, col + offset, row + r);
+      }
     }
   }
 };
