@@ -148,6 +148,14 @@
   - Choice: Keep the full ordered CSR, reuse cursor storage for the active list, and encode compiled widths as a bit mask. Snap integer page offsets to the nearest row or pair, moving ties forward. Warp lanes build the plan together, lane zero publishes the local intervals.
   - Evidence: test_plan_lines compares every rank with a host partition on both group sizes, two expert counts, five token counts and four distributions. ptxas reports zero stack bytes for this kernel. For 1024 tokens at top-8 the pair vector takes 32768 bytes.
   - Impact: M5 replaces the equal byte rule. The same pair index addresses activations and contributions.
+  - Commit: a4a9537
+
+- M3-D19 Deterministic combine ownership
+  - Where: §§5.2 and 7.6, epi_weighted_slot.cuh and combine_unit.cuh
+  - Options: A fetch-add per pair or per consecutive token-block run
+  - Choice: Use the increasing CSR pair order to assign each run to one warp after a WG barrier. A single acquire-release operation contributes its count. The last warp sums in top-k order, adds shared output and narrows once.
+  - Evidence: test_combine_unit counts exactly one winner for each of two token blocks with racing contributions, invalid pairs, a partial row tile and padding. test_epilogues checks the two-state row order.
+  - Impact: M5 must preserve increasing pair order or explicitly partition contributions into runs.
   - Commit: this change
 
 ## Deviations

@@ -13,22 +13,23 @@ __host__ __device__ float accumulator(int row, int token) { return (row - 2 * to
 template <int n> __global__ void store(T *swiglu, float *identity) {
   constexpr int validTokens = n - 3;
   auto lane = jq::l2::xform::AccumulatorLane::get();
-  float acc[n / 2];
+  float acc[2][n / 2];
   for (int j = 0; j < n / 8; ++j)
     for (int t = 0; t < 2; ++t) {
-      acc[4 * j + t] = accumulator(lane.row, 8 * j + lane.token + t);
-      acc[4 * j + t + 2] = accumulator(lane.row + 8, 8 * j + lane.token + t);
+      for (int s = 0; s < 2; ++s)
+        acc[s][4 * j + t] = accumulator(s * bm + lane.row, 8 * j + lane.token + t);
+      for (int s = 0; s < 2; ++s)
+        acc[s][4 * j + t + 2] = accumulator(s * bm + lane.row + 8, 8 * j + lane.token + t);
     }
-  jq::l2::xform::EpiSwiGLUStore<T, bm, n>::run(acc, 0, swiglu, bm / 2, jq::Dense{0}, validTokens,
-                                               0);
-  jq::l2::xform::EpiStoreF32<bm, n>::run(acc, 0, identity, bm, jq::Dense{0}, validTokens, 0,
+  jq::l2::xform::EpiSwiGLUStore<T, bm, n>::finish(acc, swiglu, bm, jq::Dense{0}, validTokens, 0);
+  jq::l2::xform::EpiStoreF32<bm, n>::run(acc[0], 0, identity, bm, jq::Dense{0}, validTokens, 0,
                                          validM);
 }
 } // namespace
 
 template <int n> bool test() {
   constexpr int validTokens = n - 3;
-  std::array<T, n * bm / 2> swiglu{};
+  std::array<T, n * bm> swiglu{};
   std::array<float, n * bm> identity{};
   T *dSwiglu;
   float *dIdentity;
@@ -48,12 +49,12 @@ template <int n> bool test() {
       if (identity[t * bm + m] != expected)
         return false;
     }
-    for (int m = 0; m < bm / 2; ++m) {
+    for (int m = 0; m < bm; ++m) {
       int gateRow = m / 8 * 16 + m % 8;
       float gate = accumulator(gateRow, t);
       T expected(t < validTokens ? (gate / (1.0f + std::exp(-gate))) * accumulator(gateRow + 8, t)
                                  : 0);
-      if (static_cast<float>(swiglu[t * (bm / 2) + m]) != static_cast<float>(expected))
+      if (static_cast<float>(swiglu[t * bm + m]) != static_cast<float>(expected))
         return false;
     }
   }

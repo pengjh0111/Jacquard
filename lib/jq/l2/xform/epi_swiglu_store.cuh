@@ -17,6 +17,13 @@ template <class T, int BMw, int N> struct EpiSwiGLUStore {
       .implements = "jq_tile.epilogue swiglu",
       .templ = "T,BMw,N"};
 
+  template <int S, class Rows>
+  __device__ __forceinline__ static void finish(const float (&acc)[S][BMw * N / threadsPerGroup],
+                                                T *dst, int ld, Rows rows, int len, int tile) {
+#pragma unroll
+    for (int i = 0; i < S; ++i)
+      run(acc[i], i, dst, ld, rows, len, tile * S * (BMw / 2));
+  }
   template <class Rows>
   __device__ __forceinline__ static void run(const float (&acc)[BMw * N / threadsPerGroup], int wg,
                                              T *dst, int ld, Rows rows, int len, int col0) {

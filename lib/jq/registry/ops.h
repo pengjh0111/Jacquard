@@ -15,6 +15,7 @@
 #include "jq/l2/route/topk_select.cuh"
 #include "jq/l2/xform/epi_store_f32.cuh"
 #include "jq/l2/xform/epi_swiglu_store.cuh"
+#include "jq/l2/xform/epi_weighted_slot.cuh"
 #include <array>
 
 namespace jq::reg {
@@ -30,6 +31,7 @@ using Operations =
            l2::mma::MmaChainSS<cutlass::bfloat16_t, 64, 8>,
            l2::xform::EpiSwiGLUStore<cutlass::bfloat16_t, 64, 8>, l2::xform::EpiStoreF32<64, 8>,
            l2::route::RouterRows<cutlass::bfloat16_t>, l2::route::TopkSelect<16, 32>,
+           l2::xform::EpiWeightedSlot<64, 1, 8>, l2::route::CombineUnit<cutlass::bfloat16_t>,
            l2::route::CombineRows<cutlass::bfloat16_t>, l2::ctrl::PlanMoE, l2::ctrl::PlanLines,
            l1::WgRing<2>, l1::CommandQueue, l1::FillQueue, l1::Counters>;
 } // namespace jq::reg

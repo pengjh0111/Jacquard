@@ -1,0 +1,72 @@
+#include "harness.cuh"
+#include "jq/l2/xform/epi_weighted_slot.cuh"
+#include <array>
+using T = cutlass::half_t;
+constexpr int b = 8, valid = 7, k = 3, h = 96;
+struct Data {
+  int ids[b * k];
+  float weights[b * k], slots[b * k * h], shared[b * h];
+  uint32_t events[2];
+  int owners;
+  T output[b * h];
+};
+__global__ void combine(Data *d) {
+  int j = blockIdx.x;
+  __shared__ uint32_t pairs[b], targets[2];
+  if (!threadIdx.x) {
+    targets[0] = 4 * (k + 1) - 1;
+    targets[1] = 3 * (k + 1);
+    int size = 0;
+    if (j < k)
+      for (int i = 0; i < valid; ++i)
+        if (d->ids[i * k + j] >= 0)
+          pairs[size++] = i * k + j;
+  }
+  __syncthreads();
+  jq::l2::route::CombineUnit<T> unit{
+      d->ids, d->slots, d->shared, d->output, targets, {d->events}, 0, h, k, b, valid, 4, 128};
+  int owners;
+  if (j < k) {
+    float acc[2][4];
+    for (int s = 0; s < 2; ++s)
+      for (float &v : acc[s])
+        v = float(j + s + 1);
+    owners = jq::l2::xform::EpiWeightedSlot<64, 2, 8>::run(acc, {0, pairs, k}, valid - (j == 1), 0,
+                                                           d->weights, d->slots, unit, 1);
+  } else {
+    for (int i = threadIdx.x; i < valid * h; i += blockDim.x)
+      d->shared[i] = 0.5f;
+    owners = unit.arrive(jq::Dense{0}, valid, 0, 1);
+  }
+  if (threadIdx.x % 32 == 0)
+    atomicAdd(&d->owners, owners);
+}
+int main() {
+  selectDevice();
+  Data *d;
+  check(cudaMallocManaged(&d, sizeof(Data)));
+  for (int i = 0; i < b * k; i++) {
+    d->ids[i] = i == 1 ? -1 : i % k;
+    d->weights[i] = float(i + 1) / 16;
+  }
+  for (int r = 0; r < 6; ++r) {
+    d->events[0] = d->events[1] = d->owners = 0;
+    combine<<<k + 1, 128>>>(d);
+    check(cudaDeviceSynchronize());
+    if (d->owners != 2)
+      return EXIT_FAILURE;
+    for (int t = 0; t < b; t++)
+      for (int m = 0; m < h; m++) {
+        float ref = 0;
+        if (t < valid) {
+          for (int j = 0; j < k; j++)
+            if (d->ids[t * k + j] >= 0)
+              ref += d->weights[t * k + j] * (j + 1 + m / 64);
+          ref += 0.5f;
+        }
+        if (d->output[t * h + m].raw() != T(ref).raw())
+          return EXIT_FAILURE;
+      }
+  }
+  check(cudaFree(d));
+}
