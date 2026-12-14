@@ -168,19 +168,55 @@ llvm::Expected<TargetSpec> TargetSpec::read(DictionaryAttr attrs, llvm::StringRe
     }
   }
   auto copy = root.child("copy");
-  spec.copy = {copy.boolean("tma"), copy.boolean("tma_multicast"), copy.boolean("bulk"),
-               copy.boolean("cp_async")};
-  copy.check(!spec.copy.tmaMulticast || spec.copy.tma, "tma_multicast", "requires copy.tma");
-  if (root.has("cluster"))
-    spec.clusterMax = root.child("cluster").number("max");
+  auto sources = root.child("provenance");
+  auto leaf = [&](llvm::StringRef key, bool value = true) {
+    auto item = sources.child(key);
+    auto evidence = item.text("source");
+    auto status = item.text("status", {"verified", "documented", "unverified"});
+    item.check(status != "verified" || ((llvm::StringRef(evidence).starts_with("reports/") ||
+                                         llvm::StringRef(evidence).starts_with("tests/")) &&
+                                        evidence.find("..") == std::string::npos),
+               "source", "verified capability requires repository evidence");
+    if (value && status != "unverified")
+      spec.enabled.insert(key.str());
+  };
+  for (auto field : {"family", "m", "k_bytes", "n.min", "n.max", "n.step", "acc_row_pair_stride",
+                     "operand_sources", "kinds"})
+    leaf((llvm::Twine("mma.") + field).str());
+  for (auto key :
+       {"tma", "tma_multicast", "bulk", "cp_async", "bulk_prefetch_l2", "cache_hint", "st_async"})
+    leaf((llvm::Twine("copy.") + key).str(), copy.boolean(key));
+  copy.check(!copy.boolean("tma_multicast") || copy.boolean("tma"), "tma_multicast",
+             "requires copy.tma");
+  auto cluster = root.child("cluster");
+  spec.clusterPortable = cluster.number("max_portable");
+  spec.clusterMax = cluster.number("max_nonportable");
+  cluster.check(spec.clusterMax >= spec.clusterPortable, "max_nonportable", "below portable limit");
+  leaf("cluster.max_portable", spec.clusterPortable > 1);
+  leaf("cluster.max_nonportable", spec.clusterMax > 1);
+  leaf("cluster.dsmem", cluster.boolean("dsmem"));
+  leaf("sync.remote_arrive", root.child("sync").boolean("remote_arrive"));
+  leaf("launch.pdl", root.child("launch").boolean("pdl"));
   auto regs = root.child("regs");
   spec.regs.filePerSm = regs.number("file_per_sm");
   spec.regs.maxPerThread = regs.number("max_per_thread");
   spec.regs.allocStep = regs.number("alloc_step");
-  if (regs.has("realloc"))
+  if (regs.has("realloc")) {
     spec.regs.realloc = regs.range("realloc");
+    for (auto key : {"regs.realloc.min", "regs.realloc.max", "regs.realloc.step"})
+      leaf(key);
+    if (spec.has({"regs.realloc.min"}) && spec.has({"regs.realloc.max"}) &&
+        spec.has({"regs.realloc.step"}))
+      spec.enabled.insert("regs.realloc");
+  }
+  leaf("smem.per_cta_max");
+  leaf("threads.per_cta_max");
   spec.smemPerCtaMax = root.child("smem").number("per_cta_max");
   spec.threadsPerCtaMax = root.child("threads").number("per_cta_max");
+  for (auto field : {"mma.family", "mma.m", "mma.k_bytes", "mma.n.min", "mma.n.max", "mma.n.step",
+                     "mma.acc_row_pair_stride", "mma.operand_sources", "mma.kinds",
+                     "smem.per_cta_max", "threads.per_cta_max"})
+    root.check(spec.has({field}), field, "required capability is unverified");
   return root.finish(std::move(spec));
 }
 

@@ -67,6 +67,9 @@ llvm::Expected<DictionaryAttr> jq::OpRegistry::select(llvm::StringRef microOp,
       return "invalid registry fields";
     for (auto req : requirements) {
       auto actual = lookup(target, req.getName());
+      if (auto flag = llvm::dyn_cast<BoolAttr>(req.getValue());
+          flag && flag.getValue() && !capabilities.has({req.getName().getValue()}))
+        return req.getName().getValue().str() + " unavailable or unverified";
       if (actual != req.getValue())
         return req.getName().getValue().str() + "=" + describe(actual) + " requires " +
                describe(req.getValue());

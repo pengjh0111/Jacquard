@@ -12,6 +12,14 @@
   - Choice: Record the decision with its change and resolve the reference in the following change. Store the gate duration in the commit body.
   - Evidence: A Git commit includes its tree, so adding its own hash changes its identity. No measurement.
   - Impact: The release report refers to its own commit by subject and the duration in its body. No M5 action.
+  - Commit: 6a2d4a4
+
+- M3-D02 Capability evidence
+  - Where: §3.1, targets and compiler/lib/Support/Specs.cpp
+  - Options: Per-element records or a single record for each supported set
+  - Choice: Use one dotted key per scalar or list. Treat each list as the complete supported set. Require trusted evidence for the MMA geometry and architecture limits. Optional capabilities are excluded through TargetSpec::has.
+  - Evidence: tests/lit/specs/provenance.mlir and M2 K1–K20. List order has no capability semantics.
+  - Impact: M5 can select only verified or documented mechanisms. No plan changes.
   - Commit: this change
 
 ## Deviations

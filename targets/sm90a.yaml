@@ -13,8 +13,38 @@ mma:
     - {a: f16, b: f16, acc: f32}
     - {a: e4m3, b: e4m3, acc: f32}
     - {a: e5m2, b: e5m2, acc: f32}
-copy: {tma: true, tma_multicast: true, bulk: true, cp_async: true}
-cluster: {max: 8}
+copy: {tma: true, tma_multicast: true, bulk: true, cp_async: true,
+       bulk_prefetch_l2: true, cache_hint: true, st_async: true}
+cluster: {max_portable: 8, max_nonportable: 16, dsmem: true}
+sync: {remote_arrive: true}
+launch: {pdl: true}
 regs: {file_per_sm: 65536, max_per_thread: 255, alloc_step: 8, realloc: {min: 24, max: 256, step: 8}}
 smem: {per_cta_max: 232448}
 threads: {per_cta_max: 1024}
+provenance:
+  mma.family: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions", status: documented}
+  mma.m: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions", status: documented}
+  mma.k_bytes: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions", status: documented}
+  mma.n.min: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions", status: documented}
+  mma.n.max: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions", status: documented}
+  mma.n.step: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions", status: documented}
+  mma.operand_sources: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions", status: documented}
+  mma.acc_row_pair_stride: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions", status: documented}
+  mma.kinds: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#asynchronous-warpgroup-level-matrix-multiply-accumulate-instructions", status: documented}
+  copy.tma: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#data-movement-and-conversion-instructions-cp-async-bulk-tensor", status: documented}
+  copy.tma_multicast: {source: "reports/m2/REPORT.md#p2-operand-page-sharing", status: verified}
+  copy.bulk: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#data-movement-and-conversion-instructions", status: documented}
+  copy.cp_async: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#data-movement-and-conversion-instructions", status: documented}
+  copy.bulk_prefetch_l2: {source: "reports/m2/REPORT.md#p7-l2-retention-and-partition-evidence", status: verified}
+  copy.cache_hint: {source: "reports/m2/REPORT.md#p7-l2-retention-and-partition-evidence", status: verified}
+  copy.st_async: {source: "reports/m2/REPORT.md#p4-accumulator-suspension", status: verified}
+  cluster.max_portable: {source: "reports/m2/REPORT.md#p1-residency-and-launches", status: verified}
+  cluster.max_nonportable: {source: "reports/m2/REPORT.md#p1-residency-and-launches", status: verified}
+  cluster.dsmem: {source: "reports/m2/REPORT.md#p3-remote-register-operands", status: verified}
+  sync.remote_arrive: {source: "reports/m2/REPORT.md#p6-signaling-contention-and-polling", status: verified}
+  launch.pdl: {source: "reports/m2/REPORT.md#p1-residency-and-launches", status: verified}
+  regs.realloc.min: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#miscellaneous-instructions-setmaxnreg", status: documented}
+  regs.realloc.max: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#miscellaneous-instructions-setmaxnreg", status: documented}
+  regs.realloc.step: {source: "https://docs.nvidia.com/cuda/parallel-thread-execution/#miscellaneous-instructions-setmaxnreg", status: documented}
+  smem.per_cta_max: {source: "https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html", status: documented}
+  threads.per_cta_max: {source: "https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html", status: documented}

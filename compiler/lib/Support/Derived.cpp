@@ -38,7 +38,7 @@ llvm::Expected<Derived> Derived::compute(const LayerShape &layer, const TargetSp
     return llvm::createStringError("jq-graph-to-tile: threads=%lld exceeds target limit %lld",
                                    (long long)d.threads, (long long)target.threadsPerCtaMax);
   int64_t step = target.regs.allocStep;
-  d.realloc = target.regs.realloc.has_value();
+  d.realloc = target.has({"regs.realloc"});
   if (d.realloc) {
     d.producerRegs = policy.warps.producerRegs;
     const auto &realloc = *target.regs.realloc;

@@ -1,14 +1,15 @@
 #ifndef JQ_SUPPORT_OPREGISTRY_H
 #define JQ_SUPPORT_OPREGISTRY_H
 
+#include "jq/Support/TargetSpec.h"
 #include "mlir/IR/BuiltinAttributes.h"
 #include "llvm/Support/Error.h"
 
 namespace jq {
 class OpRegistry {
 public:
-  OpRegistry(mlir::ArrayAttr entries, mlir::DictionaryAttr target)
-      : entries(entries), target(target) {}
+  OpRegistry(mlir::ArrayAttr entries, mlir::DictionaryAttr target, const TargetSpec &capabilities)
+      : entries(entries), target(target), capabilities(capabilities) {}
 
   llvm::Expected<mlir::DictionaryAttr> select(llvm::StringRef microOp,
                                               llvm::ArrayRef<mlir::NamedAttribute> parameters = {},
@@ -19,6 +20,7 @@ public:
 private:
   mlir::ArrayAttr entries;
   mlir::DictionaryAttr target;
+  const TargetSpec &capabilities;
 };
 } // namespace jq
 

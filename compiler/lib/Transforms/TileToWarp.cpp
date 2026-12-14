@@ -20,7 +20,7 @@ public:
   WarpBuilder(tile::Layer layer, const Policy &policy, const Derived &d, const TargetSpec &target,
               DictionaryAttr targetAttr, ArrayAttr entries)
       : layer(layer), b(layer.getContext()), loc(layer.getLoc()), policy(policy), d(d),
-        target(target), registry(entries, targetAttr),
+        target(target), registry(entries, targetAttr, target),
         dtype(layer.getDtype().isBF16() ? "bf16" : "f16") {}
 
   llvm::Error lower() {

@@ -100,7 +100,7 @@ LogicalResult Config::verify() {
       return role.emitOpError("expected one warp for ")
              << stringifyRoleKind(kind) << ", got " << count;
     auto regs = static_cast<int64_t>(role.getRegs());
-    if (regs < 1 || (target->regs.realloc && !target->regs.realloc->contains(regs)))
+    if (regs < 1 || (target->has({"regs.realloc"}) && !target->regs.realloc->contains(regs)))
       return role.emitOpError("invalid register allocation: ") << regs;
     for (auto warp = role.getBegin(); warp < role.getEnd(); ++warp) {
       if (warp % warpsPerGroup && !perWarp.empty() && regs != perWarp.back())

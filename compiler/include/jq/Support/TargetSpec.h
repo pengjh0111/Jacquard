@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,11 @@ struct DiscreteRange {
 
 using ComputeCapability = std::array<int64_t, 2>;
 
+// Dotted keys also form the vocabulary of registry requirements.
+struct Capability {
+  llvm::StringRef path;
+};
+
 struct TargetSpec {
   std::string name, nvccArch;
   ComputeCapability capability;
@@ -36,10 +42,8 @@ struct TargetSpec {
     };
     std::vector<Kind> kinds;
   } mma;
-  struct {
-    bool tma, tmaMulticast, bulk, cpAsync;
-  } copy;
-  std::optional<int64_t> clusterMax;
+  int64_t clusterPortable, clusterMax;
+  bool has(Capability cap) const { return enabled.contains(cap.path.str()); }
   struct {
     int64_t filePerSm, maxPerThread, allocStep;
     std::optional<DiscreteRange> realloc;
@@ -47,6 +51,9 @@ struct TargetSpec {
   int64_t smemPerCtaMax, threadsPerCtaMax;
 
   static llvm::Expected<TargetSpec> read(mlir::DictionaryAttr attrs, llvm::StringRef source);
+
+private:
+  std::set<std::string, std::less<>> enabled;
 };
 } // namespace jq
 
