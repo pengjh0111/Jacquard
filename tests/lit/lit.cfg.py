@@ -1,6 +1,8 @@
+import json
 import os
 import shlex
 import sys
+from pathlib import Path
 
 import lit.formats
 
@@ -31,3 +33,14 @@ config.substitutions.extend(
         ("%inputs", os.path.join(config.test_source_root, "Inputs")),
     )
 )
+
+inputs = Path(config.test_source_root) / "Inputs"
+for suffix in ("cc90_4sm", "cc120_test"):
+    synthetic = json.loads((inputs / "calibration_synthetic.json").read_text())
+    device = json.loads((inputs / f"device_{suffix}.json").read_text())
+    cc = "".join(map(str, device["compute_capability"]))
+    device["key"] = f"synthetic-cc{cc}-sm{device['num_sms']}-mem{device['mem_clock_khz'] // 1000}"
+    synthetic["device"] = device
+    path = Path(config.test_exec_root) / f"calibration_{suffix}.json"
+    path.write_text(json.dumps(synthetic))
+    config.substitutions.append((f"%cost_{suffix}", shlex.quote(str(path))))

@@ -254,3 +254,11 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Evidence: P11 includes the identical set of widths in both timed paths. An absent crossing is recorded explicitly as a censored observation.
   - Impact: The budget includes the common kernel body. M5 should revisit it with production handlers.
   - Commit: 7b667b2
+
+- M3-D16 Driver and synthetic profiles
+  - Where: §§3.4 and 7.5, python/jacquard/driver.py and tests/lit/lit.cfg.py
+  - Options: Position-independent package lookup or a checkout path. Separate fixtures or reuse the synthetic table.
+  - Choice: Install profiles as data, resolve the device key at compile time, and retain verbose assembler output beside kernel.cubin. Generate small and alternate-target identities over the same synthetic lit grid.
+  - Evidence: specs/calibration.mlir rejects missing files and mismatched keys. sched/smem_budget_error.mlir needs a matching small device identity to reach the budget check.
+  - Impact: Calibration is mandatory. M5 may extend the required groups without changing the device key.
+  - Commit: this change

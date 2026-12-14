@@ -1,5 +1,5 @@
 // RUN: split-file %s %t
-// RUN: jq-opt %inputs/internal.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/ops.json" --jq-graph-normalize --jq-graph-layout | FileCheck %s
+// RUN: jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/ops.json" --jq-graph-normalize --jq-graph-layout | FileCheck %s
 // RUN: not jq-opt %inputs/internal.mlir --jq-graph-normalize --jq-graph-layout 2>&1 | FileCheck %s --check-prefix=ERROR
 
 // CHECK: func.func @layer

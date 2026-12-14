@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -16,7 +17,7 @@ from torch.export import ExportedProgram
 
 from .frontend import JqMoEBlock, export
 from .frontend.importer import to_graph_ir
-from .spec import MoESpec, SpecError, load_policy, query_device
+from .spec import MoESpec, SpecError, calibration_key, load_policy, query_device
 
 
 class CompileError(RuntimeError):
@@ -34,7 +35,7 @@ def package_dir() -> Path:
     return Path(distribution("jacquard").locate_file("jacquard"))
 
 
-def _run(command: list[str]) -> None:
+def _run(command: list[str]) -> str:
     try:
         process = subprocess.run(command, capture_output=True, text=True, check=False)
     except OSError as exc:
@@ -44,6 +45,12 @@ def _run(command: list[str]) -> None:
             f"{command[0]} exited with status {process.returncode}\n{process.stderr}"
         )
 
+    if os.environ.get("JQ_DEBUG") == "1" and process.stderr:
+        import sys
+
+        sys.stderr.write(process.stderr)
+    return process.stdout + process.stderr
+
 
 def compile(
     block: JqMoEBlock | MoESpec | ExportedProgram,
@@ -52,6 +59,7 @@ def compile(
     buckets: Sequence[int] | None = None,
     device: int = 0,
     policy_overrides: dict[str, Any] | None = None,
+    calibration: str | None = None,
     debug: bool = False,
     trace: bool = False,
     out_dir: str | None = None,
@@ -76,7 +84,20 @@ def compile(
     directory = Path(out_dir if temporary is None else temporary.name).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "input.mlir").write_text(ir)
-    (directory / "device.json").write_text(json.dumps(query_device(device, target=target_path)))
+    info = query_device(device, target=target_path)
+    (directory / "device.json").write_text(json.dumps(info))
+    key = calibration_key(info)
+    costs = (
+        Path(calibration)
+        if calibration is not None
+        else pkg / "data" / "calibration" / f"{key}.json"
+    )
+    if not costs.is_file():
+        raise CompileError(
+            f"jacquard compile missing calibration {costs}. Run "
+            f"PYTHONPATH=bench python -m jqcalibrate --device {device} "
+            f"--groups stream,sync,step,dispatch --out calibration/{key}.json"
+        )
     tuning = load_policy(pkg / "data" / "policy.yaml", policy_overrides)
     (directory / "policy.yaml").write_text(yaml.safe_dump(tuning))
     dev_options = []
@@ -97,6 +118,8 @@ def compile(
             str(directory / "device.json"),
             "--policy",
             str(directory / "policy.yaml"),
+            "--calibration",
+            str(costs),
             "--ops",
             str(pkg / "data" / "ops.json"),
             "--out-dir",
@@ -109,9 +132,10 @@ def compile(
     nvcc = str(Path(cuda) / "bin" / "nvcc") if cuda else shutil.which("nvcc")
     if nvcc is None:
         raise CompileError("jacquard compile could not find nvcc on PATH")
-    _run(
+    diagnostics = _run(
         [
             nvcc,
+            "-Xptxas=-v",
             "-std=c++20",
             "-O3",
             f"-arch={manifest['target']['nvcc_arch']}",
@@ -125,4 +149,7 @@ def compile(
             str(directory / "kernel.cu"),
         ]
     )
+    if re.search(r"\bC75(?:09|10)\b", diagnostics):
+        raise CompileError(f"jacquard compile unsafe WGMMA code generation\n{diagnostics}")
+    (directory / "ptxas.log").write_text(diagnostics)
     return Artifact(directory, manifest, temporary)

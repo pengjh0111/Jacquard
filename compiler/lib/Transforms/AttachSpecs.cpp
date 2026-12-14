@@ -62,7 +62,7 @@ private:
                                      ops.getValue().c_str());
 
     auto module = getOperation();
-    if (!calibration.getValue().empty()) {
+    {
       auto data = loadCalibration(calibration.getValue(), *deviceInfo,
                                   {"stream", "sync", "step", "dispatch"});
       if (!data)

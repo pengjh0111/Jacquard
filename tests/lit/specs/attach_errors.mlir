@@ -1,22 +1,22 @@
 // The large cc90 occupancy fixture uses M2 K1. Clock fields are synthetic.
 // RUN: sed 's/"8": 15/"8": 17/' %inputs/device_cc90_132sm.json >%t.grid
-// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%t.grid policy=%jq_policy ops=%jq_ops" 2>&1 | FileCheck %s --check-prefix=GRID
+// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%t.grid policy=%jq_policy ops=%jq_ops" 2>&1 | FileCheck %s --check-prefix=GRID
 // RUN: sed 's/232448/232449/' %inputs/device_cc90_132sm.json >%t.smem
-// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%t.smem policy=%jq_policy ops=%jq_ops" 2>&1 | FileCheck %s --check-prefix=SMEM
+// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%t.smem policy=%jq_policy ops=%jq_ops" 2>&1 | FileCheck %s --check-prefix=SMEM
 // GRID: invalid max_active_clusters[8]=17
 // SMEM: smem_per_block_optin=232449 exceeds target limit 232448
 // RUN: split-file %s %t
-// RUN: jq-opt %t/input.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/empty-ops.json" | FileCheck %s --check-prefix=OK
-// RUN: not jq-opt %t/input.mlir --jq-attach-specs="target=%t/missing.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=MISSING
-// RUN: not jq-opt %t/input.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%t/negative.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=NEG
-// RUN: not jq-opt %t/input.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc120_test.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=CC
-// RUN: not jq-opt %t/input.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%t/regs.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=REGS
-// RUN: not jq-opt %t/input.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t/policy.yaml ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=POLICY
+// RUN: jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/empty-ops.json" | FileCheck %s --check-prefix=OK
+// RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%t/missing.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=MISSING
+// RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%t/negative.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=NEG
+// RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%cost_cc120_test target=%jq_targets/sm90a.yaml device=%inputs/device_cc120_test.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=CC
+// RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%t/regs.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=REGS
+// RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t/policy.yaml ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=POLICY
 
 // RUN: sed 's/n: {min: 8/n: {min: 0/' %jq_targets/sm90a.yaml > %t/invalid-target.yaml
-// RUN: not jq-opt %t/input.mlir --jq-attach-specs="target=%t/invalid-target.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%t/invalid-target.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=TARGET
 
-// OK: module attributes {jq.device = {{.*}}jq.ops = [], jq.policy = {{.*}}jq.target =
+// OK: module attributes {jq.calibration = {{.*}}jq.device = {{.*}}jq.ops = [], jq.policy = {{.*}}jq.target =
 // MISSING: jq-attach-specs: {{.*}}missing.yaml: nvcc_arch: missing required key
 // NEG: jq-attach-specs: {{.*}}negative.json: num_sms: expected integer >= 1, got -1
 // CC: jq-attach-specs: {{.*}}device_cc120_test.json: compute_capability=[12, 0] does not match target [9, 0]

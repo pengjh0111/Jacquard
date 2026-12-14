@@ -39,3 +39,5 @@ add_subdirectory(tools/jq-opt)
 add_subdirectory(tools/jq-compile)
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/targets/" DESTINATION jacquard/targets)
 install(FILES config/policy.yaml DESTINATION jacquard/data)
+install(DIRECTORY ${CMAKE_SOURCE_DIR}/calibration/ DESTINATION jacquard/data/calibration
+        FILES_MATCHING PATTERN "*.json")

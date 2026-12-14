@@ -1,3 +1,4 @@
+// RUN: not jq-opt %s --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%jq_ops" 2>&1 | FileCheck %s --check-prefix=MISSING
 // RUN: jq-opt %s --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%jq_ops calibration=%inputs/calibration_synthetic.json" | FileCheck %s
 // RUN: not jq-opt %s --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_4sm.json policy=%jq_policy ops=%jq_ops calibration=%inputs/calibration_synthetic.json" 2>&1 | FileCheck %s --check-prefix=DEVICE
 // RUN: sed 's/"step"/"other"/' %inputs/calibration_synthetic.json >%t.groups

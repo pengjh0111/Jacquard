@@ -1,6 +1,6 @@
-// RUN: jq-opt %inputs/internal.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-events | FileCheck %s --check-prefix=INT
-// RUN: jq-opt %inputs/external.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-events | FileCheck %s --check-prefix=EXT
-// RUN: jq-opt %inputs/external.mlir --jq-attach-specs="target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile | sed '/jq_tile.store.*@h1 /s/csr_slots/csr_pairs/' > %t
+// RUN: jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-events | FileCheck %s --check-prefix=INT
+// RUN: jq-opt %inputs/external.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-events | FileCheck %s --check-prefix=EXT
+// RUN: jq-opt %inputs/external.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile | sed '/jq_tile.store.*@h1 /s/csr_slots/csr_pairs/' > %t
 // RUN: not jq-opt %t --jq-tile-events 2>&1 | FileCheck %s --check-prefix=ERROR
 
 // INT: jq_tile.event @ev_partials [token_blocks]
