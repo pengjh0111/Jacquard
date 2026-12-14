@@ -191,7 +191,7 @@ private:
   }
 
   void emitPreamble() {
-    out << "#include \"jq/l1/task_ring.cuh\"\n#include \"jq/l1/events.cuh\"\n"
+    out << "#include \"jq/l1/task_ring.cuh\"\n#include \"jq/l1/counters.cuh\"\n"
            "#include \"jq/l1/rows.cuh\"\n#include \"jq/l0/regs.cuh\"\n#include "
            "\"jq/l0/sync.cuh\"\n";
     if (debug)
@@ -232,17 +232,18 @@ private:
     for (auto channel : layer.getBody().front().getOps<warp::Channel>()) {
       auto name = channel.getSymName();
       out << "constexpr int " << name << "Stages = " << channel.getStages() << ";\n"
-          << "__device__ __forceinline__ Aref<" << name << "Stages> " << name << "(uint8_t* s) {\n"
+          << "__device__ __forceinline__ l1::WgRing<" << name << "Stages> " << name
+          << "(uint8_t* s) {\n"
           << "  return {s + " << offset(name) << ", " << range(smem, name)[1] / channel.getStages()
           << ", reinterpret_cast<uint64_t*>(s + " << barrier
           << "), reinterpret_cast<uint64_t*>(s + " << barrier + channel.getStages() * 8
           << ")};\n}\n";
       barrier += channel.getStages() * 16;
     }
-    out << "struct Context {\n  const KernelParams& p;\n  uint8_t* smem;\n  Events events;\n"
+    out << "struct Context {\n  const KernelParams& p;\n  uint8_t* smem;\n  l1::Counters events;\n"
            "  int lane, warp, wg, batch, valid;\n  const uint32_t* pairs;\n";
     for (auto name : operands)
-      out << "  Aref<" << name << "Stages> " << name << ";\n  PipeState<" << name
+      out << "  l1::WgRing<" << name << "Stages> " << name << ";\n  PipeState<" << name
           << "Stages> state_" << name << ";\n";
     if (debug)
       out << "  DebugState debug;\n";
@@ -900,7 +901,7 @@ private:
     initializeContext();
     out << "    run_" << computeRole.getSymName()
         << "(c);\n  }\n"
-           "  Events{reinterpret_cast<uint32_t*>(p.workspace + "
+           "  l1::Counters{reinterpret_cast<uint32_t*>(p.workspace + "
         << range(workspace, schema::events)[0] << ")}.resetLastCTA(" << index(schema::cta_done)
         << ", Grid);\n}\n";
   }

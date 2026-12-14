@@ -4,6 +4,7 @@
 #include "jq/l0/cp_async.cuh"
 #include "jq/l0/fence.cuh"
 #include "jq/l0/mbarrier.cuh"
+#include "jq/registry/traits.h"
 
 namespace jq {
 template <int Stages> struct PipeState {
@@ -18,7 +19,18 @@ template <int Stages> struct PipeState {
   }
 };
 
-template <int Stages> struct Aref {
+namespace l1 {
+template <int Stages> struct WgRing {
+  static_assert(Stages > 0);
+  static constexpr reg::OpTraits kTraits{.name = "wg_ring",
+                                         .cls = "sync",
+                                         .role = "compute",
+                                         .header = "jq/l1/ring.cuh",
+                                         .cpp = "jq::l1::WgRing",
+                                         .params = R"({"Stages":{"min":1,"max":65535,"step":1}})",
+                                         .implements = "jq_warp.ring",
+                                         .templ = "Stages"};
+
   uint8_t *data;
   int stride;
   uint64_t *full;
@@ -53,15 +65,19 @@ template <int Stages> struct Aref {
 #endif
   }
 
-  __device__ __forceinline__ void init(int consumerWarps) const {
+  __device__ __forceinline__ void init(int arrivals) const {
     for (int i = 0; i < Stages; ++i) {
       l0::mbar_init(full + i, 1);
-      l0::mbar_init(empty + i, consumerWarps);
+      l0::mbar_init(empty + i, arrivals);
     }
   }
 
   __device__ __forceinline__ uint8_t *slot(PipeState<Stages> state) const {
     return data + state.index * stride;
+  }
+
+  __device__ __forceinline__ bool try_put(PipeState<Stages> state) const {
+    return l0::mbar_test_wait_parity(empty + state.index, state.phase ^ 1);
   }
 
   __device__ __forceinline__ void put_enter(PipeState<Stages> state) const {
@@ -85,8 +101,9 @@ template <int Stages> struct Aref {
   }
 };
 
+} // namespace l1
 template <int Stages> struct CpAsyncPublisher {
-  const Aref<Stages> &channel;
+  const l1::WgRing<Stages> &channel;
   PipeState<Stages> previous;
 
   template <int Groups>

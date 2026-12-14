@@ -6,8 +6,8 @@
 // CHECK: constexpr int Threads = 384, Grid = 4;
 // CHECK: enum Kind : uint16_t {
 // CHECK-NEXT: router_n8 = 0,
-// CHECK: Aref<weightsStages> weights(
-// CHECK: Aref<activationsStages> activations(
+// CHECK: l1::WgRing<weightsStages> weights(
+// CHECK: l1::WgRing<activationsStages> activations(
 // CHECK: __device__ const TaskDesc kStaticTasks[] = {
 // CHECK-NEXT: {0, 0, 4294967295u, 0, {{[0-9]+}}u, {0, 0, 0, 1, 0, 4}},
 // CHECK: __device__ const int kStaticIndex[9][3][Grid][2]

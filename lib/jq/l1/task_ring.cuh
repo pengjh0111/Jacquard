@@ -1,11 +1,11 @@
 #pragma once
 
-#include "jq/l1/aref.cuh"
 #include "jq/l1/kernel_abi.h"
+#include "jq/l1/ring.cuh"
 
 namespace jq {
 template <int Slots> struct TaskRing {
-  Aref<Slots> channel;
+  l1::WgRing<Slots> channel;
   PipeState<Slots> state;
 
   __device__ __forceinline__ void put(const TaskDesc &task) {

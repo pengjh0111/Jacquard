@@ -68,7 +68,7 @@
   - Choice: Use multilinear interpolation in the recorded units. Count simultaneous weight bytes across all WG rings. Exclude depths outside the measured grid and reject out-of-range queries.
   - Evidence: specs/costs.mlir verifies a three-axis midpoint, the boundary error and best feasible depth.
   - Impact: No calibration enters legality. M5 can use the same queries.
-  - Commit: this change
+  - Commit: d23aa18
 
 - M3-D09 Code size estimator
   - Where: §§4.1 and 6.4, CostModel::selectVariants
@@ -76,6 +76,22 @@
   - Choice: Multiply calibrated bytes per handler by the number of projection and N combinations. Drop the lower middle variant first, preserving the largest.
   - Evidence: specs/costs.mlir exercises the synthetic budget. No device measurement yet.
   - Impact: E4 compares this estimate to emitted code. Revisit the model in M5.
+  - Commit: d23aa18
+
+- M3-D10 Queue publication and entry lifetime
+  - Where: §§7.2–7.4, lib/jq/l1/commands.cuh
+  - Options: Reusable circular descriptors or append-only descriptors with a proved bound
+  - Choice: Publish fixed 32-byte commands through a block-scope release tail. Acquire readers keep an index. A four-byte fill identifies an immutable command range, ring and cache policy, sharing the command coordinates.
+  - Evidence: test_commands interleaves static and dynamic publication. No wrap means a reader cannot encounter an overwritten descriptor.
+  - Impact: Bounds belong to each variant. M5 must recompute them when adding dynamic scheduling.
+  - Commit: this change
+
+- M3-D11 Slot ownership
+  - Where: §§7.4 and 7.6, lib/jq/l1/ring.cuh and counters.cuh
+  - Options: Spin on the current ring or test all rings without suspension
+  - Choice: Use mbarrier.test_wait.parity for nonblocking producer probes. Use tight GPU acquire polling and an acquire-release fetch-add for last arrival.
+  - Evidence: test_ring forces the second ring to drain before the first. test_counters observes one final arrival over two launches. M2 K14 covers tight polling.
+  - Impact: Common synchronization applies during migration and after cutover. M5 can retain these operations.
   - Commit: this change
 
 ## Deviations
@@ -84,6 +100,8 @@
 
 - M3-D05. The device key excludes the driver major version specified in technical plan v3 §7, following Prompt 2 §3.4.
 - M3-D06. The attachment option is introduced for standalone lit in step 5. Step 12 makes it mandatory when the device file is available. The cost model translation unit owns calibration loading.
+
+- §11. The old emitter, the remaining broadcast queue and P6 move to the shared ring and counter primitives before cutover to avoid duplicate implementations. Historical M2 data still describes its original backoff baseline. Fill descriptors refer to the immutable command for coordinates and byte geometry instead of duplicating them. See the queue and slot decisions.
 
 ## Commit checks
 

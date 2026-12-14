@@ -1,7 +1,7 @@
 #pragma once
 
 #include "jq/common/types.cuh"
-#include "jq/l1/events.cuh"
+#include "jq/l1/counters.cuh"
 #include "jq/registry/traits.h"
 #include <cmath>
 
@@ -20,7 +20,7 @@ template <class T> struct CombineRows {
   __device__ __forceinline__ static void run(const float *staging, const int32_t *ids,
                                              const float *weights, T *out, int b, int bucket,
                                              int valid, int hidden, int k, int tiles,
-                                             int sharedBase, Events events, uint32_t event) {
+                                             int sharedBase, l1::Counters events, uint32_t event) {
     if (b >= bucket)
       return;
     int lane = threadIdx.x % warpSize;

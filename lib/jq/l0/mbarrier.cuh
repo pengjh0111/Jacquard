@@ -21,6 +21,17 @@ __device__ __forceinline__ void mbar_arrive_expect_tx(uint64_t *barrier, uint32_
                : "memory");
 }
 
+__device__ __forceinline__ bool mbar_test_wait_parity(uint64_t *barrier, uint32_t phase) {
+  auto address = static_cast<uint32_t>(__cvta_generic_to_shared(barrier));
+  uint32_t ready;
+  asm volatile("{ .reg .pred p; mbarrier.test_wait.parity.shared::cta.b64 p, [%1], %2; "
+               "selp.u32 %0, 1, 0, p; }"
+               : "=r"(ready)
+               : "r"(address), "r"(phase)
+               : "memory");
+  return ready != 0;
+}
+
 __device__ __forceinline__ bool mbar_try_wait_parity(uint64_t *barrier, uint32_t phase) {
   auto address = static_cast<uint32_t>(__cvta_generic_to_shared(barrier));
   uint32_t ready;

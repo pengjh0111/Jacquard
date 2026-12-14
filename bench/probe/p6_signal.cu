@@ -3,7 +3,7 @@
 #include "jq/l0/bulk.cuh"
 #include "jq/l0/fence.cuh"
 #include "jq/l0/reduce.cuh"
-#include "jq/l1/events.cuh"
+#include "jq/l1/counters.cuh"
 #include <random>
 using namespace probe;
 namespace {
@@ -30,7 +30,7 @@ __global__ void ping(int *roles, unsigned *flags, int sleep, Sample *sample, Wat
   if (r < 0)
     return;
   if (threadIdx.x == 32 && sleep < 0) {
-    // Events::wait has no cancellable API. Bound the entire exchange from a
+    // l1::Counters::wait has no cancellable API. Bound the entire exchange from a
     // second warp and unblock both endpoints if either one stops advancing.
     if (!w.flag(flags + 64 + r, 1, 4096)) {
       st_release_gpu(flags, rounds);
@@ -40,7 +40,7 @@ __global__ void ping(int *roles, unsigned *flags, int sleep, Sample *sample, Wat
   }
   if (threadIdx.x)
     return;
-  jq::Events events{flags};
+  jq::l1::Counters events{flags};
   unsigned mine = 32 * r, peer = 32 * (1 - r);
   auto t = globaltimer_ns();
   for (unsigned i = 1; i <= rounds; ++i) {

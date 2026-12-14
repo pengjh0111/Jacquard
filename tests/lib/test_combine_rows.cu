@@ -11,7 +11,7 @@ __global__ void combine(const float *staging, const int32_t *ids, const float *w
                         uint32_t *counters, T *out, bool shared) {
   jq::l2::route::CombineRows<T>::run(staging, ids, weights, out, threadIdx.x / jq::warpSize, bucket,
                                      valid, hidden, k, 1, shared ? sharedBase : -1,
-                                     jq::Events{counters}, 0);
+                                     jq::l1::Counters{counters}, 0);
 }
 } // namespace
 
