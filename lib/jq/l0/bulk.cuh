@@ -1,8 +1,9 @@
 #pragma once
+#include "jq/l0/caps.cuh"
 #include <cstdint>
 #include <cuda_runtime.h>
 namespace jq::l0 {
-#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 900
+#ifdef JQ_CAP_BULK
 __device__ __forceinline__ void bulk_in(void *dst, const void *src, unsigned n, uint64_t *bar) {
   asm volatile(
       "cp.async.bulk.shared::cluster.global.mbarrier::complete_tx::bytes [%0],[%1],%2,[%3];" ::"r"(

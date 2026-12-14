@@ -1,8 +1,9 @@
 #pragma once
+#include "jq/l0/caps.cuh"
 #include <cstdint>
 #include <cuda.h>
 namespace jq::l0 {
-#if !defined(__CUDA_ARCH__) || defined(__CUDA_ARCH_FEAT_SM90_ALL)
+#ifdef JQ_CAP_TMA_MULTICAST
 __device__ __forceinline__ void tma_multicast(void *dst, const CUtensorMap *map, uint64_t *bar,
                                               int x, int y, uint16_t mask) {
   asm volatile(
@@ -12,7 +13,7 @@ __device__ __forceinline__ void tma_multicast(void *dst, const CUtensorMap *map,
       : "memory");
 }
 #endif
-#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 900
+#ifdef JQ_CAP_TMA
 __device__ __forceinline__ void tma_hint(void *dst, const CUtensorMap *map, uint64_t *bar, int x,
                                          int y, uint64_t policy) {
   asm volatile(

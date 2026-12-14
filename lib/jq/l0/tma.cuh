@@ -1,9 +1,11 @@
 #pragma once
+#include "jq/l0/caps.cuh"
 
 #include <cstdint>
 #include <cuda.h>
 
 namespace jq::l0 {
+#ifdef JQ_CAP_TMA
 __device__ __forceinline__ void tma_load_2d(void *dst, const CUtensorMap *map, uint64_t *barrier,
                                             int c0, int c1) {
   auto d = static_cast<uint32_t>(__cvta_generic_to_shared(dst));
@@ -14,4 +16,5 @@ __device__ __forceinline__ void tma_load_2d(void *dst, const CUtensorMap *map, u
                : "r"(d), "l"(map), "r"(b), "r"(c0), "r"(c1)
                : "memory");
 }
+#endif
 } // namespace jq::l0

@@ -1,7 +1,8 @@
 #pragma once
+#include "jq/l0/caps.cuh"
 #include <cuda_runtime.h>
 namespace jq::l0 {
-#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 900
+#ifdef JQ_CAP_CLUSTER
 __device__ __forceinline__ void red_cluster(unsigned addr, float f) {
   asm volatile("red.relaxed.cluster.shared::cluster.add.f32 [%0],%1;" ::"r"(addr), "f"(f)
                : "memory");

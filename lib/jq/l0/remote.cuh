@@ -1,7 +1,8 @@
 #pragma once
+#include "jq/l0/caps.cuh"
 #include <cstdint>
 namespace jq::l0 {
-#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 900
+#ifdef JQ_CAP_REMOTE_ARRIVE
 __device__ __forceinline__ void remote_arrive(unsigned addr) {
   asm volatile("mbarrier.arrive.release.cluster.shared::cluster.b64 _, [%0];" ::"r"(addr)
                : "memory");

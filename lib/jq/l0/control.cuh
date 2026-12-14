@@ -1,6 +1,7 @@
 #pragma once
+#include "jq/l0/caps.cuh"
 namespace jq::l0 {
-#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 900
+#ifdef JQ_CAP_PDL
 __device__ __forceinline__ void launch_dependents() {
   asm volatile("griddepcontrol.launch_dependents;" ::: "memory");
 }

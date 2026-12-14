@@ -1,7 +1,8 @@
 #pragma once
+#include "jq/l0/caps.cuh"
 #include <cuda_runtime.h>
 namespace jq::l0 {
-#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 900
+#ifdef JQ_CAP_ST_ASYNC
 __device__ __forceinline__ void st_async(unsigned addr, uint4 v, unsigned bar) {
   asm volatile("st.async.weak.shared::cluster.mbarrier::complete_tx::bytes.v4.b32 "
                "[%0],{%1,%2,%3,%4},[%5];" ::"r"(addr),

@@ -20,6 +20,14 @@
   - Choice: Use one dotted key per scalar or list. Treat each list as the complete supported set. Require trusted evidence for the MMA geometry and architecture limits. Optional capabilities are excluded through TargetSpec::has.
   - Evidence: tests/lit/specs/provenance.mlir and M2 K1–K20. List order has no capability semantics.
   - Impact: M5 can select only verified or documented mechanisms. No plan changes.
+  - Commit: a6dfc13
+
+- M3-D03 Macro checks
+  - Where: §3.2, lib/jq/l0/caps.cuh and tests/python/test_caps.py
+  - Options: Read host preprocessor output or compile device assertions
+  - Choice: Use nvcc device assertions for every target. Host parsing sees declarations. Macro presence follows the advertised value independently of verification status.
+  - Evidence: test_capability_macros compiles for both targets without launching code. The offline result does not imply runtime availability.
+  - Impact: The planner still gates unverified features. No change for M5.
   - Commit: this change
 
 ## Deviations

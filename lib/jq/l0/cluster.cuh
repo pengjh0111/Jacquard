@@ -1,9 +1,10 @@
 #pragma once
+#include "jq/l0/caps.cuh"
 #include <cstdint>
 #include <cuda_runtime.h>
 
 namespace jq::l0 {
-#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 900
+#ifdef JQ_CAP_CLUSTER
 __device__ __forceinline__ unsigned sm_id() {
   unsigned v;
   asm volatile("mov.u32 %0, %%smid;" : "=r"(v));

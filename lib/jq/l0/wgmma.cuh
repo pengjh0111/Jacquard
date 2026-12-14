@@ -1,10 +1,12 @@
 #pragma once
+#include "jq/l0/caps.cuh"
 
 #define CUTE_SM90_EXTENDED_MMA_SHAPES_ENABLED
 #include <cute/arch/mma_sm90.hpp>
 #include <utility>
 
 namespace jq::l0 {
+#ifdef JQ_CAP_WGMMA
 __device__ __forceinline__ void wgmma_fence() { cute::warpgroup_arrive(); }
 
 __device__ __forceinline__ void wgmma_commit() { cute::warpgroup_commit_batch(); }
@@ -37,7 +39,6 @@ __device__ __forceinline__ void wgmma_ss(cute::GmmaDescriptor a, cute::GmmaDescr
   wgmma_ss<T, N>(a.desc_, b.desc_, acc, accumulate, std::make_index_sequence<N / 2>{});
 }
 
-#if !defined(__CUDA_ARCH__) || defined(__CUDA_ARCH_FEAT_SM90_ALL)
 template <typename T, int N>
 __device__ __forceinline__ void wgmma_rs(uint4 a, cute::GmmaDescriptor b, float (&acc)[N / 2],
                                          bool accumulate) {

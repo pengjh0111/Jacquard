@@ -1,7 +1,8 @@
 #pragma once
+#include "jq/l0/caps.cuh"
 #include <cstdint>
 namespace jq::l0 {
-#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 800
+#ifdef JQ_CAP_CACHE_HINT
 __device__ __forceinline__ uint64_t evict_first() {
   uint64_t p;
   asm volatile("createpolicy.fractional.L2::evict_first.b64 %0,1.0;" : "=l"(p));
