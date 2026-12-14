@@ -176,7 +176,8 @@ int main(int argc, char **argv) {
     opt_in(contend, d.one);
     opt_in(interference, d.one);
     Streamer bg(d);
-    Buffer<unsigned> flags((std::max(128, d.sms) + 1) * 32 + 1), work(d.sms * rounds);
+    constexpr int probeLines = 4096;
+    Buffer<unsigned> flags((std::max(128, d.sms) + probeLines) * 32 + 1), work(d.sms * rounds);
     work.zero();
     Buffer<Sample> log(d.sms);
     handle([&](Args &args) {
@@ -215,7 +216,13 @@ int main(int argc, char **argv) {
         bool acquire = args.num("acquire"), claim = args.num("claim");
         for (int i = 0; i < m; i++)
           map.assign(d.ids[i], i);
-        Contention x{map.upload(), flags.p, work.p, log.p, m, layout, acquire, claim, d.watch};
+        // Offset only the counter array and the untimed start gate. The work array
+        // and the issuing SM stay fixed throughout a process.
+        int line = args.num("line_offset", 0);
+        if (line < 0 || line >= probeLines)
+          throw std::runtime_error("p6_signal line_offset out of range: " + std::to_string(line));
+        Contention x{map.upload(), flags.p + line * 32, work.p, log.p, m, layout, acquire, claim,
+                     d.watch};
         auto time = d.measure(
             [&]() {
               check(Launch(d.sms, 32, d.one, layout == 2 ? 2 : 0, true).launch(contend, x));

@@ -364,6 +364,30 @@
   - Choice: Reject missing config, mismatched block size or bucket, malformed spans, overlaps and counter arrays outside the workspace allocation. Check offsets by division to avoid integer overflow.
   - Evidence: An isolated jq-opt round trip accepted a negative weight slot offset. sched/objects.mlir now reproduces this and three distinct invalid layouts or references.
   - Impact: M5 layouts must continue to identify an enclosing allocation.
+  - Commit: d084db5
+
+- M3-D46 Measurement boundaries and comparison
+  - Where: §15.2, reports/m3/experiments
+  - Options: Compare against archived M1.5 results or replay the baseline. Compare global timestamps or join the producer to the consumer.
+  - Choice: Rebuild 422210a separately and run the same jqbench latency cases. Add a separate single-call trace for each M3 bucket and routing, and use 30 calls per B=1 case to measure the producer lead on matching coordinates.
+  - Evidence: M1.5 and M3 expose the same logical inputs through jqbench. Tracing changes producer timing. The separate profile can associate latency regressions with waits, padding or imbalance but cannot isolate their causal shares.
+  - Impact: M5 should evaluate policy changes with untraced calls.
+  - Commit: this change
+
+- M3-D47 Inline code accounting
+  - Where: §§6.4, 7.5 and 15.2, reports/m3/experiments/e4_code/measure.py
+  - Options: Split out functions for resource accounting or inspect production line tables
+  - Choice: Use cuobjdump for instruction sizes and join program counters to nvdisasm inline frames and live counts. Attribute instructions to the outermost L2 frame then L1. Retain unassigned code in the kernel total.
+  - Evidence: ptxas emits allocations and spill bytes for the enclosing function. Taking handlers out of line would change that function and break the WGMMA constraint.
+  - Impact: Per-handler peak liveness and local instructions are diagnostic proxies. M5 should replace the small-probe size estimate.
+  - Commit: this change
+
+- M3-D48 Claim location control
+  - Where: §15.2 E3, bench/probe/p6_signal.cu and e3_calibration/claims.py
+  - Options: Leave the single-issuer discrepancy unexplained or vary the location with the same contention kernel
+  - Choice: Expose a bounded offset into the counter allocation. Sweep every 127th line over 4096 lines, keeping issuer, work array, instruction sequence and operation count constant. The untimed gate shifts with the counter.
+  - Evidence: The original M3 claim median differed by more than 10 percent from M2 P6. A sweep within a single allocation can bound address sensitivity. Historical physical addresses are unavailable.
+  - Impact: Keep the original profile intact. M5 may account for location dependence.
   - Commit: this change
 
 ## Deviations
@@ -390,6 +414,10 @@
 - §7.7. The initial isolated integration run failed the wait-cycle assertion. Plan timing was corrected at source and the complete Python suite was rerun. Trace truncation is surfaced as an error. See the wait attribution decision.
 
 - §§8.2, 13. The first expanded run failed both large skew cases. The router partial length decision changes the default split size from four K panels to one, including on earlier buckets. No tolerance, input distribution, seed or reference changed. The split count and queue expectations in sched/objects.mlir now reflect the new default.
+
+- §§7.5 and 15.2 E4. Fully inlined handlers have no independent ptxas allocation or spill-byte counters. The inline code accounting decision reports kernel resources, per-handler SASS bytes, peak live registers and local-memory instruction counts. Optimized line tables can attribute shared instructions to one caller. Local accesses do not prove individual spills.
+- §15.2 E1. The latency driver adds a separate unmeasured layer-zero invocation for each routing and bucket to characterize queue waits and padding. The profile is diagnostic only.
+- §15.2 E3. A supplemental P6 sweep controls the counter location because single-issuer timing differs from the prior report. Only the host launch offset and allocation change. The published calibration predates this diagnostic.
 
 ## Commit checks
 
