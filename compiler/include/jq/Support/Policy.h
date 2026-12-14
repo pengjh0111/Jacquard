@@ -33,6 +33,8 @@ struct Policy {
   std::vector<int64_t> states;
   int64_t pairMin, combineBlock, clusterSize;
   int64_t snapCta, snapCluster, snapGlobal, pushMax;
+  std::vector<bool> temporal, prefixRing;
+  int64_t prefixPages;
   int64_t timeoutMs, recordsPerWarp;
 
   static llvm::Expected<Policy> read(mlir::DictionaryAttr attrs, llvm::StringRef source);

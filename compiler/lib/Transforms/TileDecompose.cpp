@@ -41,6 +41,21 @@ class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
           menu.push_back(OptionAttr::get(&getContext(), form, states, width, group, Cut::row_tile));
         };
         if (routed) {
+          auto *ctx = &getContext();
+          c.setOrdersAttr(ArrayAttr::get(
+              ctx, {OrderAttr::get(ctx, Order::spatial), OrderAttr::get(ctx, Order::temporal)}));
+          if (c.getEpilogue() == Finish::swiglu) {
+            SmallVector<Attribute> modes{PrefixAttr::get(ctx, Prefix::none)};
+            if (t->has({"copy.bulk_prefetch_l2"}) && t->has({"copy.cache_hint"}))
+              modes.push_back(PrefixAttr::get(ctx, Prefix::l2));
+            int64_t lower = std::max<int64_t>(1, p->prefixPages) * t->mma.m * p->tile.bkBytes;
+            if (t->has({"copy.tma"}) && lower <= std::min(t->smemPerCtaMax, d->smemPerBlockOptin))
+              modes.push_back(PrefixAttr::get(ctx, Prefix::ring));
+            else if (debug)
+              llvm::errs() << "jq-tile-decompose: excluded ring prefix: requires TMA and " << lower
+                           << " shared bytes\n";
+            c.setPrefixesAttr(ArrayAttr::get(ctx, modes));
+          }
           SmallVector<Attribute> channels;
           auto addScope = [&](Transfer scope) {
             channels.push_back(TransferAttr::get(&getContext(), scope));

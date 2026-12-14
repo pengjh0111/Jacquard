@@ -12,3 +12,5 @@ states: {per_wg: 1}
 act: {pair_min_n: 128}
 cluster: {size: 2}
 fixup: {sigma_cta: 1, sigma_cluster: 1, sigma_global: 1, push_max_bytes: 8192}
+sharing: {order: spatial}
+prefix: {pages: 0, ring: false}

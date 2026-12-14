@@ -30,4 +30,4 @@
 // SYN: contract @down rows 64 pages 5 page_k 64
 // HALF: contract @down rows 64 pages 7 page_k 64
 // TWO: jq_warp.config @cfg256
-// TWO-SAME: states = 2 : i64, width = 128
+// TWO-SAME: states = 2 : i64, temporal = false, width = 128

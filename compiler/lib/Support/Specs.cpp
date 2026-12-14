@@ -87,6 +87,29 @@ public:
       return numbers(key);
     return {number(key)};
   }
+  std::vector<bool> choices(StringRef key, bool order) {
+    std::vector<bool> flags;
+    auto read = [&](Attribute value) {
+      if (order) {
+        auto text = dyn_cast_or_null<StringAttr>(value);
+        if (!text || (text.getValue() != "spatial" && text.getValue() != "temporal"))
+          report(key, "expected spatial or temporal", value);
+        flags.push_back(text && text.getValue() == "temporal");
+      } else {
+        auto flag = dyn_cast_or_null<BoolAttr>(value);
+        if (!flag)
+          report(key, "expected boolean", value);
+        flags.push_back(flag && flag.getValue());
+      }
+    };
+    if (auto list = dyn_cast_or_null<ArrayAttr>(attr(key))) {
+      for (auto v : list)
+        read(v);
+      check(!flags.empty(), key, "expected a nonempty array");
+    } else
+      read(attr(key));
+    return flags;
+  }
   ComputeCapability capability() {
     auto values = numbers("compute_capability", 0);
     if (values.size() != 2) {
@@ -311,6 +334,11 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   policy.snapGlobal = fixup.threshold("sigma_global");
   policy.pushMax = fixup.number("push_max_bytes", 0);
   fixup.check(policy.pushMax <= INT32_MAX, "push_max_bytes", "exceeds signed byte count");
+  policy.temporal = root.child("sharing").choices("order", true);
+  auto prefix = root.child("prefix");
+  policy.prefixPages = prefix.number("pages", 0);
+  policy.prefixRing = prefix.choices("ring", false);
+  prefix.check(policy.prefixPages <= UINT16_MAX, "pages", "exceeds command range");
   policy.clusterSize = root.child("cluster").number("size");
   policy.pairMin = root.child("act").number("pair_min_n");
   auto warps = root.child("warps");

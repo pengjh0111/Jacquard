@@ -87,7 +87,11 @@ public:
       }
       int64_t partials = 2 * g.groups * g.grid;
       if (g.cuts)
-        events.add(schema::partials, partials);
+        events.add(schema::partials, partials + (g.seed ? integer(dims, schema::E) : 0));
+      else if (policy.prefixPages && llvm::is_contained(policy.prefixRing, true))
+        unused += partials;
+      if (!g.seed && llvm::is_contained(policy.prefixRing, true))
+        unused += integer(dims, schema::E);
       events.add(schema::cta_done, 1);
       workspace.add(schema::events, (events.bytes() + unused) * 4);
       for (auto buf : layer.getOps<tile::Buffer>()) {
@@ -160,7 +164,7 @@ public:
       if (!mask)
         return llvm::createStringError("missing variants from jq-warp-roles");
       int64_t sharedUnits = 0, routerUnits = 0;
-      SmallVector<int64_t> owners;
+      SmallVector<int64_t> owners, seeds;
       std::vector<SmallVector<int64_t>> records(g.grid);
       // Each row starts with the destination WG, then the 14 command fields.
       // A zero-length partner drains a paired activation without storing a row.
@@ -177,6 +181,14 @@ public:
           continue;
         }
         auto c = cast<tile::Contract>(source);
+        if (c.getExperts() == tile::Experts::routed) {
+          for (int64_t rank = 0; rank < g.grid; ++rank)
+            for (int64_t i = 0; i < llvm::divideCeil(integer(dims, schema::E), g.grid); ++i) {
+              auto e = rank + i * g.grid;
+              seeds.push_back(e < integer(dims, schema::E) ? e : -1);
+            }
+          continue;
+        }
         int64_t line = std::distance(layer.getBody().front().begin(), c->getIterator());
         bool router = c.getEpilogue() == tile::Finish::logits;
         bool down = c.getEpilogue() == tile::Finish::store_f32;
@@ -218,9 +230,11 @@ public:
         commands.append(r);
         offsets.push_back(commands.size() / 15);
       }
-      createOp<sched::Table>(b, loc,
-                             {attr("offsets", b.getDenseI64ArrayAttr(offsets)),
-                              attr("commands", b.getDenseI64ArrayAttr(commands))});
+      auto table = createOp<sched::Table>(b, loc,
+                                          {attr("offsets", b.getDenseI64ArrayAttr(offsets)),
+                                           attr("commands", b.getDenseI64ArrayAttr(commands))});
+      if (!seeds.empty())
+        table.setPrefixTableAttr(b.getDenseI64ArrayAttr(seeds));
       createOp<sched::Planning>(b, loc,
                                 {num("variants", mask), num("router_units", routerUnits),
                                  num("shared_units", sharedUnits),

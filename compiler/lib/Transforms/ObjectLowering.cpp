@@ -29,6 +29,9 @@ DictionaryAttr Geometry::attr(Builder &b) const {
       b.getNamedAttr("elementBytes", b.getI64IntegerAttr(elementBytes)),
       b.getNamedAttr("gemv", b.getBoolAttr(gemv)),
       b.getNamedAttr("replica", b.getBoolAttr(replica)),
+      b.getNamedAttr("temporal", b.getBoolAttr(temporal)),
+      b.getNamedAttr("seed", b.getBoolAttr(seed)),
+      b.getNamedAttr("prefix", b.getI64IntegerAttr(prefix)),
       b.getNamedAttr("cuts", b.getBoolAttr(cuts)),
       b.getNamedAttr("sigma_cta", b.getI64IntegerAttr(snapCta)),
       b.getNamedAttr("sigma_cluster", b.getI64IntegerAttr(snapCluster)),
@@ -60,6 +63,9 @@ Geometry Geometry::read(DictionaryAttr d) {
       d.getAs<BoolAttr>("replica").getValue(),
       d.getAs<BoolAttr>("pdl").getValue(),
       d.getAs<BoolAttr>("cuts").getValue(),
+      d.getAs<BoolAttr>("temporal").getValue(),
+      d.getAs<BoolAttr>("seed").getValue(),
+      integer(d, "prefix"),
       integer(d, "sigma_cta"),
       integer(d, "sigma_cluster"),
       integer(d, "sigma_global"),
@@ -144,8 +150,15 @@ struct Lowering {
     g.snapCluster = p.snapCluster;
     g.snapGlobal = p.snapGlobal;
     g.pushMax = p.pushMax;
-    g.cuts =
-        g.snapCta <= 32768 || (g.cluster > 1 && g.snapCluster <= 32768) || g.snapGlobal <= 32768;
+    g.temporal = p.temporal[p.temporal.size() == 1 ? 0 : index];
+    g.seed = p.prefixRing[p.prefixRing.size() == 1 ? 0 : index];
+    g.prefix = p.prefixPages;
+    if (g.seed && !g.prefix)
+      return llvm::createStringError("prefix.ring needs positive prefix.pages");
+    if (!target.has({"copy.cache_hint"}))
+      return llvm::createStringError("copy.cache_hint unavailable or unverified");
+    g.cuts = g.seed || g.snapCta <= 32768 || (g.cluster > 1 && g.snapCluster <= 32768) ||
+             g.snapGlobal <= 32768;
     if (g.cuts) {
       // Reserve at most half of CTA storage for receiving accumulator fragments.
       int64_t perGroup = std::min(target.smemPerCtaMax, device.smemPerBlockOptin) / (2 * g.groups);
@@ -170,8 +183,20 @@ struct Lowering {
     int64_t pairs = g.batch * dim(schema::K);
     int64_t blocks = std::min(pairs, dim(schema::E) + pairs / g.width);
     // An interval rounds twice, first at CTA and then WG boundaries.
-    g.capacity = 1;
+    g.capacity = 1 + (g.seed ? llvm::divideCeil(dim(schema::E), g.grid) : 0);
     for (auto c : layer.getOps<tile::Contract>()) {
+      if (c.getExperts() == tile::Experts::routed) {
+        auto order =
+            tile::OrderAttr::get(ctx, g.temporal ? tile::Order::temporal : tile::Order::spatial);
+        auto prefix = tile::PrefixAttr::get(ctx, g.seed     ? tile::Prefix::ring
+                                                 : g.prefix ? tile::Prefix::l2
+                                                            : tile::Prefix::none);
+        if (!c.getOrdersAttr() || !llvm::is_contained(c.getOrdersAttr(), order) ||
+            (c.getEpilogue() == tile::Finish::swiglu &&
+             (!c.getPrefixesAttr() || !llvm::is_contained(c.getPrefixesAttr(), prefix))))
+          return llvm::createStringError("requested order or prefix unavailable for @%s",
+                                         c.getSymName().str().c_str());
+      }
       if (!option(c, g))
         return llvm::createStringError("no legal menu item for @%s (S=%lld, act_group=%lld)",
                                        c.getSymName().str().c_str(), (long long)g.states,
@@ -202,6 +227,8 @@ struct Lowering {
         continue;
       if (layer.getMode() == graph::Mode::internal && !g.gemv &&
           (p.router.kblocksPerTask * g.panel) % k)
+        continue;
+      if (g.prefix && (g.prefix + g.seed) > dim(schema::H) / k)
         continue;
       g.pageK = k;
       g.depth = 0;
@@ -281,6 +308,9 @@ struct Lowering {
                                    Scope::wg, impl);
   }
   llvm::Error lower() {
+    auto valid = [&](auto &v) { return v.size() == 1 || v.size() == layer.getBuckets().size(); };
+    if (!valid(p.temporal) || !valid(p.prefixRing))
+      return llvm::createStringError("sharing.order and prefix.ring must be scalar or per bucket");
     if (p.states.size() != 1 && p.states.size() != layer.getBuckets().size())
       return llvm::createStringError("states.per_wg must be scalar or per bucket");
     auto regs = RegisterBudget::get(target, p);
@@ -332,7 +362,12 @@ struct Lowering {
       opcode("reduce", RoleKind::compute, Action::reduce, Scope::gpu,
              select("jq_warp.reduce.combine", {text("T", dtype)}));
       if (g.cuts) {
-        maxPartial = std::max(maxPartial, 2 * g.groups * g.grid * g.width * g.rows());
+        maxPartial = std::max(maxPartial, (2 * g.groups * g.grid + (g.seed ? dim(schema::E) : 0)) *
+                                              g.width * g.rows());
+        if (g.seed)
+          opcode("drop", RoleKind::compute, Action::drop, Scope::wg,
+                 select("jq_warp.ring",
+                        {number("Stages", g.prefix * llvm::divideCeil(dim(schema::E), g.grid))}));
         opcode("merge", RoleKind::compute, Action::reduce, Scope::gpu,
                select("jq_warp.reduce.partial"), {named("partial", b.getUnitAttr())});
         opcode("local", RoleKind::compute, Action::move, Scope::cta, select("jq_warp.move.cta"));
@@ -368,6 +403,9 @@ struct Lowering {
                         number("pages", c.getDepth() / g.pageK), number("page_k", g.pageK),
                         named("cut", tile::CutAttr::get(ctx, choice.getCut())), named("step", step),
                         named("finish", end), named("option", choice)});
+        if (g.prefix && c.getExperts() == tile::Experts::routed &&
+            c.getEpilogue() == tile::Finish::swiglu)
+          program(c.getSymName(), {weight});
         if (c.getTokens() == tile::Tokens::all)
           program(c.getSymName(), {weight, act, step, end});
       }

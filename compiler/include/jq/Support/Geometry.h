@@ -11,6 +11,8 @@ struct Geometry {
   int64_t batch, groups, grid, cluster, m, states, width, pair, pageK, depth, actDepth, capacity;
   int64_t splits, selectTokens, combineTokens, panel, elementBytes;
   bool gemv, replica, pdl, cuts;
+  bool temporal, seed;
+  int64_t prefix;
   int64_t snapCta, snapCluster, snapGlobal, pushMax;
 
   int64_t rows() const { return m * states; }
@@ -27,6 +29,12 @@ struct Geometry {
     int64_t experts = integer(dims, schema::E), k = integer(dims, schema::K);
     take("weight_slots", groups * depth * weightBytes(), alignment);
     take("act_slots", actRings() * actDepth * actBytes(), alignment);
+    if (seed) {
+      int64_t slots = prefix * llvm::divideCeil(experts, grid);
+      take("seeds", slots * weightBytes(), alignment);
+      take("seed_bars", slots * 16);
+      take("ends", 4 * (experts + 1));
+    }
     take(schema::barriers, 16 * (groups * depth + actRings() * actDepth));
     take("commands", 32 * capacity * groups);
     take("weight_fills", 4 * capacity * groups);
@@ -39,7 +47,7 @@ struct Geometry {
     if (cuts) {
       take("partial_slots", groups * rows() * width * 4);
       take("signals", 2 * groups * 3 * 8);
-      take("blocks", 4);
+      take("blocks", 8);
     }
     if (replica) {
       take("replica_ids", 4 * batch * k);

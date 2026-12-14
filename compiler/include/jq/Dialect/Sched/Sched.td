@@ -27,7 +27,7 @@ def Sched_Workspace : SchedLayout<"workspace">;
 def Sched_Smem : SchedLayout<"smem">;
 
 def Sched_Table : SchedOp<"table"> {
-  let arguments = (ins DenseI64ArrayAttr:$offsets, DenseI64ArrayAttr:$commands);
+  let arguments = (ins DenseI64ArrayAttr:$offsets, DenseI64ArrayAttr:$commands, OptionalAttr<DenseI64ArrayAttr>:$prefix_table);
   let assemblyFormat = "`offsets` $offsets `commands` $commands attr-dict";
 }
 def Sched_Planning : SchedOp<"planning"> {

@@ -83,7 +83,7 @@ struct Generator {
     }
     out << "#include <jq/common/trace.cuh>\n#include <jq/l0/regs.cuh>\n#include "
            "<jq/l0/control.cuh>\n"
-           "#include <jq/l0/cluster.cuh>\n#include <jq/l0/bulk.cuh>\n";
+           "#include <jq/l0/cluster.cuh>\n#include <jq/l0/bulk.cuh>\n#include <jq/l0/policy.cuh>\n";
     for (auto header : headers)
       out << "#include <" << header << ">\n";
     out << "#define JQ_DEVICE __device__ __forceinline__\nnamespace jq::generated {\n";
@@ -172,6 +172,18 @@ struct Generator {
     constant("Events", offset(workspace, schema::events));
     constant("Trace", offset(workspace, schema::trace));
     constant("Cuts", g.cuts);
+    constant("PrefixPages", g.prefix);
+    constant("Seeded", g.seed);
+    constant("Ends", offset(smem, "ends"));
+    constant("SeedBase", offset(smem, "seeds"));
+    constant("SeedBars", offset(smem, "seed_bars"));
+    auto assignments = llvm::divideCeil(dim(schema::E), g.grid);
+    constant("SeedDepth", g.seed ? assignments * g.prefix : 1);
+    constant("Assignments", assignments);
+    if (g.prefix)
+      integers("seedExperts", table.getPrefixTableAttr().asArrayRef());
+    else
+      out << "extern __device__ const int seedExperts[];\n";
     constant("BlockCount", offset(smem, "blocks"));
     if (g.cuts) {
       for (auto buf : layer.getOps<tile::Buffer>())
@@ -286,6 +298,9 @@ struct Generator {
         alias = "Math";
         widths = op.getVariantsAttr().asArrayRef();
         break;
+      case Action::drop:
+        label = "Drop";
+        break;
       case Action::end:
         label = "End";
         break;
@@ -353,7 +368,9 @@ struct Generator {
           << "," << llvm::divideCeil(c.getRows(), line.getRows()) << "," << line.getPages()
           << ",Width," << planning.getVariants() << ",Groups,Pair,Step,Wait,End,"
           << event(tile::Goal::expert_rows) << ",ClusterSize," << g.snapCta << "," << g.snapCluster
-          << "," << g.snapGlobal << "};\n";
+          << "," << g.snapGlobal << ","
+          << (g.seed && c.getEpilogue() == tile::Finish::swiglu ? g.prefix : 0)
+          << (g.seed ? ",Drop," : ",0,") << int(g.temporal) << "};\n";
     }
     integers("offsets", table.getOffsets());
     if (router >= 0)
@@ -389,7 +406,11 @@ struct Generator {
     out << "}\nbreak;\n";
     if (g.gemv)
       out << emit::dot;
+    if (g.seed)
+      out << emit::drop;
     out << emit::afterDispatch;
+    if (g.seed)
+      out << "c.seeds().init(1);\n";
     if (g.cuts)
       out << "for(int i=0;i<2*Groups;++i)c.sm<l1::Signals>(sh_signals)[i].init();\n";
     out << emit::initialized;
@@ -401,6 +422,10 @@ struct Generator {
       out << "if(c.warp==WeightWarp)for(int i=c.rank*warpSize+c.lane;i<E;i+=Grid*warpSize)"
              "l0::prefetch_l2(static_cast<const "
              "T*>(p.weights[p.layer*NumWeights+weightIndex(Router)])+i*H,H*sizeof(T));\n";
+    if (g.seed)
+      out << "__syncthreads();\n";
+    if (g.prefix)
+      out << emit::seed;
     if (g.pdl)
       out << "l0::wait_dependency();\n";
     out << emit::afterPrefetch << "if(c.warp<ComputeWarp){\n";
@@ -443,6 +468,9 @@ struct Generator {
         {"variants", array(widths)},
         {"estimated_bytes", cfg->getAttrOfType<IntegerAttr>("estimated_bytes").getInt()},
         {"page_cuts", g.cuts},
+        {"prefix_pages", g.prefix},
+        {"prefix_ring", g.seed},
+        {"temporal", g.temporal},
         {"states", g.states},
         {"act_group", g.pair},
         {"page_k", g.pageK},

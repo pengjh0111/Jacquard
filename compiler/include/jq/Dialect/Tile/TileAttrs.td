@@ -98,6 +98,10 @@ def Tile_CutAttr : EnumAttr<JqTile_Dialect, Tile_Cut, "cut">;
 def Tile_Transfer : JqTile_Enum<"Transfer", [
   I32EnumAttrCase<"cta",0>, I32EnumAttrCase<"cluster",1>, I32EnumAttrCase<"global",2>]>;
 def Tile_TransferAttr : EnumAttr<JqTile_Dialect,Tile_Transfer,"transfer"> {let assemblyFormat = "`<` $value `>`";}
+def Tile_Order : JqTile_Enum<"Order", [I32EnumAttrCase<"spatial",0>,I32EnumAttrCase<"temporal",1>]>;
+def Tile_OrderAttr : EnumAttr<JqTile_Dialect,Tile_Order,"order"> {let assemblyFormat = "`<` $value `>`";}
+def Tile_Prefix : JqTile_Enum<"Prefix", [I32EnumAttrCase<"none",0>,I32EnumAttrCase<"l2",1>,I32EnumAttrCase<"ring",2>]>;
+def Tile_PrefixAttr : EnumAttr<JqTile_Dialect,Tile_Prefix,"prefix"> {let assemblyFormat = "`<` $value `>`";}
 def Tile_Option : AttrDef<JqTile_Dialect, "Option"> {
   let mnemonic = "option";
   let parameters = (ins EnumParameter<Tile_Form>:$form, "int64_t":$states, "int64_t":$maxN,

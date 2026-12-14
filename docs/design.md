@@ -606,4 +606,28 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Remove P pages from the first row of each active expert before partitioning. Map compressed coordinates with per-expert endpoints. Publish a prefix fragment to an independent global slot and add it before all regular senders. Inactive experts consume a DROP.
   - Evidence: test_plan_lines reconstructs the compressed temporal order and inactive assignment. Static owners can be in cyclic order relative to consumers. A blocking send before regular commands could deadlock.
   - Impact: M5 must account for publication cost and revisit local prefix handoff.
+  - Commit: 7e734d3
+
+- M4-D10 sharing.order
+  - Where: §10.1, policy.yaml and PlanLines
+  - Options: Spatial or temporal reuse per bucket.
+  - Choice: Default to spatial to preserve the original ordering. Accept one entry per bucket as well. Within paired activation groups, temporal order traverses token blocks within a row pair. Weight fills use evict_last for reused experts and the prefetched first row, otherwise evict_first.
+  - Evidence: test_plan_lines checks the temporal page order. M2 K17 measured L2 hints on weight streams. No measurement establishes a preferred activation hint, so activation gathers retain their default.
+  - Impact: M5 replaces the fixed order and should measure activation reuse.
+  - Commit: this change
+
+- M4-D11 prefix.pages
+  - Where: §10.2, policy.yaml and RoleLoops.h
+  - Options: No prefetch or a positive page count.
+  - Choice: Use zero. Positive counts assign W13 experts round-robin with one strided prefetch per weight row for the L2 form.
+  - Evidence: No measurement. With sparse routing, static pages also cover inactive experts. E1 separately measures the cost.
+  - Impact: M5 selects the length.
+  - Commit: this change
+
+- M4-D12 prefix.ring
+  - Where: §10.2, policy.yaml and Geometry.h
+  - Options: Enable by default or require an explicit positive page count and ring request.
+  - Choice: Default to false. Reserve separate static ring slots per CTA so that router and shared work never wait on unresolved prefix occupancy. Prepartition expert assignments between the compute WGs. Require a nonempty W13 suffix. A slot is released by either the owner of a prefix command or DROP.
+  - Evidence: Forced skew execution and test_plan_lines. Shared memory accounts for all slots including inactive assignments.
+  - Impact: M5 must include reserved bytes and prefix transfer cost.
   - Commit: this change

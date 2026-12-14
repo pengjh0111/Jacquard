@@ -47,6 +47,10 @@ struct Context {
 #endif
     return r;
   }
+  JQ_DEVICE auto seeds(){
+    auto *bar=sm<uint64_t>(SeedBars);
+    return Ring<SeedDepth>{s+SeedBase,WeightBytes,bar,bar+SeedDepth};
+  }
   JQ_DEVICE void start(int code,int seq) {
 #ifdef JQ_KERNEL_DEBUG
     debug.task=code;debug.seq=seq;
@@ -82,7 +86,10 @@ struct Publish {
     q.publish(index,cmd);
     if(cmd.opcode!=Step && cmd.opcode!=End)return;
     auto w=c.fills<false>(wg);
-    w.publish(w.next(),{uint16_t(index),uint8_t(wg),0});
+    // M5 replaces the fixed eviction rules.
+    bool keep=(cmd.flags&l1::Reuse)||(PrefixPages && cmd.line==Up && !cmd.row);
+    if(!(cmd.flags&l1::Prefix))
+      w.publish(w.next(),{uint16_t(index),uint8_t(wg),uint8_t(keep)});
     if(!(wg%Pair)){
       auto a=c.fills<true>(wg/Pair);
       a.publish(a.next(),{uint16_t(index),uint8_t(wg/Pair),0});
@@ -111,7 +118,18 @@ JQ_DEVICE void control(Context &c){
 #endif
   planner.build(c.ids(),E,K,B,c.valid,Width,CombineTokens,Shared);
   if(!c.lane){
-    if constexpr(Cuts)*c.sm<int>(BlockCount)=planner.blocks;
+    if constexpr(Cuts){
+      c.sm<int>(BlockCount)[0]=planner.blocks;
+      c.sm<int>(BlockCount)[1]=planner.active;
+    }
+    if constexpr(Seeded){
+      planner.ends=c.sm<int>(Ends);
+      planner.compact(upLine);
+      for(int i=0;i<Assignments;++i){
+        int e=seedExperts[c.rank*Assignments+i];
+        if(e>=0)push(i%Groups,planner.seed(upLine,e));
+      }
+    }
     c.signal(1);
   }
   planner.emit(upLine,downLine,c.rank,Grid,push);
@@ -211,7 +229,8 @@ inline constexpr llvm::StringLiteral afterGather = R"cuda(
         int row=cmd.row*Rows;
         if(cmd.line==Up)row+=cmd.expert*2*I;
         if(cmd.line==Down)row+=cmd.expert*H;
-        WeightPage::issue<M>(pipe.slot(state),map,pipe.full+state.index,row,page*PageK);
+        WeightPage::issue<M>(pipe.slot(state),map,pipe.full+state.index,row,page*PageK,
+                              item.policy?l0::evict_last():l0::evict_first());
         pipe.put_exit_tx(state,WeightBytes);
 #ifdef JQ_KERNEL_TRACE
         if(!sawWeight || (!sawDown && cmd.line==Down)){
@@ -240,21 +259,34 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
   Math<N> mma;
   mma.zero();
   for(int i=0;i<cmd.pages;++i){
-    w.get_enter(ws);
+    bool seeded=Seeded && (cmd.flags&l1::Prefix);
+    PipeState<SeedDepth> sw{int(cmd.expert/Grid)*PrefixPages+i};
+    uint8_t *weight;
+    if(seeded){
+      auto seed=c.seeds();
+      seed.get_enter(sw);
+      weight=seed.slot(sw);
+    }else{
+      w.get_enter(ws);
+      weight=w.slot(ws);
+    }
     a.get_enter(as);
 #pragma unroll
     for(int part=0;part<PageK/BK;++part)
-      mma.step(w.slot(ws)+part*Rows*BK*sizeof(T),a.slot(as)+part*N*BK*sizeof(T));
+      mma.step(weight+part*Rows*BK*sizeof(T),a.slot(as)+part*N*BK*sizeof(T));
     l0::wgmma_wait<0>();
     mma.fence();
     l0::named_bar_sync(barrier,threadsPerGroup);
-    if(leader){w.get_exit(ws);a.get_exit(as);}
-    ws.advance();
+    if(leader){
+      if(seeded)c.seeds().get_exit(sw);else w.get_exit(ws);
+      a.get_exit(as);
+    }
+    if(!seeded)ws.advance();
     as.advance();
   }
 )cuda";
 inline constexpr llvm::StringLiteral merge = R"cuda(
-  if((cmd.line==Up || cmd.line==Down) && cmd.flags!=(l1::First|l1::Last)){
+  if((cmd.line==Up || cmd.line==Down) && (cmd.flags & (l1::First|l1::Last))!=(l1::First|l1::Last)){
     Fixup fix{c.ws<float>(PartialBytes),c.sm<float>(sh_partial_slots),
               c.sm<l1::Signals>(sh_signals),c.events,PartialReady,Rows*Width,PushMax,c.rank*Groups+wg
 #ifdef JQ_KERNEL_TRACE
@@ -262,7 +294,7 @@ inline constexpr llvm::StringLiteral merge = R"cuda(
 #endif
               };
     bool down=cmd.line==Down;
-    if(!fix.merge({down?l2::ctrl::Line(downLine):l2::ctrl::Line(upLine),*c.sm<int>(BlockCount),Grid},down,cmd,mma.acc))return;
+    if(!fix.merge({down?l2::ctrl::Line(downLine):l2::ctrl::Line(upLine),*c.sm<int>(BlockCount),Grid,Seeded?c.sm<int>(Ends):nullptr,c.sm<int>(BlockCount)[1]},down,cmd,mma.acc))return;
   }
 )cuda";
 inline constexpr llvm::StringLiteral finish = R"cuda(
@@ -357,6 +389,38 @@ JQ_DEVICE void run(KernelParams p,uint8_t *storage){
 inline constexpr llvm::StringLiteral initialized = R"cuda(
     l0::fence_mbar_init();
     l0::fence_proxy_async_shared();
+  }
+)cuda";
+inline constexpr llvm::StringLiteral drop = R"cuda(
+  case Drop:{
+    auto r=c.seeds();
+    for(int i=0;i<PrefixPages;++i){
+      PipeState<SeedDepth> st{int(cmd.expert/Grid)*PrefixPages+i};
+      r.get_enter(st);
+      if(leader)r.get_exit(st);
+    }
+    break;
+  }
+)cuda";
+inline constexpr llvm::StringLiteral seed = R"cuda(
+  if(c.warp==WeightWarp){
+    auto r=c.seeds();
+    for(int i=0;i<Assignments;++i){
+      int e=seedExperts[c.rank*Assignments+i];
+      if(e<0)continue;
+      int index=p.layer*NumWeights+weightIndex(Up);
+      if constexpr(Seeded){
+        if(!c.lane)for(int j=0;j<PrefixPages;++j){
+          PipeState<SeedDepth> st{i*PrefixPages+j};
+          WeightPage::issue<M>(r.slot(st),p.tmaps+index,r.full+st.index,e*2*I,j*PageK,l0::evict_last());
+          r.put_exit_tx(st,WeightBytes);
+        }
+      }else{
+        for(int row=c.lane;row<Rows;row+=warpSize)
+          l0::prefetch_l2_hint(static_cast<const T*>(p.weights[index])+(size_t(e)*2*I+row)*H,
+                               PrefixPages*PageK*sizeof(T),l0::evict_last());
+      }
+    }
   }
 )cuda";
 inline constexpr llvm::StringLiteral afterPrefetch = R"cuda(
