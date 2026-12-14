@@ -51,6 +51,9 @@ llvm::Expected<Attribute> yamlValue(Builder &builder, llvm::yaml::Node &node,
       int64_t integer;
       if (!value.getAsInteger(10, integer))
         return builder.getI64IntegerAttr(integer);
+      double real;
+      if (value.contains('.') && !value.getAsDouble(real))
+        return builder.getF64FloatAttr(real);
     }
     return builder.getStringAttr(value);
   }

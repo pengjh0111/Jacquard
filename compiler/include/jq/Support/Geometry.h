@@ -10,7 +10,8 @@ namespace jq {
 struct Geometry {
   int64_t batch, groups, grid, cluster, m, states, width, pair, pageK, depth, actDepth, capacity;
   int64_t splits, selectTokens, combineTokens, panel, elementBytes;
-  bool gemv, replica, pdl;
+  bool gemv, replica, pdl, cuts;
+  int64_t snapCta, snapCluster, snapGlobal, pushMax;
 
   int64_t rows() const { return m * states; }
   int64_t weightBytes() const { return rows() * pageK * elementBytes; }
@@ -35,6 +36,11 @@ struct Geometry {
     take(schema::plan_offsets, 4 * (experts + 1));
     take(schema::plan_pairs, 4 * batch * k);
     take("targets", 4 * llvm::divideCeil(batch, combineTokens));
+    if (cuts) {
+      take("partial_slots", groups * rows() * width * 4);
+      take("signals", 2 * groups * 3 * 8);
+      take("blocks", 4);
+    }
     if (replica) {
       take("replica_ids", 4 * batch * k);
       take("replica_weights", 4 * batch * k);

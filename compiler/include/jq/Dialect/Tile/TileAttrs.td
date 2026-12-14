@@ -24,7 +24,7 @@ def Tile_BufferKind : JqTile_Enum<"BufferKind", [
   I32EnumAttrCase<"weight", 2>,
   I32EnumAttrCase<"logits", 4>, I32EnumAttrCase<"route_ids", 5>,
   I32EnumAttrCase<"route_weights", 6>, I32EnumAttrCase<"h", 7>,
-  I32EnumAttrCase<"slots", 8>, I32EnumAttrCase<"shared_out", 9>]>;
+  I32EnumAttrCase<"slots", 8>, I32EnumAttrCase<"shared_out", 9>, I32EnumAttrCase<"partials",10>]>;
 def Tile_BufferKindAttr : EnumAttr<JqTile_Dialect, Tile_BufferKind, "buffer_kind">;
 
 def Tile_Abi : JqTile_Enum<"Abi", [
@@ -91,10 +91,13 @@ def Tile_Form : JqTile_Enum<"Form", [
 def Tile_FormAttr : EnumAttr<JqTile_Dialect, Tile_Form, "form">;
 
 def Tile_Cut : JqTile_Enum<"Cut", [
-  I32EnumAttrCase<"row_tile", 0>]>;
+  I32EnumAttrCase<"row_tile", 0>,I32EnumAttrCase<"page",1>]>;
 def Tile_CutAttr : EnumAttr<JqTile_Dialect, Tile_Cut, "cut">;
 
 
+def Tile_Transfer : JqTile_Enum<"Transfer", [
+  I32EnumAttrCase<"cta",0>, I32EnumAttrCase<"cluster",1>, I32EnumAttrCase<"global",2>]>;
+def Tile_TransferAttr : EnumAttr<JqTile_Dialect,Tile_Transfer,"transfer"> {let assemblyFormat = "`<` $value `>`";}
 def Tile_Option : AttrDef<JqTile_Dialect, "Option"> {
   let mnemonic = "option";
   let parameters = (ins EnumParameter<Tile_Form>:$form, "int64_t":$states, "int64_t":$maxN,

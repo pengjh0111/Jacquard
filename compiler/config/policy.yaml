@@ -11,3 +11,4 @@ select: {replicate_max_tokens: 4, task_tokens: 16}
 states: {per_wg: 1}
 act: {pair_min_n: 128}
 cluster: {size: 2}
+fixup: {sigma_cta: 1, sigma_cluster: 1, sigma_global: 1, push_max_bytes: 8192}

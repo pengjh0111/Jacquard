@@ -143,6 +143,11 @@ LogicalResult Opcode::verify() {
   case Action::reduce:
     expected = Scope::gpu;
     break;
+  case Action::move:
+    if (getScope() == Scope::wg || role.getKind() != RoleKind::compute)
+      return emitOpError("transfer requires compute and CTA, cluster or GPU scope");
+    expected = getScope();
+    break;
   case Action::select:
     if (getScope() != Scope::cta && getScope() != Scope::gpu)
       return emitOpError("selection requires CTA or GPU scope");

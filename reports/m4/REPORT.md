@@ -28,6 +28,46 @@
   - Choice: Take the prefix maximum of snapped CTA boundaries with separate maxima for intra-cluster and inter-cluster edges. Clamp WG edges inside the CTA interval. Reconstruct nonempty peers and reduce in increasing page order after the owner's own fragment.
   - Evidence: test_plan_lines compares page coverage on all distributions. test_partial uses a cancellation case that distinguishes the order. The scratch test initially misaligned its float4 slot and passed after 16-byte alignment.
   - Impact: M5 replaces the equal division and fixed Q16 thresholds. The ordering invariant remains.
+  - Commit: 1354a3d
+
+- M4-D04 fixup.sigma_cta
+  - Where: §§9.2 and 10.4, policy.yaml and ObjectLowering.cpp
+  - Options: Split within CTA by default or preserve unsplit work.
+  - Choice: Use 1 in units of a row, with strict less-than snapping.
+  - Evidence: No measurement. This preserves M3 owner geometry unless cuts are requested.
+  - Impact: M5 replaces the CTA threshold.
+  - Commit: this change
+
+- M4-D05 fixup.sigma_cluster
+  - Where: §§9.2 and 10.4, policy.yaml
+  - Options: Enable remote handoff for the default two-CTA cluster or require an override.
+  - Choice: Use 1. A value of zero leaves any page boundary unchanged.
+  - Evidence: No measurement. This isolates the default cluster launch from the transfer cost.
+  - Impact: M5 replaces cluster snapping.
+  - Commit: this change
+
+- M4-D06 fixup.sigma_global
+  - Where: §§9.2 and 10.4, policy.yaml
+  - Options: Start with partial rows or align to complete rows.
+  - Choice: Use 1. All three thresholds accept floats in [0,1] and lower to Q16 for integer device planning.
+  - Evidence: No measurement. Thresholds above half snap all cuts including ties.
+  - Impact: M5 replaces GPU snapping.
+  - Commit: this change
+
+- M4-D07 fixup.push_max_bytes
+  - Where: §§9.2 and 10.4, policy.yaml and partial.cuh
+  - Options: Allow the largest tile or cap at an intermediate size from P4.
+  - Choice: Start at 8192 bytes. Only the final worker in the CTA directly preceding the owner CTA can push remotely. Additional senders use independent global slots.
+  - Evidence: M2 K11 includes 8 KiB. Forced trace and test_state_transfer distinguish the scopes. No optimality claim.
+  - Impact: M5 should cost individual senders.
+  - Commit: this change
+
+- M4-D08 Cut storage and activation consumers
+  - Where: §§6.3 and 9.2, Geometry.h, ObjectLowering.cpp and WarpToSched.cpp
+  - Options: Pair adjacent activation consumers or keep private rings. Allocate slots per edge or per worker.
+  - Choice: Use private activation rings for unequal page intervals. Cap receiving storage at half the CTA budget and choose the largest fitting power of two subject to register constraints. Use one receiver slot per WG and one global fragment per worker per projection. Trace one sending leader per move.
+  - Evidence: test_partial, test_plan_lines and forced trace on Qwen3. Sharing a ring across workers with unequal page intervals would release unconsumed slots.
+  - Impact: M5 must include receiver storage and variant changes in comparisons.
   - Commit: this change
 
 ## Deviations
@@ -35,6 +75,8 @@
 - §14 items 29 and 35. Manifest, launch attributes and logical rank form one ABI change. They land together to keep every intermediate revision executable. M3-D25 and M3-D39 already selected and loaded one function per bucket. Section 10.3 needs no additional function split.
 
 - §9.3 supersedes the local suspend and resume entry of TODO v3. The tracked copy has one annotation under M4.3 as requested. See M4-D02.
+
+- §9.2. M4-D08 bounds the receiver width in addition to the register cap. Cut and uncut runs can have different variants and ring sizes. M4-D07 reserves the remote slot for the preceding CTA's final worker. If that worker is empty an earlier sender in the cluster uses a global slot.
 
 ## Commit checks
 

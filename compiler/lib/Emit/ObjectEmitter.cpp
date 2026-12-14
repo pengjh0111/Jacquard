@@ -171,6 +171,17 @@ struct Generator {
     constant("Warps", cfg.getWarps());
     constant("Events", offset(workspace, schema::events));
     constant("Trace", offset(workspace, schema::trace));
+    constant("Cuts", g.cuts);
+    constant("BlockCount", offset(smem, "blocks"));
+    if (g.cuts) {
+      for (auto buf : layer.getOps<tile::Buffer>())
+        if (buf.getKind() == tile::BufferKind::partials)
+          constant("PartialBytes", offset(workspace, buf.getSymName()));
+      constant("PartialReady", offset(events, schema::partials));
+      constant("PushMax", g.pushMax);
+      if (g.cluster == 1 || !g.pushMax)
+        constant("MoveRemote", -1);
+    }
     constant("Done", offset(events, schema::cta_done));
     constant("RouterUnits", planning.getRouterUnits());
     constant("SelectUnits", planning.getSelectOwners().size());
@@ -294,8 +305,13 @@ struct Generator {
         label = "Wait";
         alias = "Counter";
         break;
+      case Action::move:
+        label = op.getScope() == Scope::cta       ? "MoveLocal"
+                : op.getScope() == Scope::cluster ? "MoveRemote"
+                                                  : "MoveGlobal";
+        break;
       case Action::reduce:
-        alias = "Combine";
+        alias = op.getParams().get("partial") ? "Fixup" : "Combine";
         break;
       case Action::finish:
         for (auto line : cfg.getOps<Line>()) {
@@ -336,7 +352,8 @@ struct Generator {
           << (c.getEpilogue() == tile::Finish::swiglu ? "upLine" : "downLine") << "{" << id(c)
           << "," << llvm::divideCeil(c.getRows(), line.getRows()) << "," << line.getPages()
           << ",Width," << planning.getVariants() << ",Groups,Pair,Step,Wait,End,"
-          << event(tile::Goal::expert_rows) << "};\n";
+          << event(tile::Goal::expert_rows) << ",ClusterSize," << g.snapCta << "," << g.snapCluster
+          << "," << g.snapGlobal << "};\n";
     }
     integers("offsets", table.getOffsets());
     if (router >= 0)
@@ -359,6 +376,9 @@ struct Generator {
       out << "case " << llvm::Log2_64(n) << ": gather<" << n
           << ">(c,cmd,pipe.slot(state),page); break;\n";
     out << emit::afterGather << emit::compute;
+    if (g.cuts)
+      out << emit::merge;
+    out << emit::finish;
     if (sharedUp >= 0)
       out << emit::staticFinish;
     if (router >= 0 && !g.gemv)
@@ -370,6 +390,11 @@ struct Generator {
     if (g.gemv)
       out << emit::dot;
     out << emit::afterDispatch;
+    if (g.cuts)
+      out << "for(int i=0;i<2*Groups;++i)c.sm<l1::Signals>(sh_signals)[i].init();\n";
+    out << emit::initialized;
+    if (g.cuts && g.cluster > 1)
+      out << "l0::cluster_arrive();l0::cluster_wait();\n";
     if (g.pdl)
       out << "if(threadIdx.x==0)l0::launch_dependents();\n";
     if (router >= 0)
@@ -387,8 +412,10 @@ struct Generator {
     out << "}else{\n";
     if (cfg.getRealloc())
       out << "l0::regs_inc<" << compute << ">();\n";
-    out << "compute(c,(c.warp-ComputeWarp)/warpsPerGroup);\n}\n"
-           "c.events.resetLastCTA(Done,Grid);\n}\n}\n";
+    out << "compute(c,(c.warp-ComputeWarp)/warpsPerGroup);\n}\n";
+    if (g.cuts && g.cluster > 1)
+      out << "l0::cluster_arrive();l0::cluster_wait();\n";
+    out << "c.events.resetLastCTA(Done,Grid);\n}\n}\n";
     out << "extern \"C\" __global__ __launch_bounds__(" << kernel.getThreads() << ", 1) void "
         << kernel.getSymName()
         << "(const __grid_constant__ KernelParams p){\n"
@@ -415,6 +442,7 @@ struct Generator {
         {"opcodes", std::move(codes)},
         {"variants", array(widths)},
         {"estimated_bytes", cfg->getAttrOfType<IntegerAttr>("estimated_bytes").getInt()},
+        {"page_cuts", g.cuts},
         {"states", g.states},
         {"act_group", g.pair},
         {"page_k", g.pageK},

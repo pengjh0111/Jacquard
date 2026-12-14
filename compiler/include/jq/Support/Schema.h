@@ -8,6 +8,7 @@ inline constexpr llvm::StringLiteral E = "E";
 inline constexpr llvm::StringLiteral K = "K";
 inline constexpr llvm::StringLiteral Bmax = "Bmax";
 inline constexpr llvm::StringLiteral Is = "Is";
+inline constexpr llvm::StringLiteral partials = "partials";
 inline constexpr llvm::StringLiteral events = "events";
 inline constexpr llvm::StringLiteral trace = "trace";
 inline constexpr llvm::StringLiteral barriers = "barriers";

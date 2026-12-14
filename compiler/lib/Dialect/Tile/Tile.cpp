@@ -224,6 +224,8 @@ LogicalResult Dep::verify() {
 namespace jq::tile {
 LogicalResult OptionAttr::verify(Diagnostic emit, Form form, int64_t states, int64_t maxN,
                                  int64_t actGroup, Cut cut) {
+  if (cut == Cut::page && (form != Form::line || actGroup != 1))
+    return emit() << "page cuts require a routed line with a private activation ring";
   if ((states != 1 && states != 2) || maxN < 1 || !llvm::isPowerOf2_64(maxN) ||
       (actGroup != 1 && actGroup != 2))
     return emit() << "invalid states, width or consumer count";

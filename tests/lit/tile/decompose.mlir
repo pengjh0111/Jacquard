@@ -9,6 +9,8 @@
 // CHECK-SAME: #jq_tile.option<rows_gemv, 1, 1, 1, row_tile>
 // CHECK-SAME: #jq_tile.option<mma_splitk, 1, 256, 1, row_tile>
 // CHECK: @up @w13
+// CHECK-SAME: channels = [#jq_tile.transfer<cta>, #jq_tile.transfer<cluster>, #jq_tile.transfer<global>]
+// CHECK-SAME: #jq_tile.option<line, 1, 256, 1, page>
 // CHECK-SAME: #jq_tile.option<line, 1, 256, 2, row_tile>
 // CHECK-SAME: #jq_tile.option<line, 2, 128, 2, row_tile>
 // STATIC: #jq_tile.option<static, 1, 256, 1, row_tile>

@@ -1,4 +1,5 @@
 #pragma once
+#include "jq/common/trace.cuh"
 #include "jq/l1/state_transfer.cuh"
 #include "jq/l2/ctrl/plan_lines.cuh"
 
@@ -15,6 +16,10 @@ struct Partial {
   l1::Signals *signals;
   l1::Counters counters;
   int eventBase, stride, pushMax, worker;
+#ifdef JQ_KERNEL_TRACE
+  TraceWriter trace;
+  int localCode, remoteCode, globalCode, config;
+#endif
   using Scope = l1::Channel;
   __device__ __forceinline__ static Scope channel(int from, int to, int groups, int cluster,
                                                   int bytes, int limit) {
@@ -38,10 +43,20 @@ struct Partial {
                    uint32_t(eventBase + i),
                    (Send ? to : from) / g % d.line.cluster,
                    worker % g + 1};
-    using Move = l1::StateTransfer<C>;
+#ifdef JQ_KERNEL_TRACE
+    auto record = trace;
     if constexpr (Send)
+      record.start();
+#endif
+    using Move = l1::StateTransfer<C>;
+    if constexpr (Send) {
       Move::send(t, acc);
-    else {
+#ifdef JQ_KERNEL_TRACE
+      int code = C == Scope::cta ? localCode : C == Scope::cluster ? remoteCode : globalCode;
+      if (threadIdx.x % threadsPerGroup == 0)
+        record.emit(threadIdx.x / warpSize, code, 0, config, from, to);
+#endif
+    } else {
       Move::recv_add(t, acc, phase);
       Move::release(t);
       if constexpr (C != Scope::global)

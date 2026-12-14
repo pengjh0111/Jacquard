@@ -85,11 +85,15 @@ public:
         }
         events.add(event.getSymName(), n);
       }
+      int64_t partials = 2 * g.groups * g.grid;
+      if (g.cuts)
+        events.add(schema::partials, partials);
       events.add(schema::cta_done, 1);
       workspace.add(schema::events, (events.bytes() + unused) * 4);
       for (auto buf : layer.getOps<tile::Buffer>()) {
         using Kind = tile::BufferKind;
         switch (buf.getKind()) {
+        case Kind::partials:
         case Kind::logits:
         case Kind::slots:
         case Kind::h:

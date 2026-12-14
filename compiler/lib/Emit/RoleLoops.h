@@ -110,7 +110,10 @@ JQ_DEVICE void control(Context &c){
   }
 #endif
   planner.build(c.ids(),E,K,B,c.valid,Width,CombineTokens,Shared);
-  if(!c.lane)c.signal(1);
+  if(!c.lane){
+    if constexpr(Cuts)*c.sm<int>(BlockCount)=planner.blocks;
+    c.signal(1);
+  }
   planner.emit(upLine,downLine,c.rank,Grid,push);
   __syncwarp();
   c.finish(Plan,0,0);
@@ -249,6 +252,20 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
     ws.advance();
     as.advance();
   }
+)cuda";
+inline constexpr llvm::StringLiteral merge = R"cuda(
+  if((cmd.line==Up || cmd.line==Down) && cmd.flags!=(l1::First|l1::Last)){
+    Fixup fix{c.ws<float>(PartialBytes),c.sm<float>(sh_partial_slots),
+              c.sm<l1::Signals>(sh_signals),c.events,PartialReady,Rows*Width,PushMax,c.rank*Groups+wg
+#ifdef JQ_KERNEL_TRACE
+              ,c.trace,MoveLocal,MoveRemote,MoveGlobal,c.p.bucket
+#endif
+              };
+    bool down=cmd.line==Down;
+    if(!fix.merge({down?l2::ctrl::Line(downLine):l2::ctrl::Line(upLine),*c.sm<int>(BlockCount),Grid},down,cmd,mma.acc))return;
+  }
+)cuda";
+inline constexpr llvm::StringLiteral finish = R"cuda(
   if(cmd.len){
     CsrPairs pairs{int(cmd.offset),c.sm<uint32_t>(sh_plan_pairs),K};
     Dense dense{int(cmd.offset)};
@@ -336,6 +353,8 @@ JQ_DEVICE void run(KernelParams p,uint8_t *storage){
     for(int i=0;i<Groups;++i)c.ring<false>(i).init(1);
     for(int i=0;i<ActRings;++i)c.ring<true>(i).init(Pair);
     for(int i=0;i<Groups*2+ActRings+2;++i)c.tails()[i]=0;
+)cuda";
+inline constexpr llvm::StringLiteral initialized = R"cuda(
     l0::fence_mbar_init();
     l0::fence_proxy_async_shared();
   }

@@ -29,6 +29,11 @@ DictionaryAttr Geometry::attr(Builder &b) const {
       b.getNamedAttr("elementBytes", b.getI64IntegerAttr(elementBytes)),
       b.getNamedAttr("gemv", b.getBoolAttr(gemv)),
       b.getNamedAttr("replica", b.getBoolAttr(replica)),
+      b.getNamedAttr("cuts", b.getBoolAttr(cuts)),
+      b.getNamedAttr("sigma_cta", b.getI64IntegerAttr(snapCta)),
+      b.getNamedAttr("sigma_cluster", b.getI64IntegerAttr(snapCluster)),
+      b.getNamedAttr("sigma_global", b.getI64IntegerAttr(snapGlobal)),
+      b.getNamedAttr("push_max", b.getI64IntegerAttr(pushMax)),
       b.getNamedAttr("pdl", b.getBoolAttr(pdl)),
   });
 }
@@ -54,6 +59,11 @@ Geometry Geometry::read(DictionaryAttr d) {
       d.getAs<BoolAttr>("gemv").getValue(),
       d.getAs<BoolAttr>("replica").getValue(),
       d.getAs<BoolAttr>("pdl").getValue(),
+      d.getAs<BoolAttr>("cuts").getValue(),
+      integer(d, "sigma_cta"),
+      integer(d, "sigma_cluster"),
+      integer(d, "sigma_global"),
+      integer(d, "push_max"),
   };
 }
 
@@ -101,6 +111,7 @@ struct Lowering {
       for (auto attr : menu) {
         auto item = cast<tile::OptionAttr>(attr);
         if (item.getForm() == form &&
+            (item.getCut() == tile::Cut::page) == (form == tile::Form::line && g.cuts) &&
             (form == tile::Form::rows_gemv ||
              (item.getStates() == g.states && item.getActGroup() == g.pair)))
           return item;
@@ -129,7 +140,21 @@ struct Lowering {
                                 std::max<uint64_t>(8, llvm::PowerOf2Ceil(g.batch)));
     if (g.width < 8)
       return llvm::createStringError("insufficient accumulator registers");
-    g.pair = g.width >= p.pairMin ? 2 : 1;
+    g.snapCta = p.snapCta;
+    g.snapCluster = p.snapCluster;
+    g.snapGlobal = p.snapGlobal;
+    g.pushMax = p.pushMax;
+    g.cuts =
+        g.snapCta <= 32768 || (g.cluster > 1 && g.snapCluster <= 32768) || g.snapGlobal <= 32768;
+    if (g.cuts) {
+      // Reserve at most half of CTA storage for receiving accumulator fragments.
+      int64_t perGroup = std::min(target.smemPerCtaMax, device.smemPerBlockOptin) / (2 * g.groups);
+      while (g.width * g.rows() * 4 > perGroup)
+        g.width /= 2;
+      if (g.width < 8)
+        return llvm::createStringError("no width fits partial slots");
+    }
+    g.pair = !g.cuts && g.width >= p.pairMin ? 2 : 1;
     g.elementBytes = layer.getDtype().getIntOrFloatBitWidth() / 8;
     g.panel = p.tile.bkBytes / g.elementBytes;
     g.gemv = layer.getMode() == graph::Mode::internal && g.batch <= p.router.gemvMax;
@@ -268,6 +293,7 @@ struct Lowering {
         select("jq_warp.step", {text("T", dtype), number("M", target.mma.m)}, 0, 0, detail);
     if (!diagnostic.empty())
       return llvm::createStringError("%s", diagnostic.c_str());
+    int64_t maxPartial = 0;
     SmallVector<Attribute> placements;
     for (auto [i, batch] : llvm::enumerate(layer.getBuckets())) {
       auto geo = geometry(i, *regs);
@@ -305,6 +331,24 @@ struct Lowering {
       opcode("plan", RoleKind::control, Action::plan, Scope::cta, select("jq_warp.plan"));
       opcode("reduce", RoleKind::compute, Action::reduce, Scope::gpu,
              select("jq_warp.reduce.combine", {text("T", dtype)}));
+      if (g.cuts) {
+        maxPartial = std::max(maxPartial, 2 * g.groups * g.grid * g.width * g.rows());
+        opcode("merge", RoleKind::compute, Action::reduce, Scope::gpu,
+               select("jq_warp.reduce.partial"), {named("partial", b.getUnitAttr())});
+        opcode("local", RoleKind::compute, Action::move, Scope::cta, select("jq_warp.move.cta"));
+        if (g.cluster > 1 && g.pushMax) {
+          for (auto c : layer.getOps<tile::Contract>())
+            if (c.getExperts() == tile::Experts::routed &&
+                (!c.getChannelsAttr() ||
+                 !llvm::is_contained(c.getChannelsAttr(),
+                                     tile::TransferAttr::get(ctx, tile::Transfer::cluster))))
+              return llvm::createStringError("cluster page transfer unavailable or unverified");
+          opcode("remote", RoleKind::compute, Action::move, Scope::cluster,
+                 select("jq_warp.move.cluster"));
+        }
+        opcode("global", RoleKind::compute, Action::move, Scope::gpu,
+               select("jq_warp.move.global"));
+      }
       auto program = [&](StringRef source, ArrayRef<Attribute> ops) {
         createOp<StaticProgram>(
             b, loc, {named("source", ref(source)), named("opcodes", b.getArrayAttr(ops))});
@@ -344,6 +388,15 @@ struct Lowering {
       }
       if (!diagnostic.empty())
         return llvm::createStringError("%s", diagnostic.c_str());
+    }
+    if (maxPartial) {
+      b.setInsertionPointToEnd(&layer.getBody().front());
+      createOp<tile::Buffer>(
+          b, loc,
+          {name("fragments"),
+           named("kind", tile::BufferKindAttr::get(ctx, tile::BufferKind::partials)),
+           named("dims", b.getArrayAttr({b.getI64IntegerAttr(maxPartial)})),
+           named("dtype", TypeAttr::get(b.getF32Type()))});
     }
     for (auto s : layer.getOps<tile::Select>())
       s.setPlacementAttr(b.getArrayAttr(placements));

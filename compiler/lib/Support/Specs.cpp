@@ -40,6 +40,20 @@ public:
     return integer(key, attr, minimum);
   }
 
+  int64_t threshold(StringRef key) {
+    auto value = attr(key);
+    if (auto f = dyn_cast_or_null<FloatAttr>(value)) {
+      double v = f.getValueAsDouble();
+      if (v >= 0 && v <= 1)
+        return int64_t(v * 65536 + 0.5);
+    } else if (auto i = dyn_cast_or_null<IntegerAttr>(value)) {
+      if (i.getInt() >= 0 && i.getInt() <= 1)
+        return i.getInt() * 65536;
+    }
+    report(key, "expected threshold in [0,1]", value);
+    return 0;
+  }
+
   bool boolean(llvm::StringRef key) {
     auto attr = get<BoolAttr>(key, "boolean");
     return attr && attr.getValue();
@@ -291,6 +305,12 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   policy.states = states.series("per_wg");
   states.check(llvm::all_of(policy.states, [](auto n) { return n == 1 || n == 2; }), "per_wg",
                "expected one or two states");
+  auto fixup = root.child("fixup");
+  policy.snapCta = fixup.threshold("sigma_cta");
+  policy.snapCluster = fixup.threshold("sigma_cluster");
+  policy.snapGlobal = fixup.threshold("sigma_global");
+  policy.pushMax = fixup.number("push_max_bytes", 0);
+  fixup.check(policy.pushMax <= INT32_MAX, "push_max_bytes", "exceeds signed byte count");
   policy.clusterSize = root.child("cluster").number("size");
   policy.pairMin = root.child("act").number("pair_min_n");
   auto warps = root.child("warps");

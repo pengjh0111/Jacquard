@@ -40,6 +40,22 @@ class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
         auto add = [&](Form form, int states, int64_t width, int group) {
           menu.push_back(OptionAttr::get(&getContext(), form, states, width, group, Cut::row_tile));
         };
+        if (routed) {
+          SmallVector<Attribute> channels;
+          auto addScope = [&](Transfer scope) {
+            channels.push_back(TransferAttr::get(&getContext(), scope));
+          };
+          addScope(Transfer::cta);
+          if (t->has({"cluster.max_portable"}) && t->has({"cluster.dsmem"}) &&
+              t->has({"copy.st_async"}) && t->has({"sync.remote_arrive"}))
+            addScope(Transfer::cluster);
+          else if (debug)
+            llvm::errs() << "jq-tile-decompose: @" << c.getSymName()
+                         << " excluded cluster channel: cluster, DSMEM, remote_arrive or st_async "
+                            "unavailable or unverified\n";
+          addScope(Transfer::global);
+          c.setChannelsAttr(ArrayAttr::get(&getContext(), channels));
+        }
         if (router)
           add(Form::rows_gemv, 1, 1, 1);
         for (int states : {1, 2})
@@ -76,6 +92,9 @@ class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
                 : routed ? Form::line
                          : Form::static_,
                 states, width, group);
+            if (routed && group == 1)
+              menu.push_back(
+                  OptionAttr::get(&getContext(), Form::line, states, width, group, Cut::page));
           }
         if (menu.empty())
           return llvm::createStringError("no legal decomposition for @%s",
