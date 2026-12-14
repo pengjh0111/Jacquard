@@ -118,7 +118,7 @@ public:
       }
       if (trace)
         workspace.add(schema::trace,
-                      (policy.recordsPerWarp + 1) * config.getWarps() * device.numSms * 40,
+                      (policy.recordsPerWarp + 1) * config.getWarps() * device.numSms * 48,
                       policy.align.workspace);
       NamedAttrList regions;
       auto smem =

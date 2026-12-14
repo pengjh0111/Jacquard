@@ -39,3 +39,22 @@ A grid supplies `spec` (path), `mode`, `routings`, `buckets` and a `configs` obj
 mapping names to policy overrides. The command accepts the same `--device` option.
 Each case contributes equally to the geometric mean of median latency divided by
 the fastest median for that case. The smallest mean minus one is the oracle gap.
+
+## Isolated ablations
+
+Use a grid with `spec`, `buckets` and `routings`. The optional `base` object sets
+policy overrides. Each key in `changes` maps to a list of independent values.
+Each entry in `configs` adds one named combination. Set `specialize` to compile
+only the requested buckets. The default compiles the original specification.
+The optional `trace_calls` sets the diagnostic sample count. Run in a clean tree.
+
+```sh
+PYTHONPATH=bench python -m jqbench.ablate \
+  --grid reports/m4.5/experiments/e3_ablate/cumulative.json --out /tmp/ablation.jsonl
+```
+
+Rows include ordinary graph median and percentiles, traffic, the median
+operand wait fraction across busy compute groups, useful token positions
+divided by compiled positions, entry-relative timing and CTA imbalance.
+Separate trace launches provide these diagnostics. Invalid configurations
+carry the compiler diagnostic. A Markdown table accompanies the JSON lines.

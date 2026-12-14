@@ -10,6 +10,7 @@ pipeline, routing, planning, widths, spills and resource isolation.
 | Work package | Prompt section | Implementation | Status |
 |---|---|---|---|
 | 1 | 0, 1.2, 16 | Agent rules, evidence and [comparison protocol](../../docs/benchmarking.md) | partial |
+| 2 | 14.1, 14.4, 19.1 | Split operand waits, ablations and release measurement | in progress |
 
 ## Decisions
 
@@ -19,7 +20,7 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Use the second option. Leave the missing originals unmodified and unrepresented.
   - Evidence: The owner confirmed this scope. The baseline is 27c3cf2. No measurement.
   - Impact: M5 can use the implementation and measurements. References to the reviews rely on the excerpts in Prompt 3.
-  - Commit: this change
+  - Commit: 73d932b
 
 - M4.5-D02 Comparison admission
   - Where: Prompt 3 §§1.2 and 16.7, docs/benchmarking.md
@@ -27,6 +28,22 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Apply rule 14 to compared methods and keep independent calibration and ablations free of extra reference checks.
   - Evidence: The comparison requires the same input layout and an admission result. No measurement.
   - Impact: M5 can reuse the same admission and timing procedure for synthesized schedules.
+  - Commit: 73d932b
+
+- M4.5-D03 Operand wait and fill denominators
+  - Where: §§14.1, 18.1 WP2, bench/jqbench/trace.py and lib/jq/common/trace.cuh
+  - Options: Use only the leader or pool the four warp cycle counts within a group
+  - Choice: Sum elapsed command cycles across all four warps of each busy group, excluding nested move records and END. Divide the combined weight and activation waits by that sum before taking the median. Count useful positions on routed step records. Timestamp entry before barrier initialization.
+  - Evidence: test_trace checks both wait classes and the cycle bound. Including a nested handoff twice inflates the denominator.
+  - Impact: M5 can reuse per-group fractions and routed fill. The sum of separate medians can differ from the median of sums.
+  - Commit: this change
+
+- M4.5-D04 Historical comparisons
+  - Where: §§14.4, 16, 19.1, experiments/e1_latency and bench/jqbench/ablate.py
+  - Options: Modify the historical kernels or use isolated unmodified worktrees
+  - Choice: Use the tagged commit in each clean tree with the common timing driver. Generate identical inputs by the same deterministic seeds in each release. Check output at 8 and 64 tokens before measurements.
+  - Evidence: The old trace format lacks separate activation and weight counters. M1.5 covers buckets through 256. No measurement yet.
+  - Impact: M5 can reuse the common graph boundary. Historical comparisons stop at the last supported bucket.
   - Commit: this change
 
 ## Deviations
@@ -40,6 +57,13 @@ pipeline, routing, planning, widths, spills and resource isolation.
   the synthesis algorithm described in plan v3 §§6–8 and TODO v3 §5. WP14
   introduces the schedule after this milestone. Until then Geometry and
   policy carry its fields. M5 replaces the rules for choosing them.
+
+- §§14.1 and 19.1. The M4 clock origin available before WP2 is the first
+  x_ready marker. Only new traces include an entry marker. Historical records
+  cannot split operand waits. M1.5 lacks buckets 512 and 1024. See M4.5-D03
+  and M4.5-D04. WP2 uses the existing release routing checks before the new
+  oracle in WP7. Comparison runs use identical seeded generators in isolated
+  trees. The cross-framework comparison in M4.6 uses shared input files.
 
 ## Process
 

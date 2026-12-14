@@ -1,0 +1,1 @@
+{"spec":"specs/qwen3_30b_a3b.json","buckets":[1,16,256,1024],"routings":["natural","uniform"],"trace_calls":5}

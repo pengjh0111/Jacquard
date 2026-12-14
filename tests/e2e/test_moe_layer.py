@@ -136,8 +136,9 @@ def test_trace(build_engine, device, tmp_path):
     }
     plans = records[records["kind"] == markers["plan_done"]]
     assert sorted(plans["sm"]) == list(range(kernel["grid"]))
-    for field in ("wait_channel_cycles", "wait_event_cycles"):
-        assert (records[field] <= records["cycles"]).all()
+    waits = [records[f"wait_{what}_cycles"] for what in ("weight", "act", "event")]
+    assert (sum(waits) <= records["cycles"]).all()
+    assert all(wait.any() for wait in waits[:2])
     path = tmp_path / "timeline.json"
     to_chrome(records, manifest, path)
     assert len(json.loads(path.read_text())["traceEvents"]) == len(records)

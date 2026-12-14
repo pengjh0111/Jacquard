@@ -164,9 +164,9 @@ workers. M5 replaces the choice of prefix, order and transfer thresholds.
 
 ### Tracing
 
-The 40-byte trace record contains start and end timestamps, CTA rank, warp, opcode,
-width exponent, bucket index, sequence, contraction ID, elapsed cycles and channel
-and event wait cycles. The manifest maps codes and contraction IDs. On the first
+The 48-byte trace record contains start and end timestamps, CTA rank, warp, opcode,
+width exponent, bucket index, sequence, contraction ID, valid length, elapsed cycles, weight, activation
+and event wait cycles. The entry marker precedes setup. The manifest maps codes and contraction IDs. On the first
 down-weight and ready observations the two 16-bit coordinate fields hold expert
 and compute-group IDs. The ready marker denotes return from the consumer wait.
 Trace mode waits for the first page completion on the producer to timestamp it.
@@ -753,7 +753,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use the second option. Leave the missing originals unmodified and unrepresented.
   - Evidence: The owner confirmed this scope. The baseline is 27c3cf2. No measurement.
   - Impact: M5 can use the implementation and measurements. References to the reviews rely on the excerpts in Prompt 3.
-  - Commit: this change
+  - Commit: 73d932b
 
 - M4.5-D02 Comparison admission
   - Where: Prompt 3 §§1.2 and 16.7, docs/benchmarking.md
@@ -761,4 +761,20 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Apply rule 14 to compared methods and keep independent calibration and ablations free of extra reference checks.
   - Evidence: The comparison requires the same input layout and an admission result. No measurement.
   - Impact: M5 can reuse the same admission and timing procedure for synthesized schedules.
+  - Commit: 73d932b
+
+- M4.5-D03 Operand wait and fill denominators
+  - Where: §§14.1, 18.1 WP2, bench/jqbench/trace.py and lib/jq/common/trace.cuh
+  - Options: Use only the leader or pool the four warp cycle counts within a group
+  - Choice: Sum elapsed command cycles across all four warps of each busy group, excluding nested move records and END. Divide the combined weight and activation waits by that sum before taking the median. Count useful positions on routed step records. Timestamp entry before barrier initialization.
+  - Evidence: test_trace checks both wait classes and the cycle bound. Including a nested handoff twice inflates the denominator.
+  - Impact: M5 can reuse per-group fractions and routed fill. The sum of separate medians can differ from the median of sums.
+  - Commit: this change
+
+- M4.5-D04 Historical comparisons
+  - Where: §§14.4, 16, 19.1, experiments/e1_latency and bench/jqbench/ablate.py
+  - Options: Modify the historical kernels or use isolated unmodified worktrees
+  - Choice: Use the tagged commit in each clean tree with the common timing driver. Generate identical inputs by the same deterministic seeds in each release. Check output at 8 and 64 tokens before measurements.
+  - Evidence: The old trace format lacks separate activation and weight counters. M1.5 covers buckets through 256. No measurement yet.
+  - Impact: M5 can reuse the common graph boundary. Historical comparisons stop at the last supported bucket.
   - Commit: this change

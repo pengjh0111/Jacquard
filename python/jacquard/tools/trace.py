@@ -18,8 +18,10 @@ RECORD = np.dtype(
         ("seq", "<u2"),
         ("line", "<u2"),
         ("cycles", "<u4"),
-        ("wait_channel_cycles", "<u4"),
+        ("wait_weight_cycles", "<u4"),
+        ("wait_act_cycles", "<u4"),
         ("wait_event_cycles", "<u4"),
+        ("len", "<u4"),
     ]
 )
 
@@ -58,7 +60,9 @@ def to_chrome(records: np.ndarray, manifest: dict[str, Any], path: str | Path) -
                 tid=int(record["warp"]),
                 args={
                     "line": int(record["line"]),
-                    "wait_channel_ns": int(record["wait_channel_cycles"]) * ns_per_cycle,
+                    "len": int(record["len"]),
+                    "wait_weight_ns": int(record["wait_weight_cycles"]) * ns_per_cycle,
+                    "wait_act_ns": int(record["wait_act_cycles"]) * ns_per_cycle,
                     "wait_event_ns": int(record["wait_event_cycles"]) * ns_per_cycle,
                 },
             )

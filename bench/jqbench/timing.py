@@ -4,7 +4,9 @@ import numpy as np
 import torch
 
 
-def time_calls(calls: Sequence[Callable], warmup: int = 5, reps: int = 50) -> dict:
+def time_calls(
+    calls: Sequence[Callable], warmup: int = 5, reps: int = 50, *, raw: bool = False
+) -> dict:
     """Run inside the engine's dedicated stream context."""
     stream = torch.cuda.current_stream()
     for call in calls:
@@ -25,4 +27,6 @@ def time_calls(calls: Sequence[Callable], warmup: int = 5, reps: int = 50) -> di
         end.record()
     pairs[-1][1].synchronize()
     samples = np.array([begin.elapsed_time(end) for begin, end in pairs]) * 1000 / len(calls)
+    if raw:
+        return {"samples_us": samples.tolist()}
     return dict(zip(("median", "p10", "p90"), np.percentile(samples, [50, 10, 90]), strict=True))

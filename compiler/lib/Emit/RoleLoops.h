@@ -43,13 +43,17 @@ struct Context {
     r.debug=&debug;
 #endif
 #ifdef JQ_KERNEL_TRACE
-    r.waitCycles=&trace.waitChannel;
+    r.waitCycles=A?&trace.waitAct:&trace.waitWeight;
 #endif
     return r;
   }
   JQ_DEVICE auto seeds(){
     auto *bar=sm<uint64_t>(SeedBars);
-    return Ring<SeedDepth>{s+SeedBase,WeightBytes,bar,bar+SeedDepth};
+    Ring<SeedDepth> r{s+SeedBase,WeightBytes,bar,bar+SeedDepth};
+#ifdef JQ_KERNEL_TRACE
+    r.waitCycles=&trace.waitWeight;
+#endif
+    return r;
   }
   JQ_DEVICE void start(int code,int seq) {
 #ifdef JQ_KERNEL_DEBUG
@@ -59,14 +63,14 @@ struct Context {
     trace.start();
 #endif
   }
-  JQ_DEVICE void finish(int code,int variant,int seq,int line=0) {
+  JQ_DEVICE void finish(int code,int variant,int seq,int line=0,int len=0) {
 #ifdef JQ_KERNEL_TRACE
-    if(!lane)trace.emit(warp,code,variant,p.bucket,seq,line);
+    if(!lane)trace.emit(warp,code,variant,p.bucket,seq,line,len);
 #endif
   }
   JQ_DEVICE void mark(int index,int expert=0,int group=0) {
 #ifdef JQ_KERNEL_TRACE
-    if(!lane){ auto m=trace; m.waitChannel=m.waitEvent=0; m.start(); m.emit(warp,Marker+index,0,p.bucket,expert,group); }
+    if(!lane){ auto m=trace; m.start(); m.emit(warp,Marker+index,0,p.bucket,expert,group); }
 #endif
   }
   JQ_DEVICE auto combine() const {
@@ -366,7 +370,7 @@ inline constexpr llvm::StringLiteral afterDispatch = R"cuda(
     }
     l0::named_bar_sync(barrier,threadsPerGroup);
     if(leader && cmd.notify!=kNoEvent)c.events.notify(cmd.notify);
-    c.finish(cmd.opcode,cmd.variant,seq,cmd.line);
+    c.finish(cmd.opcode,cmd.variant,seq,cmd.line,cmd.len);
   }
 }
 JQ_DEVICE void run(KernelParams p,uint8_t *storage){
@@ -380,6 +384,7 @@ JQ_DEVICE void run(KernelParams p,uint8_t *storage){
   c.trace={c.ws<TraceRecord>(Trace)+(c.rank*Warps+c.warp)*(TraceCapacity+1),TraceCapacity};
   if(!c.lane)c.trace.reset();
   c.events.waitCycles=&c.trace.waitEvent;
+  if(c.warp==ControlWarp)c.mark(10);
 #endif
   if(threadIdx.x==0){
     for(int i=0;i<Groups;++i)c.ring<false>(i).init(1);
