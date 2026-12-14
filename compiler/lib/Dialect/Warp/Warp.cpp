@@ -169,6 +169,8 @@ LogicalResult Opcode::verify() {
 LogicalResult Line::verify() {
   auto layer = (*this)->getParentOfType<tile::Layer>();
   auto step = resolve<Opcode>(*this, getStep()), finish = resolve<Opcode>(*this, getFinish());
+  if (getOption().getCut() != getCut())
+    return emitOpError("line cut disagrees with menu selection");
   if (!layer ||
       !isa_and_nonnull<tile::Contract>(mlir::SymbolTable::lookupSymbolIn(layer, getContract())) ||
       !step || step.getAction() != Action::step || !finish ||

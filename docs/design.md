@@ -638,4 +638,12 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use 30 repetitions, five cache treatments and seven age bins from 0 to 200 microseconds. Reverse the second traversal to sample short ages on large sets. Reduce each repetition before computing percentiles. Use last contribution to completion for reduction and secondary entry minus primary end for PDL.
   - Evidence: P7 records both issue times and the initial scan duration. A forward traversal of 16 MiB can itself exceed a requested short delay. TestCostModel checks all six queries.
   - Impact: M5 must price these timing boundaries consistently. Cache hit classifications use the midpoint of two latency baselines.
+  - Commit: 9668018
+
+- M4-D14 Forced mechanism coverage
+  - Where: §§12–13, tests/e2e/test_mechanisms.py and tests/lit
+  - Options: Compile the entire Cartesian product or force each path in a matrix across all distributions.
+  - Choice: Use five configurations for both synthetic internal distributions and the five external Qwen3 distributions. Include both large buckets. Require explicit move and DROP trace evidence at B=1. Check order and repeatability on every case. Keep the complete suite in check.sh.
+  - Evidence: The 85 cases passed as an isolated suite in less than two minutes. The negative target test checks both the pruned menu and registry error.
+  - Impact: Keep path evidence when M5 replaces manual policies.
   - Commit: this change

@@ -105,6 +105,9 @@ LogicalResult Buffer::verify() {
   if (io != bool(getAbiAttr()))
     return emitOpError("abi required exactly for input or output, got ")
            << stringifyBufferKind(getKind());
+  if (getKind() == BufferKind::partials &&
+      (!getDtype().isF32() || getDims().size() != 1 || !isa<IntegerAttr>(getDims()[0])))
+    return emitOpError("expected flat static f32 partial storage");
   bool weight = getKind() == BufferKind::weight;
   if (weight && (!getLayoutAttr() || !getParamAttr()))
     return emitOpError("weight requires layout and param");
@@ -135,6 +138,9 @@ LogicalResult Contract::verify() {
   auto w = bufferAt(*this, getWeights()), a = bufferAt(*this, getActs()),
        dest = bufferAt(*this, getDest());
   bool routed = getExperts() == Experts::routed;
+  if (getMenuAttr() && (routed != bool(getChannelsAttr()) || routed != bool(getOrdersAttr()) ||
+                        (routed && getEpilogue() == Finish::swiglu) != bool(getPrefixesAttr())))
+    return emitOpError("decomposition axes inconsistent with contract");
   if (!w || !a || !dest || w.getKind() != BufferKind::weight)
     return emitOpError("unknown weight, activation or destination buffer");
   auto wd = w.getDims();

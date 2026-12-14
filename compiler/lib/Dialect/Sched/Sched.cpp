@@ -1,5 +1,6 @@
 #include "jq/Dialect/Sched/Sched.h"
 #include "jq/Dialect/Warp/Warp.h"
+#include "jq/Support/IR.h"
 #include "jq/Support/Schema.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
@@ -60,6 +61,21 @@ LogicalResult Kernel::verify() {
     if (!llvm::hasSingleElement(tables) || !llvm::hasSingleElement(plans))
       return emitOpError("expected one static table and planning record");
     auto table = *tables.begin();
+    bool prefix = integer(cfg.getChoicesAttr(), "prefix") > 0;
+    auto seeds = table.getPrefixTableAttr();
+    if (prefix != bool(seeds))
+      return emitOpError("prefix assignment table disagrees with configuration");
+    if (seeds) {
+      int64_t e = integer(layer.getDims(), schema::E), grid = getGrid();
+      int64_t n = (e + grid - 1) / grid;
+      if (seeds.size() != grid * n)
+        return emitOpError("invalid prefix table length");
+      for (int64_t i = 0; i < grid * n; ++i) {
+        int64_t index = i / n + i % n * grid;
+        if (seeds[i] != (index < e ? index : -1))
+          return emitOpError("invalid prefix assignment at ") << i;
+      }
+    }
     auto offsets = table.getOffsets();
     if (offsets.size() != getGrid() + 1 || offsets.front() != 0 || !llvm::is_sorted(offsets) ||
         table.getCommands().size() % 15 ||
