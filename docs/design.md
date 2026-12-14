@@ -703,7 +703,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use 30 repetitions, five cache treatments and seven age bins from 0 to 200 microseconds. Reverse the second traversal to sample short ages on large sets. Reduce each repetition before computing percentiles. Use last contribution to completion for reduction and secondary entry minus primary end for PDL.
   - Evidence: P7 records both issue times and the initial scan duration. A forward traversal of 16 MiB can itself exceed a requested short delay. TestCostModel checks all six queries.
   - Impact: M5 must price these timing boundaries consistently. Cache hit classifications use the midpoint of two latency baselines.
-  - Commit: 9668018
+  - Commit: f1badd7
 
 - M4-D14 Forced mechanism coverage
   - Where: §§12–13, tests/e2e/test_mechanisms.py and tests/lit
@@ -743,4 +743,4 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Keep ordinary cp.async on activations. Require a consistent improvement across the sampled sizes to apply one hint globally.
   - Evidence: M4 E1, results/e1_activation.json. The two-run means of graph medians, default/hinted microseconds at B=1,64,1024, were 56.15/55.64, 1177.19/1224.18, 2737.76/2770.51. The paired order controls some timing drift. This run uses two layers and three buckets.
   - Impact: M5 may revisit per-bucket hints. Weight cache policy is independent.
-  - Commit: this change
+  - Commit: 039fc8f

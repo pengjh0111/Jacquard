@@ -1,0 +1,129 @@
+{
+  "stamp": {
+    "command": "python reports/m4/experiments/e1_mechanisms/activation.py --device 1 --out /tmp/jq34/results4/e1_activation.json",
+    "commit": "c3384daceb146f88c765059b4f18f143dd334ed4",
+    "dirty": false,
+    "gpu": {
+      "index": "1",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-14T06:09:27.259522+00:00"
+  },
+  "rows": [
+    {
+      "bucket": 1,
+      "hinted": false,
+      "latency_us": {
+        "median": 56.42000027000904,
+        "p10": 56.17680102586746,
+        "p90": 56.76800012588501
+      }
+    },
+    {
+      "bucket": 1,
+      "hinted": true,
+      "latency_us": {
+        "median": 55.78400008380413,
+        "p10": 55.426399409770966,
+        "p90": 56.19279965758324
+      }
+    },
+    {
+      "bucket": 1,
+      "hinted": true,
+      "latency_us": {
+        "median": 55.504001677036285,
+        "p10": 54.999201372265816,
+        "p90": 55.935999378561974
+      }
+    },
+    {
+      "bucket": 1,
+      "hinted": false,
+      "latency_us": {
+        "median": 55.875999853014946,
+        "p10": 55.55360019207001,
+        "p90": 56.36399909853935
+      }
+    },
+    {
+      "bucket": 64,
+      "hinted": false,
+      "latency_us": {
+        "median": 1183.6400032043457,
+        "p10": 1170.7319498062134,
+        "p90": 1202.8400421142578
+      }
+    },
+    {
+      "bucket": 64,
+      "hinted": true,
+      "latency_us": {
+        "median": 1223.471999168396,
+        "p10": 1217.583155632019,
+        "p90": 1228.372037410736
+      }
+    },
+    {
+      "bucket": 64,
+      "hinted": true,
+      "latency_us": {
+        "median": 1224.8960137367249,
+        "p10": 1221.3767647743225,
+        "p90": 1230.8632016181946
+      }
+    },
+    {
+      "bucket": 64,
+      "hinted": false,
+      "latency_us": {
+        "median": 1170.732021331787,
+        "p10": 1164.2551898956299,
+        "p90": 1177.0415782928467
+      }
+    },
+    {
+      "bucket": 1024,
+      "hinted": false,
+      "latency_us": {
+        "median": 2734.8721027374268,
+        "p10": 2682.3344230651855,
+        "p90": 2787.916851043701
+      }
+    },
+    {
+      "bucket": 1024,
+      "hinted": true,
+      "latency_us": {
+        "median": 2771.2879180908203,
+        "p10": 2683.6760997772217,
+        "p90": 2865.082335472107
+      }
+    },
+    {
+      "bucket": 1024,
+      "hinted": true,
+      "latency_us": {
+        "median": 2769.727945327759,
+        "p10": 2681.9215297698975,
+        "p90": 2834.9352598190308
+      }
+    },
+    {
+      "bucket": 1024,
+      "hinted": false,
+      "latency_us": {
+        "median": 2740.648031234741,
+        "p10": 2683.6567401885986,
+        "p90": 2781.9671630859375
+      }
+    }
+  ]
+}

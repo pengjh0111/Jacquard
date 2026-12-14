@@ -1,0 +1,321 @@
+039fc8f582adfd1d8702468f2b1c89cf00b3c419
+Obtaining file:///root/Jacquard_workspace/Jacquard
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Requirement already satisfied: torch>=2.6 in /root/.venvs/mpk/lib/python3.10/site-packages (from jacquard==0.1.0) (2.8.0)
+Requirement already satisfied: numpy>=1.26 in /root/.venvs/mpk/lib/python3.10/site-packages (from jacquard==0.1.0) (2.2.6)
+Requirement already satisfied: pyyaml>=6.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from jacquard==0.1.0) (6.0.3)
+Requirement already satisfied: pytest==8.4.2 in /root/.venvs/jacquard/lib/python3.10/site-packages (from jacquard==0.1.0) (8.4.2)
+Requirement already satisfied: lit==18.1.8 in /root/.venvs/jacquard/lib/python3.10/site-packages (from jacquard==0.1.0) (18.1.8)
+Requirement already satisfied: ruff==0.14.14 in /root/.venvs/jacquard/lib/python3.10/site-packages (from jacquard==0.1.0) (0.14.14)
+Requirement already satisfied: transformers==4.57.1 in /root/.venvs/mpk/lib/python3.10/site-packages (from jacquard==0.1.0) (4.57.1)
+Requirement already satisfied: safetensors==0.8.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from jacquard==0.1.0) (0.8.0)
+Requirement already satisfied: exceptiongroup>=1 in /root/.venvs/jacquard/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (1.3.2)
+Requirement already satisfied: iniconfig>=1 in /root/.venvs/jacquard/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (2.3.1)
+Requirement already satisfied: packaging>=20 in /root/.venvs/jacquard/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (26.4)
+Requirement already satisfied: pluggy<2,>=1.5 in /root/.venvs/jacquard/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (1.7.0)
+Requirement already satisfied: pygments>=2.7.2 in /root/.venvs/jacquard/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (2.21.0)
+Requirement already satisfied: tomli>=1 in /root/.venvs/jacquard/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (2.5.0)
+Requirement already satisfied: filelock in /root/.venvs/mpk/lib/python3.10/site-packages (from transformers==4.57.1->jacquard==0.1.0) (4.1.0)
+Requirement already satisfied: huggingface-hub<1.0,>=0.34.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from transformers==4.57.1->jacquard==0.1.0) (0.36.2)
+Requirement already satisfied: regex!=2019.12.17 in /root/.venvs/mpk/lib/python3.10/site-packages (from transformers==4.57.1->jacquard==0.1.0) (2026.9.29)
+Requirement already satisfied: requests in /root/.venvs/mpk/lib/python3.10/site-packages (from transformers==4.57.1->jacquard==0.1.0) (2.34.2)
+Requirement already satisfied: tokenizers<=0.23.0,>=0.22.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from transformers==4.57.1->jacquard==0.1.0) (0.22.2)
+Requirement already satisfied: tqdm>=4.27 in /root/.venvs/mpk/lib/python3.10/site-packages (from transformers==4.57.1->jacquard==0.1.0) (4.70.1)
+Requirement already satisfied: fsspec>=2023.5.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from huggingface-hub<1.0,>=0.34.0->transformers==4.57.1->jacquard==0.1.0) (2026.9.0)
+Requirement already satisfied: hf-xet<2.0.0,>=1.1.3 in /root/.venvs/mpk/lib/python3.10/site-packages (from huggingface-hub<1.0,>=0.34.0->transformers==4.57.1->jacquard==0.1.0) (1.7.0)
+Requirement already satisfied: typing-extensions>=3.7.4.3 in /root/.venvs/jacquard/lib/python3.10/site-packages (from huggingface-hub<1.0,>=0.34.0->transformers==4.57.1->jacquard==0.1.0) (4.16.0)
+Requirement already satisfied: sympy>=1.13.3 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (1.14.0)
+Requirement already satisfied: networkx in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (3.4.2)
+Requirement already satisfied: jinja2 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (3.1.6)
+Requirement already satisfied: nvidia-cuda-nvrtc-cu12==12.8.93 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (12.8.93)
+Requirement already satisfied: nvidia-cuda-runtime-cu12==12.8.90 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (12.8.90)
+Requirement already satisfied: nvidia-cuda-cupti-cu12==12.8.90 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (12.8.90)
+Requirement already satisfied: nvidia-cudnn-cu12==9.10.2.21 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (9.10.2.21)
+Requirement already satisfied: nvidia-cublas-cu12==12.8.4.1 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (12.8.4.1)
+Requirement already satisfied: nvidia-cufft-cu12==11.3.3.83 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (11.3.3.83)
+Requirement already satisfied: nvidia-curand-cu12==10.3.9.90 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (10.3.9.90)
+Requirement already satisfied: nvidia-cusolver-cu12==11.7.3.90 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (11.7.3.90)
+Requirement already satisfied: nvidia-cusparse-cu12==12.5.8.93 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (12.5.8.93)
+Requirement already satisfied: nvidia-cusparselt-cu12==0.7.1 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (0.7.1)
+Requirement already satisfied: nvidia-nccl-cu12==2.27.3 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (2.27.3)
+Requirement already satisfied: nvidia-nvtx-cu12==12.8.90 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (12.8.90)
+Requirement already satisfied: nvidia-nvjitlink-cu12==12.8.93 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (12.8.93)
+Requirement already satisfied: nvidia-cufile-cu12==1.13.1.3 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (1.13.1.3)
+Requirement already satisfied: triton==3.4.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (3.4.0)
+Requirement already satisfied: setuptools>=40.8.0 in /root/.venvs/jacquard/lib/python3.10/site-packages (from triton==3.4.0->torch>=2.6->jacquard==0.1.0) (84.2.1)
+Requirement already satisfied: mpmath<1.4,>=1.1.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from sympy>=1.13.3->torch>=2.6->jacquard==0.1.0) (1.3.0)
+Requirement already satisfied: MarkupSafe>=2.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from jinja2->torch>=2.6->jacquard==0.1.0) (3.0.4)
+Requirement already satisfied: charset_normalizer<4,>=2 in /root/.venvs/mpk/lib/python3.10/site-packages (from requests->transformers==4.57.1->jacquard==0.1.0) (3.5.2)
+Requirement already satisfied: idna<4,>=2.5 in /root/.venvs/mpk/lib/python3.10/site-packages (from requests->transformers==4.57.1->jacquard==0.1.0) (3.20)
+Requirement already satisfied: urllib3<3,>=1.26 in /root/.venvs/mpk/lib/python3.10/site-packages (from requests->transformers==4.57.1->jacquard==0.1.0) (2.8.0)
+Requirement already satisfied: certifi>=2023.5.7 in /root/.venvs/mpk/lib/python3.10/site-packages (from requests->transformers==4.57.1->jacquard==0.1.0) (2026.10.23)
+Building wheels for collected packages: jacquard
+  Building editable for jacquard (pyproject.toml): started
+  Building editable for jacquard (pyproject.toml): still running...
+  Building editable for jacquard (pyproject.toml): finished with status 'done'
+  Created wheel for jacquard: filename=jacquard-0.1.0-cp310-cp310-linux_x86_64.whl size=9619046 sha256=1e0789382b03b2c19867839868aebb8a83956bc39ab9893e65a8d43b985e1b3a
+  Stored in directory: /tmp/pip-ephem-wheel-cache-ujnkyrlo/wheels/95/55/f1/c7769390474bb8c3ca62dd7c0a0714df5aa060545d8eece4cc
+Successfully built jacquard
+Installing collected packages: jacquard
+  Attempting uninstall: jacquard
+    Found existing installation: jacquard 0.1.0
+    Uninstalling jacquard-0.1.0:
+      Successfully uninstalled jacquard-0.1.0
+Successfully installed jacquard-0.1.0
+-- Testing: 26 tests, 26 workers --
+Testing:  0.. 10.. 20.. 30.. 40.. 50.. 60.. 70.. 80.. 90.. 
+
+Testing Time: 0.22s
+
+Total Discovered Tests: 26
+  Passed: 26 (100.00%)
+Internal ctest changing into directory: /root/Jacquard_workspace/Jacquard/build/tests/lib
+Test project /root/Jacquard_workspace/Jacquard/build/tests/lib
+      Start  1: test_smoke
+ 1/24 Test  #1: test_smoke .......................   Passed    1.24 sec
+      Start  2: test_counters
+ 2/24 Test  #2: test_counters ....................   Passed    1.05 sec
+      Start  3: test_gather_rows
+ 3/24 Test  #3: test_gather_rows .................   Passed    1.04 sec
+      Start  4: test_epilogues
+ 4/24 Test  #4: test_epilogues ...................   Passed    1.05 sec
+      Start  5: test_topk_select
+ 5/24 Test  #5: test_topk_select .................   Passed    1.11 sec
+      Start  6: test_cluster
+ 6/24 Test  #6: test_cluster .....................   Passed    1.05 sec
+      Start  7: test_remote
+ 7/24 Test  #7: test_remote ......................   Passed    1.08 sec
+      Start  8: test_tma_ext
+ 8/24 Test  #8: test_tma_ext .....................   Passed    1.07 sec
+      Start  9: test_bulk
+ 9/24 Test  #9: test_bulk ........................   Passed    1.06 sec
+      Start 10: test_async
+10/24 Test #10: test_async .......................   Passed    1.21 sec
+      Start 11: test_reduce
+11/24 Test #11: test_reduce ......................   Passed    0.87 sec
+      Start 12: test_policy
+12/24 Test #12: test_policy ......................   Passed    1.08 sec
+      Start 13: test_control
+13/24 Test #13: test_control .....................   Passed    0.99 sec
+      Start 14: test_rs
+14/24 Test #14: test_rs ..........................   Passed    1.08 sec
+      Start 15: test_continuation
+15/24 Test #15: test_continuation ................   Passed    1.04 sec
+      Start 16: test_ring
+16/24 Test #16: test_ring ........................   Passed    1.03 sec
+      Start 17: test_commands
+17/24 Test #17: test_commands ....................   Passed    1.01 sec
+      Start 18: test_tma_page
+18/24 Test #18: test_tma_page ....................   Passed    1.02 sec
+      Start 19: test_mma_step
+19/24 Test #19: test_mma_step ....................   Passed    1.61 sec
+      Start 20: test_router_rows
+20/24 Test #20: test_router_rows .................   Passed    1.06 sec
+      Start 21: test_plan_lines
+21/24 Test #21: test_plan_lines ..................   Passed    1.17 sec
+      Start 22: test_combine_unit
+22/24 Test #22: test_combine_unit ................   Passed    1.07 sec
+      Start 23: test_state_transfer
+23/24 Test #23: test_state_transfer ..............   Passed    1.05 sec
+      Start 24: test_partial
+24/24 Test #24: test_partial .....................   Passed    1.09 sec
+
+100% tests passed, 0 tests failed out of 24
+
+Total Test time (real) =  26.15 sec
+........................................................................ [ 38%]
+........................................................................ [ 77%]
+........................................s                                [100%]
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/python/test_caps.py::test_capability_macros[sm120a]
+PASSED tests/python/test_caps.py::test_capability_macros[sm90a]
+PASSED tests/python/test_frontend.py::test_import_parses[spec0]
+PASSED tests/python/test_frontend.py::test_import_parses[spec1]
+PASSED tests/python/test_frontend.py::test_import_parses[spec2]
+PASSED tests/python/test_frontend.py::test_qwen3_graph_text
+PASSED tests/python/test_frontend.py::test_extra_aten_rejected
+PASSED tests/python/test_frontend.py::test_missing_calibration
+PASSED tests/python/test_packer.py::test_interleave
+PASSED tests/python/test_packer.py::test_requires_manifest_shape_and_dtype[bad0]
+PASSED tests/python/test_packer.py::test_requires_manifest_shape_and_dtype[bad1]
+PASSED tests/python/test_reference.py::test_reference_agrees_with_hf
+PASSED tests/python/test_smoke.py::test_runtime_import
+PASSED tests/python/test_spec.py::test_spec_validation[changes0-hidden]
+PASSED tests/python/test_spec.py::test_spec_validation[changes1-intermediate]
+PASSED tests/python/test_spec.py::test_spec_validation[changes2-num_experts]
+PASSED tests/python/test_spec.py::test_spec_validation[changes3-shared\\.intermediate]
+PASSED tests/python/test_spec.py::test_spec_validation[changes4-dtype]
+PASSED tests/python/test_spec.py::test_spec_validation[changes5-routing\\.top_k]
+PASSED tests/python/test_spec.py::test_spec_validation[changes6-routing\\.top_k]
+PASSED tests/python/test_spec.py::test_spec_validation[changes7-routing\\.logits_dtype]
+PASSED tests/python/test_spec.py::test_spec_validation[changes8-buckets]
+PASSED tests/python/test_spec.py::test_spec_validation[changes9-buckets]
+PASSED tests/python/test_spec.py::test_spec_validation[changes10-buckets]
+PASSED tests/python/test_spec.py::test_json_roundtrip[None]
+PASSED tests/python/test_spec.py::test_json_roundtrip[shared1]
+PASSED tests/python/test_spec.py::test_policy_override
+PASSED tests/python/test_spec.py::test_unknown_override[missing.task_tokens]
+PASSED tests/python/test_spec.py::test_unknown_override[select.missing]
+PASSED tests/python/test_spec.py::test_unknown_override[select]
+PASSED tests/python/test_spec.py::test_unknown_override[select.replicate_max_tokens.x]
+PASSED tests/python/test_spec.py::test_unknown_json_field
+PASSED tests/e2e/test_cuda_graph.py::test_cuda_graph
+PASSED tests/e2e/test_layers.py::test_layer_descriptors
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-1-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-1-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-1-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-1-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-1-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-500-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-500-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-500-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-500-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-500-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-1000-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-1000-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-1000-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-1000-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[local-1000-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-1-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-1-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-1-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-1-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-1-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-500-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-500-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-500-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-500-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-500-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-1000-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-1000-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-1000-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-1000-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[remote-1000-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-1-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-1-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-1-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-1-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-1-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-500-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-500-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-500-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-500-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-500-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-1000-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-1000-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-1000-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-1000-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[global-1000-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-1-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-1-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-1-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-1-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-1-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-500-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-500-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-500-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-500-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-500-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-1000-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-1000-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-1000-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-1000-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[prefetch-1000-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-1-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-1-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-1-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-1-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-1-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-500-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-500-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-500-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-500-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-500-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-1000-uniform]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-1000-zipf:1.2]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-1000-hot:8]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-1000-all-same]
+PASSED tests/e2e/test_mechanisms.py::test_forced_external[drop-1000-missing]
+PASSED tests/e2e/test_mechanisms.py::test_forced_internal[False-local]
+PASSED tests/e2e/test_mechanisms.py::test_forced_internal[False-remote]
+PASSED tests/e2e/test_mechanisms.py::test_forced_internal[False-global]
+PASSED tests/e2e/test_mechanisms.py::test_forced_internal[False-prefetch]
+PASSED tests/e2e/test_mechanisms.py::test_forced_internal[False-drop]
+PASSED tests/e2e/test_mechanisms.py::test_forced_internal[True-local]
+PASSED tests/e2e/test_mechanisms.py::test_forced_internal[True-remote]
+PASSED tests/e2e/test_mechanisms.py::test_forced_internal[True-global]
+PASSED tests/e2e/test_mechanisms.py::test_forced_internal[True-prefetch]
+PASSED tests/e2e/test_mechanisms.py::test_forced_internal[True-drop]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-1-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-1-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-7-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-7-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-64-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-64-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-100-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-100-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-256-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-256-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-300-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-300-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-512-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-512-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-1000-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-1000-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-1024-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[qwen3-1024-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[small_f16-1-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[small_f16-1-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[small_f16-7-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[small_f16-7-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[small_f16-64-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[small_f16-64-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-1-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-1-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-2-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-2-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-7-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-7-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-64-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-64-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-100-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-100-skew]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-300-natural]
+PASSED tests/e2e/test_moe_layer.py::test_internal[synthetic-300-skew]
+PASSED tests/e2e/test_moe_layer.py::test_external[1-uniform]
+PASSED tests/e2e/test_moe_layer.py::test_external[1-zipf:1.2]
+PASSED tests/e2e/test_moe_layer.py::test_external[1-hot:8]
+PASSED tests/e2e/test_moe_layer.py::test_external[1-all-same]
+PASSED tests/e2e/test_moe_layer.py::test_external[1-missing]
+PASSED tests/e2e/test_moe_layer.py::test_external[7-uniform]
+PASSED tests/e2e/test_moe_layer.py::test_external[7-zipf:1.2]
+PASSED tests/e2e/test_moe_layer.py::test_external[7-hot:8]
+PASSED tests/e2e/test_moe_layer.py::test_external[7-all-same]
+PASSED tests/e2e/test_moe_layer.py::test_external[7-missing]
+PASSED tests/e2e/test_moe_layer.py::test_external[16-uniform]
+PASSED tests/e2e/test_moe_layer.py::test_external[16-zipf:1.2]
+PASSED tests/e2e/test_moe_layer.py::test_external[16-hot:8]
+PASSED tests/e2e/test_moe_layer.py::test_external[16-all-same]
+PASSED tests/e2e/test_moe_layer.py::test_external[16-missing]
+PASSED tests/e2e/test_moe_layer.py::test_external[100-uniform]
+PASSED tests/e2e/test_moe_layer.py::test_external[100-zipf:1.2]
+PASSED tests/e2e/test_moe_layer.py::test_external[100-hot:8]
+PASSED tests/e2e/test_moe_layer.py::test_external[100-all-same]
+PASSED tests/e2e/test_moe_layer.py::test_external[100-missing]
+PASSED tests/e2e/test_moe_layer.py::test_multichain
+PASSED tests/e2e/test_moe_layer.py::test_no_arrivals
+PASSED tests/e2e/test_moe_layer.py::test_debug
+PASSED tests/e2e/test_moe_layer.py::test_trace
+PASSED tests/e2e/test_policy_variants.py::test_warp_groups[7-2-2]
+PASSED tests/e2e/test_policy_variants.py::test_warp_groups[7-3-1]
+PASSED tests/e2e/test_policy_variants.py::test_warp_groups[256-2-2]
+PASSED tests/e2e/test_policy_variants.py::test_warp_groups[256-3-1]
+PASSED tests/e2e/test_policy_variants.py::test_pipeline_depth
+SKIPPED [1] tests/e2e/test_qwen3_checkpoint.py:18: JQ_QWEN3_30B_A3B_PATH is unset
+184 passed, 1 skipped in 202.72s (0:03:22)
+All checks passed!
+28 files already formatted
