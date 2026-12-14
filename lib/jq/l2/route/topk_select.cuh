@@ -21,6 +21,29 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
       .maxK = 32,
       .maxE = 512};
 
+  // One auxiliary warp selects either a whole local replica or one distributed
+  // token range. Only the designated replica exports the ABI results.
+  template <class Logits, bool Replica>
+  __device__ __forceinline__ static void unit(const float *partials, int32_t *ids, float *weights,
+                                              int32_t *localIds, float *localWeights, bool writer,
+                                              int begin, int end, int bucket, int valid, int stride,
+                                              int experts, int topK, int splits, bool renorm) {
+    for (int b = begin; b < end; ++b) {
+      run<Logits>(partials, Replica ? localIds : ids, Replica ? localWeights : weights, b, bucket,
+                  valid, stride, experts, topK, splits, renorm);
+      if constexpr (Replica) {
+        __syncwarp();
+        int lane = threadIdx.x % warpSize;
+        if (writer && lane < topK && b < bucket) {
+          int p = b * topK + lane;
+          ids[p] = localIds[p];
+          weights[p] = localWeights[p];
+        }
+      }
+    }
+    __syncwarp();
+  }
+
   template <class Logits>
   __device__ __forceinline__ static void run(const float *partials, int32_t *ids, float *weights,
                                              int b, int bucket, int valid, int stride, int experts,

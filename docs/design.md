@@ -261,4 +261,12 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Install profiles as data, resolve the device key at compile time, and retain verbose assembler output beside kernel.cubin. Generate small and alternate-target identities over the same synthetic lit grid.
   - Evidence: specs/calibration.mlir rejects missing files and mismatched keys. sched/smem_budget_error.mlir needs a matching small device identity to reach the budget check.
   - Impact: Calibration is mandatory. M5 may extend the required groups without changing the device key.
+  - Commit: d302e73
+
+- M3-D17 Select execution and replication
+  - Where: §§7.1 and 8.2, lib/jq/l2/route/topk_select.cuh
+  - Options: Assign the local replica to control or to the auxiliary warp
+  - Choice: Use the auxiliary warp for both placements and the same selection routine. Replicas write local ID and probability arrays. Rank zero additionally exports the public values.
+  - Evidence: test_topk_select covers local and distributed destinations, ties, partial sums and invalid rows. No timing evidence.
+  - Impact: The control warp remains available for queue publication. M5 can choose the placement threshold.
   - Commit: this change

@@ -11,8 +11,18 @@ constexpr int bucket = 4, valid = 3, splits = 3;
 template <class T>
 __global__ void topk(const float *partials, int32_t *ids, float *weights, int e, int k,
                      bool renorm) {
-  jq::l2::route::TopkSelect<16, 32>::run<T>(partials, ids, weights, threadIdx.x / jq::warpSize,
-                                            bucket, valid, bucket, e, k, splits, renorm);
+  using Select = jq::l2::route::TopkSelect<16, 32>;
+  __shared__ int32_t localIds[bucket * 32];
+  __shared__ float localWeights[bucket * 32];
+  if (renorm) {
+    if (threadIdx.x < jq::warpSize)
+      Select::unit<T, true>(partials, ids, weights, localIds, localWeights, true, 0, bucket, bucket,
+                            valid, bucket, e, k, splits, renorm);
+  } else {
+    int t = threadIdx.x / jq::warpSize;
+    Select::unit<T, false>(partials, ids, weights, nullptr, nullptr, false, t, t + 1, bucket, valid,
+                           bucket, e, k, splits, renorm);
+  }
 }
 
 template <class T> bool test(int experts, int k, bool renorm) {

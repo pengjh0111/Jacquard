@@ -10,6 +10,7 @@
 #include "jq/l2/mma/mma_chain_ss.cuh"
 #include "jq/l2/mma/mma_step.cuh"
 #include "jq/l2/route/combine_rows.cuh"
+#include "jq/l2/route/router_rows.cuh"
 #include "jq/l2/route/topk_select.cuh"
 #include "jq/l2/xform/epi_store_f32.cuh"
 #include "jq/l2/xform/epi_swiglu_store.cuh"
@@ -27,6 +28,7 @@ using Operations =
            l2::mem::GatherRows<cutlass::bfloat16_t, 8, 64>,
            l2::mma::MmaChainSS<cutlass::bfloat16_t, 64, 8>,
            l2::xform::EpiSwiGLUStore<cutlass::bfloat16_t, 64, 8>, l2::xform::EpiStoreF32<64, 8>,
-           l2::route::TopkSelect<16, 32>, l2::route::CombineRows<cutlass::bfloat16_t>,
-           l2::ctrl::PlanMoE, l1::WgRing<2>, l1::CommandQueue, l1::FillQueue, l1::Counters>;
+           l2::route::RouterRows<cutlass::bfloat16_t>, l2::route::TopkSelect<16, 32>,
+           l2::route::CombineRows<cutlass::bfloat16_t>, l2::ctrl::PlanMoE, l1::WgRing<2>,
+           l1::CommandQueue, l1::FillQueue, l1::Counters>;
 } // namespace jq::reg
