@@ -15,7 +15,8 @@ struct Policy {
     int64_t bkBytes;
   } tile;
   struct {
-    int64_t kblocksPerTask, gemvMax;
+    int64_t maxSplits, gemvMax, splits;
+    std::string form;
   } router;
   struct {
     int64_t computeWgs, producerRegs, computeReserveRegs;

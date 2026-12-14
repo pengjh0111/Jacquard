@@ -179,13 +179,21 @@ struct Lowering {
     if ((dim(schema::I) * g.elementBytes) % 16)
       return llvm::createStringError(
           "jq-tile-to-warp: I times element size must be a multiple of 16 bytes");
-    g.gemv = layer.getMode() == graph::Mode::internal && g.batch <= p.router.gemvMax;
+    g.gemv = layer.getMode() == graph::Mode::internal &&
+             (p.router.form == "gemv" || (p.router.form == "auto" && g.batch <= p.router.gemvMax));
     g.replica = layer.getMode() == graph::Mode::internal && g.batch <= p.select.replicateMax;
     g.pdl = target.has({"launch.pdl"});
     g.inflight = p.mmaInflight;
     g.selectTokens = p.select.taskTokens;
     g.combineTokens = p.combineBlock;
-    g.splits = g.gemv ? 1 : llvm::divideCeil(dim(schema::H), g.panel * p.router.kblocksPerTask);
+    // Bound static command storage before picking a page width.
+    bool internal = layer.getMode() == graph::Mode::internal;
+    if (g.gemv && p.router.splits > 1)
+      return llvm::createStringError("prologue.router.splits must equal one for gemv");
+    g.splits = !internal || g.gemv
+                   ? 1
+                   : (p.router.splits ? p.router.splits
+                                      : std::min(p.router.maxSplits, dim(schema::H) / g.panel));
     if (g.batch > UINT16_MAX || dim(schema::E) > UINT16_MAX || g.splits > UINT16_MAX)
       return llvm::createStringError(
           "bucket, experts or split index exceeds 16-bit command coordinates");
@@ -241,9 +249,6 @@ struct Lowering {
       if (k % g.panel || !llvm::all_of(layer.getOps<tile::Contract>(),
                                        [&](auto c) { return c.getDepth() % k == 0; }))
         continue;
-      if (layer.getMode() == graph::Mode::internal && !g.gemv &&
-          (p.router.kblocksPerTask * g.panel) % k)
-        continue;
       if (g.prefix && (g.prefix + g.seed) > dim(schema::H) / k)
         continue;
       g.pageK = k;
@@ -265,6 +270,16 @@ struct Lowering {
       return ring.takeError();
     g.pageK = ring->pageK;
     g.depth = ring->depth;
+    if (internal && !g.gemv) {
+      int64_t pages = dim(schema::H) / g.pageK;
+      if (p.router.splits && pages % g.splits)
+        return llvm::createStringError(
+            "prologue.router.splits=%lld must divide H / kernel.page_k=%lld", (long long)g.splits,
+            (long long)pages);
+      // M5 replaces the largest legal factor under the policy ceiling.
+      while (pages % g.splits)
+        --g.splits;
+    }
     g.actDepth = ring->actDepth;
     g.residentUp = p.residentUp;
     g.residentDown = p.residentDown;

@@ -205,7 +205,7 @@ public:
           continue;
         }
         int64_t pages = c.getDepth() / g.pageK;
-        int64_t span = router ? policy.router.kblocksPerTask * g.panel / g.pageK : pages;
+        int64_t span = router ? pages / g.splits : pages;
         int64_t rows = llvm::divideCeil(c.getRows(), g.rows());
         int64_t unit = 0;
         for (int64_t first = 0; first < g.batch; first += g.width)

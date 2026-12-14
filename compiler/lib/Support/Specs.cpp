@@ -319,7 +319,9 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   auto tile = root.child("tile");
   policy.tile = {tile.number("bk_bytes")};
   auto router = root.child("router");
-  policy.router = {router.number("kblocks_per_task"), router.number("gemv_max_tokens", 0)};
+  auto prologue = root.child("prologue").child("router");
+  policy.router = {router.number("max_splits"), router.number("gemv_max_tokens", 0),
+                   prologue.number("splits", 0), prologue.text("form", {"auto", "gemv", "mma"})};
   auto ring = root.child("ring");
   policy.ring = {ring.numbers("page_k"), ring.number("min_depth"), ring.series("act_depth")};
   auto kernel = root.child("kernel");

@@ -484,6 +484,8 @@ struct Generator {
         {"states", g.states},
         {"groups", g.groups},
         {"act_group", g.pair},
+        {"router_splits", g.splits},
+        {"router_gemv", g.gemv},
         {"page_k", g.pageK},
         {"resident_up", g.residentUp},
         {"resident_down", g.residentDown},

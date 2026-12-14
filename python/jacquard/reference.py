@@ -50,3 +50,67 @@ def moe_experts(
     if ws13 is not None and ws2 is not None:
         out = out + _expert(x, ws13, ws2)
     return out.to(x.dtype)
+
+
+def router_bounds(
+    x: Tensor, w_router: Tensor, dtype: DType, splits: int = 1
+) -> tuple[Tensor, Tensor]:
+    """Return extremal rounded logits. One split bounds all legal reduction trees."""
+    h = x.shape[-1]
+    if splits < 1 or h % splits:
+        raise ValueError(f"router_bounds: invalid split count {splits} for depth {h}")
+    n = h // splits + splits - 1
+    u = torch.finfo(torch.float32).eps / 2
+    gamma = n * u / (1 - n * u)
+    a, b = x.double(), w_router.double().T
+    exact = a @ b
+    radius = gamma * (a.abs() @ b.abs())
+    kind = TORCH_DTYPES[dtype]
+    return (exact - radius).to(kind).double(), (exact + radius).to(kind).double()
+
+
+def router_validity(
+    ids: Tensor,
+    weights: Tensor,
+    x: Tensor,
+    w_router: Tensor,
+    dtype: DType,
+    renorm: bool,
+    *,
+    splits: int = 1,
+) -> tuple[Tensor, Tensor]:
+    """Check expert membership and weight bounds independently for each valid token."""
+    low, high = router_bounds(x, w_router, dtype, splits)
+    experts = low.shape[-1]
+    k = ids.shape[-1]
+    legal = ((ids >= 0) & (ids < experts)).all(1)
+    selected = ids.long().clamp(0, experts - 1)
+    mask = torch.zeros_like(low, dtype=torch.bool).scatter_(1, selected, True)
+    extreme = torch.where(mask, high, low)
+    winners = extreme.argsort(dim=1, descending=True, stable=True)[:, :k]
+    legal &= (mask.sum(1) == k) & mask.gather(1, winners).all(1)
+    # Increase only this logit to maximize its probability. Renormalization
+    # cancels excluded terms before accounting for FP32 rounding.
+    if renorm:
+        low = low.masked_fill(~mask, -torch.inf)
+        high = high.masked_fill(~mask, -torch.inf)
+    shift = high.amax(1, keepdim=True)
+    a, b = (low - shift).exp(), (high - shift).exp()
+    lo = a.gather(1, selected)
+    hi = b.gather(1, selected)
+    lower = lo / (lo + (b.sum(1, keepdim=True) - hi))
+    upper = hi / (hi + (a.sum(1, keepdim=True) - lo))
+    u = torch.finfo(torch.float32).eps / 2
+    operations = experts + (k + 2 if renorm else 0) + 8
+    error = (operations * u) / (1 - operations * u)
+    error += (
+        u
+        * (high.max(1).values - low.masked_fill(~torch.isfinite(low), torch.inf).min(1).values)[
+            :, None
+        ]
+    )
+    slack = torch.finfo(torch.float32).tiny
+    weight_ok = (
+        (weights >= lower * (1 - error) - slack) & (weights <= upper * (1 + error) + slack)
+    ).all(1)
+    return legal, weight_ok

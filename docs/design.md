@@ -164,6 +164,37 @@ workers. M5 replaces the choice of prefix, order and transfer thresholds.
 
 ### Tracing
 
+### Router arithmetic and conformance
+
+Each split computes an FP32 dot product in its K interval. GEMV uses warp
+FMA and a shuffle reduction. MMA uses WGMMA. SELECT adds FP32 partials
+in ascending split index, then rounds once to the specified logits type.
+Equal rounded scores prefer smaller expert IDs. Subtract-max, expf, the
+denominator, probabilities, optional selected sum and division use FP32.
+Completion order never enters either reduction.
+
+For finite normal inputs let u = 2⁻²⁴ and γ(n) = nu/(1 − nu). Products of
+two input significands fit FP32. A contribution crosses at most H/s FMAs
+and s − 1 split additions. Applying the rounded-operation bound along each
+path and summing absolute errors gives γ(H/s + s − 1) Σ |xᵢ wᵢ|. The common
+oracle uses H as a schedule-independent upper bound. The warp GEMV tree
+also fits this path bound. WGMMA internal rounding is modeled by this
+envelope, not asserted to implement sequential FMAs.
+
+Round both endpoints about the double dot product. Setting selected scores
+to their upper bounds and all others to their lower bounds is the most
+favorable assignment for the proposed set, so a stable top-k on this
+assignment is necessary and sufficient for membership. For a selected
+weight fix its own logit low and the remaining logits high for the lower
+bound, and reverse these choices for the upper bound. With renormalization
+only selected terms remain in the real-valued ratio. Use relative slack
+γ(E + 8 + r), where r is K + 2 for renormalization and zero otherwise,
+plus u times the range of logits for the shifted subtraction and one
+FP32 normal minimum of absolute slack. This conservative model budgets
+linear summation, two divisions, exponential rounding and the selected
+sum. Tests compare expert outputs using the actual selected IDs and
+weights, at unchanged expert tolerances.
+
 ### Operand retirement
 
 One [WGMMA operation](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#asynchronous-warpgroup-level-matrix-instructions-wgmma-mma)
@@ -857,7 +888,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Publish one deferred arrival per issuing lane per page. Alternate parity between adjacent spans. Set ActReuse on following commands for the same CSR offset and ActRelease on the final consumer. Keep independent storage per projection and activation group.
   - Evidence: test_ring exercises paired phase reuse. test_resident_activation compares both resident projections to streaming at matching geometry. E3 WP4 motivates testing reuse at fixed depth.
   - Impact: M5 can choose kernel.act.mode separately for both lines. The block allocation never shrinks streaming rings.
-  - Commit: this change
+  - Commit: 1c53cd5
 
 - M4.5-D11 Explicit geometry overrides
   - Where: §§4.5 and 18, policy.yaml and ObjectLowering.cpp
@@ -865,4 +896,20 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use zero for automatic kernel.pair and kernel.depth in this transitional policy. Preserve per-line streaming until E3. Validate the total after selection.
   - Evidence: test_resident_activation holds both depths and pairing fixed. No measured default decision yet.
   - Impact: WP14 moves explicit settings to the schedule. M5 replaces the automatic rules.
+  - Commit: 1c53cd5
+
+- M4.5-D12 Router error envelope
+  - Where: §§5.1–5.2, python/jacquard/reference.py and tests/checks.py
+  - Options: Use the worst legal FP32 depth or specialize by actual split count
+  - Choice: Support both via one expression for the longest contribution path. Use the common H upper bound for cross-schedule tests and specify the actual count for the D42 replay. Compute extremal probabilities and include conservative FP32 arithmetic slack.
+  - Evidence: test_router_rounding_boundary and test_internal. The path and softmax bounds are derived in Router arithmetic and conformance.
+  - Impact: M5 may change splits with a consistent set and weight test. It must keep the fixed order inside a schedule.
+  - Commit: this change
+
+- M4.5-D13 Router splits after page selection
+  - Where: §5.3, ObjectLowering.cpp and WarpToSched.cpp
+  - Options: Pick a fixed panel count or the largest legal split factor under a ceiling
+  - Choice: Choose the largest divisor of H / page_k up to eight unless overridden. Use one for GEMV. Bound queue storage before selecting the page and allocate logits from the actual maximum.
+  - Evidence: The original forced single panel excludes wider expert pages. E3 measures this change. The production prologue calibration follows in WP22.
+  - Impact: M5 replaces prologue.router.form and splits. The divisor check still applies.
   - Commit: this change

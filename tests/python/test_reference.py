@@ -29,3 +29,24 @@ def test_reference_agrees_with_hf():
     torch.testing.assert_close(
         actual.float(), expected, rtol=3e-2, atol=3e-2 * float(expected.abs().max())
     )
+
+
+def test_router_rounding_boundary():
+    from jacquard.reference import router_bounds, router_validity
+    from jacquard.spec import DType
+
+    x = torch.ones((1, 2), dtype=torch.bfloat16)
+    w = torch.tensor([[1, 0], [1, 2**-8], [0, 0]], dtype=torch.bfloat16)
+    lo, hi = router_bounds(x, w, DType.bf16)
+    assert lo.tolist() == [[1, 1, 0]]
+    assert hi.tolist() == [[1, 1 + 2**-7, 0]]
+    for expert, expected in enumerate([True, True, False]):
+        legal, scores = router_validity(
+            torch.tensor([[expert]]), torch.ones(1, 1), x, w, DType.bf16, True
+        )
+        assert bool(legal) == expected
+        assert bool(scores)
+    legal, scores = router_validity(
+        torch.tensor([[1]]), torch.tensor([[0.7]]), x, w[[0, 0]], DType.bf16, True
+    )
+    assert not legal.item() and not scores.item()

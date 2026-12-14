@@ -11,14 +11,12 @@ from statistics import mean
 import torch
 import yaml
 from jacquard import MoESpec
-from jacquard.driver import package_dir
-from jacquard.spec import load_policy
 
 from . import bandwidth, baselines, engines, env, routing, sol, timing
 from .trace import summarize
 
 
-def _case(engine, spec, bucket, dist, policy, bandwidth_bps, trace):
+def _case(engine, spec, bucket, dist, bandwidth_bps, trace):
     x, valid = engines.inputs(spec, bucket)
     calls, metrics = [], []
     for layer in range(engine.num_layers):
@@ -31,7 +29,12 @@ def _case(engine, spec, bucket, dist, policy, bandwidth_bps, trace):
             weights = torch.full(ids.shape, 1 / k, dtype=torch.float32, device="cuda")
             call = partial(engine.forward_routed, layer, x, ids, weights, valid)
         calls.append(call)
-        metrics.append(sol.traffic(spec, ids, policy))
+        splits = (
+            engine.artifact.manifest["kernels"][spec.buckets.index(bucket)]["router_splits"]
+            if dist == "natural"
+            else 0
+        )
+        metrics.append(sol.traffic(spec, ids, splits))
     traffic = {key: mean(m[key] for m in metrics) for key in metrics[0]}
     l2 = torch.cuda.get_device_properties(x.device).L2_cache_size
     layers = sol.layer_count(l2, traffic.pop("weight_bytes"))
@@ -66,7 +69,6 @@ def measure(
     spec = engines.routed(spec, mode)
     if (dist == "natural") != (mode == "internal"):
         raise ValueError(f"routing {dist} incompatible with {mode}")
-    policy = load_policy(package_dir() / "data" / "policy.yaml", overrides)
 
     def make_engine(layers):
         if fused is None:
@@ -92,7 +94,7 @@ def measure(
         while True:
             seen.add(layers)
             with torch.cuda.stream(stream):
-                layers, row = _case(engine, spec, bucket, dist, policy, bandwidth_bps, trace)
+                layers, row = _case(engine, spec, bucket, dist, bandwidth_bps, trace)
             if row is not None:
                 break
             if layers in seen:

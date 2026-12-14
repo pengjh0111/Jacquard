@@ -92,7 +92,7 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Publish one deferred arrival per issuing lane per page. Alternate parity between adjacent spans. Set ActReuse on following commands for the same CSR offset and ActRelease on the final consumer. Keep independent storage per projection and activation group.
   - Evidence: test_ring exercises paired phase reuse. test_resident_activation compares both resident projections to streaming at matching geometry. E3 WP4 motivates testing reuse at fixed depth.
   - Impact: M5 can choose kernel.act.mode separately for both lines. The block allocation never shrinks streaming rings.
-  - Commit: this change
+  - Commit: 1c53cd5
 
 - M4.5-D11 Explicit geometry overrides
   - Where: §§4.5 and 18, policy.yaml and ObjectLowering.cpp
@@ -100,6 +100,22 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Use zero for automatic kernel.pair and kernel.depth in this transitional policy. Preserve per-line streaming until E3. Validate the total after selection.
   - Evidence: test_resident_activation holds both depths and pairing fixed. No measured default decision yet.
   - Impact: WP14 moves explicit settings to the schedule. M5 replaces the automatic rules.
+  - Commit: 1c53cd5
+
+- M4.5-D12 Router error envelope
+  - Where: §§5.1–5.2, python/jacquard/reference.py and tests/checks.py
+  - Options: Use the worst legal FP32 depth or specialize by actual split count
+  - Choice: Support both via one expression for the longest contribution path. Use the common H upper bound for cross-schedule tests and specify the actual count for the D42 replay. Compute extremal probabilities and include conservative FP32 arithmetic slack.
+  - Evidence: test_router_rounding_boundary and test_internal. The path and softmax bounds are derived in Router arithmetic and conformance.
+  - Impact: M5 may change splits with a consistent set and weight test. It must keep the fixed order inside a schedule.
+  - Commit: this change
+
+- M4.5-D13 Router splits after page selection
+  - Where: §5.3, ObjectLowering.cpp and WarpToSched.cpp
+  - Options: Pick a fixed panel count or the largest legal split factor under a ceiling
+  - Choice: Choose the largest divisor of H / page_k up to eight unless overridden. Use one for GEMV. Bound queue storage before selecting the page and allocate logits from the actual maximum.
+  - Evidence: The original forced single panel excludes wider expert pages. E3 measures this change. The production prologue calibration follows in WP22.
+  - Impact: M5 replaces prologue.router.form and splits. The divisor check still applies.
   - Commit: this change
 
 ## Deviations
@@ -132,12 +148,24 @@ pipeline, routing, planning, widths, spills and resource isolation.
   box height len for partial blocks with explicit shared zero fill. One
   map per length also covers shared hidden states. See M4.5-D09.
 
+- §5.2. Internal checks now use the membership and probability intervals
+  described in M4.5-D12. Expert tolerances and the external path are intact.
+  The final prologue calibration is ordered after this temporary rule in
+  §18. The split ceiling uses the explicit option in §5.3 pending E3.
+
 ## Process
 
 The gate for each commit is `scripts/check.sh`. The commit body retains the
 elapsed time. Each work package ends with a push to main.
 
 ## Test results
+
+The previous internal route check allowed two threshold ulps and a weight
+tolerance of 1% relative plus 0.0001 absolute. The new check uses the
+extremal rounded logits, stable set membership and per-weight intervals in
+M4.5-D12. Both versions feed the returned routes to the expert reference.
+BF16 and FP16 expert relative tolerances remain 0.01 and 0.002 with the
+same absolute scale based on the maximum reference magnitude.
 
 ## Experiments
 
