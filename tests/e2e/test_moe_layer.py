@@ -130,6 +130,10 @@ def test_trace(build_engine, device, tmp_path):
     kinds = {item["id"] for item in kernel["opcodes"]}
     assert set(records["kind"].tolist()) <= kinds | set(markers.values())
     assert set(markers.values()) <= set(records["kind"])
+    steps = {o["id"] for o in kernel["opcodes"] if o["action"] == "step"}
+    assert {r["line"] for r in records if r["kind"] in steps} == {
+        line["id"] for line in kernel["lines"]
+    }
     plans = records[records["kind"] == markers["plan_done"]]
     assert sorted(plans["sm"]) == list(range(kernel["grid"]))
     for field in ("wait_channel_cycles", "wait_event_cycles"):

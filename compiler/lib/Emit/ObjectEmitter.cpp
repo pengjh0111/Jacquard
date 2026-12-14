@@ -187,10 +187,15 @@ struct Generator {
                cast<DenseI64ArrayAttr>(item.getValue())[0]);
     constant("ReplicaIds", offset(smem, "replica_ids"));
     constant("ReplicaWeights", offset(smem, "replica_weights"));
+    json::Array lines;
     int router = -1, sharedUp = -1, sharedDown = -1;
     int64_t logits = -1, sharedHidden = -1, sharedOut = -1;
     for (auto c : layer.getOps<tile::Contract>()) {
       int line = id(c);
+      lines.push_back(json::Object{{"id", line},
+                                   {"contract", c.getSymName()},
+                                   {"finish", tile::stringifyFinish(c.getEpilogue())},
+                                   {"experts", tile::stringifyExperts(c.getExperts())}});
       auto dest = offset(workspace, c.getDest());
       switch (c.getEpilogue()) {
       case tile::Finish::logits:
@@ -400,6 +405,7 @@ struct Generator {
         {"cooperative", true},
         {"pdl", g.pdl},
         {"roles", std::move(roles)},
+        {"lines", std::move(lines)},
         {"opcodes", std::move(codes)},
         {"variants", array(widths)},
         {"estimated_bytes", cfg->getAttrOfType<IntegerAttr>("estimated_bytes").getInt()},

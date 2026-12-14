@@ -32,7 +32,7 @@ __global__ void combine(Data *d) {
       for (float &v : acc[s])
         v = float(j + s + 1);
     owners = jq::l2::xform::EpiWeightedSlot<64, 2, 8>::run(acc, {0, pairs, k}, valid - (j == 1), 0,
-                                                           d->weights, d->slots, unit, 1);
+                                                           d->weights, d->slots, unit, 1, []() {});
   } else {
     for (int i = threadIdx.x; i < valid * h; i += blockDim.x)
       d->shared[i] = 0.5f;

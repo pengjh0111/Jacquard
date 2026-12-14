@@ -469,7 +469,7 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Use one panel per split. Keep FP32 WGMMA and the original BF16 rounding point and tolerances.
   - Evidence: test_internal at 1000 and 1024 valid tokens exposed token 954 of the skew fixture. A controlled 1024-token rerun with four and two panels missed a BF16 rounding boundary for expert 6. With one panel the maximum weight error fell from 0.002983 to below 0.000001.
   - Impact: More splits and logits workspace, fewer admissible page widths on internal MMA. M5 must include accuracy in the split decision.
-  - Commit: this change
+  - Commit: f1f4880
 
 - M3-D43 Acceptance matrix
   - Where: §13, tests/e2e, specs and tests/python/test_frontend.py
@@ -477,4 +477,12 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Run all cases at every commit. Reuse the benchmark distribution generator in tests, add missing whole blocks, repeated byte comparisons, dynamic non-bucket sizes and an empty package calibration search.
   - Evidence: The complete suite runs in less than the 30 minute limit. test_no_arrivals exercises an external layer without a shared contributor.
   - Impact: No impact on M5.
+  - Commit: f1f4880
+
+- M3-D44 Pairing weight arrivals with consumer waits
+  - Where: §§7.7 and 15.2, trace.cuh, RoleLoops.h, ObjectEmitter.cpp and trace.py
+  - Options: Compare only global extrema or correlate on the same rank, group and expert
+  - Choice: Use two 16-bit fields for sequence and contract ID. On the W2 page and ready markers they carry expert and compute group. Publish contract semantics in the manifest. Record the W2 store boundary before invoking the last-arriver operation.
+  - Evidence: Fill entries already have a 16-bit command index. Comparing unrelated minima cannot demonstrate local overlap. test_trace identifies every active contraction from the executed steps.
+  - Impact: Preserves the 40-byte footprint. This is observation of wait completion, not the exact counter transition.
   - Commit: this change

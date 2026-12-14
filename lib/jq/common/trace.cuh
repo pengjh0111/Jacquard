@@ -8,7 +8,8 @@ struct TraceRecord {
   uint64_t begin, end;
   uint16_t sm, warp, kind;
   uint8_t variant, config;
-  uint32_t seq, cycles, wait_channel_cycles, wait_event_cycles;
+  uint16_t seq, line;
+  uint32_t cycles, wait_channel_cycles, wait_event_cycles;
 };
 static_assert(sizeof(TraceRecord) == 40);
 
@@ -27,17 +28,17 @@ struct TraceWriter {
   }
 
   __device__ __forceinline__ void emit(uint16_t warp, uint16_t kind, uint8_t variant,
-                                       uint8_t config, uint32_t sequence) {
+                                       uint8_t config, uint16_t sequence, uint16_t line = 0) {
     uint32_t cycles = clock64() - beginCycle;
     auto end = l0::globaltimer_ns();
     auto *count = reinterpret_cast<uint32_t *>(shard);
     if (*count >= capacity) {
       *count |= 0x80000000;
     } else {
-      shard[*count + 1] = {beginNs,     end,      static_cast<uint16_t>(blockIdx.x),
-                           warp,        kind,     variant,
-                           config,      sequence, cycles,
-                           waitChannel, waitEvent};
+      shard[*count + 1] = {beginNs, end,         static_cast<uint16_t>(blockIdx.x),
+                           warp,    kind,        variant,
+                           config,  sequence,    line,
+                           cycles,  waitChannel, waitEvent};
       ++*count;
     }
     waitChannel = waitEvent = 0;

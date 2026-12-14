@@ -15,10 +15,11 @@ template <int M, int S, int N> struct EpiWeightedSlot {
                                              R"({"M":[64],"S":[1,2],"N":[8,16,32,64,128,256]})",
                                          .implements = "jq_warp.finish.weighted_slot",
                                          .templ = "M,S,N"};
-  template <class T>
-  __device__ __forceinline__ static int
-  run(const float (&acc)[S][M * N / threadsPerGroup], CsrPairs rows, int len, int tile,
-      const float *weights, float *slots, const route::CombineUnit<T> &combine, int barrier) {
+  template <class T, class Finished>
+  __device__ __forceinline__ static int run(const float (&acc)[S][M * N / threadsPerGroup],
+                                            CsrPairs rows, int len, int tile, const float *weights,
+                                            float *slots, const route::CombineUnit<T> &combine,
+                                            int barrier, Finished finished) {
     auto lane = AccumulatorLane::get();
 #pragma unroll
     for (int j = 0; j < N / 8; ++j) {
@@ -40,6 +41,7 @@ template <int M, int S, int N> struct EpiWeightedSlot {
         }
       }
     }
+    finished();
     return combine.arrive(CsrTokens{rows}, len, tile, barrier);
   }
 };

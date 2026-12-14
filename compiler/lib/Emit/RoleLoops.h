@@ -55,14 +55,14 @@ struct Context {
     trace.start();
 #endif
   }
-  JQ_DEVICE void finish(int code,int variant,int seq) {
+  JQ_DEVICE void finish(int code,int variant,int seq,int line=0) {
 #ifdef JQ_KERNEL_TRACE
-    if(!lane)trace.emit(warp,code,variant,p.bucket,seq);
+    if(!lane)trace.emit(warp,code,variant,p.bucket,seq,line);
 #endif
   }
-  JQ_DEVICE void mark(int index) {
+  JQ_DEVICE void mark(int index,int expert=0,int group=0) {
 #ifdef JQ_KERNEL_TRACE
-    if(!lane){ auto m=trace; m.waitChannel=m.waitEvent=0; m.start(); m.emit(warp,Marker+index,0,p.bucket,0); }
+    if(!lane){ auto m=trace; m.waitChannel=m.waitEvent=0; m.start(); m.emit(warp,Marker+index,0,p.bucket,expert,group); }
 #endif
   }
   JQ_DEVICE auto combine() const {
@@ -215,11 +215,11 @@ inline constexpr llvm::StringLiteral afterGather = R"cuda(
           pipe.get_enter(state);
           if(!sawWeight)c.mark(4);
           sawWeight=true;
-          if(cmd.line==Down){sawDown=true;c.mark(7);}
+          if(cmd.line==Down){sawDown=true;c.mark(7,cmd.expert,wg);}
         }
 #endif
       }
-      c.finish(code,cmd.variant,cursor[r]);
+      c.finish(code,cmd.variant,cursor[r],cmd.line);
       state.advance();
       if(++pos[r]==cmd.pages){++cursor[r];pos[r]=0;}
     }
@@ -257,8 +257,7 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
       c.mark(5);
     }else if(cmd.line==Down){
       int done=Slot<N>::run(mma.acc,pairs,cmd.len,cmd.row,c.weights(),c.ws<float>(Slots),
-                            c.combine(),barrier);
-      c.mark(8);
+                            c.combine(),barrier,[&](){c.mark(8);});
       if(done)c.mark(9);
     }
 )cuda";
@@ -301,7 +300,7 @@ JQ_DEVICE void compute(Context &c,int wg){
       case Wait:
         if(leader)c.events.wait(cmd.wait,cmd.target);
         l0::named_bar_sync(barrier,threadsPerGroup);
-        c.mark(6);
+        c.mark(6,cmd.expert,wg);
         break;
       case Step:
         switch(cmd.variant){
@@ -318,7 +317,7 @@ inline constexpr llvm::StringLiteral afterDispatch = R"cuda(
     }
     l0::named_bar_sync(barrier,threadsPerGroup);
     if(leader && cmd.notify!=kNoEvent)c.events.notify(cmd.notify);
-    c.finish(cmd.opcode,cmd.variant,seq);
+    c.finish(cmd.opcode,cmd.variant,seq,cmd.line);
   }
 }
 JQ_DEVICE void run(KernelParams p,uint8_t *storage){
