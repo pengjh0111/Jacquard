@@ -4,7 +4,7 @@ tokens:
   templates: [8, 16, 32, 64, 128, 256]
   topk_task: 16
   combine_task: 16
-router: {kblocks_per_task: 4}
+router: {kblocks_per_task: 4, gemv_max_tokens: 4}
 pipeline: {weight_stages: 4, act_stages: 3, task_slots: 8}
 warps: {compute_wgs: 2, producer_regs: 40, compute_reserve_regs: 64}
 align: {smem: 1024, workspace: 256}
@@ -12,3 +12,7 @@ debug: {timeout_ms: 2000}
 trace: {records_per_warp: 4096}
 # M5 replaces fixed object policies with synthesis.
 combine: {token_block: 16}
+ring: {page_k: [64, 128, 256], min_depth: 2, act_depth: 1}
+select: {replicate_max_tokens: 4, task_tokens: 16}
+states: {per_wg: 1}
+act: {pair_min_n: 128}

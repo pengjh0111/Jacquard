@@ -1,0 +1,47 @@
+#pragma once
+
+#include "jq/Support/IR.h"
+#include "jq/Support/Schema.h"
+#include "llvm/Support/MathExtras.h"
+
+namespace jq {
+// This is the resource contract between selection and scheduling. Coordinates
+// count elements. All region sizes and offsets count bytes.
+struct Geometry {
+  int64_t batch, groups, grid, m, states, width, pair, pageK, depth, actDepth, capacity;
+  int64_t splits, selectTokens, combineTokens, panel, elementBytes;
+  bool gemv, replica, pdl;
+
+  int64_t rows() const { return m * states; }
+  int64_t weightBytes() const { return rows() * pageK * elementBytes; }
+  int64_t actBytes() const { return width * pageK * elementBytes; }
+  int64_t actRings() const { return groups / pair; }
+  template <class Add> int64_t shared(mlir::DictionaryAttr dims, int64_t alignment, Add add) const {
+    int64_t bytes = 0;
+    auto take = [&](llvm::StringRef key, int64_t n, int64_t align = 16) {
+      bytes = llvm::alignTo(bytes, align);
+      add(key, bytes, n);
+      bytes += n;
+    };
+    int64_t experts = integer(dims, schema::E), k = integer(dims, schema::K);
+    take("weight_slots", groups * depth * weightBytes(), alignment);
+    take("act_slots", actRings() * actDepth * actBytes(), alignment);
+    take(schema::barriers, 16 * (groups * depth + actRings() * actDepth));
+    take("commands", 32 * capacity * groups);
+    take("weight_fills", 4 * capacity * groups);
+    take("act_fills", 4 * capacity * actRings());
+    take("tails", 4 * (groups * 2 + actRings() + 2));
+    take(schema::plan_counts, 4 * experts);
+    take(schema::plan_offsets, 4 * (experts + 1));
+    take(schema::plan_pairs, 4 * batch * k);
+    take("targets", 4 * llvm::divideCeil(batch, combineTokens));
+    if (replica) {
+      take("replica_ids", 4 * batch * k);
+      take("replica_weights", 4 * batch * k);
+    }
+    return llvm::alignTo(bytes, 16);
+  }
+  mlir::DictionaryAttr attr(mlir::Builder &b) const;
+  static Geometry read(mlir::DictionaryAttr d);
+};
+} // namespace jq

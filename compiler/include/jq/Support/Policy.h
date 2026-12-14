@@ -19,7 +19,7 @@ struct Policy {
     std::vector<int64_t> templates;
   } tokens;
   struct {
-    int64_t kblocksPerTask;
+    int64_t kblocksPerTask, gemvMax;
   } router;
   struct {
     int64_t weightStages, actStages, taskSlots;
@@ -30,7 +30,15 @@ struct Policy {
   struct {
     int64_t smem, workspace;
   } align;
-  int64_t combineBlock;
+  struct {
+    std::vector<int64_t> pageK;
+    int64_t minDepth, actDepth;
+  } ring;
+  struct {
+    int64_t replicateMax, taskTokens;
+  } select;
+  std::vector<int64_t> states;
+  int64_t pairMin, combineBlock;
   int64_t timeoutMs, recordsPerWarp;
 
   static llvm::Expected<Policy> read(mlir::DictionaryAttr attrs, llvm::StringRef source);

@@ -166,6 +166,9 @@ Expected<RingChoice> CostModel::selectRing(ArrayRef<RingCandidate> candidates, i
   auto &inflight = table->second.axes[1];
   RingChoice best{};
   for (auto c : candidates) {
+    auto &pages = table->second.axes.front();
+    if (c.bytesPerPage < pages.front() || c.bytesPerPage > pages.back())
+      continue;
     for (int64_t d = minDepth; d <= c.maxDepth; ++d) {
       auto bytes = d * c.bytesPerPage * groups;
       if (bytes < inflight.front() || bytes > inflight.back())

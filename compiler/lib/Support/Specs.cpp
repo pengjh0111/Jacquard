@@ -68,6 +68,11 @@ public:
     return values;
   }
 
+  std::vector<int64_t> series(StringRef key) {
+    if (llvm::isa_and_nonnull<ArrayAttr>(attr(key)))
+      return numbers(key);
+    return {number(key)};
+  }
   ComputeCapability capability() {
     auto values = numbers("compute_capability", 0);
     if (values.size() != 2) {
@@ -283,7 +288,17 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   tokens.check(std::adjacent_find(templates.begin(), templates.end(), std::greater_equal<>()) ==
                    templates.end(),
                "templates", "expected strictly increasing template sizes");
-  policy.router.kblocksPerTask = root.child("router").number("kblocks_per_task");
+  auto router = root.child("router");
+  policy.router = {router.number("kblocks_per_task"), router.number("gemv_max_tokens", 0)};
+  auto ring = root.child("ring");
+  policy.ring = {ring.numbers("page_k"), ring.number("min_depth"), ring.number("act_depth")};
+  auto select = root.child("select");
+  policy.select = {select.number("replicate_max_tokens", 0), select.number("task_tokens")};
+  auto states = root.child("states");
+  policy.states = states.series("per_wg");
+  states.check(llvm::all_of(policy.states, [](auto n) { return n == 1 || n == 2; }), "per_wg",
+               "expected one or two states");
+  policy.pairMin = root.child("act").number("pair_min_n");
   auto pipeline = root.child("pipeline");
   policy.pipeline = {pipeline.number("weight_stages"), pipeline.number("act_stages"),
                      pipeline.number("task_slots")};

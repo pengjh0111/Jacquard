@@ -1,6 +1,7 @@
 #include "jq/Dialect/Graph/Graph.h"
 #include "jq/Dialect/Tile/Tile.h"
 #include "jq/Dialect/Warp/Warp.h"
+#include "jq/Support/CostModel.h"
 #include "jq/Support/Derived.h"
 #include "jq/Support/IR.h"
 #include "jq/Support/OpRegistry.h"
@@ -14,6 +15,8 @@ namespace jq {
 #define GEN_PASS_DEF_TILETOWARP
 #include "jq/Transforms/Passes.h.inc"
 
+llvm::Error lowerObjects(tile::Layer, const TargetSpec &, const DeviceInfo &, const Policy &,
+                         OpRegistry &, const CostModel &);
 namespace {
 class WarpBuilder {
 public:
@@ -387,6 +390,18 @@ private:
       return policy.takeError();
     auto ops = module->getAttrOfType<ArrayAttr>("jq.ops");
     for (auto layer : module.getOps<tile::Layer>()) {
+      if (!layer.getOps<tile::Contract>().empty()) {
+        auto profile = module->getAttrOfType<StringAttr>("jq.calibration");
+        if (!profile)
+          return llvm::createStringError("missing jq.calibration");
+        auto cost = CostModel::parse(profile.getValue());
+        if (!cost)
+          return cost.takeError();
+        OpRegistry registry(ops, targetAttr, *target);
+        if (auto error = lowerObjects(layer, *target, *device, *policy, registry, *cost))
+          return error;
+        continue;
+      }
       auto dims = layer.getDims();
       std::optional<int64_t> shared;
       if (dims.get(schema::Is))
