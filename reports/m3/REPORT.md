@@ -372,7 +372,7 @@
   - Choice: Rebuild 422210a separately and run the same jqbench latency cases. Add a separate single-call trace for each M3 bucket and routing, and use 30 calls per B=1 case to measure the producer lead on matching coordinates.
   - Evidence: M1.5 and M3 expose the same logical inputs through jqbench. Tracing changes producer timing. The separate profile can associate latency regressions with waits, padding or imbalance but cannot isolate their causal shares.
   - Impact: M5 should evaluate policy changes with untraced calls.
-  - Commit: this change
+  - Commit: 48faf68
 
 - M3-D47 Inline code accounting
   - Where: §§6.4, 7.5 and 15.2, reports/m3/experiments/e4_code/measure.py
@@ -380,7 +380,7 @@
   - Choice: Use cuobjdump for instruction sizes and join program counters to nvdisasm inline frames and live counts. Attribute instructions to the outermost L2 frame then L1. Retain unassigned code in the kernel total.
   - Evidence: ptxas emits allocations and spill bytes for the enclosing function. Taking handlers out of line would change that function and break the WGMMA constraint.
   - Impact: Per-handler peak liveness and local instructions are diagnostic proxies. M5 should replace the small-probe size estimate.
-  - Commit: this change
+  - Commit: 48faf68
 
 - M3-D48 Claim location control
   - Where: §15.2 E3, bench/probe/p6_signal.cu and e3_calibration/claims.py
@@ -388,6 +388,14 @@
   - Choice: Expose a bounded offset into the counter allocation. Sweep every 127th line over 4096 lines, keeping issuer, work array, instruction sequence and operation count constant. The untimed gate shifts with the counter.
   - Evidence: The original M3 claim median differed by more than 10 percent from M2 P6. A sweep within a single allocation can bound address sensitivity. Historical physical addresses are unavailable.
   - Impact: Keep the original profile intact. M5 may account for location dependence.
+  - Commit: 48faf68
+
+- M3-D49 Historical interfaces
+  - Where: §§2, 14 and 16, docs/design.md
+  - Options: Keep historical pipeline descriptions beside current interfaces or move readers to the corresponding report
+  - Choice: Keep the current pipeline, probe instructions and M3 decisions in the design. Cite earlier reports for historical choices. Scope the removed-symbol scan to live sources, tests and interfaces.
+  - Evidence: The copied plans must be byte-identical and prior published reports are immutable. Both contain descriptions of replaced interfaces.
+  - Impact: No M5 change.
   - Commit: this change
 
 ## Deviations
@@ -418,6 +426,8 @@
 - §§7.5 and 15.2 E4. Fully inlined handlers have no independent ptxas allocation or spill-byte counters. The inline code accounting decision reports kernel resources, per-handler SASS bytes, peak live registers and local-memory instruction counts. Optimized line tables can attribute shared instructions to one caller. Local accesses do not prove individual spills.
 - §15.2 E1. The latency driver adds a separate unmeasured layer-zero invocation for each routing and bucket to characterize queue waits and padding. The profile is diagnostic only.
 - §15.2 E3. A supplemental P6 sweep controls the counter location because single-issuer timing differs from the prior report. Only the host launch offset and allocation change. The published calibration predates this diagnostic.
+
+- §§0, 2, 14 and 16. The verbatim plans and historical reports contain obsolete terms. They are retained for audit. The source scan excludes those records. The fold of gather and activation into contracts follows §5 over TODO v3 M3.6. Work claiming from M3.7 of the TODO belongs to M5 under §0. Multicast and cluster movement are outside M3 execution.
 
 ## Commit checks
 

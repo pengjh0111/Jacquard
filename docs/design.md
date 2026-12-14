@@ -1,108 +1,111 @@
-# Jacquard Design
+# Jacquard design
 
-Jacquard compiles one mixture-of-experts layer into one cooperative persistent CUDA kernel. M1 supports BF16 and F16 inputs and weights, FP32 MMA accumulation, internal softmax top-k or external routing, and zero or one ungated shared expert. The compiler selects a static warp configuration for the asynchronous warpgroup MMA family. The device creates expert tasks from each call's routing results.
+Jacquard lowers a single MoE layer to a set of specialized GPU entry points. One
+forward call selects one persistent cooperative kernel. The public API accepts a
+`MoESpec`, a `JqMoEBlock` or an exported program with explicit buckets. The input
+and weights use BF16 or F16. Accumulation uses FP32. The supported layers have
+internal softmax top-k or external routing, SwiGLU and an optional shared expert.
 
 ## Compiler pipeline
 
-1. The Python frontend exports a `JqMoEBlock` with `torch.export`. The two `jq` custom operators carry router, expert, and activation semantics and expose fake tensor shapes. The importer uses the graph signature for weight bindings and emits a `func.func` with dynamic token dimensions and named inputs and outputs. A `MoESpec` enters through a meta block and the same exporter.
-2. `jq-attach-specs` attaches the target YAML, the selected CUDA device's properties, the merged policy, and the library registry. `jq-graph-normalize` folds the imported operators to one `jq_graph.moe_layer` per function. `jq-graph-layout` assigns row-major or gate/up interleaving to each weight. Interleaving aligns matching gate and up features with the accumulator lanes used by SwiGLU.
-3. `jq-graph-to-tile` validates dimensions and builds the router, top-k, shared W13, W13, shared W2, W2, and combine task families as applicable. Each family describes an iteration domain and a tile program. Weight rows form the M dimension of MMA and token rows form N. `jq-tile-events` derives cross-CTA counter indices and wait targets from the rows each family reads and writes.
-4. `jq-tile-to-warp` selects matching jq-lib operations from `ops.json`, assigns their warp roles, and introduces the task ring, the TMA weight channel, and the asynchronous activation channel. It binds the MMA chain and epilogue to the compute warpgroup and puts waits on the role that first reads the dependent buffer.
-5. `jq-warp-to-sched` orders phases by dependencies, places the route plan before routed expert tasks, and allocates shared memory, workspace, and event counters. Static tasks are assigned round-robin across the logical CTAs. Routed weight tiles have a fixed owner CTA, which executes all of that tile's chains.
-6. `jq-emit-cuda` is the final pass in `jq-compile` and is also available in `jq-opt`. It takes out-dir and debug, infers trace from the workspace layout, and emits `kernel.cu` and `manifest.json`. The emitter instantiates the recorded jq-lib operations, expands static tables and owner lists, and emits control and consumer loops. The Python driver invokes `nvcc` for the architecture in the manifest and returns an `Artifact`. `--dump-ir` records IR through scheduling, before emission.
+The frontend exports real and meta blocks through the same two custom operations.
+The importer maps parameters by their exported signature, checks graph structure and
+emits dynamic token dimensions. Runtime code never executes the reference operations.
 
-The `MoESpec` describes the layer, `TargetSpec` describes ISA capabilities and limits, `DeviceInfo` supplies attributes of the CUDA device selected for compilation, and the policy supplies the explicit tiling and pipeline values. The compiler reads the registry manifest produced by the library at build time. jq-lib has no MLIR dependencies. The runtime consumes the manifest and cubin. LLVM and CUTLASS revisions are pinned by the git submodules.
+| Pass | Input and result |
+|---|---|
+| `jq-attach-specs` | Attach the target, queried device, policy, registry and device-matched cost profile. Reject missing evidence and incompatible devices. |
+| `jq-graph-normalize` | Fold linked router and expert operations or external expert inputs to one layer. |
+| `jq-graph-layout` | Interleave gate and up rows by the accumulator row-pair stride and assign row-major layout to the other weights. |
+| `jq-graph-to-tile` | Build a whole program with buffers, contractions, selection, planning and combination. A contraction identifies its activation index space, weight shape and finish operation. |
+| `jq-tile-events` | Match writes to reads, deriving counter scopes, contributions and targets. The two outputs feeding a shared combine unit use one counter. |
+| `jq-tile-decompose` | Enumerate legal options using target capabilities, the device, the layer and policy. Set `JQ_DEBUG=1` to inspect rejections. |
+| `jq-tile-to-warp` | Select one option per bucket and contraction. Bind object operations through the registry and allocate private or paired rings, queues, lines and static programs. |
+| `jq-warp-roles` | Assign register budgets and the reachable opcode and token-width sets. Record dropped widths and the estimated handler footprint. |
+| `jq-warp-to-sched` | Compute per-rank static offsets and commands, select owners, line constants, counter indices, workspace and shared-memory ranges. |
+| `jq-emit-cuda` | Emit tables, role loops and inline jq-lib calls in CUDA C++ plus the runtime manifest. |
+
+`jq-opt` exposes the passes individually. `jq-compile --dump-ir` records the intermediate
+forms. The Python driver runs nvcc for the manifest architecture and saves diagnostics
+in `ptxas.log`. WGMMA serialization diagnostics C7509 and C7510 fail compilation.
+
+### Capability and selection inputs
+
+`targets/*.yaml` supplies ISA limits and the provenance of each capability. A feature
+must be both present and documented or verified to pass `TargetSpec::has`. The device
+profile records queried clocks, limits, cooperative support and occupancy at maximum
+opt-in shared memory. The smaller architectural and device limit bounds allocations.
+The l0 compile-time macros describe instruction availability. The compiler applies
+the additional evidence check before selecting a mechanism.
+
+Only the cost model reads the measured values described in [calibration.md](calibration.md).
+Supply `calibration=` to `jacquard.compile` or install a profile with a matching device key.
+The ring selector compares calibrated per-SM throughput at full load. It evaluates only
+page widths that divide all K dimensions and the router split length, and accounts for
+every weight ring in the in-flight byte count. The variant selector limits powers of two
+by register capacity and bucket size, then removes intermediate widths until the
+estimated code fits. The planner rounds a token count up to a retained width.
+A missing implementation, impossible budget or missing profile is a compilation error.
+
+### Registry and schedules
+
+The build extracts `ops.json` from jq-lib traits. Registry selection uses the
+micro-operation, required capabilities, parameter domains and widths. Priority and
+lexicographic tie-breaking select one eligible implementation. The compiler consumes
+header names, template parameters and C++ symbols from that file. IR references use
+symbol resolution and typed attributes. Symbols do not select behavior.
+
+The configuration for bucket B assigns the first warpgroup to control, weight,
+activation and auxiliary roles. Each later warpgroup consumes an independent stream
+of 32-byte commands. A command records an operation, variant, flags, contraction ID,
+expert, token block, row, page range, length, offset and wait/target/notification
+fields. A four-byte fill entry refers to the immutable command and its ring.
+Release publication of a queue tail makes the initialized entry visible to acquire
+readers. Static work and dynamic work use the same queues. Slot reuse requires all
+consumer groups to release the empty barrier. The producers use nonblocking empty
+checks across rings and test activation readiness before issuing dependent gathers.
+A blocked activation never prevents an independent weight issue.
 
 ## Runtime
 
-`jacquard.compile` accepts a `JqMoEBlock`, `MoESpec`, or a `torch.export.ExportedProgram` with explicit `buckets`. `Engine(artifact, device, num_layers)` loads a cubin for the device capability and SM count in the manifest. `set_layer` accepts logical weight tensors keyed by the manifest names and packs them into the prescribed two-dimensional TMA views. `weights_from_block` maps a block's parameter names to these keys. Multiple layers of the same compiled shape can bind separate weights to one engine.
+The manifest describes weight bindings and two-dimensional TMA maps, shared workspace,
+and one launch record per bucket. The engine retains packed tensors, device pointers
+and tensor maps for each layer. It loads all specialized functions once, chooses the
+bucket by the input row count and launches on the current CUDA stream. The caller
+serializes eager calls and graph replays on the same engine through stream order or
+events. They share one workspace. A last-CTA protocol clears counters after use.
 
-`bucket_for` chooses the smallest compiled bucket that holds the requested token count. `Engine.forward` launches an internal-routing engine and returns output, expert IDs, and weights. `Engine.forward_routed` accepts external IDs and weights and returns output. Both accept the valid-token count as a CUDA int32 scalar. Callers must serialize all calls and CUDA graph replays on one engine using stream order or CUDA events. Each engine owns a single workspace. Its counters are cleared at the end of each kernel. Output allocation uses the PyTorch caching allocator and the launch uses the current CUDA stream. This supports CUDA graph capture and replay with fixed addresses and varying valid-token counts.
+1. Initialize the queues and barriers. With PDL enabled, trigger dependents at entry,
+   prefetch router rows before the dependency wait and read the inputs after that wait.
+2. Publish shared-expert and router work. Small internal batches use warp dot products.
+   Larger ones use split-K MMA. Auxiliary warps reduce the partial logits in split
+   order, round before softmax and break ties by expert index. A replicated selection
+   writes local routing data on each CTA and exports one copy. Distributed selection
+   publishes a counter per valid task. External IDs and weights bypass selection.
+3. One control warp per CTA constructs the CSR lists, skipping missing pairs and
+   padding. The flat index is token times top-k plus choice. Both hidden rows and
+   output slots retain this index. All CTAs derive identical expert counts and
+   integer work boundaries. Each CTA emits only its assigned commands. M5 replaces
+   equal-byte partitioning and fixed policy thresholds with costed decisions.
+4. Each compute group holds its FP32 states in registers across a sequence of pages.
+   The gate epilogue writes the activation type. One counter per expert gates the
+   dependent projection. A shared activation ring serves paired adjacent row tiles.
+   The weight producer can issue ahead of an activation dependency.
+5. Each down projection publishes weighted FP32 slots. Shared rows add a separate
+   contribution. An acquire-release increment elects the last contributor for each
+   token-block and row-tile unit. It sums slots in top-k order and adds the shared
+   row before rounding once. The planner assigns units with no contributions to
+   fixed ranks for zeroing. The final contributor also clears padding within a unit.
 
-Each CTA initializes a multi-consumer task ring and operand channels. The control warp publishes static tasks and then computes the route CSR in shared memory. It preserves route-pair order within each expert, splits the expert into chains, and emits descriptors for local tiles using the smallest compiled N that covers the chain. A weight warp can issue TMA copies ahead of event readiness. An activation warp gathers rows using `cp.async` and signals completed slots according to channel depth. Compute warpgroup consumers use both streams through an MMA chain, then write the expert intermediates or FP32 staging rows. Combine reads those rows in route-choice order, adds the shared result where configured, and rounds the output once. Each launch resets its counters when the last CTA completes.
+### Tracing
 
-`debug=True` instruments the wait loops and route validation. Diagnostics use a mapped host record and `Engine.synchronize` raises `DeviceError` with the recorded warp, task, waiting index, and values. `trace=True` allocates one record shard per warp, and `Engine.read_trace` decodes it. `jacquard.tools.trace.to_chrome` converts the records to a Chrome trace JSON file.
-
-## Milestone roadmap
-
-M0 establishes the pinned build, specification schemas, package, and test entry points. M1 connects capture, compilation, scheduling, and a single GPU kernel with numerical acceptance tests. M2 adds low-bit formats, additional routing modes, and selection by a cost model. M3 uses the M2 model to choose worker configurations, migrate work, and steal tasks. M4 adds expert parallelism. M5 develops a warp-synchronous MMA backend from the M2 foundation and can proceed independently of M3. M6 uses M3 for single-device framework evaluation and M4 for expert-parallel evaluation.
-
-## Decisions
-
-- The remote was initially empty. The repository owner elected to proceed without a `LICENSE`. The initial documentation, submodule, and LLVM script commits precede the project check script, so they were checked with file comparisons, submodule revision checks, and shell syntax validation as applicable.
-- M1 follows Prompt1's BF16/F16, deterministic staging, round-robin placement, and single fixed warp configuration. The technical design and TODO describe quantization, migration, multi-configuration scheduling, cost-model placement, EP, and inference-framework evaluation in later milestones. Submodules pin LLVM and CUTLASS. The Python package requires minimum runtime versions and pins the development extra. Library tests and the nvcc-compiled host registry tool use `JQ_LIB_TEST_ARCH` after restoring the CUDA flags that preceded Torch discovery.
-- MLIR symbol tables reject two direct symbols named `w13` or `w2`. Buffer declarations use MLIR symbols and family operations use typed references to a separate name attribute. This preserves the displayed names and resolves each reference in its declaration class. Tile domains, row sets, K ranges, role argument bindings, and schedule layout records print in ODS attribute form. The role program keeps its channel and accumulator state in the executing role, with the operations ordered in its region. Schedule ranges store offset and length.
-- The MLIR pass option spelling is `--jq-attach-specs="target=... device=... policy=... ops=..."`. The standalone driver takes separate option arguments. `jq-compile` claims its own `--debug` flag because assertion-enabled LLVM registers a global flag with the same spelling.
-- PyTorch 2.8 rejects `Dim(min=2, max=2)`. Export therefore uses `max(3, Bmax)` for capture. The compiled buckets remain the original MoESpec buckets. Direct `ExportedProgram` inputs supply their buckets explicitly because the export records a symbolic range and Jacquard needs the discrete launch sizes. The importer orders function arguments by logical role and keeps their original parameter FQNs for binding.
-- The pipeline requires two or more stages for both operand channels, because each producer and consumer can have one operation in flight. Internal `topk_task` divides `Nmax` so a top-k task can depend on a single partials event. The compiler diagnoses incompatible policy values.
-- The emitter qualifies the library's `jq::warpSize` constant to distinguish it from CUDA's built-in variable. Producer register deallocation and compute allocation run inside their respective role-group branches. CUDA 12.8 emitted both register instructions with this branching structure. It discarded them when the branches joined before any of the role programs ran.
-- The runtime's private extension accepts the manifest's compute capability at engine creation, and takes each weight's TMA box dimensions at binding. This provides the data required for the runtime checks and tensor-map encoding without moving manifest parsing into the extension.
-- The `sm120a` descriptor records ISA features using the CUDA compute-capability table, Blackwell tuning guide, and PTX ISA. CUDA 12.8 assembles both register reallocation and tensor multicast for the target. The resident device validation in M1 covers the `warpgroup_async` target. [Compute capabilities](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html), [Blackwell tuning guide](https://docs.nvidia.com/cuda/blackwell-tuning-guide/index.html), [PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/).
-
-### M1.5 decisions
-
-- D1. MoESpec.from_json accepts a file path or an inline JSON object for to_json round trips. Both use the same dataclass constructors and validation. The specs directory supplies the test and measurement inputs.
-- D2. jqbench binds the CUDA ordinal to the GPU UUID for nvidia-smi, uses seed 42 for x and the layer index for weights and external routing. It measures the working set on two layers first and expands the engine if the L2 rule requires additional layers. All final traffic metrics average the measured layers. Event timing divides replay times by twice the layer count.
-- The latency CLI accepts scalar policy overrides and writes JSON with per-bucket timing, traffic bounds, layer counts and the measurement environment. See bench/README.md.
-- D3. Tile domains use VarAttr entries. Separate IndexAttr and RowsAttr objects distinguish a scalar notification from per-row notifications. Enum attributes print as keywords in operations. Composite attributes use angle brackets when embedded in generic attribute dictionaries. Variables are local to the family. Schema.h owns fixed dimension and layout keys.
-- D4. Warp IR retains tile domains and K ranges. Each role has a typed kind, each channel has a fill mode, and each argument is a variable or a descriptor field. Channel arrivals count the consumer warps of the enclosing layer configuration. Phase placement is an enum and carries no row count.
-- Task arguments follow domain order. Static and block coordinates use var, chains use slot0, and token tasks use t0 and count. MMA appends len. Split ranges add kb0 and nkb clipped to the bound weight column count divided by BK. Descriptors hold at most twelve arguments.
-- D5. The scheduled plan retains the source IDs buffer reference. Runtime pointer expressions and manifest input and output arrays come from buffer ABI bindings. A tokens wait supplies the combine event. Dynamic tiles pack up to two static coordinates in domain order, with the first in the high bits for two coordinates. The chains variable identifies the expert coordinate. Shared allocation follows channel declaration order.
-- Each jq-lib trait declares the implemented micro-op, integer priority and ordered template parameters. Memory implementations also declare their stream and fill mechanism. The host tool serializes the template sequence as a JSON array.
-
-### Registry calling conventions
-
-Selection filters by micro-op, target requirements, parameter domains, N range and routing limits. Highest priority wins, with lexical implementation name as the tie breaker. Failure lists the first rejection for every candidate. The template array specifies the C++ argument order. T, BM, BK and BMw are kernel constants, N is the variant, and remaining arguments come from integer call parameters.
-
-| Micro-op | Required interface |
-|---|---|
-| jq_tile.load_w | issue(slot, map, full, row, kb) |
-| jq_tile.gather | issue(slot, base, stride, rows, len, kb) |
-| jq_tile.mma | default construction, step(weight, activation, first), fence_accumulator(), acc |
-| jq_tile.epilogue swiglu | run(acc, group, dst, stride, rows, len, column) |
-| jq_tile.epilogue identity | Same argument order with the valid column limit appended |
-| jq_tile.topk_select | run templated on logits type with partials, IDs, weights, token, batch, valid, Bmax, E, K, splits, renorm |
-| jq_tile.combine | run(staging, ids, weights, out, token, batch, valid, H, K, tiles, sharedBase, events, eventBase) |
-| jq_tile.route_plan | run(ids, valid, E, K, counts, offsets, pairs) |
-
-### Warp configuration
-
-Unique operand streams in program order each get one memory warp. One controller and any unused producer warps complete the first group. Policy supplies the compute group count. Every non-idle consumer releases the task ring. Compute warps release each operand slot. TMA uses the byte count from put_exit and asynchronous gather defers publication by one copy when there are at least three slots. The pair of chain_step references selects the two compute channels.
-- Nmax is the largest legal policy template at or below the smaller of the chain cap and register limit. Empty intersections fail during graph-to-tile lowering.
-- Row notifications stride by ComputeThreads after the compute barrier. The valid-token guard applies to every iteration, including chains longer than one compute group.
-- Derived selects the register model from the optional register reallocation limits. The config realloc flag alone controls emission of the two register instructions.
-- D5a. The scheduled kernel carries target_name, nvcc_arch and compute_capability for the manifest. The emitter has no TargetSpec dependency.
-- The weight loader accepts BM values 64, 128, 192 and 256. The compute group count must still match the selected MMA row geometry, and both gate/up matrices must contain integral tiles.
-
-D5b. Two activation slots require zero publication delay. WGMMA releases slot zero after consuming the next block. Deferring publication of slot one until another copy commits would require slot zero to be free already. For a two-slot channel the publisher waits for the current copy group, fences and publishes that slot. Larger channels keep one group in flight. This choice is made at template instantiation.
-
-### Trace format
-
-D6. Trace builds reserve a 40-byte header followed by up to records_per_warp 40-byte records per warp. The header stores the count and overflow flag. Each record holds globaltimer bounds in ns, CTA and warp indices, kind, phase, sequence, elapsed SM cycles and cycles spent waiting for channels and events. The controller measures ring publication. Consumers begin timing after dequeuing the descriptor, leaving inter-task idle time outside the record. Chrome export multiplies wait cycles by the duration per cycle of the same record.
-
-The manifest lists roles with their kind, half-open warp range and register count, and phases with a schedule index, kind, family and placement. The controller records one interval per phase and CTA including empty submissions. Kind 0xFFFF marks these intervals. Planning has its own index, with null family and placement. Other warps use task kinds and the corresponding schedule phase.
-
-D7. A trace summary measures elapsed phase time across all participating warps and sums their task durations separately. Controller intervals give submission spans and the plan duration. Role fractions use pooled cycles. Per-SM busy time is the union of compute intervals including waits. The imbalance denominator includes all SMs, and the tail uses compute completion times on SMs with work.
-
-D8. jqbench.sweep ranks configurations by the geometric mean of ratios to each case winner. Repeated latency --routing options combine rows into a single file with routing and layer counts attached. The optional vLLM baseline uses the existing installation and logical gate-first weights.
-
-D9. The register switch experiment uses 24 registers of headroom for loop state and addresses. Each phase runs five FMA rounds over the remaining independent values. The control kernels run the same work without register changes. A barrier finishes the arithmetic before timing. A second barrier closes the switch interval. One lane per group times the interval and the longest group time represents the CTA. The median uses paired differences by physical SM and phase. The final transition restores configuration A.
-
-D10. For E1 regression diagnosis, a repeated bucket in the latency CLI denotes another full timing case in the same process. Each case captures a graph and uses the standard warmup and replay counts. A paired comparison alternates the revision measured first. The original all-bucket measurement remains the acceptance comparison.
-
-### M2 decisions
-
-- **M2.1** The runtime suite targets the available warpgroup ISA. Architecture-specific multicast and register-A instructions are guarded at compile time. The ISA matrix alone tests other assembler targets. A TMA destination uses explicit alignment. The vector, flag and cache-global instructions share the bulk and reduction headers. Cluster launches use one-dimensional ranks.
-- **M2.2** One executable process calibrates all SMs for a batch. It reports per-SM cycles per ns and the smallest positive timer tick. The watchdog defaults to one second. CUDA events bracket each launch after preparation and any cold-cache flush. Each driver checks the GPU UUID against the CUDA ordinal and delays writing results until it has gathered its devices. If online metric discovery fails, the profiler row retains the diagnostic and timing proceeds independently. The measurement path has no reference computation.
-- **M2.3** The occupancy grid can place two CTAs on one SM at low shared memory use. Coverage counts unique SMs. Graph and launch measurements use 200 KiB. The primary in the dependency experiment reserves 16 or 160 KiB. Trigger and completion offsets use the last primary CTA timestamp in each role. The secondary read span starts at the first returning CTA.
-- **M2.4** Keep connected components of observed co-residency. Isolated pairs cannot establish a GPC boundary. Pair selection uses components with at least four SMs. L2 side is a relative label from the sign of latency correlation with the first SM on identical lines. Two-means clustering per SM clips only the upper one percent for classification. The raw cycles remain available. A retention hit is a page faster than the midpoint of the two control medians. The time axis starts after the first reader finishes or submits its last prefetch.
-- **M2.5** P2 streams 64 pages per active group. For a 32 KiB page the two compute groups process both 16 KiB halves. Unicast latencies use each CTA's own issue time. Multicast uses the first issue in the sharing group. Slot turnover spans the final consumer release to the next observed producer acquisition, including any time the producer is busy. V2 and V4 use local release tracking on non-initiators to rearm transaction counts safely. The two V4 groups have separate storage. Only complete groups participate in the cross-component case. CTA statistics come from the final timed launch. Card rates divide logical bytes by the median CUDA event interval. Volatile sinks preserve the operations in SASS.
-- **M2.6** Four lanes transpose four vector reads to form the four register-A words. Readers visit eight resident pages 32 times. The release interval uses the last completion among the peer readers in each cluster and the host observation, with no competing local reads.
-- **M2.7** The continuation compares eight k16 steps with and without movement after step four. A separate library test checks bitwise continuation on all six transports. A full grid runs two simultaneous transfers per SM, leaving no spare SMs for background work. Isolated global tests sample one representative of every observed class. At full concurrency neighboring SM IDs in the measured list form pairs. Equivalent weight bytes use the full-card private 16 KiB depth-four touch rate divided by the SM count. A control measures a 50 µs background interval with the same count of streaming SMs.
-- **M2.8** Reduction inputs have opposing large terms and smaller residuals. The epilogue consumes interleaved gate and up groups of eight and stores FP32. Determinism counts distinct complete output bit strings across the timed launches.
-- **M2.9** A second warp bounds the unmodified Events wait by releasing the waiting warps after recording a timeout. The other flag waits check their own timers. The polling control keeps the same SM assignment with polling disabled. The distributed counter uses a two-CTA cluster.
-- **M2.10** A shuffled stream contains the same number of commands for each variant. Direct controls execute the same ring protocol with one handler fixed outside the loop. The cost delta subtracts the mean of the corresponding direct medians. A handler's FMA block occupies the specified size. Disassembly and ELF symbol bounds supply the actual bytes including prologue and return. The MMA handlers alternate initial accumulation at each multiple of eight columns.
-- **M2.11** Replicated planning samples routing pairs with replacement so a single hot expert can receive half of all pairs. Two prefix arrays track pair counts and nonempty experts. The planner partitions unpadded weight bytes, using 16 KiB pages and one command per intersected expert projection. Commands retain the first and last byte of the slice.
+The 40-byte trace record contains start and end timestamps, CTA rank, warp, opcode,
+width exponent, bucket index, sequence, contraction ID, elapsed cycles and channel
+and event wait cycles. The manifest maps codes and contraction IDs. On the first
+down-weight and ready observations the two 16-bit coordinate fields hold expert
+and compute-group IDs. The ready marker denotes return from the consumer wait.
+Trace mode waits for the first page completion on the producer to timestamp it.
+This additional wait affects traced timing. Use the ordinary build for latency.
 
 ## Probes
 
@@ -132,6 +135,10 @@ mv "$JQ_PROBE_INPUT"/*.json reports/m2/results/
 ```
 
 For a rerun after publication, use the code commit on the first line of `reports/m2/check.log` in a separate worktree. The four top-level JSON fields are stamp, device, config and rows. Each row records its coordinates and status. A timeout includes the waiter and observed and expected state. A profiler diagnostic belongs to the separate ncu row. Tensor bandwidth uses decimal GB/s and TB/s. Storage sizes use powers of two. All experiment grids and postprocessing reside in the corresponding run.sh and in `bench/probe/driver.py` and `topology.py`.
+
+## Decisions
+
+Decisions for previous releases remain in their milestone reports.
 
 ### M3 decisions
 
@@ -501,7 +508,7 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Rebuild 422210a separately and run the same jqbench latency cases. Add a separate single-call trace for each M3 bucket and routing, and use 30 calls per B=1 case to measure the producer lead on matching coordinates.
   - Evidence: M1.5 and M3 expose the same logical inputs through jqbench. Tracing changes producer timing. The separate profile can associate latency regressions with waits, padding or imbalance but cannot isolate their causal shares.
   - Impact: M5 should evaluate policy changes with untraced calls.
-  - Commit: this change
+  - Commit: 48faf68
 
 - M3-D47 Inline code accounting
   - Where: §§6.4, 7.5 and 15.2, reports/m3/experiments/e4_code/measure.py
@@ -509,7 +516,7 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Use cuobjdump for instruction sizes and join program counters to nvdisasm inline frames and live counts. Attribute instructions to the outermost L2 frame then L1. Retain unassigned code in the kernel total.
   - Evidence: ptxas emits allocations and spill bytes for the enclosing function. Taking handlers out of line would change that function and break the WGMMA constraint.
   - Impact: Per-handler peak liveness and local instructions are diagnostic proxies. M5 should replace the small-probe size estimate.
-  - Commit: this change
+  - Commit: 48faf68
 
 - M3-D48 Claim location control
   - Where: §15.2 E3, bench/probe/p6_signal.cu and e3_calibration/claims.py
@@ -517,4 +524,12 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Expose a bounded offset into the counter allocation. Sweep every 127th line over 4096 lines, keeping issuer, work array, instruction sequence and operation count constant. The untimed gate shifts with the counter.
   - Evidence: The original M3 claim median differed by more than 10 percent from M2 P6. A sweep within a single allocation can bound address sensitivity. Historical physical addresses are unavailable.
   - Impact: Keep the original profile intact. M5 may account for location dependence.
+  - Commit: 48faf68
+
+- M3-D49 Historical interfaces
+  - Where: §§2, 14 and 16, docs/design.md
+  - Options: Keep historical pipeline descriptions beside current interfaces or move readers to the corresponding report
+  - Choice: Keep the current pipeline, probe instructions and M3 decisions in the design. Cite earlier reports for historical choices. Scope the removed-symbol scan to live sources, tests and interfaces.
+  - Evidence: The copied plans must be byte-identical and prior published reports are immutable. Both contain descriptions of replaced interfaces.
+  - Impact: No M5 change.
   - Commit: this change
