@@ -2,6 +2,7 @@
 #include "jq/l0/bulk.cuh"
 #include "jq/l0/fence.cuh"
 #include "jq/l0/mbarrier.cuh"
+#include "jq/l0/policy.cuh"
 using namespace jq::l0;
 __global__ void move(float *in, float *out) {
   __shared__ uint64_t bar;
@@ -12,6 +13,7 @@ __global__ void move(float *in, float *out) {
     fence_mbar_init();
     mbar_arrive_expect_tx(&bar, 16);
     prefetch_l2(in + 4 * r, 16);
+    prefetch_l2_hint(in + 4 * r, 16, evict_last());
     bulk_in(&a, in + 4 * r, 16, &bar);
     mbar_wait_parity(&bar, 0);
     mbar_arrive_expect_tx(&bar, 16);

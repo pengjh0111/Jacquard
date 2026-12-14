@@ -83,6 +83,20 @@ struct Partial {
   __device__ __forceinline__ bool merge(ctrl::Division d, int plane, l1::Command cmd,
                                         float (&acc)[S][F]) const {
     int phase = 0;
+    // Static owners are not ordered with respect to line owners. A
+    // per-expert publication cannot block the sender on another seed.
+    if ((cmd.flags & l1::Prefix) || ((cmd.flags & l1::Head) && (cmd.flags & l1::Last))) {
+      int index = 2 * d.grid * d.line.groups + cmd.expert;
+      l1::Transfer t{
+          global + index * stride,   nullptr, nullptr, counters, uint32_t(eventBase + index), 0,
+          worker % d.line.groups + 1};
+      using Move = l1::StateTransfer<Scope::global>;
+      if (cmd.flags & l1::Prefix) {
+        Move::send(t, acc);
+        return false;
+      }
+      Move::recv_add(t, acc, 0);
+    }
     if (!(cmd.flags & l1::Last)) {
       int end = d.split(worker + 1) + d.line.pages - cmd.page - cmd.pages;
       int owner = worker + 1;
@@ -91,8 +105,9 @@ struct Partial {
       exchange<true>(worker, owner, plane, d, acc, phase);
       return false;
     }
-    if (!(cmd.flags & l1::First)) {
-      int start = d.split(worker) - cmd.page;
+    int firstPage = cmd.flags & l1::Head ? d.line.prefix : 0;
+    if (cmd.page > firstPage) {
+      int start = d.split(worker) - cmd.page + firstPage;
       int first = worker - 1;
       while (first > 0 && d.split(first) > start)
         --first;

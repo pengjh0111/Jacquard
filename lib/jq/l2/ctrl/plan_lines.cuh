@@ -11,19 +11,44 @@ struct Line {
   uint32_t event;
   // M5 replaces these Q16 snapping thresholds with transfer costs.
   int cluster = 1, ctaSnap = 65536, clusterSnap = 65536, globalSnap = 65536;
+  int prefix = 0, drop = 0;
+  bool temporal = false;
 };
 // Intervals are half open. A boundary shared by adjacent workers is
 // evaluated from exactly the same integer inputs on both CTAs.
 struct Division {
   Line line;
   int blocks, grid;
+  const int *ends = nullptr;
+  int active = 0;
   __device__ __forceinline__ static int snap(int point, int stride, int sigma) {
     int near = (point + stride / 2) / stride * stride;
     return int64_t(abs(near - point)) * 65536 < int64_t(sigma) * stride ? near : point;
   }
+  // Prefix pages have already been assigned. Only the shortened first
+  // tile of each active expert changes the grid of legal row boundaries.
+  __device__ __forceinline__ int align(int point, int sigma) const {
+    if (!line.prefix)
+      return snap(point, line.pages * line.pair, sigma);
+    int lo = 0, hi = active;
+    while (lo < hi) {
+      int mid = (lo + hi) / 2;
+      if (ends[mid + 1] <= point)
+        lo = mid + 1;
+      else
+        hi = mid;
+    }
+    int begin = ends[lo], first = line.pages - line.prefix;
+    int rel = point - begin;
+    if (rel < first) {
+      int near = 2 * rel < first ? 0 : first;
+      return int64_t(abs(near - rel)) * 65536 < int64_t(sigma) * line.pages ? begin + near : point;
+    }
+    return begin + first + snap(rel - first, line.pages, sigma);
+  }
   __device__ __forceinline__ int edge(int rank, int sigma) const {
-    int point = int64_t(blocks) * line.rows * line.pages * rank / grid;
-    return snap(point, line.pages * line.pair, sigma);
+    int64_t total = int64_t(blocks) * line.rows * line.pages - active * line.prefix;
+    return align(total * rank / grid, sigma);
   }
   __device__ __forceinline__ int cta(int rank) const {
     int last = rank / line.cluster * line.cluster;
@@ -40,7 +65,7 @@ struct Division {
     if (!wg)
       return a;
     int b = cta(rank + 1);
-    return max(a, min(b, snap(a + (b - a) * wg / line.groups, line.pages, line.ctaSnap)));
+    return max(a, min(b, align(a + (b - a) * wg / line.groups, line.ctaSnap)));
   }
 };
 struct PlanLines {
@@ -54,6 +79,33 @@ struct PlanLines {
 
   uint32_t *scratch, *offsets, *pairs, *targets;
   int active, blocks;
+  int *ends = nullptr;
+  __device__ __forceinline__ void compact(Line up) const {
+    ends[0] = 0;
+    for (int i = 0; i < active; ++i) {
+      int e = scratch[i];
+      int n = (offsets[e + 1] - offsets[e] + up.maxN - 1) / up.maxN;
+      ends[i + 1] = ends[i] + n * up.rows * up.pages - up.prefix;
+    }
+  }
+  __device__ __forceinline__ static int variant(Line l, int count) {
+    int width = 32 - __clz(min(count, l.maxN) - 1);
+    return __ffs(l.variants & (-1u << width)) - 1;
+  }
+  __device__ __forceinline__ l1::Command seed(Line l, int e) const {
+    int count = offsets[e + 1] - offsets[e];
+    l1::Command cmd{};
+    cmd.opcode = count ? l.run : l.drop;
+    cmd.line = l.id;
+    cmd.expert = e;
+    cmd.pages = l.prefix;
+    cmd.offset = offsets[e];
+    cmd.len = min(count, l.maxN);
+    cmd.flags = l1::Prefix | l1::First;
+    cmd.variant = count ? variant(l, count) : 0;
+    cmd.wait = cmd.notify = kNoEvent;
+    return cmd;
+  }
 
   __device__ __forceinline__ static void csr(const int32_t *ids, int valid, int experts, int k,
                                              uint32_t *counts, uint32_t *offsets, uint32_t *pairs) {
@@ -133,14 +185,14 @@ struct PlanLines {
   template <class Publish>
   __device__ __forceinline__ void segment(Line l, int priorRows, int rank, int grid, int wg,
                                           Publish &publish) const {
-    Division d{l, blocks, grid};
+    Division d{l, blocks, grid, ends, active};
     int worker = rank * l.groups + wg;
     int begin = l.pair == 1 ? d.split(worker) : d.cta(rank) + wg * l.pages;
     int end = l.pair == 1 ? d.split(worker + 1) : d.cta(rank + 1);
     int base = 0;
     for (int a = 0; a < active && begin < end; ++a) {
       int e = scratch[a], count = offsets[e + 1] - offsets[e], nb = (count + l.maxN - 1) / l.maxN;
-      int limit = base + l.rows * nb * l.pages;
+      int limit = base + l.rows * nb * l.pages - l.prefix;
       if (begin < limit) {
         uint32_t event = l.event + e;
         uint32_t target = priorRows * nb;
@@ -156,18 +208,27 @@ struct PlanLines {
         }
         cmd.opcode = l.run;
 
-        int width = 32 - __clz(min(count, l.maxN) - 1);
-        cmd.variant = __ffs(l.variants & (-1u << width)) - 1;
+        cmd.variant = variant(l, count);
         while (begin < min(end, limit)) {
-          int index = (begin - base) / l.pages;
-          cmd.page = (begin - base) % l.pages;
+          int index = (begin - base + l.prefix) / l.pages;
+          cmd.page = (begin - base + l.prefix) % l.pages;
           cmd.pages = min(l.pages - cmd.page, end - begin);
           cmd.flags =
               (!cmd.page ? l1::First : 0) | (cmd.page + cmd.pages == l.pages ? l1::Last : 0);
+          if (l.prefix && !index)
+            cmd.flags |= l1::Head;
+          if (nb > 1)
+            cmd.flags |= l1::Reuse;
           cmd.notify = !priorRows && (cmd.flags & l1::Last) ? event : kNoEvent;
           begin += cmd.pages + (l.pair - 1) * l.pages;
-          cmd.row = index % l.rows;
-          cmd.block = index / l.rows;
+          if (l.temporal) {
+            int tile = index / l.pair;
+            cmd.row = tile / nb * l.pair + index % l.pair;
+            cmd.block = tile % nb;
+          } else {
+            cmd.row = index % l.rows;
+            cmd.block = index / l.rows;
+          }
           int first = cmd.block * l.maxN;
           cmd.offset = offsets[e] + first;
           cmd.len = min(count - first, l.maxN);

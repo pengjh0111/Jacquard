@@ -38,6 +38,13 @@ __device__ __forceinline__ void bulk_wait() {
 __device__ __forceinline__ void prefetch_l2(const void *src, unsigned n) {
   asm volatile("cp.async.bulk.prefetch.L2.global [%0],%1;" ::"l"(src), "r"(n) : "memory");
 }
+#if defined(JQ_CAP_CACHE_HINT) && defined(JQ_CAP_BULK_PREFETCH)
+__device__ __forceinline__ void prefetch_l2_hint(const void *src, unsigned n, uint64_t policy) {
+  asm volatile("cp.async.bulk.prefetch.L2.global.L2::cache_hint [%0],%1,%2;" ::"l"(src), "r"(n),
+               "l"(policy)
+               : "memory");
+}
+#endif
 __device__ __forceinline__ unsigned ld_cg(const unsigned *p) {
   unsigned v;
   asm volatile("ld.global.cg.u32 %0,[%1];" : "=r"(v) : "l"(p) : "memory");

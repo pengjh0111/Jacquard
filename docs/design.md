@@ -566,7 +566,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use 1 in units of a row, with strict less-than snapping.
   - Evidence: No measurement. This preserves M3 owner geometry unless cuts are requested.
   - Impact: M5 replaces the CTA threshold.
-  - Commit: this change
+  - Commit: cdb4f7c
 
 - M4-D05 fixup.sigma_cluster
   - Where: §§9.2 and 10.4, policy.yaml
@@ -574,7 +574,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use 1. A value of zero leaves any page boundary unchanged.
   - Evidence: No measurement. This isolates the default cluster launch from the transfer cost.
   - Impact: M5 replaces cluster snapping.
-  - Commit: this change
+  - Commit: cdb4f7c
 
 - M4-D06 fixup.sigma_global
   - Where: §§9.2 and 10.4, policy.yaml
@@ -582,7 +582,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use 1. All three thresholds accept floats in [0,1] and lower to Q16 for integer device planning.
   - Evidence: No measurement. Thresholds above half snap all cuts including ties.
   - Impact: M5 replaces GPU snapping.
-  - Commit: this change
+  - Commit: cdb4f7c
 
 - M4-D07 fixup.push_max_bytes
   - Where: §§9.2 and 10.4, policy.yaml and partial.cuh
@@ -590,7 +590,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Start at 8192 bytes. Only the final worker in the CTA directly preceding the owner CTA can push remotely. Additional senders use independent global slots.
   - Evidence: M2 K11 includes 8 KiB. Forced trace and test_state_transfer distinguish the scopes. No optimality claim.
   - Impact: M5 should cost individual senders.
-  - Commit: this change
+  - Commit: cdb4f7c
 
 - M4-D08 Cut storage and activation consumers
   - Where: §§6.3 and 9.2, Geometry.h, ObjectLowering.cpp and WarpToSched.cpp
@@ -598,4 +598,12 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use private activation rings for unequal page intervals. Cap receiving storage at half the CTA budget and choose the largest fitting power of two subject to register constraints. Use one receiver slot per WG and one global fragment per worker per projection. Trace one sending leader per move.
   - Evidence: test_partial, test_plan_lines and forced trace on Qwen3. Sharing a ring across workers with unequal page intervals would release unconsumed slots.
   - Impact: M5 must include receiver storage and variant changes in comparisons.
+  - Commit: cdb4f7c
+
+- M4-D09 Prefix ownership and transfer
+  - Where: §§9.2 and 10.2, plan_lines.cuh and partial.cuh
+  - Options: Use blocking local credits between static owners and dynamic consumers or independent publication per expert.
+  - Choice: Remove P pages from the first row of each active expert before partitioning. Map compressed coordinates with per-expert endpoints. Publish a prefix fragment to an independent global slot and add it before all regular senders. Inactive experts consume a DROP.
+  - Evidence: test_plan_lines reconstructs the compressed temporal order and inactive assignment. Static owners can be in cyclic order relative to consumers. A blocking send before regular commands could deadlock.
+  - Impact: M5 must account for publication cost and revisit local prefix handoff.
   - Commit: this change

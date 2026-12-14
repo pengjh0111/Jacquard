@@ -5,7 +5,7 @@
 #include <cuda/atomic>
 
 namespace jq::l1 {
-enum CommandFlag : uint8_t { First = 1, Last = 2 };
+enum CommandFlag : uint8_t { First = 1, Last = 2, Prefix = 4, Head = 8, Reuse = 16 };
 struct alignas(16) Command {
   uint8_t opcode, flags, line, variant;
   uint16_t expert, block, row, page, pages, len;

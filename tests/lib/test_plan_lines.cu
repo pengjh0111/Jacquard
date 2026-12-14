@@ -34,6 +34,19 @@ __global__ void plan(const int *ids, int b, int experts, int pair, Record *recor
   for (int i = threadIdx.x; i * tb < b; i += blockDim.x)
     out->targets[i] = targets[i];
   Writer emit{out};
+  if (pair < 0) {
+    __shared__ int ends[129];
+    planner.ends = ends;
+    Line up{0, 10, 11, maxN, variants, groups, 1, run, wait, stop, 12, 1, 0, 0, 0, 2, 4, true};
+    if (!threadIdx.x) {
+      planner.compact(up);
+      for (int e = blockIdx.x; e < experts; e += grid)
+        emit(0, planner.seed(up, e));
+      for (int i = 0; i < groups; ++i)
+        planner.segment(up, 0, blockIdx.x, grid, i, emit);
+    }
+    return;
+  }
   if (pair == 0) {
     planner.emit({0, 10, 11, maxN, variants, groups, 1, run, wait, stop, 12, 1, 0, 0, 0},
                  {1, 16, 5, maxN, variants, groups, 1, run, wait, stop, 12, 1, 0, 0, 0}, blockIdx.x,
@@ -116,6 +129,36 @@ bool test(int *ids, Record *records, int b, int experts, int dist) {
     if (at != total)
       return false;
   }
+  check(cudaMemset(records, 0, sizeof(Record) * grid));
+  plan<<<grid, 32>>>(ids, b, experts, -1, records);
+  check(cudaDeviceSynchronize());
+  std::vector<int> pages;
+  for (int rank = 0; rank < grid; ++rank) {
+    int pos = 0;
+    for (int e = rank; e < experts; e += grid) {
+      auto c = records[rank].entries[0][pos++];
+      if (c.expert != e || c.pages != 2 || c.opcode != (csr[e].empty() ? 4 : run))
+        return false;
+    }
+    for (int wg = 0; wg < groups; ++wg) {
+      if (records[rank].count[wg] > slots)
+        return false;
+      for (int j = wg ? 0 : pos; j < records[rank].count[wg]; ++j) {
+        auto c = records[rank].entries[wg][j];
+        for (int page = c.page; page < c.page + c.pages; ++page)
+          pages.push_back(((c.expert * 10 + c.row) * b + c.block) * 11 + page);
+      }
+    }
+  }
+  size_t cursor = 0;
+  for (int e = 0; e < experts; ++e)
+    for (int row = 0; row < 10; ++row)
+      for (int block = 0; block * maxN < csr[e].size(); ++block)
+        for (int page = !row && !block ? 2 : 0; page < 11; ++page)
+          if (cursor >= pages.size() || pages[cursor++] != ((e * 10 + row) * b + block) * 11 + page)
+            return false;
+  if (cursor != pages.size())
+    return false;
   for (int pair : {1, 2}) {
     check(cudaMemset(records, 0, sizeof(Record) * grid));
     plan<<<grid, 32>>>(ids, b, experts, pair, records);
