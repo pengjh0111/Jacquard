@@ -32,6 +32,8 @@ DictionaryAttr Geometry::attr(Builder &b) const {
       b.getNamedAttr("replica", b.getBoolAttr(replica)),
       b.getNamedAttr("temporal", b.getBoolAttr(temporal)),
       b.getNamedAttr("seed", b.getBoolAttr(seed)),
+      b.getNamedAttr("residentUp", b.getBoolAttr(residentUp)),
+      b.getNamedAttr("residentDown", b.getBoolAttr(residentDown)),
       b.getNamedAttr("prefix", b.getI64IntegerAttr(prefix)),
       b.getNamedAttr("cuts", b.getBoolAttr(cuts)),
       b.getNamedAttr("sigma_cta", b.getI64IntegerAttr(snapCta)),
@@ -67,6 +69,8 @@ Geometry Geometry::read(DictionaryAttr d) {
       d.getAs<BoolAttr>("cuts").getValue(),
       d.getAs<BoolAttr>("temporal").getValue(),
       d.getAs<BoolAttr>("seed").getValue(),
+      d.getAs<BoolAttr>("residentUp").getValue(),
+      d.getAs<BoolAttr>("residentDown").getValue(),
       integer(d, "prefix"),
       integer(d, "sigma_cta"),
       integer(d, "sigma_cluster"),
@@ -169,7 +173,7 @@ struct Lowering {
       if (g.width < 8)
         return llvm::createStringError("no width fits partial slots");
     }
-    g.pair = !g.cuts && g.width >= p.pairMin ? 2 : 1;
+    g.pair = p.pair ? p.pair : (!g.cuts && g.width >= p.pairMin ? 2 : 1);
     g.elementBytes = layer.getDtype().getIntOrFloatBitWidth() / 8;
     g.panel = p.tile.bkBytes / g.elementBytes;
     if ((dim(schema::I) * g.elementBytes) % 16)
@@ -226,6 +230,12 @@ struct Lowering {
       return llvm::createStringError("command count exceeds 16-bit fill index");
     auto limit = std::min(target.smemPerCtaMax, device.smemPerBlockOptin);
     auto minDepth = std::max(p.ring.minDepth, g.inflight + 1);
+    if (p.depth) {
+      if (p.depth < minDepth)
+        return llvm::createStringError(
+            "kernel.depth must exceed kernel.mma_inflight and meet ring.min_depth");
+      minDepth = p.depth;
+    }
     SmallVector<RingCandidate> candidates;
     for (int64_t k : p.ring.pageK) {
       if (k % g.panel || !llvm::all_of(layer.getOps<tile::Contract>(),
@@ -244,6 +254,8 @@ struct Lowering {
         g.actDepth = act;
         auto left = limit - g.shared(layer.getDims(), p.align.smem, [](auto...) {});
         int64_t depth = left / (g.groups * (g.weightBytes() + 16));
+        if (p.depth)
+          depth = std::min(depth, p.depth);
         if (depth >= minDepth)
           candidates.push_back({k, g.weightBytes(), depth, act, limit - left});
       }
@@ -254,6 +266,13 @@ struct Lowering {
     g.pageK = ring->pageK;
     g.depth = ring->depth;
     g.actDepth = ring->actDepth;
+    g.residentUp = p.residentUp;
+    g.residentDown = p.residentDown;
+    auto total = g.shared(layer.getDims(), p.align.smem, [](auto...) {});
+    if (total > limit)
+      return llvm::createStringError(
+          "kernel.act.mode: resident storage requires %lld bytes, budget %lld", (long long)total,
+          (long long)limit);
     return g;
   }
 

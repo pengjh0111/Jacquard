@@ -1,4 +1,6 @@
 #include "harness.cuh"
+#include "jq/common/types.cuh"
+#include "jq/l1/commands.cuh"
 #include "jq/l1/ring.cuh"
 
 constexpr int rounds = 73;
@@ -45,8 +47,40 @@ __global__ void run(int *result) {
     }
   }
 }
+__global__ void reuse() {
+  __shared__ uint64_t full, empty;
+  __shared__ int value;
+  jq::l1::WgRing<1> ring{reinterpret_cast<uint8_t *>(&value), sizeof(int), &full, &empty};
+  if (threadIdx.x == 0)
+    ring.init(2, 2);
+  jq::l0::fence_mbar_init();
+  __syncthreads();
+  jq::PipeState<1> state;
+  for (int i = 0; i < rounds; ++i) {
+    if (threadIdx.x == 0) {
+      ring.put_enter(state);
+      value = i;
+      ring.put_exit(state);
+      ring.put_exit(state);
+    } else if (threadIdx.x % jq::threadsPerGroup == 0) {
+      for (int row = 0; row < 3; ++row) {
+        int flags = (row ? jq::l1::ActReuse : 0) | (row == 2 ? jq::l1::ActRelease : 0);
+        if (!(flags & jq::l1::ActReuse))
+          ring.get_enter(state);
+        if (value != i)
+          __trap();
+        if (flags & jq::l1::ActRelease)
+          ring.get_exit(state);
+      }
+    }
+    state.advance();
+  }
+}
+
 int main() {
   selectDevice();
+  reuse<<<1, 3 * jq::threadsPerGroup>>>();
+  check(cudaDeviceSynchronize());
   int *data, host[rounds * 3];
   check(cudaMalloc(&data, sizeof(host)));
   run<<<1, 384>>>(data);

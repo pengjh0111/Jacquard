@@ -12,7 +12,7 @@ struct Line {
   // M5 replaces these Q16 snapping thresholds with transfer costs.
   int cluster = 1, ctaSnap = 65536, clusterSnap = 65536, globalSnap = 65536;
   int prefix = 0, drop = 0;
-  bool temporal = false;
+  bool temporal = false, resident = false;
 };
 // Intervals are half open. A boundary shared by adjacent workers is
 // evaluated from exactly the same integer inputs on both CTAs.
@@ -204,6 +204,32 @@ struct PlanLines {
     int begin = l.pair == 1 ? d.split(worker) : d.cta(rank) + wg * l.pages;
     int end = l.pair == 1 ? d.split(worker + 1) : d.cta(rank + 1);
     int base = 0;
+    // Delay a resident command until its successor determines the release.
+    l1::Command pending{};
+    bool held = false, phase = false;
+    auto append = [&](l1::Command cmd) {
+      if (!l.resident) {
+        publish(wg, cmd);
+        return;
+      }
+      bool run = cmd.opcode == l.run;
+      if (held) {
+        if (run && pending.offset == cmd.offset)
+          cmd.flags |= l1::ActReuse;
+        else {
+          pending.flags |= l1::ActRelease;
+          phase = !phase;
+        }
+        publish(wg, pending);
+      }
+      held = run;
+      if (run) {
+        if (phase)
+          cmd.flags |= l1::ActPhase;
+        pending = cmd;
+      } else
+        publish(wg, cmd);
+    };
     for (int a = 0; a < active && (l.prefix || begin < end); ++a) {
       int e = scratch[a], count = offsets[e + 1] - offsets[e], nb = (count + l.maxN - 1) / l.maxN;
       int limit = base + l.rows * nb * l.pages - l.prefix;
@@ -212,7 +238,7 @@ struct PlanLines {
       if (l.prefix && d.prefixWorker(e) == worker) {
         auto cmd = seed(l, e);
         cmd.target = d.owner(base + l.pages - l.prefix);
-        publish(wg, cmd);
+        append(cmd);
       }
       if (begin < limit && begin < end) {
         uint32_t event = l.event + e;
@@ -225,7 +251,7 @@ struct PlanLines {
         cmd.notify = kNoEvent;
         if (priorRows) {
           cmd.opcode = l.wait;
-          publish(wg, cmd);
+          append(cmd);
         }
         cmd.opcode = l.run;
 
@@ -253,10 +279,14 @@ struct PlanLines {
           int first = cmd.block * l.maxN;
           cmd.offset = offsets[e] + first;
           cmd.len = min(count - first, l.maxN);
-          publish(wg, cmd);
+          append(cmd);
         }
       }
       base = limit;
+    }
+    if (held) {
+      pending.flags |= l1::ActRelease;
+      publish(wg, pending);
     }
   }
 

@@ -12,7 +12,7 @@ struct Geometry {
       capacity;
   int64_t splits, selectTokens, combineTokens, panel, elementBytes;
   bool gemv, replica, pdl, cuts;
-  bool temporal, seed;
+  bool temporal, seed, residentUp, residentDown;
   int64_t prefix;
   int64_t snapCta, snapCluster, snapGlobal, pushMax;
 
@@ -30,6 +30,13 @@ struct Geometry {
     int64_t experts = integer(dims, schema::E), k = integer(dims, schema::K);
     take("weight_slots", groups * depth * weightBytes(), alignment);
     take("act_slots", actRings() * actDepth * actBytes(), alignment);
+    auto resident = [&](llvm::StringRef key, int64_t kdim) {
+      take(key, actRings() * (width * kdim * elementBytes + 16), alignment);
+    };
+    if (residentUp)
+      resident("resident_up", integer(dims, schema::H));
+    if (residentDown)
+      resident("resident_down", integer(dims, schema::I));
     if (seed) {
       int64_t slots = prefix * llvm::divideCeil(experts, grid);
       take("seeds", slots * weightBytes(), alignment);

@@ -84,6 +84,22 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Create one bank per hidden matrix shared across all layers and buckets. Index by live rows. A partial transfer explicitly clears the suffix, with all lanes contributing to the full barrier. Keep hardware out-of-bounds fill at the matrix boundary.
   - Evidence: [CUDA tensor map encoding](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__TENSOR__MEMORY.html) fixes boxDim in the descriptor. Arbitrary interior tails have no tensor boundary, and the next expert can still be writing. test_tma_rows exercises both boundaries.
   - Impact: M5 can use any supported N without changing descriptor ownership. The storage cost is one map per possible live length per matrix.
+  - Commit: 9e7c534
+
+- M4.5-D10 Resident activation lifetime
+  - Where: §§4.4–4.5, plan_lines.cuh and RoleLoops.h
+  - Options: Keep per-page credits or use one full and one empty barrier per resident block
+  - Choice: Publish one deferred arrival per issuing lane per page. Alternate parity between adjacent spans. Set ActReuse on following commands for the same CSR offset and ActRelease on the final consumer. Keep independent storage per projection and activation group.
+  - Evidence: test_ring exercises paired phase reuse. test_resident_activation compares both resident projections to streaming at matching geometry. E3 WP4 motivates testing reuse at fixed depth.
+  - Impact: M5 can choose kernel.act.mode separately for both lines. The block allocation never shrinks streaming rings.
+  - Commit: this change
+
+- M4.5-D11 Explicit geometry overrides
+  - Where: §§4.5 and 18, policy.yaml and ObjectLowering.cpp
+  - Options: Force one geometry from multiple thresholds or expose direct overrides
+  - Choice: Use zero for automatic kernel.pair and kernel.depth in this transitional policy. Preserve per-line streaming until E3. Validate the total after selection.
+  - Evidence: test_resident_activation holds both depths and pairing fixed. No measured default decision yet.
+  - Impact: WP14 moves explicit settings to the schedule. M5 replaces the automatic rules.
   - Commit: this change
 
 ## Deviations

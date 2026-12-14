@@ -166,6 +166,8 @@ struct Generator {
     constant("ActRings", g.actRings());
     constant("Depth", g.depth);
     constant("Inflight", g.inflight);
+    constant("ResidentUp", offset(smem, "resident_up"));
+    constant("ResidentDown", offset(smem, "resident_down"));
     constant("ActDepth", g.actDepth);
     constant("WeightBytes", g.weightBytes());
     constant("ActBytes", g.actBytes());
@@ -378,7 +380,8 @@ struct Generator {
           << event(tile::Goal::expert_rows) << ",ClusterSize," << g.snapCta << "," << g.snapCluster
           << "," << g.snapGlobal << ","
           << (g.seed && c.getEpilogue() == tile::Finish::swiglu ? g.prefix : 0)
-          << (g.seed ? ",Drop," : ",0,") << int(g.temporal) << "};\n";
+          << (g.seed ? ",Drop," : ",0,") << int(g.temporal) << ","
+          << (c.getEpilogue() == tile::Finish::swiglu ? g.residentUp : g.residentDown) << "};\n";
     }
     integers("offsets", table.getOffsets());
     if (router >= 0)
@@ -398,8 +401,7 @@ struct Generator {
       out << emit::select;
     out << emit::producer;
     for (auto n : widths)
-      out << "case " << llvm::Log2_64(n) << ": gather<" << n
-          << ">(c,cmd,pipe.slot(state),page,pipe.full+state.index); break;\n";
+      out << "case " << llvm::Log2_64(n) << ": gather<" << n << ">(c,cmd,dst,page,bar); break;\n";
     out << emit::afterGather << emit::compute;
     if (g.cuts)
       out << emit::merge;
@@ -483,6 +485,8 @@ struct Generator {
         {"groups", g.groups},
         {"act_group", g.pair},
         {"page_k", g.pageK},
+        {"resident_up", g.residentUp},
+        {"resident_down", g.residentDown},
         {"act_depth", g.actDepth},
         {"mma_inflight", g.inflight},
         {"depth", g.depth}});

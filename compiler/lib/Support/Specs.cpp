@@ -323,6 +323,12 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   auto ring = root.child("ring");
   policy.ring = {ring.numbers("page_k"), ring.number("min_depth"), ring.series("act_depth")};
   auto kernel = root.child("kernel");
+  policy.pair = kernel.number("pair", 0);
+  kernel.check(policy.pair <= 2, "pair", "expected automatic (0), 1 or 2");
+  policy.depth = kernel.number("depth", 0);
+  auto mode = kernel.child("act").child("mode");
+  policy.residentUp = mode.text("w13", {"stream", "resident"}) == "resident";
+  policy.residentDown = mode.text("w2", {"stream", "resident"}) == "resident";
   policy.mmaInflight = kernel.number("mma_inflight");
   kernel.check(policy.mmaInflight <= 2, "mma_inflight", "expected 1 or 2");
   ring.check(llvm::any_of(policy.ring.actDepth, [&](int64_t d) { return d > policy.mmaInflight; }),

@@ -16,3 +16,27 @@ def test_pipeline_depth(build_engine, device):
     engine, block = build_engine("small_f16", overrides=overrides)
     x, count = inputs(block, 64, device)
     check_internal(engine.forward(0, x, count), x, block, 64)
+
+
+def test_resident_activation(build_engine, device):
+    import torch
+
+    def run(mode):
+        engine, block = build_engine(
+            "qwen3",
+            buckets=(8,),
+            overrides={
+                "kernel.act.mode.w13": mode,
+                "kernel.act.mode.w2": mode,
+                "kernel.depth": 2,
+                "kernel.pair": 2,
+            },
+            debug=True,
+        )
+        x, count = inputs(block, 7, device)
+        result = engine.forward(0, x, count)
+        engine.synchronize()
+        return result
+
+    for x, y in zip(run("stream"), run("resident"), strict=True):
+        assert torch.equal(x, y)

@@ -47,6 +47,23 @@ struct Context {
 #endif
     return r;
   }
+  JQ_DEVICE static bool cached(int line){
+    return (ResidentUp>=0 && line==Up)||(ResidentDown>=0 && line==Down);
+  }
+  JQ_DEVICE auto resident(int line,int index){
+    bool up=line==Up;
+    int bytes=Width*(up?H:I)*sizeof(T);
+    auto *base=s+(up?ResidentUp:ResidentDown);
+    auto *bar=reinterpret_cast<uint64_t*>(base+ActRings*bytes)+2*index;
+    Ring<1> r{base+index*bytes,bytes,bar,bar+1};
+#ifdef JQ_KERNEL_DEBUG
+    r.debug=&debug;
+#endif
+#ifdef JQ_KERNEL_TRACE
+    r.waitCycles=&trace.waitAct;
+#endif
+    return r;
+  }
   JQ_DEVICE auto seeds(){
     auto *bar=sm<uint64_t>(SeedBars);
     Ring<SeedDepth> r{s+SeedBase,WeightBytes,bar,bar+SeedDepth};
@@ -94,7 +111,7 @@ struct Publish {
     bool keep=(cmd.flags&l1::Reuse)||(PrefixPages && cmd.line==Up && !cmd.row);
     if(!(cmd.flags&l1::Prefix))
       w.publish(w.next(),{uint16_t(index),uint8_t(wg),uint8_t(keep)});
-    if(!(wg%Pair)){
+    if(!(wg%Pair) && !(cmd.flags&l1::ActReuse)){
       auto a=c.fills<true>(wg/Pair);
       a.publish(a.next(),{uint16_t(index),uint8_t(wg/Pair),0});
     }
@@ -202,17 +219,22 @@ JQ_DEVICE void producer(Context &c){
       if(cmd.opcode==End){live &= ~(1<<r);continue;}
       auto pipe=c.ring<A>(r);
       auto &state=states[r];
-      ready=!c.lane && pipe.try_put(state);
+      bool hold=A && c.cached(cmd.line);
+      PipeState<1> rs{0,uint32_t(bool(cmd.flags&l1::ActPhase))};
+      ready=!c.lane && (hold?(pos[r] || c.resident(cmd.line,r).try_put(rs)):pipe.try_put(state));
       if constexpr (A){
         if(ready && cmd.wait!=kNoEvent)
           ready=l0::ld_acquire_gpu(c.events.base+cmd.wait)>=cmd.target;
       }
       if(!__shfl_sync(fullWarpMask,ready,0))continue;
-      int page=cmd.page+pos[r];
+      int page=(hold?0:cmd.page)+pos[r];
+      int count=hold?(cmd.line==Up?H:I)/PageK:cmd.pages;
       int code=A?((cmd.line==Down || (Shared && cmd.line==SharedDown))?Contiguous:Act):Load;
       c.start(code,cursor[r]);
       if constexpr (A){
         __syncwarp();
+        auto *dst=hold?c.resident(cmd.line,r).data+pos[r]*ActBytes:pipe.slot(state);
+        auto *bar=hold?c.resident(cmd.line,r).full:pipe.full+state.index;
         switch(cmd.variant){
 )cuda";
 inline constexpr llvm::StringLiteral afterGather = R"cuda(
@@ -236,8 +258,8 @@ inline constexpr llvm::StringLiteral afterGather = R"cuda(
 #endif
       }
       c.finish(code,cmd.variant,cursor[r],cmd.line);
-      state.advance();
-      if(++pos[r]==cmd.pages){++cursor[r];pos[r]=0;}
+      if(!hold)state.advance();
+      if(++pos[r]==count){++cursor[r];pos[r]=0;}
     }
   }
 }
@@ -257,13 +279,15 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
   PipeState<SeedDepth> sw{int(cmd.expert/Grid)*PrefixPages};
   auto oldWeight=ws;
   auto oldAct=as;
+  bool hold=c.cached(cmd.line);
+  PipeState<1> rs{0,uint32_t(bool(cmd.flags&l1::ActPhase))};
+  if(hold && !(cmd.flags&l1::ActReuse))c.resident(cmd.line,wg/Pair).get_enter(rs);
   auto oldSeed=sw;
   auto release=[&](){
     if(leader){
       if(seeded){ c.seeds().get_exit(oldSeed);oldSeed.advance(); }
       else { w.get_exit(oldWeight);oldWeight.advance(); }
-      a.get_exit(oldAct);
-      oldAct.advance();
+      if(!hold){a.get_exit(oldAct);oldAct.advance();}
     }
   };
 #pragma unroll 1
@@ -279,10 +303,11 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
       weight=w.slot(ws);
       ws.advance();
     }
-    a.get_enter(as);
+    if(!hold)a.get_enter(as);
     l0::fence_proxy_async_shared();
-    mma.template step<PageK/BK>(weight,a.slot(as));
-    as.advance();
+    auto *act=hold?c.resident(cmd.line,wg/Pair).data+(cmd.page+i)*ActBytes:a.slot(as);
+    mma.template step<PageK/BK>(weight,act);
+    if(!hold)as.advance();
     l0::wgmma_wait<Inflight>();
     mma.fence();
     if(i>=Inflight)release();
@@ -292,6 +317,7 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
 #pragma unroll
   for(int i=0;i<Inflight;++i)
     if(i<cmd.pages)release();
+  if(leader && (cmd.flags&l1::ActRelease))c.resident(cmd.line,wg/Pair).get_exit(rs);
 )cuda";
 inline constexpr llvm::StringLiteral merge = R"cuda(
   if((cmd.line==Up || cmd.line==Down) && (cmd.flags & (l1::First|l1::Last))!=(l1::First|l1::Last)){
@@ -392,7 +418,11 @@ JQ_DEVICE void run(KernelParams p,uint8_t *storage){
 #endif
   if(threadIdx.x==0){
     for(int i=0;i<Groups;++i)c.ring<false>(i).init(1);
-    for(int i=0;i<ActRings;++i)c.ring<true>(i).init(Pair,jq::warpSize);
+    for(int i=0;i<ActRings;++i){
+      c.ring<true>(i).init(Pair,jq::warpSize);
+      if constexpr(ResidentUp>=0)c.resident(Up,i).init(Pair,jq::warpSize*(H/PageK));
+      if constexpr(ResidentDown>=0)c.resident(Down,i).init(Pair,jq::warpSize*(I/PageK));
+    }
     for(int i=0;i<Groups*2+ActRings+2;++i)c.tails()[i]=0;
 )cuda";
 inline constexpr llvm::StringLiteral initialized = R"cuda(
