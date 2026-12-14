@@ -36,3 +36,40 @@ Without a crossing, the largest tested size is a lower bound. The budget include
 the common kernel body. The per-handler estimate is the slope of queued SASS size
 between the first and last count. cuobjdump provides the instruction offsets.
 Raw probe arguments, p10, median and p90 are in the milestone results.
+
+## Cross-SM measurements
+
+Run this after the four initial groups. The same key must identify the existing
+profile. The profile stamp records the most recent group replacement. Individual
+measurement stamps remain with the results for the milestone that ran them.
+
+```sh
+PYTHONPATH=bench python -m jqcalibrate --device 0 --groups share,retention,move,reduce,launch --out "calibration/$key.json"
+```
+
+| Group | Coordinates and units | Collection boundary |
+|---|---|---|
+| share.cluster | 2, 4, 8 consumers by 0, 500, 2000 ns delay | P2 delivered TB/s for V2 divided by V1 at depth 4 and 16 KiB pages, full activity |
+| retention | 0.5, 4, 16 MiB by page age in ns | P7 fraction classified as hits, per cache policy |
+| move | 2048, 4096, 8192, 16384, 32768 bytes | P4 sender start to receiver readiness in ns for CTA, cluster and global paths |
+| reduce | 2, 3, 8 producers by 2048, 16384 bytes | P5 last producer to completion in ns for cluster pushes and global slots |
+| launch | gap, pdl | P1 adjacent kernel gap and first dependent start relative to primary end in ns |
+
+The five groups use 30 repetitions per point. The launch cases are cooperative
+with a two-CTA cluster. The PDL primary runs for 50 microseconds with a halfway
+trigger. The secondary uses an 8 MiB set. The movement cases use S1b, S2a and
+S3a without background interference. P5 uses R1 and R6. Bucket choices do not
+depend on measured latency limits for these mechanisms.
+
+P7 uses default hints, evict-last on the first reader, evict-first on background
+traffic, both hints, or hinted prefetch. It timestamps issue at both readers
+and retains the first reader's scan span separately. The second reader visits
+the pages in reverse order. Launch delays of 0, 5, 15, 35, 70, 120, 170 and
+200 microseconds provide coverage. Each page goes to the nearest age center
+at 0, 10, 25, 50, 100, 150 or 200 microseconds, with ages above 225 microseconds
+excluded. Zero represents short ages. Each set size has a latency cutoff at
+the midpoint of the cold and warm median times. The collector pools pages
+per repetition and age bin before reporting p10, median and p90 of hit
+fractions. It requires at least 20 populated repetitions per bin. These
+are latency classifications under background traffic. Cache counters were
+not used. Linear interpolation uses the actual units of each axis.

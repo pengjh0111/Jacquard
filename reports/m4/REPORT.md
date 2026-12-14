@@ -132,7 +132,7 @@
   - Choice: Measure natural routes for the sweep. Add repeated external experts for order. Compare activation hints in ABBA order using a temporary include overlay, leaving jq-lib unchanged. Reuse the exact clean-gate test outcomes for determinism. Measure 20 traced launches per balance point.
   - Evidence: The all-same distribution guarantees repeated pages in both large buckets. Measurement-only scripts avoid checking product outputs.
   - Impact: Retain both distributions and control points for M5.
-  - Commit: this change
+  - Commit: c3384da
 
 - M4-D17 Cost comparison boundaries
   - Where: §15.3 E2, experiments/e2_costs
@@ -140,6 +140,14 @@
   - Choice: Use jq-test-cost-model for estimates. For hinted prefixes, combine the predicted hit fraction at the mean in-range page age with the two first-page estimates. Record the hint issue span separately.
   - Evidence: The model predicts hit probability. It has no independent hint issue term. Comparing the read after the hint is possible within the existing interface.
   - Impact: M5 needs an issue cost and a model for concurrent traffic.
+  - Commit: c3384da
+
+- M4-D18 Activation caching at the gather boundary
+  - Where: §10.1, lib/jq/l2/mem/gather_rows.cuh and docs/design.md
+  - Options: Use cp.async with its default policy or issue the same gather with evict-last.
+  - Choice: Keep ordinary cp.async on activations. Require a consistent improvement across the sampled sizes to apply one hint globally.
+  - Evidence: M4 E1, results/e1_activation.json. The two-run means of graph medians, default/hinted microseconds at B=1,64,1024, were 56.15/55.64, 1177.19/1224.18, 2737.76/2770.51. The paired order controls some timing drift. This run uses two layers and three buckets.
+  - Impact: M5 may revisit per-bucket hints. Weight cache policy is independent.
   - Commit: this change
 
 ## Deviations

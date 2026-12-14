@@ -97,6 +97,71 @@ events. They share one workspace. A last-CTA protocol clears counters after use.
    row before rounding once. The planner assigns units with no contributions to
    fixed ranks for zeroing. The final contributor also clears padding within a unit.
 
+### Cluster launch and occupancy
+
+Each record in `kernels` describes a specialized `jq_moe_b<bucket>` entry with
+grid, cluster size, threads, dynamic shared bytes and PDL status. The compiler uses
+the device snapshot for the chosen cluster size. Loading the engine checks
+the resident cluster count again for each actual function, using its launch
+configuration. A request for more clusters than the reported occupancy fails
+before execution. Cooperative launch, the cluster dimension and enabled PDL
+use the same attribute list during capture and eager execution. All buckets
+share workspace sized for the largest requirement.
+
+A worker's logical rank is the cluster index times the cluster size plus its
+rank within that cluster. The compute group number selects a subinterval of
+this rank's work. No assignment depends on the placement of blocks on physical SMs.
+
+### Cuts and state transfer
+
+`PlanLines` splits the page interval first among CTAs and then among their compute
+groups. Each tentative boundary uses the threshold for its scope. Distances
+strictly below the Q16 threshold times the number of pages in a row snap to
+the nearest boundary, with ties advancing. The prefix maximum of the two
+inter-CTA boundary sequences keeps boundaries ordered when thresholds differ.
+Equal boundaries give an empty interval. The per-group boundaries stay within
+their CTA. The default thresholds align ordinary work to rows. Zero permits
+a cut at any page. M5 replaces these static rules.
+
+The group with the last page owns finish. It accumulates its own fragment
+first and adds the other fragments in increasing K order. The same rule
+applies before either SwiGLU or weighting. One receiving payload slot per
+group supports local and remote pushes. The receiver grants credit and
+acknowledges consumption with separate barriers. A sender in the same CTA
+uses shared stores. A cluster sender uses asynchronous remote stores with
+a transaction count. One eligible remote sender uses this path per row,
+with prefix priority and otherwise the last nonempty remote interval.
+Other senders, including those over the push limit, publish disjoint
+global slots using release and acquire counters. A same-worker prefix
+uses its own local slot without a blocking credit exchange.
+
+Cut configurations have independent activation rings. Receiving storage may
+use up to half of available CTA shared memory. The compiler reduces the width
+bound to fit this reservation before evaluating ring candidates. Prefix and
+ordinary handoffs share the receiving payload, with separate barrier state.
+Each warpgroup changes its register allocation at role entry only.
+
+### Weight reuse and prefixes
+
+`sharing.order` accepts a scalar or a value per bucket. Spatial order traverses
+all row tiles for each token block of the expert. Temporal order traverses
+token blocks within a row tile or a pair of tiles with a shared activation.
+The weight warp requests evict-last for reused pages and for the prefetched
+first row tile. Other weight pages request evict-first. Activation gathers
+use the ordinary cp.async cache behavior.
+
+`prefix.pages` defaults to zero. A positive count assigns each W13 expert
+to a rank in round-robin order. With `prefix.ring` disabled the producer
+issues a strided L2 prefetch over the rows ahead of the input dependency.
+With the ring enabled, it stages the first pages in dedicated slots.
+This option accepts a scalar or one flag per bucket. The prefix must leave
+a suffix for the first row tile. The planner removes the assigned pages from
+the first tile of each active expert and records the compressed endpoints.
+It emits DROP for unselected experts. Active prefix work immediately precedes
+ordinary work on its expert, so blocking sends preserve the same expert
+order everywhere. Transfer trace entries encode the sending and receiving
+workers. M5 replaces the choice of prefix, order and transfer thresholds.
+
 ### Tracing
 
 The 40-byte trace record contains start and end timestamps, CTA rank, warp, opcode,
@@ -662,7 +727,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Measure natural routes for the sweep. Add repeated external experts for order. Compare activation hints in ABBA order using a temporary include overlay, leaving jq-lib unchanged. Reuse the exact clean-gate test outcomes for determinism. Measure 20 traced launches per balance point.
   - Evidence: The all-same distribution guarantees repeated pages in both large buckets. Measurement-only scripts avoid checking product outputs.
   - Impact: Retain both distributions and control points for M5.
-  - Commit: this change
+  - Commit: c3384da
 
 - M4-D17 Cost comparison boundaries
   - Where: §15.3 E2, experiments/e2_costs
@@ -670,4 +735,12 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use jq-test-cost-model for estimates. For hinted prefixes, combine the predicted hit fraction at the mean in-range page age with the two first-page estimates. Record the hint issue span separately.
   - Evidence: The model predicts hit probability. It has no independent hint issue term. Comparing the read after the hint is possible within the existing interface.
   - Impact: M5 needs an issue cost and a model for concurrent traffic.
+  - Commit: c3384da
+
+- M4-D18 Activation caching at the gather boundary
+  - Where: §10.1, lib/jq/l2/mem/gather_rows.cuh and docs/design.md
+  - Options: Use cp.async with its default policy or issue the same gather with evict-last.
+  - Choice: Keep ordinary cp.async on activations. Require a consistent improvement across the sampled sizes to apply one hint globally.
+  - Evidence: M4 E1, results/e1_activation.json. The two-run means of graph medians, default/hinted microseconds at B=1,64,1024, were 56.15/55.64, 1177.19/1224.18, 2737.76/2770.51. The paired order controls some timing drift. This run uses two layers and three buckets.
+  - Impact: M5 may revisit per-bucket hints. Weight cache policy is independent.
   - Commit: this change
