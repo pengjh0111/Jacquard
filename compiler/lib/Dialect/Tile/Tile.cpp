@@ -482,6 +482,10 @@ static Buffer bufferAt(Operation *op, StringRef name) {
   return dyn_cast_or_null<Buffer>(SymbolTable::lookupSymbolIn(op->getParentOp(), name));
 }
 LogicalResult Contract::verify() {
+  if (auto options = getMenuAttr();
+      options &&
+      (options.empty() || !llvm::all_of(options, [](Attribute a) { return isa<OptionAttr>(a); })))
+    return emitOpError("expected nonempty typed menu");
   auto w = bufferAt(*this, getWeights()), a = bufferAt(*this, getActs()),
        dest = bufferAt(*this, getDest());
   bool routed = getExperts() == Experts::routed;
@@ -560,6 +564,16 @@ LogicalResult Dep::verify() {
     if (!event || event.getGranularity() != expected)
       return emitOpError("invalid counter ") << *name;
   }
+  return success();
+}
+} // namespace jq::tile
+
+namespace jq::tile {
+LogicalResult OptionAttr::verify(Diagnostic emit, Form form, int64_t states, int64_t maxN,
+                                 int64_t actGroup, Cut cut) {
+  if ((states != 1 && states != 2) || maxN < 1 || !llvm::isPowerOf2_64(maxN) ||
+      (actGroup != 1 && actGroup != 2))
+    return emit() << "invalid states, width or consumer count";
   return success();
 }
 } // namespace jq::tile

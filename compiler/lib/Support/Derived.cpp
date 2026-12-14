@@ -1,6 +1,7 @@
 #include "jq/Support/Derived.h"
 #include "llvm/Support/MathExtras.h"
 #include <algorithm>
+#include <bit>
 
 using namespace jq;
 
@@ -32,25 +33,14 @@ llvm::Expected<Derived> Derived::compute(const LayerShape &layer, const TargetSp
   d.g13 = 2 * layer.intermediate / d.bm;
   d.g2 = llvm::divideCeil(layer.hidden, d.bm);
   d.g13s = 2 * layer.sharedIntermediate.value_or(0) / d.bm;
-  d.threads = threadsPerGroup * (1 + policy.warps.computeWgs);
+  auto regs = RegisterBudget::get(target, policy);
+  if (!regs)
+    return regs.takeError();
+  d.threads = regs->threads;
   d.grid = device.numSms;
-  if (d.threads > target.threadsPerCtaMax)
-    return llvm::createStringError("jq-graph-to-tile: threads=%lld exceeds target limit %lld",
-                                   (long long)d.threads, (long long)target.threadsPerCtaMax);
-  int64_t step = target.regs.allocStep;
-  d.realloc = target.has({"regs.realloc"});
-  if (d.realloc) {
-    d.producerRegs = policy.warps.producerRegs;
-    const auto &realloc = *target.regs.realloc;
-    step = realloc.step;
-    d.computeRegs =
-        std::min(realloc.max, (target.regs.filePerSm / threadsPerGroup - d.producerRegs) /
-                                  policy.warps.computeWgs);
-  } else {
-    d.computeRegs = std::min(target.regs.maxPerThread, target.regs.filePerSm / d.threads);
-    d.producerRegs = d.computeRegs / step * step;
-  }
-  d.computeRegs = d.computeRegs / step * step;
+  d.producerRegs = regs->producerRegs;
+  d.computeRegs = regs->computeRegs;
+  d.realloc = regs->realloc;
   if (d.bmw <= 0 || d.computeRegs <= policy.warps.computeReserveRegs)
     return llvm::createStringError(
         "jq-graph-to-tile: no accumulator budget with compute_regs=%lld, "
@@ -79,4 +69,39 @@ llvm::Expected<Derived> Derived::compute(const LayerShape &layer, const TargetSp
     return llvm::createStringError("jq-graph-to-tile: jq.buckets is empty");
   d.bMax = layer.buckets.back();
   return d;
+}
+
+llvm::Expected<RegisterBudget> RegisterBudget::get(const TargetSpec &target, const Policy &policy) {
+  RegisterBudget d{};
+  d.threads = threadsPerGroup * (1 + policy.warps.computeWgs);
+
+  if (d.threads > target.threadsPerCtaMax)
+    return llvm::createStringError("jq-graph-to-tile: threads=%lld exceeds target limit %lld",
+                                   (long long)d.threads, (long long)target.threadsPerCtaMax);
+  int64_t step = target.regs.allocStep;
+  d.realloc = target.has({"regs.realloc"});
+  if (d.realloc) {
+    d.producerRegs = policy.warps.producerRegs;
+    const auto &realloc = *target.regs.realloc;
+    step = realloc.step;
+    d.computeRegs =
+        std::min(realloc.max, (target.regs.filePerSm / threadsPerGroup - d.producerRegs) /
+                                  policy.warps.computeWgs);
+  } else {
+    d.computeRegs = std::min(target.regs.maxPerThread, target.regs.filePerSm / d.threads);
+    d.producerRegs = d.computeRegs / step * step;
+  }
+  d.computeRegs = d.computeRegs / step * step;
+  if (d.realloc && (!target.regs.realloc->contains(d.producerRegs) ||
+                    !target.regs.realloc->contains(d.computeRegs)))
+    return llvm::createStringError("invalid register allocation: producer=%lld compute=%lld",
+                                   (long long)d.producerRegs, (long long)d.computeRegs);
+  return d;
+}
+int64_t RegisterBudget::width(const TargetSpec &t, const Policy &p, int64_t states) const {
+  auto available = computeRegs - p.warps.computeReserveRegs;
+  if (available <= 0)
+    return 0;
+  auto raw = std::min(t.mma.n.max, available * threadsPerGroup / (states * t.mma.m));
+  return std::bit_floor(uint64_t(raw));
 }

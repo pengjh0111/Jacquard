@@ -26,6 +26,7 @@ add_library(jq-compiler STATIC
     lib/Transforms/GraphLayout.cpp
     lib/Transforms/GraphToTile.cpp
     lib/Transforms/TileEvents.cpp
+    lib/Transforms/TileDecompose.cpp
     lib/Transforms/TileToWarp.cpp
     lib/Transforms/WarpToSched.cpp)
 add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen JqTileIncGen JqWarpIncGen JqSchedIncGen)

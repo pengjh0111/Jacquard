@@ -180,6 +180,14 @@
   - Choice: Use a typed goal per edge. Key joint W2 events by the sink and routing events by the writer. Local plan edges reference the ID buffer. Replicated placement elides the global ID counter at scheduling.
   - Evidence: tile/dependencies.mlir checks each edge, both shared contributions and local scope rejection.
   - Impact: M5 may replace the routing placement without changing the semantic dependencies.
+  - Commit: ee3bd9a
+
+- M3-D23 Legal row pairing
+  - Where: §§5.3 and 8.1, TileDecompose.cpp and RegisterBudget
+  - Options: Pad dynamic lines with a synthetic peer or exclude odd row counts for paired activation
+  - Choice: Exclude paired routed lines with incomplete pairs. Enumerate aligned states and widths from the register file before any cost queries. The row GEMV option has a scalar width.
+  - Evidence: tile/decompose.mlir checks the two resource bounds, two targets and an odd row count.
+  - Impact: M5 must select a compatible group across the routed projections.
   - Commit: this change
 
 ## Deviations

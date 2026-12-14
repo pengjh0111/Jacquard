@@ -166,4 +166,23 @@ def Tile_Goal : JqTile_Enum<"Goal", [
   I32EnumAttrCase<"local", 6>]>;
 def Tile_GoalAttr : EnumAttr<JqTile_Dialect, Tile_Goal, "goal">;
 
+def Tile_Form : JqTile_Enum<"Form", [
+  I32EnumAttrCase<"rows_gemv", 0>,
+  I32EnumAttrCase<"mma_splitk", 1>,
+  I32EnumAttrCase<"line", 2>,
+  I32EnumAttrCase<"static_", 3, "static">]>;
+def Tile_FormAttr : EnumAttr<JqTile_Dialect, Tile_Form, "form">;
+
+def Tile_Cut : JqTile_Enum<"Cut", [
+  I32EnumAttrCase<"row_tile", 0>]>;
+def Tile_CutAttr : EnumAttr<JqTile_Dialect, Tile_Cut, "cut">;
+
+
+def Tile_Option : AttrDef<JqTile_Dialect, "Option"> {
+  let mnemonic = "option";
+  let parameters = (ins EnumParameter<Tile_Form>:$form, "int64_t":$states, "int64_t":$maxN,
+    "int64_t":$actGroup, EnumParameter<Tile_Cut>:$cut);
+  let assemblyFormat = "`<` $form `,` $states `,` $maxN `,` $actGroup `,` $cut `>`";
+  let genVerifyDecl = 1;
+}
 #endif

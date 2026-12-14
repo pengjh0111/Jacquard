@@ -17,6 +17,12 @@ struct LayerShape {
   llvm::ArrayRef<int64_t> buckets;
 };
 
+struct RegisterBudget {
+  bool realloc;
+  int64_t producerRegs, computeRegs, threads;
+  static llvm::Expected<RegisterBudget> get(const TargetSpec &, const Policy &);
+  int64_t width(const TargetSpec &, const Policy &, int64_t states) const;
+};
 struct Derived {
   bool realloc;
   int64_t elementBytes, bk, bm, bmw, kbH, kbI, kbIs, r, s, g13, g2, g13s;
