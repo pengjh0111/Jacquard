@@ -116,6 +116,14 @@
   - Choice: Use five configurations for both synthetic internal distributions and the five external Qwen3 distributions. Include both large buckets. Require explicit move and DROP trace evidence at B=1. Check order and repeatability on every case. Keep the complete suite in check.sh.
   - Evidence: The 85 cases passed as an isolated suite in less than two minutes. The negative target test checks both the pruned menu and registry error.
   - Impact: Keep path evidence when M5 replaces manual policies.
+  - Commit: ddc8d8d
+
+- M4-D15 Ordered prefix handoff supersedes M4-D07 and M4-D09
+  - Where: §9.2 and §10.2, plan_lines.cuh, partial.cuh and RoleLoops.h
+  - Options: Publish all seeds first through global slots or interleave active seeds by expert.
+  - Choice: Emit a seed immediately before ordinary work on its expert. Inactive entries DROP. Use the same scope rule for seeds and ordinary fragments with one remote sender per owner. Choose the last nonempty remote interval if no seed uses that slot. A self transfer does not wait on itself.
+  - Evidence: test_plan_lines compares seed recipients to observed owners. Scratch trace and reference checks passed for skewed Qwen3 with temporal order, ring prefixes and simultaneous cuts at valid counts 1, 7, 64 and 1000.
+  - Impact: M5 must preserve a common order for blocking transfers.
   - Commit: this change
 
 ## Deviations
@@ -131,6 +139,8 @@
 - §§5.3 and 10.2. The tile menu lists eligible channels, orders and prefix forms as typed axes on each routed contract. Exact capacity depends on the bucket and page choice and is checked during object lowering. M4-D12 requires P to leave at least one dynamic page for the owner and uses a dedicated prefix ring.
 
 - §4.2. The retention collector uses a reverse traversal and nearest age bins to give large sets short-age observations. Zero denotes the shortest bin, not an instantaneous re-read. See M4-D13. A scratch collection retained expanded samples beyond the report size limit. The collector now persists latency and age distributions, sample counts and per-bin percentiles.
+
+- The routing restrictions described above under M4-D07 and M4-D09 applied to intermediate commits. M4-D15 resolves both. Each expert has separate prefix signals and shares the receiver payload slot with its ordinary fragments. This additional change follows the forced matrix in §14.
 
 ## Commit checks
 

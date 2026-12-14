@@ -21,6 +21,20 @@ struct Division {
   int blocks, grid;
   const int *ends = nullptr;
   int active = 0;
+  __device__ __forceinline__ int prefixWorker(int e) const {
+    return (e % grid) * line.groups + (e / grid) % line.groups;
+  }
+  __device__ __forceinline__ int owner(int end) const {
+    int lo = 0, hi = grid * line.groups - 1;
+    while (lo < hi) {
+      int mid = (lo + hi) / 2;
+      if (split(mid + 1) < end)
+        lo = mid + 1;
+      else
+        hi = mid;
+    }
+    return lo;
+  }
   __device__ __forceinline__ static int snap(int point, int stride, int sigma) {
     int near = (point + stride / 2) / stride * stride;
     return int64_t(abs(near - point)) * 65536 < int64_t(sigma) * stride ? near : point;
@@ -190,10 +204,17 @@ struct PlanLines {
     int begin = l.pair == 1 ? d.split(worker) : d.cta(rank) + wg * l.pages;
     int end = l.pair == 1 ? d.split(worker + 1) : d.cta(rank + 1);
     int base = 0;
-    for (int a = 0; a < active && begin < end; ++a) {
+    for (int a = 0; a < active && (l.prefix || begin < end); ++a) {
       int e = scratch[a], count = offsets[e + 1] - offsets[e], nb = (count + l.maxN - 1) / l.maxN;
       int limit = base + l.rows * nb * l.pages - l.prefix;
-      if (begin < limit) {
+      // Inserting the seed before this expert (rather than before all
+      // experts) keeps blocking handoffs in a common global order.
+      if (l.prefix && d.prefixWorker(e) == worker) {
+        auto cmd = seed(l, e);
+        cmd.target = d.owner(base + l.pages - l.prefix);
+        publish(wg, cmd);
+      }
+      if (begin < limit && begin < end) {
         uint32_t event = l.event + e;
         uint32_t target = priorRows * nb;
         l1::Command cmd{};

@@ -412,7 +412,7 @@ struct Generator {
     if (g.seed)
       out << "c.seeds().init(1);\n";
     if (g.cuts)
-      out << "for(int i=0;i<2*Groups;++i)c.sm<l1::Signals>(sh_signals)[i].init();\n";
+      out << "for(int i=0;i<2*Groups+(Seeded?E:0);++i)c.sm<l1::Signals>(sh_signals)[i].init();\n";
     out << emit::initialized;
     if (g.cuts && g.cluster > 1)
       out << "l0::cluster_arrive();l0::cluster_wait();\n";

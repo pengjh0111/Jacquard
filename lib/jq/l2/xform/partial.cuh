@@ -21,28 +21,39 @@ struct Partial {
   int localCode, remoteCode, globalCode, config;
 #endif
   using Scope = l1::Channel;
-  __device__ __forceinline__ static Scope channel(int from, int to, int groups, int cluster,
-                                                  int bytes, int limit) {
-    if (from / groups == to / groups)
+  __device__ __forceinline__ Scope channel(int from, int to, int bytes, ctrl::Division d, int plane,
+                                           int head) const {
+    int g = d.line.groups, cs = d.line.cluster;
+    if (from / g == to / g)
       return Scope::cta;
-    // Only the last WG in the preceding CTA can use the remote slot.
-    if (from / (groups * cluster) == to / (groups * cluster) && from + 1 == to / groups * groups &&
-        bytes <= limit)
+    if (from / (g * cs) != to / (g * cs) || bytes > pushMax)
+      return Scope::global;
+    if (plane >= 2)
       return Scope::cluster;
-    return Scope::global;
+    // A seed takes priority. Otherwise choose the last nonempty remote
+    // interval even when there are empty workers before the owner.
+    if (head >= 0) {
+      int source = d.prefixWorker(head) / g;
+      if (source != to / g && source / cs == to / g / cs)
+        return Scope::global;
+    }
+    return d.split(from + 1) == d.split(to / g * g) ? Scope::cluster : Scope::global;
   }
   template <Scope C, bool Send, int S, int F>
   __device__ __forceinline__ void transfer(int from, int to, int plane, ctrl::Division d,
                                            float (&acc)[S][F], int &phase) const {
     int g = d.line.groups;
-    int i = plane * d.grid * g + from;
+    bool prefix = plane >= 2;
+    int i = prefix ? 2 * d.grid * g + plane - 2 : plane * d.grid * g + from;
+    int signal = prefix ? 2 * g + plane - 2 : plane * g;
     l1::Transfer t{C == Scope::global ? global + i * stride : shared + (to % g) * stride,
-                   signals + plane * g + from % g,
-                   signals + plane * g + to % g,
+                   signals + signal + (prefix ? 0 : from % g),
+                   signals + signal + (prefix ? 0 : to % g),
                    counters,
                    uint32_t(eventBase + i),
                    (Send ? to : from) / g % d.line.cluster,
-                   worker % g + 1};
+                   worker % g + 1,
+                   from == to};
 #ifdef JQ_KERNEL_TRACE
     auto record = trace;
     if constexpr (Send)
@@ -60,14 +71,14 @@ struct Partial {
       Move::recv_add(t, acc, phase);
       Move::release(t);
       if constexpr (C != Scope::global)
-        phase ^= 1;
+        if (!prefix)
+          phase ^= 1;
     }
   }
   template <bool Send, int S, int F>
   __device__ __forceinline__ void exchange(int from, int to, int plane, ctrl::Division d,
-                                           float (&acc)[S][F], int &phase) const {
-    switch (
-        channel(from, to, d.line.groups, d.line.cluster, sizeof(acc) * threadsPerGroup, pushMax)) {
+                                           float (&acc)[S][F], int &phase, int head = -1) const {
+    switch (channel(from, to, sizeof(acc) * threadsPerGroup, d, plane, head)) {
     case Scope::cta:
       transfer<Scope::cta, Send>(from, to, plane, d, acc, phase);
       break;
@@ -83,26 +94,17 @@ struct Partial {
   __device__ __forceinline__ bool merge(ctrl::Division d, int plane, l1::Command cmd,
                                         float (&acc)[S][F]) const {
     int phase = 0;
-    // Static owners are not ordered with respect to line owners. A
-    // per-expert publication cannot block the sender on another seed.
-    if ((cmd.flags & l1::Prefix) || ((cmd.flags & l1::Head) && (cmd.flags & l1::Last))) {
-      int index = 2 * d.grid * d.line.groups + cmd.expert;
-      l1::Transfer t{
-          global + index * stride,   nullptr, nullptr, counters, uint32_t(eventBase + index), 0,
-          worker % d.line.groups + 1};
-      using Move = l1::StateTransfer<Scope::global>;
-      if (cmd.flags & l1::Prefix) {
-        Move::send(t, acc);
-        return false;
-      }
-      Move::recv_add(t, acc, 0);
+    int head = (cmd.flags & l1::Head) ? cmd.expert : -1;
+    if (cmd.flags & l1::Prefix) {
+      exchange<true>(worker, cmd.target, 2 + cmd.expert, d, acc, phase);
+      return false;
     }
+    if (head >= 0 && (cmd.flags & l1::Last))
+      exchange<false>(d.prefixWorker(head), worker, 2 + head, d, acc, phase);
     if (!(cmd.flags & l1::Last)) {
       int end = d.split(worker + 1) + d.line.pages - cmd.page - cmd.pages;
-      int owner = worker + 1;
-      while (d.split(owner + 1) < end)
-        ++owner;
-      exchange<true>(worker, owner, plane, d, acc, phase);
+      int owner = d.owner(end);
+      exchange<true>(worker, owner, plane, d, acc, phase, head);
       return false;
     }
     int firstPage = cmd.flags & l1::Head ? d.line.prefix : 0;
@@ -114,7 +116,7 @@ struct Partial {
       // The owner's own registers are first, then increasing K.
       for (int i = first; i < worker; ++i)
         if (d.split(i + 1) > d.split(i))
-          exchange<false>(i, worker, plane, d, acc, phase);
+          exchange<false>(i, worker, plane, d, acc, phase, head);
     }
     return true;
   }

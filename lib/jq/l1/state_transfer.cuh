@@ -27,6 +27,7 @@ struct Transfer {
   Counters counters;
   uint32_t index;
   int peer, barrier;
+  bool self = false;
 };
 
 template <Channel C> struct StateTransfer {
@@ -66,7 +67,7 @@ template <Channel C> struct StateTransfer {
     static_assert(F % 4 == 0);
     int tid = threadIdx.x % threadsPerGroup;
     if constexpr (!global) {
-      if (!tid)
+      if (!tid && !t.self)
         wait(&t.sender->ready, 0);
       l0::named_bar_sync(t.barrier, threadsPerGroup);
     }
@@ -91,7 +92,8 @@ template <Channel C> struct StateTransfer {
       else {
         if constexpr (!remote)
           l0::mbar_arrive(&t.owner->full);
-        wait(&t.sender->released, 0);
+        if (!t.self)
+          wait(&t.sender->released, 0);
       }
     }
     l0::named_bar_sync(t.barrier, threadsPerGroup);

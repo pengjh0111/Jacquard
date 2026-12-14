@@ -41,7 +41,8 @@ __global__ void plan(const int *ids, int b, int experts, int pair, Record *recor
     if (!threadIdx.x) {
       planner.compact(up);
       for (int e = blockIdx.x; e < experts; e += grid)
-        emit(0, planner.seed(up, e));
+        if (offsets[e + 1] == offsets[e])
+          emit(0, planner.seed(up, e));
       for (int i = 0; i < groups; ++i)
         planner.segment(up, 0, blockIdx.x, grid, i, emit);
     }
@@ -132,10 +133,12 @@ bool test(int *ids, Record *records, int b, int experts, int dist) {
   check(cudaMemset(records, 0, sizeof(Record) * grid));
   plan<<<grid, 32>>>(ids, b, experts, -1, records);
   check(cudaDeviceSynchronize());
-  std::vector<int> pages;
+  std::vector<int> pages, seeds(experts, -1), owners(experts, -1);
   for (int rank = 0; rank < grid; ++rank) {
     int pos = 0;
     for (int e = rank; e < experts; e += grid) {
+      if (!csr[e].empty())
+        continue;
       auto c = records[rank].entries[0][pos++];
       if (c.expert != e || c.pages != 2 || c.opcode != (csr[e].empty() ? 4 : run))
         return false;
@@ -145,11 +148,21 @@ bool test(int *ids, Record *records, int b, int experts, int dist) {
         return false;
       for (int j = wg ? 0 : pos; j < records[rank].count[wg]; ++j) {
         auto c = records[rank].entries[wg][j];
+        if (c.flags & jq::l1::Prefix) {
+          if (c.expert % grid != rank || (c.expert / grid) % groups != wg || seeds[c.expert] != -1)
+            return false;
+          seeds[c.expert] = c.target;
+          continue;
+        }
+        if ((c.flags & jq::l1::Head) && (c.flags & jq::l1::Last))
+          owners[c.expert] = rank * groups + wg;
         for (int page = c.page; page < c.page + c.pages; ++page)
           pages.push_back(((c.expert * 10 + c.row) * b + c.block) * 11 + page);
       }
     }
   }
+  if (seeds != owners)
+    return false;
   size_t cursor = 0;
   for (int e = 0; e < experts; ++e)
     for (int row = 0; row < 10; ++row)

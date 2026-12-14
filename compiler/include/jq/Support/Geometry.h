@@ -46,7 +46,7 @@ struct Geometry {
     take("targets", 4 * llvm::divideCeil(batch, combineTokens));
     if (cuts) {
       take("partial_slots", groups * rows() * width * 4);
-      take("signals", 2 * groups * 3 * 8);
+      take("signals", (2 * groups + (seed ? experts : 0)) * 3 * 8);
       take("blocks", 8);
     }
     if (replica) {

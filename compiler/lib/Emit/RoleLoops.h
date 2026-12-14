@@ -127,7 +127,7 @@ JQ_DEVICE void control(Context &c){
       planner.compact(upLine);
       for(int i=0;i<Assignments;++i){
         int e=seedExperts[c.rank*Assignments+i];
-        if(e>=0)push(i%Groups,planner.seed(upLine,e));
+        if(e>=0 && planner.offsets[e]==planner.offsets[e+1])push(i%Groups,planner.seed(upLine,e));
       }
     }
     c.signal(1);
