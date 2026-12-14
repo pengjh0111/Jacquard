@@ -356,6 +356,14 @@
   - Choice: Use two 16-bit fields for sequence and contract ID. On the W2 page and ready markers they carry expert and compute group. Publish contract semantics in the manifest. Record the W2 store boundary before invoking the last-arriver operation.
   - Evidence: Fill entries already have a 16-bit command index. Comparing unrelated minima cannot demonstrate local overlap. test_trace identifies every active contraction from the executed steps.
   - Impact: Preserves the 40-byte footprint. This is observation of wait completion, not the exact counter transition.
+  - Commit: 0054fb6
+
+- M3-D45 Schedule layout verification
+  - Where: §§6.2 and 13, compiler/lib/Dialect/Sched/Sched.cpp
+  - Options: Validate only layout presence or check intervals against each allocation before emission
+  - Choice: Reject missing config, mismatched block size or bucket, malformed spans, overlaps and counter arrays outside the workspace allocation. Check offsets by division to avoid integer overflow.
+  - Evidence: An isolated jq-opt round trip accepted a negative weight slot offset. sched/objects.mlir now reproduces this and three distinct invalid layouts or references.
+  - Impact: M5 layouts must continue to identify an enclosing allocation.
   - Commit: this change
 
 ## Deviations

@@ -19,3 +19,11 @@
 // EXT: jq_sched.planning variants 216 router 0 shared 16 select []
 // F16: jq_sched.planning variants 120 router 11 shared 0 select [0, 1, 2, 3]
 // SYN: jq_sched.planning variants 408 router 48 shared 0 select [0, 1, 2, 3
+// RUN: sed 's/config(@cfg1)/config(@missing)/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=CONFIG
+// RUN: sed 's/weight_slots = array<i64: 0, [0-9]*/weight_slots = array<i64: -1, 99/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=RANGE
+// RUN: sed 's/events = array<i64: 0, [0-9]*/events = array<i64: 0, 5/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=BYTES
+// RUN: sed 's/cta_done = array<i64: [0-9]*/cta_done = array<i64: 0/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=ALIAS
+// CONFIG: invalid launch configuration
+// RANGE: invalid region "weight_slots"
+// BYTES: expected whole counter region
+// ALIAS: overlapping regions at 0

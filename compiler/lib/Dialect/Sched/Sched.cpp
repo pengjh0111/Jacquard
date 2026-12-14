@@ -1,4 +1,6 @@
 #include "jq/Dialect/Sched/Sched.h"
+#include "jq/Dialect/Warp/Warp.h"
+#include "jq/Support/Schema.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
 #include "llvm/ADT/TypeSwitch.h"
@@ -24,8 +26,32 @@ void JqSchedDialect::initialize() {
       >();
 }
 
+static LogicalResult checkLayout(Operation *op, DictionaryAttr ranges, int64_t capacity) {
+  if (ranges.empty() || capacity <= 0)
+    return op->emitOpError("expected nonempty layout with positive capacity");
+  SmallVector<std::pair<int64_t, int64_t>> intervals;
+  for (NamedAttribute region : ranges) {
+    auto span = dyn_cast<DenseI64ArrayAttr>(region.getValue());
+    if (!span || span.size() != 2 || span[0] < 0 || span[1] <= 0 || span[0] > capacity - span[1])
+      return op->emitOpError("invalid region ")
+             << region.getName() << " = " << region.getValue() << " for capacity " << capacity;
+    intervals.emplace_back(span[0], span[0] + span[1]);
+  }
+  llvm::sort(intervals);
+  for (unsigned i = 1; i < intervals.size(); ++i)
+    if (intervals[i].first < intervals[i - 1].second)
+      return op->emitOpError("overlapping regions at ") << intervals[i].first;
+  return success();
+}
+
 LogicalResult Kernel::verify() {
-  if (getGrid() < 1 || getThreads() < 1 || getSmemBytes() < 1 || getBuckets().empty())
+  auto layer = (*this)->getParentOfType<tile::Layer>();
+  auto cfg =
+      layer ? dyn_cast_or_null<warp::Config>(mlir::SymbolTable::lookupSymbolIn(layer, getConfig()))
+            : warp::Config{};
+  if (!cfg || getGridAttr().getInt() < 1 || getThreads() != cfg.getWarps() * 32 ||
+      getSmemBytesAttr().getInt() < 1 || getBuckets().size() != 1 ||
+      !llvm::is_contained(layer.getBuckets(), getBuckets().front()))
     return emitOpError("invalid launch configuration");
   Block &body = getBody().front();
   auto tables = body.getOps<Table>();
@@ -36,7 +62,8 @@ LogicalResult Kernel::verify() {
     auto table = *tables.begin();
     auto offsets = table.getOffsets();
     if (offsets.size() != getGrid() + 1 || offsets.front() != 0 || !llvm::is_sorted(offsets) ||
-        offsets.back() * 15 != int64_t(table.getCommands().size()))
+        table.getCommands().size() % 15 ||
+        offsets.back() != int64_t(table.getCommands().size() / 15))
       return emitOpError("invalid static command offsets or record size");
     auto plan = *plans.begin();
     if (!plan.getVariants() || llvm::any_of(plan.getSelectOwners(), [&](int64_t rank) {
@@ -48,6 +75,18 @@ LogicalResult Kernel::verify() {
       !llvm::hasSingleElement(body.getOps<Workspace>()) ||
       !llvm::hasSingleElement(body.getOps<Smem>()))
     return emitOpError("expected one plan, event layout, workspace layout, and smem layout");
-  return success();
+  auto workspace = *body.getOps<Workspace>().begin();
+  auto events = *body.getOps<Events>().begin();
+  auto smem = *body.getOps<Smem>().begin();
+  auto bytes = workspace->getAttrOfType<IntegerAttr>("bytes");
+  if (!bytes)
+    return workspace.emitOpError("missing byte capacity");
+  if (failed(checkLayout(workspace, workspace.getRanges(), bytes.getInt())) ||
+      failed(checkLayout(smem, smem.getRanges(), getSmemBytesAttr().getInt())))
+    return failure();
+  auto span = workspace.getRanges().getAs<DenseI64ArrayAttr>(schema::events);
+  if (!span || span[1] % 4)
+    return workspace.emitOpError("expected whole counter region");
+  return checkLayout(events, events.getRanges(), span[1] / 4);
 }
 } // namespace jq::sched

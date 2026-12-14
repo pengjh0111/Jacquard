@@ -17,3 +17,7 @@
 // EXT: jq_tile.dep @shared_down -> @merge via @shared_out event @ready_merge scope token_row goal valid_tokens
 // BAD: goal and event scope disagree
 // LOCAL: local dependencies cannot allocate counters
+// RUN: jq-opt %inputs/small_f16.mlir %program --jq-tile-events | FileCheck %s --check-prefix=F16
+// RUN: jq-opt %inputs/synthetic.mlir %program --jq-tile-events | FileCheck %s --check-prefix=SYN
+// F16: jq_tile.dep @up -> @down via @hidden event @ready_up scope expert goal expert_rows
+// SYN: jq_tile.dep @down -> @merge via @slots event @ready_merge scope token_row goal valid_pairs
