@@ -14,6 +14,7 @@ struct DeviceInfo {
   bool cooperative;
   std::map<int64_t, int64_t> maxActiveClusters;
 
+  std::string key() const;
   static llvm::Expected<DeviceInfo> read(mlir::DictionaryAttr attrs, llvm::StringRef source);
   llvm::Error verify(const TargetSpec &target, llvm::StringRef source) const;
 };

@@ -44,11 +44,30 @@
   - Choice: Query powers of two with 128 threads and the device opt-in allocation. Represent occupancy as an object keyed by decimal size. Reject impossible capacity, shared memory and cooperative launch values.
   - Evidence: M2 K1 and tests/lit/specs/attach_errors.mlir. The queried shape constrains residency to one CTA per SM.
   - Impact: A zero capacity excludes that cluster size. M5 has no dependency on a measured occupancy constant.
+  - Commit: f0c44ea
+
+- M3-D06 Calibration identity
+  - Where: §3.4, DeviceInfo::key and docs/calibration.md
+  - Options: Include the driver major version per plan v3 or store it separately per Prompt 2
+  - Choice: Use a lowercase dashed name, capability, SM count and memory MHz. Record the CUDA driver API version as metadata.
+  - Evidence: The §3.4 key specification takes precedence. No measurement.
+  - Impact: Recheck after driver changes. M5 can compare versions without changing the key.
+  - Commit: this change
+
+- M3-D07 Offline calibration transport
+  - Where: §§3.4 and 4.1, AttachSpecs and CostModel.cpp
+  - Options: Reopen a path in each pass or attach a snapshot
+  - Choice: Validate once and store the groups as an opaque JSON string in jq.calibration. Only CostModel interprets values. Keep stamp and identity out of selection.
+  - Evidence: tests/lit/specs/calibration.mlir covers schema, key, missing file and missing group.
+  - Impact: An IR dump replays without requiring access to the original device. No M5 change.
   - Commit: this change
 
 ## Deviations
 
 - D01. Self-references use the convention in M3-D01. The two original v3 files were supplied beside the repository. Both are preserved byte for byte under docs/plan.
+
+- M3-D05. The device key excludes the driver major version specified in technical plan v3 §7, following Prompt 2 §3.4.
+- M3-D06. The attachment option is introduced for standalone lit in step 5. Step 12 makes it mandatory when the device file is available. The cost model translation unit owns calibration loading.
 
 ## Commit checks
 

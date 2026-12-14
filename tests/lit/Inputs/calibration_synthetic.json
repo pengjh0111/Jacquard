@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "device": {"key":"synthetic-cc90-sm132-mem1000", "name":"Synthetic",
+    "compute_capability":[9,0], "num_sms":132, "sm_clock_khz":2000000,
+    "mem_clock_khz":1000000, "driver_version":"synthetic"},
+  "stamp": {"commit":"fixture", "command":"synthetic", "dirty":false, "utc":"synthetic"},
+  "groups": {
+    "stream": {
+      "rate":{"axes":[[8192,32768],[32768,196608],[0.25,1]], "values":[1,4,11,14,4,7,14,17]},
+      "first_hbm":1000, "first_l2":200
+    },
+    "sync": {"gpu":600,"cluster":400,"barrier":300,"claim":100,"contended":500},
+    "step": {"ss":{"axes":[[1,2],[8,256]],"values":[10,320,20,640]}},
+    "dispatch":{"cycles":200,"budget_bytes":262144}
+  }
+}

@@ -5,6 +5,7 @@
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
+#include <cctype>
 #include <functional>
 
 using namespace jq;
@@ -296,4 +297,21 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   policy.timeoutMs = root.child("debug").number("timeout_ms");
   policy.recordsPerWarp = root.child("trace").number("records_per_warp");
   return root.finish(std::move(policy));
+}
+
+std::string DeviceInfo::key() const {
+  std::string key;
+  bool space = false;
+  for (unsigned char c : name) {
+    if (!std::isalnum(c)) {
+      space = !key.empty();
+      continue;
+    }
+    if (space)
+      key += '-';
+    key += std::tolower(c);
+    space = false;
+  }
+  return key + "-cc" + std::to_string(capability[0]) + std::to_string(capability[1]) + "-sm" +
+         std::to_string(numSms) + "-mem" + std::to_string(memClockKHz / 1000);
 }
