@@ -294,6 +294,7 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   policy.align = {align.number("smem"), align.number("workspace")};
   align.check(llvm::isPowerOf2_64(policy.align.smem), "smem", "expected power of two");
   align.check(llvm::isPowerOf2_64(policy.align.workspace), "workspace", "expected power of two");
+  policy.combineBlock = root.child("combine").number("token_block");
   policy.timeoutMs = root.child("debug").number("timeout_ms");
   policy.recordsPerWarp = root.child("trace").number("records_per_warp");
   return root.finish(std::move(policy));

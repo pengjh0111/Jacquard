@@ -474,3 +474,57 @@ LogicalResult Epilogue::verify() {
   return success();
 }
 } // namespace jq::tile
+
+namespace jq::tile {
+static Buffer bufferAt(Operation *op, StringRef name) {
+  return dyn_cast_or_null<Buffer>(SymbolTable::lookupSymbolIn(op->getParentOp(), name));
+}
+LogicalResult Contract::verify() {
+  auto w = bufferAt(*this, getWeights()), a = bufferAt(*this, getActs()),
+       dest = bufferAt(*this, getDest());
+  bool routed = getExperts() == Experts::routed;
+  if (!w || !a || !dest || w.getKind() != BufferKind::weight)
+    return emitOpError("unknown weight, activation or destination buffer");
+  auto wd = w.getDims();
+  if (getRowsAttr().getInt() < 1 || getDepthAttr().getInt() < 1 || wd.size() != (routed ? 3 : 2) ||
+      wd[wd.size() - 2] != getRowsAttr() || wd[wd.size() - 1] != getDepthAttr() ||
+      a.getDims().empty() || a.getDims()[a.getDims().size() - 1] != getDepthAttr())
+    return emitOpError("rows or depth inconsistent with buffers");
+  if (routed != (getTokens() == Tokens::routed) ||
+      (getActsIndex() == ActsIndex::pair) != (getEpilogue() == Finish::weighted_slot))
+    return emitOpError("inconsistent expert, token or activation indexing");
+  auto kind = dest.getKind();
+  if ((getEpilogue() == Finish::swiglu && kind != BufferKind::h) ||
+      (getEpilogue() == Finish::weighted_slot && (!routed || kind != BufferKind::slots)) ||
+      (getEpilogue() == Finish::logits && (routed || kind != BufferKind::logits)) ||
+      (getEpilogue() == Finish::store_f32 && (routed || kind != BufferKind::shared_out)))
+    return emitOpError("incompatible epilogue and destination");
+  return success();
+}
+LogicalResult Select::verify() {
+  auto logits = bufferAt(*this, getLogits());
+  if (!logits || logits.getKind() != BufferKind::logits || !bufferAt(*this, getIds()) ||
+      !bufferAt(*this, getWeights()) || getKAttr().getInt() < 1)
+    return emitOpError("expected logits, output buffers and positive top-k");
+  return success();
+}
+LogicalResult Plan::verify() {
+  if (!bufferAt(*this, getIds()) || !bufferAt(*this, getWeights()) || getLines().empty())
+    return emitOpError("expected routes and nonempty lines");
+  for (auto value : getLines()) {
+    auto line = dyn_cast_or_null<Contract>(
+        SymbolTable::lookupSymbolIn((*this)->getParentOp(), cast<FlatSymbolRefAttr>(value)));
+    if (!line || line.getTokens() != Tokens::routed)
+      return emitOpError("expected routed contract ") << value;
+  }
+  return success();
+}
+LogicalResult Join::verify() {
+  auto slots = bufferAt(*this, getSlots());
+  if (!slots || slots.getKind() != BufferKind::slots || !bufferAt(*this, getIds()) ||
+      !bufferAt(*this, getOut()) || (getSharedOut() && !bufferAt(*this, *getSharedOut())) ||
+      getTokenBlockAttr().getInt() < 1 || getKAttr().getInt() < 1)
+    return emitOpError("expected valid combine bindings, token block and top-k");
+  return success();
+}
+} // namespace jq::tile

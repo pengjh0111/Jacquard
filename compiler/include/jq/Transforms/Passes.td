@@ -25,7 +25,8 @@ def GraphLayout : Pass<"jq-graph-layout", "::mlir::ModuleOp"> {
 }
 
 def GraphToTile : Pass<"jq-graph-to-tile", "::mlir::ModuleOp"> {
-  let summary = "Create tiled MoE task families";
+  let summary = "Lower a layer to whole-program contractions";
+  let options = [Option<"objects", "objects", "bool", "false", "Lower the object program">];
   let dependentDialects = ["::jq::tile::JqTileDialect"];
 }
 def TileEvents : Pass<"jq-tile-events", "::mlir::ModuleOp"> {

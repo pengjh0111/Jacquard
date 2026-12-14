@@ -44,3 +44,14 @@ for suffix in ("cc90_4sm", "cc120_test"):
     path = Path(config.test_exec_root) / f"calibration_{suffix}.json"
     path.write_text(json.dumps(synthetic))
     config.substitutions.append((f"%cost_{suffix}", shlex.quote(str(path))))
+
+config.substitutions.insert(
+    0,
+    (
+        "%program",
+        '--jq-attach-specs="calibration=%inputs/calibration_synthetic.json '
+        "target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json "
+        'policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout '
+        "--jq-graph-to-tile=objects",
+    ),
+)

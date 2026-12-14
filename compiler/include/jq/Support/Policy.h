@@ -30,6 +30,7 @@ struct Policy {
   struct {
     int64_t smem, workspace;
   } align;
+  int64_t combineBlock;
   int64_t timeoutMs, recordsPerWarp;
 
   static llvm::Expected<Policy> read(mlir::DictionaryAttr attrs, llvm::StringRef source);

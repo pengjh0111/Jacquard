@@ -23,7 +23,10 @@ def Tile_BufferKind : JqTile_Enum<"BufferKind", [
   I32EnumAttrCase<"input", 0>,
   I32EnumAttrCase<"output", 1>,
   I32EnumAttrCase<"weight", 2>,
-  I32EnumAttrCase<"workspace", 3>]>;
+  I32EnumAttrCase<"workspace", 3>,
+  I32EnumAttrCase<"logits", 4>, I32EnumAttrCase<"route_ids", 5>,
+  I32EnumAttrCase<"route_weights", 6>, I32EnumAttrCase<"h", 7>,
+  I32EnumAttrCase<"slots", 8>, I32EnumAttrCase<"shared_out", 9>]>;
 def Tile_BufferKindAttr : EnumAttr<JqTile_Dialect, Tile_BufferKind, "buffer_kind">;
 
 def Tile_Abi : JqTile_Enum<"Abi", [
@@ -118,5 +121,32 @@ def Tile_KRange : TileAttr<"KRange", "krange"> {
   let hasCustomAssemblyFormat = 1;
   let genVerifyDecl = 1;
 }
+
+def Tile_Experts : JqTile_Enum<"Experts", [
+  I32EnumAttrCase<"none", 0>,
+  I32EnumAttrCase<"routed", 1>]>;
+def Tile_ExpertsAttr : EnumAttr<JqTile_Dialect, Tile_Experts, "experts">;
+
+def Tile_Tokens : JqTile_Enum<"Tokens", [
+  I32EnumAttrCase<"all", 0>,
+  I32EnumAttrCase<"routed", 1>]>;
+def Tile_TokensAttr : EnumAttr<JqTile_Dialect, Tile_Tokens, "tokens">;
+
+def Tile_ActsIndex : JqTile_Enum<"ActsIndex", [
+  I32EnumAttrCase<"token", 0>,
+  I32EnumAttrCase<"pair", 1>]>;
+def Tile_ActsIndexAttr : EnumAttr<JqTile_Dialect, Tile_ActsIndex, "acts_index">;
+
+def Tile_Finish : JqTile_Enum<"Finish", [
+  I32EnumAttrCase<"logits", 0>,
+  I32EnumAttrCase<"swiglu", 1>,
+  I32EnumAttrCase<"weighted_slot", 2>,
+  I32EnumAttrCase<"store_f32", 3>]>;
+def Tile_FinishAttr : EnumAttr<JqTile_Dialect, Tile_Finish, "finish">;
+
+def Tile_SelectPlace : JqTile_Enum<"SelectPlace", [
+  I32EnumAttrCase<"replicated", 0>,
+  I32EnumAttrCase<"distributed", 1>]>;
+def Tile_SelectPlaceAttr : EnumAttr<JqTile_Dialect, Tile_SelectPlace, "select_place">;
 
 #endif

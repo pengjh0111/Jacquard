@@ -285,4 +285,20 @@ For a rerun after publication, use the code commit on the first line of `reports
   - Choice: Use the increasing CSR pair order to assign each run to one warp after a WG barrier. A single acquire-release operation contributes its count. The last warp sums in top-k order, adds shared output and narrows once.
   - Evidence: test_combine_unit counts exactly one winner for each of two token blocks with racing contributions, invalid pairs, a partial row tile and padding. test_epilogues checks the two-state row order.
   - Impact: M5 must preserve increasing pair order or explicitly partition contributions into runs.
+  - Commit: a994fae
+
+- M3-D20 Whole-layer assembly
+  - Where: §5.1, Tile.td and GraphToTile.cpp
+  - Options: Infer indices from shape or spell out the indexing relation
+  - Choice: Use symbol references for contractions and data, explicit expert, token and input indexing enums, and a finish enum. Keep ABI results separate from the local replica buffers. Valid is an implicit KernelParams input.
+  - Evidence: tile/program.mlir covers all four input shapes, route references and invalid attributes.
+  - Impact: The symbols can change independently of execution. M5 consumes the menus on these contracts.
+  - Commit: this change
+
+- M3-D21 combine.token_block
+  - Where: §10.4, compiler/config/policy.yaml
+  - Options: One token per counter or contiguous groups
+  - Choice: Group 16 consecutive tokens per counter row, retaining the previous combine task size as an initial policy.
+  - Evidence: test_combine_unit exercises partial blocks. No measurement.
+  - Impact: M5 replaces this default.
   - Commit: this change

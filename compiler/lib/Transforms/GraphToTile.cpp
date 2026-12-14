@@ -20,7 +20,7 @@ public:
       : func(func), graphLayer(layer), b(func), loc(layer.getLoc()), shape(shape), d(d),
         policy(policy) {}
 
-  LogicalResult lower() {
+  LogicalResult lower(bool objects) {
     auto mode = graphLayer.getRouting().getMode();
     bool internal = mode == graph::Mode::internal;
     auto checkInput = [&](Value value, llvm::StringRef expected) -> LogicalResult {
@@ -98,6 +98,60 @@ public:
       for (auto dim : type.getShape())
         dimensions.push_back(n(dim));
       buffer(name, BufferKind::weight, dimensions, shape.dtype, {}, type.getLayout(), param);
+    }
+    if (objects) {
+      if (internal) {
+        buffer("logits", BufferKind::logits, {tokens, n(e)}, f32);
+        buffer("local_ids", BufferKind::route_ids, {tokens, n(k)}, b.getI32Type());
+        buffer("local_weights", BufferKind::route_weights, {tokens, n(k)}, f32);
+      }
+      buffer("hidden", BufferKind::h, {pairs, n(i)}, shape.dtype);
+      buffer("slots", BufferKind::slots, {pairs, n(h)}, f32);
+      if (shared) {
+        buffer("shared_h", BufferKind::h, {tokens, n(is)}, shape.dtype);
+        buffer("shared_out", BufferKind::shared_out, {tokens, n(h)}, f32);
+      }
+      auto contract = [&](StringRef name, StringRef w, StringRef a, StringRef dst, int64_t rows,
+                          int64_t depth, Finish finish, bool routed, ActsIndex index) {
+        createOp<Contract>(
+            b, loc,
+            {s("sym_name", name), ref("weights", w), ref("acts", a), ref("dest", dst),
+             num("rows", rows), num("depth", depth),
+             named("experts", ExpertsAttr::get(ctx, routed ? Experts::routed : Experts::none)),
+             named("tokens", TokensAttr::get(ctx, routed ? Tokens::routed : Tokens::all)),
+             named("acts_index", ActsIndexAttr::get(ctx, index)),
+             named("epilogue", FinishAttr::get(ctx, finish))});
+      };
+      if (internal) {
+        contract("router", "w_router", "x", "logits", e, h, Finish::logits, false,
+                 ActsIndex::token);
+        auto r = graphLayer.getRouting();
+        createOp<tile::Select>(b, loc,
+                               {s("sym_name", "selection"), ref("logits", "logits"),
+                                ref("ids", "topk_ids"), ref("weights", "topk_w"), num("k", k),
+                                named("score", graph::ScoreAttr::get(ctx, *r.getScore())),
+                                named("renorm", b.getBoolAttr(*r.getRenorm())),
+                                named("logits_dtype", TypeAttr::get(r.getLogits()))});
+      }
+      if (shared) {
+        contract("shared_up", "ws13", "x", "shared_h", 2 * is, h, Finish::swiglu, false,
+                 ActsIndex::token);
+        contract("shared_down", "ws2", "shared_h", "shared_out", h, is, Finish::store_f32, false,
+                 ActsIndex::token);
+      }
+      createOp<Plan>(b, loc,
+                     {s("sym_name", "plan"), ref("ids", "topk_ids"), ref("weights", "topk_w"),
+                      named("lines", b.getArrayAttr({FlatSymbolRefAttr::get(ctx, "up"),
+                                                     FlatSymbolRefAttr::get(ctx, "down")}))});
+      contract("up", "w13", "x", "hidden", 2 * i, h, Finish::swiglu, true, ActsIndex::token);
+      contract("down", "w2", "hidden", "slots", h, i, Finish::weighted_slot, true, ActsIndex::pair);
+      NamedAttrList args({s("sym_name", "merge"), ref("slots", "slots"), ref("ids", "topk_ids"),
+                          ref("out", "out"), num("k", k), num("token_block", policy.combineBlock)});
+      if (shared)
+        args.append(ref("shared_out", "shared_out"));
+      createOp<Join>(b, loc, args.getAttrs());
+      func.erase();
+      return success();
     }
     if (internal)
       buffer("partials", BufferKind::workspace, {n(d.s), tokens, n(e)}, f32);
@@ -238,6 +292,7 @@ private:
 
 class GraphToTile : public impl::GraphToTileBase<GraphToTile> {
 public:
+  using Base::Base;
   void runOnOperation() override {
     if (auto error = lower()) {
       getOperation().emitError() << "jq-graph-to-tile: " << llvm::toString(std::move(error));
@@ -283,7 +338,7 @@ private:
         return llvm::createStringError(
             "2I, 2Is must divide into BM=%lld row tiles, got I=%lld, Is=%lld", (long long)d->bm,
             (long long)shape.intermediate, (long long)shared.value_or(0));
-      if (failed(TileBuilder(func, layer, shape, *d, *policy).lower()))
+      if (failed(TileBuilder(func, layer, shape, *d, *policy).lower(objects)))
         return llvm::createStringError("unable to lower the layer bindings");
     }
     return llvm::Error::success();

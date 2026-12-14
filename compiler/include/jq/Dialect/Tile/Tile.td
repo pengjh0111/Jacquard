@@ -109,4 +109,38 @@ def Tile_Notify : TileOp<"notify"> {
   let assemblyFormat = "$event (`[` custom<Index>($index)^ `]`)? attr-dict";
 }
 
+
+def Tile_Contract : TileOp<"contract", [Symbol]> {
+  let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$weights,
+    FlatSymbolRefAttr:$acts, FlatSymbolRefAttr:$dest, Tile_ExpertsAttr:$experts,
+    Tile_TokensAttr:$tokens, Tile_ActsIndexAttr:$acts_index, Tile_FinishAttr:$epilogue,
+    I64Attr:$rows, I64Attr:$depth, OptionalAttr<ArrayAttr>:$menu);
+  let assemblyFormat = "$sym_name $weights `,` $acts `->` $dest `experts` $experts `tokens` $tokens `index` $acts_index `finish` $epilogue `rows` $rows `depth` $depth attr-dict";
+  let hasVerifier = 1;
+}
+
+def Tile_Select : TileOp<"select", [Symbol]> {
+  let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$logits,
+    FlatSymbolRefAttr:$ids, FlatSymbolRefAttr:$weights, I64Attr:$k,
+    JqGraph_ScoreAttr:$score, BoolAttr:$renorm, TypeAttr:$logits_dtype,
+    OptionalAttr<ArrayAttr>:$placement);
+  let assemblyFormat = "$sym_name $logits `->` $ids `,` $weights `k` $k `score` $score attr-dict";
+  let hasVerifier = 1;
+}
+
+def Tile_Plan : TileOp<"plan", [Symbol]> {
+  let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$ids,
+    FlatSymbolRefAttr:$weights, FlatSymbolRefArrayAttr:$lines);
+  let assemblyFormat = "$sym_name `reads` $ids `,` $weights `lines` $lines attr-dict";
+  let hasVerifier = 1;
+}
+
+def Tile_Join : TileOp<"join", [Symbol]> {
+  let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$slots,
+    FlatSymbolRefAttr:$ids, OptionalAttr<FlatSymbolRefAttr>:$shared_out,
+    FlatSymbolRefAttr:$out, I64Attr:$k, I64Attr:$token_block);
+  let assemblyFormat = "$sym_name $slots `,` $ids (`shared` $shared_out^)? `->` $out `k` $k `token_block` $token_block attr-dict";
+  let hasVerifier = 1;
+}
+
 #endif
