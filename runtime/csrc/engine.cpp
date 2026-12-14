@@ -52,14 +52,27 @@ Engine::Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
   owners.resize(static_cast<size_t>(layers) * weights);
   try {
     checkDriver(cuModuleLoadData(&module, cubin.data()), "cuModuleLoadData");
-    for (auto &[kernel, grid, threads, smem, pdl] : specs) {
+    for (auto &[kernel, grid, threads, smem, pdl, cluster, nonportable] : specs) {
       TORCH_CHECK(grid > 0 && threads > 0 && smem > 0, "jacquard invalid dimensions for ", kernel);
       CUfunction function = nullptr;
       checkDriver(cuModuleGetFunction(&function, module, kernel.c_str()), "cuModuleGetFunction");
       checkDriver(
           cuFuncSetAttribute(function, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, smem),
           "cuFuncSetAttribute");
-      launches.push_back({function, grid, threads, smem, pdl});
+      TORCH_CHECK(cluster > 0 && grid % cluster == 0, "jacquard invalid grid ", grid, " cluster ",
+                  cluster);
+      if (nonportable)
+        checkDriver(
+            cuFuncSetAttribute(function, CU_FUNC_ATTRIBUTE_NON_PORTABLE_CLUSTER_SIZE_ALLOWED, 1),
+            "cuFuncSetAttribute(nonportable cluster)");
+      auto &launch = launches.emplace_back(Launch{function, grid, threads, smem, pdl, cluster});
+      CUlaunchAttribute attrs[3]{};
+      auto config = launch.config(attrs, nullptr);
+      int active = 0;
+      checkDriver(cuOccupancyMaxActiveClusters(&active, function, &config),
+                  "cuOccupancyMaxActiveClusters");
+      TORCH_CHECK(active >= grid / cluster, "jacquard ", kernel, " resident clusters ", active,
+                  " below requested ", grid / cluster);
     }
     if (debug) {
       checkRuntime(cudaHostAlloc(reinterpret_cast<void **>(&debugHost), sizeof(*debugHost),

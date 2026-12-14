@@ -27,3 +27,9 @@
 // RANGE: invalid region "weight_slots"
 // BYTES: expected whole counter region
 // ALIAS: overlapping regions at 0
+// RUN: sed 's/cluster: {size: 2}/cluster: {size: 4}/' %jq_policy >%t.cs
+// RUN: jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t.cs ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched | FileCheck %s --check-prefix=SHORT
+// RUN: sed 's/cluster: {size: 2}/cluster: {size: 3}/' %jq_policy >%t.cs
+// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t.cs ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-events --jq-tile-decompose --jq-tile-to-warp 2>&1 | FileCheck %s --check-prefix=ABSENT
+// SHORT: jq_sched.kernel @jq_moe_b1 config(@cfg1) grid(120)
+// ABSENT: cluster.size=3 unavailable, unverified or nonresident

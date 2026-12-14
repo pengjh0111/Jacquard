@@ -321,7 +321,7 @@ inline constexpr llvm::StringLiteral afterDispatch = R"cuda(
   }
 }
 JQ_DEVICE void run(KernelParams p,uint8_t *storage){
-  Context c{p,storage,int(blockIdx.x),int(threadIdx.x)/warpSize,int(threadIdx.x)%warpSize,0,
+  Context c{p,storage,int(l0::cluster_id())*ClusterSize+int(l0::cluster_rank()),int(threadIdx.x)/warpSize,int(threadIdx.x)%warpSize,0,
             {reinterpret_cast<uint32_t*>(p.workspace+Events)}};
 #ifdef JQ_KERNEL_DEBUG
   c.debug={p.debug,Timeout};

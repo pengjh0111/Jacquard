@@ -291,6 +291,7 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   policy.states = states.series("per_wg");
   states.check(llvm::all_of(policy.states, [](auto n) { return n == 1 || n == 2; }), "per_wg",
                "expected one or two states");
+  policy.clusterSize = root.child("cluster").number("size");
   policy.pairMin = root.child("act").number("pair_min_n");
   auto warps = root.child("warps");
   policy.warps = {warps.number("compute_wgs"), warps.number("producer_regs"),

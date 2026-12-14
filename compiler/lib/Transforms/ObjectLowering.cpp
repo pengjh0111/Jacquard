@@ -13,6 +13,7 @@ DictionaryAttr Geometry::attr(Builder &b) const {
       b.getNamedAttr("batch", b.getI64IntegerAttr(batch)),
       b.getNamedAttr("groups", b.getI64IntegerAttr(groups)),
       b.getNamedAttr("grid", b.getI64IntegerAttr(grid)),
+      b.getNamedAttr("cluster", b.getI64IntegerAttr(cluster)),
       b.getNamedAttr("m", b.getI64IntegerAttr(m)),
       b.getNamedAttr("states", b.getI64IntegerAttr(states)),
       b.getNamedAttr("width", b.getI64IntegerAttr(width)),
@@ -36,6 +37,7 @@ Geometry Geometry::read(DictionaryAttr d) {
       integer(d, "batch"),
       integer(d, "groups"),
       integer(d, "grid"),
+      integer(d, "cluster"),
       integer(d, "m"),
       integer(d, "states"),
       integer(d, "width"),
@@ -112,7 +114,14 @@ struct Lowering {
     g.groups = p.warps.computeWgs;
     if (g.groups != 2 && g.groups != 3)
       return llvm::createStringError("warps.compute_wgs must be 2 or 3");
-    g.grid = device.numSms;
+    g.cluster = p.clusterSize;
+    auto capacity = device.maxActiveClusters.find(g.cluster);
+    if (!target.has({"cluster.max_portable"}) ||
+        (g.cluster > target.clusterPortable && !target.has({"cluster.max_nonportable"})) ||
+        capacity == device.maxActiveClusters.end() || !capacity->second)
+      return llvm::createStringError("cluster.size=%lld unavailable, unverified or nonresident",
+                                     (long long)g.cluster);
+    g.grid = g.cluster * capacity->second;
     g.m = target.mma.m;
     // M5 replaces these policy thresholds with costed synthesis.
     g.states = p.states.size() == 1 ? p.states.front() : p.states[index];

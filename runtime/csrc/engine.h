@@ -11,11 +11,13 @@
 namespace jq::runtime {
 using Outputs = std::tuple<at::Tensor, at::Tensor, at::Tensor>;
 
-using LaunchSpec = std::tuple<std::string, int, int, int, bool>;
+using LaunchSpec = std::tuple<std::string, int, int, int, bool, int, bool>;
 struct Launch {
   CUfunction function;
   int grid, threads, smem;
   bool pdl;
+  int cluster;
+  CUlaunchConfig config(CUlaunchAttribute (&attrs)[3], CUstream stream) const;
 };
 struct Engine {
   Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,

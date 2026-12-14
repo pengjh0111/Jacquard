@@ -15,6 +15,30 @@ void checkTensor(const at::Tensor &tensor, const char *name, int device, at::Sca
 }
 } // namespace
 
+CUlaunchConfig Launch::config(CUlaunchAttribute (&attrs)[3], CUstream stream) const {
+  auto &cooperative = attrs[0];
+  cooperative.id = CU_LAUNCH_ATTRIBUTE_COOPERATIVE;
+  cooperative.value.cooperative = 1;
+  CUlaunchConfig config{};
+  config.gridDimX = grid;
+  config.gridDimY = config.gridDimZ = 1;
+  config.blockDimX = threads;
+  config.blockDimY = config.blockDimZ = 1;
+  config.sharedMemBytes = smem;
+  config.hStream = stream;
+  config.attrs = attrs;
+  config.numAttrs = 1;
+  if (pdl) {
+    auto &dependency = attrs[config.numAttrs++];
+    dependency.id = CU_LAUNCH_ATTRIBUTE_PROGRAMMATIC_STREAM_SERIALIZATION;
+    dependency.value.programmaticStreamSerializationAllowed = 1;
+  }
+  auto &dim = attrs[config.numAttrs++];
+  dim.id = CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION;
+  dim.value.clusterDim = {unsigned(cluster), 1, 1};
+  return config;
+}
+
 Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &valid,
                         const at::Tensor &externalIds, const at::Tensor &externalWeights) {
   std::lock_guard lock(mutex);
@@ -66,27 +90,11 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
                       static_cast<int>(layer),
                       static_cast<int>(bucket - buckets.begin()),
                       reinterpret_cast<const void *const *>(addresses.data_ptr())};
-  const auto &[function, grid, threads, smem, pdl] = launches[params.bucket];
+  const auto &launch = launches[params.bucket];
   void *args[]{&params};
-  CUlaunchAttribute attrs[2]{};
-  auto &cooperative = attrs[0];
-  cooperative.id = CU_LAUNCH_ATTRIBUTE_COOPERATIVE;
-  cooperative.value.cooperative = 1;
-  CUlaunchConfig config{};
-  config.gridDimX = grid;
-  config.gridDimY = config.gridDimZ = 1;
-  config.blockDimX = threads;
-  config.blockDimY = config.blockDimZ = 1;
-  config.sharedMemBytes = smem;
-  config.hStream = current;
-  config.attrs = attrs;
-  config.numAttrs = 1;
-  if (pdl) {
-    auto &dependency = attrs[config.numAttrs++];
-    dependency.id = CU_LAUNCH_ATTRIBUTE_PROGRAMMATIC_STREAM_SERIALIZATION;
-    dependency.value.programmaticStreamSerializationAllowed = 1;
-  }
-  checkDriver(cuLaunchKernelEx(&config, function, args, nullptr), "cuLaunchKernelEx");
+  CUlaunchAttribute attrs[3]{};
+  auto config = launch.config(attrs, current);
+  checkDriver(cuLaunchKernelEx(&config, launch.function, args, nullptr), "cuLaunchKernelEx");
   return {out, ids, weights};
 }
 

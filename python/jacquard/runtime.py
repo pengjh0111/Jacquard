@@ -47,7 +47,15 @@ class Engine:
         self._handle = _C.create_engine(
             (artifact.dir / manifest["cubin"]).read_bytes(),
             [
-                (k["name"], k["grid"], k["threads"], k["smem_bytes"], k["pdl"])
+                (
+                    k["name"],
+                    k["grid"],
+                    k["threads"],
+                    k["smem_bytes"],
+                    k["pdl"],
+                    k["cluster"],
+                    k["nonportable"],
+                )
                 for k in manifest["kernels"]
             ],
             manifest["device"]["num_sms"],

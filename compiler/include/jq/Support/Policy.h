@@ -31,7 +31,7 @@ struct Policy {
     int64_t replicateMax, taskTokens;
   } select;
   std::vector<int64_t> states;
-  int64_t pairMin, combineBlock;
+  int64_t pairMin, combineBlock, clusterSize;
   int64_t timeoutMs, recordsPerWarp;
 
   static llvm::Expected<Policy> read(mlir::DictionaryAttr attrs, llvm::StringRef source);

@@ -8,7 +8,7 @@ namespace jq {
 // This is the resource contract between selection and scheduling. Coordinates
 // count elements. All region sizes and offsets count bytes.
 struct Geometry {
-  int64_t batch, groups, grid, m, states, width, pair, pageK, depth, actDepth, capacity;
+  int64_t batch, groups, grid, cluster, m, states, width, pair, pageK, depth, actDepth, capacity;
   int64_t splits, selectTokens, combineTokens, panel, elementBytes;
   bool gemv, replica, pdl;
 

@@ -10,3 +10,4 @@ ring: {page_k: [64, 128, 256], min_depth: 2, act_depth: 1}
 select: {replicate_max_tokens: 4, task_tokens: 16}
 states: {per_wg: 1}
 act: {pair_min_n: 128}
+cluster: {size: 2}

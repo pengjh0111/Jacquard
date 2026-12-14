@@ -83,7 +83,7 @@ struct Generator {
     }
     out << "#include <jq/common/trace.cuh>\n#include <jq/l0/regs.cuh>\n#include "
            "<jq/l0/control.cuh>\n"
-           "#include <jq/l0/bulk.cuh>\n";
+           "#include <jq/l0/cluster.cuh>\n#include <jq/l0/bulk.cuh>\n";
     for (auto header : headers)
       out << "#include <" << header << ">\n";
     out << "#define JQ_DEVICE __device__ __forceinline__\nnamespace jq::generated {\n";
@@ -148,6 +148,7 @@ struct Generator {
     out << "namespace b" << g.batch << " {\n";
     constant("B", g.batch);
     constant("Grid", g.grid);
+    constant("ClusterSize", g.cluster);
     constant("Width", g.width);
     constant("M", g.m);
     constant("BMw", g.m);
@@ -400,6 +401,11 @@ struct Generator {
         {"name", kernel.getSymName()},
         {"bucket", g.batch},
         {"grid", g.grid},
+        {"cluster", g.cluster},
+        {"nonportable", g.cluster > integer(layer->getParentOfType<ModuleOp>()
+                                                ->getAttrOfType<DictionaryAttr>("jq.target")
+                                                .getAs<DictionaryAttr>("cluster"),
+                                            "max_portable")},
         {"threads", kernel.getThreads()},
         {"smem_bytes", kernel.getSmemBytes()},
         {"cooperative", true},
@@ -463,9 +469,13 @@ struct Generator {
       writer.attribute("kernels", std::move(launches));
       writer.attribute("target", json::Object{{"name", first.getTargetName()},
                                               {"nvcc_arch", first.getNvccArch()}});
-      writer.attribute("device",
-                       json::Object{{"compute_capability", array(first.getComputeCapability())},
-                                    {"num_sms", geometry.grid}});
+      writer.attribute(
+          "device",
+          json::Object{
+              {"compute_capability", array(first.getComputeCapability())},
+              {"num_sms", integer(layer->getParentOfType<ModuleOp>()->getAttrOfType<DictionaryAttr>(
+                                      "jq.device"),
+                                  "num_sms")}});
       writer.attribute("layer", json::Object{{"hidden", dim(schema::H)},
                                              {"intermediate", dim(schema::I)},
                                              {"experts", dim(schema::E)},
