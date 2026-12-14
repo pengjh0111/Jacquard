@@ -140,6 +140,14 @@
   - Choice: Use the auxiliary warp for both placements and the same selection routine. Replicas write local ID and probability arrays. Rank zero additionally exports the public values.
   - Evidence: test_topk_select covers local and distributed destinations, ties, partial sums and invalid rows. No timing evidence.
   - Impact: The control warp remains available for queue publication. M5 can choose the placement threshold.
+  - Commit: bb2968b
+
+- M3-D18 Route storage and integer partitioning
+  - Where: §8.1, lib/jq/l2/ctrl/plan_lines.cuh
+  - Options: Full CSR on each CTA or a second scan to reconstruct only its interval
+  - Choice: Keep the full ordered CSR, reuse cursor storage for the active list, and encode compiled widths as a bit mask. Snap integer page offsets to the nearest row or pair, moving ties forward. Warp lanes build the plan together, lane zero publishes the local intervals.
+  - Evidence: test_plan_lines compares every rank with a host partition on both group sizes, two expert counts, five token counts and four distributions. ptxas reports zero stack bytes for this kernel. For 1024 tokens at top-8 the pair vector takes 32768 bytes.
+  - Impact: M5 replaces the equal byte rule. The same pair index addresses activations and contributions.
   - Commit: this change
 
 ## Deviations

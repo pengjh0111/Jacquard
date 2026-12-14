@@ -1,0 +1,142 @@
+#include "harness.cuh"
+#include "jq/l2/ctrl/plan_lines.cuh"
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <random>
+#include <vector>
+using namespace jq::l2::ctrl;
+using jq::l1::Command;
+namespace {
+constexpr int grid = 7, k = 4, tb = 8, slots = 1024, groups = 2;
+constexpr int maxN = 64, variants = (1 << 3) | (1 << 5) | (1 << 6);
+constexpr int run = 1, wait = 2, stop = 3;
+struct Record {
+  int count[groups];
+  Command entries[groups][slots];
+  unsigned pairs[1024 * k], targets[1024 / tb];
+};
+struct Writer {
+  Record *out;
+  __device__ void operator()(int wg, Command c) const {
+    int i = out->count[wg]++;
+    if (i < slots)
+      out->entries[wg][i] = c;
+  }
+};
+__global__ void plan(const int *ids, int b, int experts, int pair, Record *records) {
+  __shared__ uint32_t scratch[128], offsets[129], pairs[1024 * k], targets[1024 / tb];
+  PlanLines planner{scratch, offsets, pairs, targets};
+  planner.build(ids, experts, k, b, b, maxN, tb, false);
+  Record *out = records + blockIdx.x;
+  for (int i = threadIdx.x; i < offsets[experts]; i += blockDim.x)
+    out->pairs[i] = pairs[i];
+  for (int i = threadIdx.x; i * tb < b; i += blockDim.x)
+    out->targets[i] = targets[i];
+  Writer emit{out};
+  planner.emit({0, 10, 11, maxN, variants, groups, pair, run, wait, stop, 12},
+               {1, 16, 5, maxN, variants, groups, pair, run, wait, stop, 12}, blockIdx.x, grid,
+               emit);
+}
+
+bool test(int *ids, Record *records, int b, int experts, int dist) {
+  std::mt19937 rng(13);
+  std::vector<double> prob(experts);
+  for (int i = 0; i < experts; ++i)
+    prob[i] = dist == 1 ? pow(i + 1, -1.2) : 1;
+  std::discrete_distribution<int> sample(prob.begin(), prob.end());
+  std::vector<std::vector<unsigned>> csr(experts);
+  std::vector<unsigned> targets((b + tb - 1) / tb);
+  for (int t = 0; t < b; ++t)
+    for (int j = 0; j < k; ++j) {
+      auto *first = ids + t * k;
+      int id;
+      do {
+        id = dist == 3 ? j : dist == 2 && !j ? 0 : sample(rng);
+      } while (std::find(first, first + j, id) != first + j);
+      if (dist == 0 && j == k - 1 && !(t % 5))
+        id = -1;
+      first[j] = id;
+      if (id >= 0) {
+        csr[id].push_back(t * k + j);
+        ++targets[t / tb];
+      }
+    }
+  std::vector<unsigned> ordered;
+  struct Block {
+    int e, index, offset, len, variant, nb;
+  };
+  std::vector<Block> blocks;
+  for (int e = 0; e < experts; ++e) {
+    int size = csr[e].size();
+    for (int i = 0; i < size; i += maxN) {
+      int v = std::bit_width(unsigned(std::min(size, maxN) - 1));
+      while (!(variants & (1 << v)))
+        ++v;
+      blocks.push_back({e, i / maxN, int(ordered.size()) + i, std::min(maxN, size - i), v,
+                        (size + maxN - 1) / maxN});
+    }
+    ordered.insert(ordered.end(), csr[e].begin(), csr[e].end());
+  }
+  for (int pair : {1, 2}) {
+    check(cudaMemset(records, 0, sizeof(Record) * grid));
+    plan<<<grid, 32>>>(ids, b, experts, pair, records);
+    check(cudaDeviceSynchronize());
+    for (int rank = 0; rank < grid; ++rank) {
+      auto &r = records[rank];
+      if (!std::equal(ordered.begin(), ordered.end(), r.pairs) ||
+          !std::equal(targets.begin(), targets.end(), r.targets))
+        return false;
+      for (int wg = 0; wg < groups; ++wg) {
+        int i = 0;
+        for (int line : {0, 1}) {
+          int rows = line ? 16 : 10, pages = line ? 5 : 11;
+          auto split = [&](int n, int id, int total, int grain) {
+            int p = n * pages * id / total;
+            return int(std::round(double(p) / (grain * pages))) * grain;
+          };
+          int start = split(blocks.size() * rows, rank, grid, pair);
+          int len = split(blocks.size() * rows, rank + 1, grid, pair) - start;
+          int first = pair == 1 ? split(len, wg, groups, 1) : wg;
+          int last = pair == 1 ? split(len, wg + 1, groups, 1) : len;
+          int prev = -1;
+          for (int j = first; j < last; j += pair) {
+            auto &block = blocks[(start + j) / rows];
+            if (line && prev != block.e) {
+              auto &cmd = r.entries[wg][i++];
+              if (cmd.opcode != wait || cmd.target != block.nb * 10 || cmd.wait != 12 + block.e)
+                return false;
+            }
+            prev = block.e;
+            auto &cmd = r.entries[wg][i++];
+            if (cmd.opcode != run || cmd.line != line || cmd.expert != block.e ||
+                cmd.row != (start + j) % rows || cmd.pages != pages || cmd.page ||
+                cmd.block != block.index || cmd.len != block.len || cmd.variant != block.variant ||
+                cmd.offset != block.offset || (!line && cmd.notify != 12 + block.e))
+              return false;
+          }
+        }
+        if (i + 1 != r.count[wg] || r.entries[wg][i].opcode != stop)
+          return false;
+      }
+    }
+  }
+  return true;
+}
+} // namespace
+int main() {
+  selectDevice();
+  Record *records;
+  int *ids;
+  check(cudaMallocManaged(&records, grid * sizeof(Record)));
+  check(cudaMallocManaged(&ids, k * 1024 * sizeof(int)));
+  for (int experts : {40, 128})
+    for (int b : {1, 7, 64, 256, 1024})
+      for (int dist = 0; dist < 4; ++dist)
+        if (!test(ids, records, b, experts, dist)) {
+          std::fprintf(stderr, "plan_lines E=%d B=%d distribution=%d\n", experts, b, dist);
+          return EXIT_FAILURE;
+        }
+  check(cudaFree(records));
+  check(cudaFree(ids));
+}
