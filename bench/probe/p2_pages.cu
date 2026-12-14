@@ -215,13 +215,23 @@ int main(int argc, char **argv) {
               v,
               d.watch};
 
-      Samples rates;
+      Samples rates, first;
+      bool hot = a.num("hot"), firstPage = a.num("first");
       auto time = d.measure([&]() { check(launch.launch(pages, x)); },
                             [&]() {
                               aligned.zero();
                               logs.zero();
                             },
-                            [](int) {}, false, true);
+                            [&](int) {
+                              if (firstPage) {
+                                for (auto const &l : logs.read(grid))
+                                  if (l.issue[0])
+                                    first.push_back(l.read[0] - l.issue[0]);
+                              }
+                            },
+                            false, !hot);
+      if (firstPage)
+        return Json().add("first_ns", stats(first));
       auto raw = logs.read(grid);
       Samples latency, release, pwait, cwait;
       vector<Tick> issues(groups * length, ~Tick(0)), last(groups * length), reuse(groups * length);
@@ -255,7 +265,11 @@ int main(int argc, char **argv) {
         if (v >= 2 && v <= 4 && reuse[i])
           release.push_back(double(reuse[i]) - last[i]);
       double unique = double(groups) * length * bytes / quantile(time) / 1e6;
+      Samples delivered;
+      for (auto us : time)
+        delivered.push_back(double(groups) * length * bytes * k / (us * 1000 * active));
       return Json()
+          .add("per_sm", stats(delivered))
           .add("active", active)
           .add("event_us", stats(time))
           .add("unique_TBs", unique)

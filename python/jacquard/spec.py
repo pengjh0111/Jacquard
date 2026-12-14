@@ -1,6 +1,7 @@
 """Layer specifications and the inputs passed to the compiler."""
 
 import json
+import re
 from dataclasses import asdict, dataclass
 from enum import Enum
 from importlib.metadata import distribution
@@ -177,3 +178,10 @@ def load_policy(path: Path, overrides: dict[str, Any] | None = None) -> dict[str
             raise SpecError(f"policy {path}: unknown override {key!r}")
         section[leaf] = value
     return data
+
+
+def calibration_key(device: dict[str, Any]) -> str:
+    name = re.sub("[^a-z0-9]+", "-", device["name"].lower()).strip("-")
+    cc = "".join(map(str, device["compute_capability"]))
+    sms, mhz = device["num_sms"], device["mem_clock_khz"] // 1000
+    return f"{name}-cc{cc}-sm{sms}-mem{mhz}"

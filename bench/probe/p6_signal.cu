@@ -187,8 +187,8 @@ int main(int argc, char **argv) {
       if (test == 1 || test == 2) {
         int cs = args.num("cs"), mode = args.num("mode");
         if (test == 1) {
-          map.assign(args.num("a"), 0);
-          map.assign(args.num("b"), 1);
+          map.assign(args.num("a", d.ids.front()), 0);
+          map.assign(args.num("b", d.ids.back()), 1);
         }
         auto *ptr = map.upload();
         auto time = d.measure(

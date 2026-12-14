@@ -108,6 +108,22 @@
   - Choice: P10 times 64 dependent SS panels including waits with globaltimer. P11 times 256 published commands with clock64 against the same handler sequence statically expanded outside the switch. One handler per width in multiples of eight.
   - Evidence: test_mma_step supplies the arithmetic check. P11 emits separate direct and queued kernels without C7509 or C7510.
   - Impact: The difference includes command acquisition and varying compiler optimizations. M5 should validate extrapolation to finish handlers.
+  - Commit: 697f55a
+
+- M3-D14 Calibration sampling and first-page method
+  - Where: §4.2, bench/calibrate/jqcalibrate and bench/probe/p2_pages.cu
+  - Options: Irregular depth-specific tables or a shared Cartesian grid
+  - Choice: Use 30 launches per point. Measure each 32 KiB increment of total in-flight bytes. Time the first 16 KiB transaction with a single active CTA. Sample the global flag between the first and last visible SM.
+  - Evidence: The grid divides evenly for each page size. M2 K6 and K14 define the comparison. Hit status is inferred from access order.
+  - Impact: M5 can increase density if the rate varies sharply. First-page cost has no page-size axis.
+  - Commit: this change
+
+- M3-D15 Dispatch threshold
+  - Where: §4.2, jqcalibrate.dispatch
+  - Options: Use one group size or reduce equally over all three
+  - Choice: Take the median over run lengths, count 16 bytes per queued SASS instruction and use the first over-threshold kernel size. Use the endpoint slope for marginal bytes.
+  - Evidence: P11 includes the identical set of widths in both timed paths. An absent crossing is recorded explicitly as a censored observation.
+  - Impact: The budget includes the common kernel body. M5 should revisit it with production handlers.
   - Commit: this change
 
 ## Deviations
@@ -120,6 +136,8 @@
 - §11. The old emitter, the remaining broadcast queue and P6 move to the shared ring and counter primitives before cutover to avoid duplicate implementations. Historical M2 data still describes its original backoff baseline. Fill descriptors refer to the immutable command for coordinates and byte geometry instead of duplicating them. See the queue and slot decisions.
 
 - §4.2. A two-state N=256 step needs 256 accumulator registers per thread before overhead. The standalone semantic test and calibration retain that requested point. ptxas reports C7511 and spills there. The production register bound excludes it. This is distinct from the forbidden C7509 and C7510.
+
+- §4.2. A module at bench/jqcalibrate.py exposes the requested command while the package lives under bench/calibrate/jqcalibrate. Python calibration key construction is shared with the driver starting here. Percentiles stay with the raw rows. The compact calibration contains median tables.
 
 ## Commit checks
 
