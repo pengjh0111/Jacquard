@@ -160,6 +160,34 @@ class Engine:
             self._handle, layer, hidden, topk_ids, topk_weights, valid_tokens
         )
 
+    def dump_plan(self, bucket: int, routing: dict[str, Any]) -> dict[str, Any]:
+        """Run a layer and decode its device queues. Supply hidden, valid_tokens,
+        optional layer and, for external routing, topk_ids and topk_weights.
+        """
+        from .tools.plancheck import decode
+
+        manifest = self.artifact.manifest
+        if not (manifest["debug"] or manifest["trace"]):
+            raise DeviceError("Engine.dump_plan requires a debug or trace artifact")
+        x = routing["hidden"]
+        if len(x) != bucket or str(bucket) not in self._schedule["buckets"]:
+            raise SpecError(f"invalid plan bucket {bucket} for {len(x)} tokens")
+        valid = routing["valid_tokens"]
+        count = int(valid.item())
+        if not 0 <= count <= bucket:
+            raise SpecError(f"invalid valid_tokens {count} for bucket {bucket}")
+        external = manifest["layer"]["mode"] == "external"
+        ids = routing["topk_ids"] if external else x
+        weights = routing["topk_weights"] if external else x
+        snapshot, output, selected = _C.dump_plan(
+            self._handle, routing.get("layer", 0), x, valid, ids, weights
+        )
+        kernel = manifest["kernels"][manifest["buckets"].index(bucket)]
+        plan = decode(snapshot.cpu().numpy(), kernel, self._schedule["buckets"][str(bucket)])
+        plan["ids"] = selected[:count].tolist()
+        plan["output"] = output
+        return plan
+
     def synchronize(self) -> None:
         try:
             torch.cuda.synchronize(self.device)

@@ -5,6 +5,7 @@ import pytest
 import torch
 from conftest import SPECS
 from jacquard.runtime import weights_from_block
+from jacquard.tools.plancheck import check
 from jqbench.engines import routed
 from jqbench.routing import make_ids
 from test_moe_layer import check_experts, check_internal, inputs
@@ -76,6 +77,12 @@ def test_forced_external(mechanism, device, valid, routing):
     check_experts(first, x, ids, weights, block, valid)
     second = engine.forward_routed(0, x, ids, weights, count)
     assert torch.equal(first.view(torch.uint8), second.view(torch.uint8))
+    if valid == 500 and routing == "missing":
+        plan = engine.dump_plan(
+            len(x), dict(hidden=x, valid_tokens=count, topk_ids=ids, topk_weights=weights)
+        )
+        check(plan)
+        assert torch.equal(first.view(torch.uint8), plan["output"].view(torch.uint8))
     if valid == 1 and routing == "all-same" and name != "prefetch":
         records = engine.read_trace()
         codes = engine.artifact.manifest["kernels"][0]["opcodes"]
@@ -86,10 +93,16 @@ def test_forced_external(mechanism, device, valid, routing):
 @pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("skew", [False, True])
 def test_forced_internal(build_engine, device, case, skew):
-    engine, block = build_engine("synthetic", skew, buckets=(17,), overrides=CASES[case])
+    engine, block = build_engine(
+        "synthetic", skew, buckets=(17,), overrides=CASES[case], debug=True
+    )
     x, count = inputs(block, 7, device, skew)
     first = engine.forward(0, x, count)
     check_internal(first, x, block, 7)
+    if not skew:
+        plan = engine.dump_plan(len(x), dict(hidden=x, valid_tokens=count))
+        check(plan)
+        assert torch.equal(first[0].view(torch.uint8), plan["output"].view(torch.uint8))
     for a, b in zip(first, engine.forward(0, x, count), strict=True):
         assert torch.equal(a.view(torch.uint8), b.view(torch.uint8))
 
@@ -129,6 +142,17 @@ def test_tail_width(device):
             assert set(rows["variant"][rows["kind"] == step]) == (
                 {5} if rule == "uniform" else {1, 5}
             )
+            plan = engine.dump_plan(
+                len(x), dict(hidden=x, valid_tokens=valid, topk_ids=ids, topk_weights=weights)
+            )
+            check(plan)
+            assert {
+                cmd["variant"]
+                for cta in plan["ctas"]
+                for queue in cta["commands"]
+                for cmd in queue
+                if cmd["opcode"] == step
+            } == ({5} if rule == "uniform" else {1, 5})
             return out.clone()
 
         assert torch.equal(replay("uniform").view(torch.uint8), replay("fit").view(torch.uint8))

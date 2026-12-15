@@ -173,6 +173,7 @@ struct Generator {
     constant("WeightBytes", g.weightBytes());
     constant("ActBytes", g.actBytes());
     constant("Capacity", g.capacity);
+    constant("PlanStride", kernel.getSmemBytes());
     constant("SelectTokens", g.selectTokens);
     constant("CombineTokens", g.combineTokens);
     constant("Replica", g.replica);
@@ -238,6 +239,8 @@ struct Generator {
       int line = id(c);
       lines.push_back(json::Object{{"id", line},
                                    {"contract", c.getSymName()},
+                                   {"rows", llvm::divideCeil(c.getRows(), g.rows())},
+                                   {"pages", c.getDepth() / g.pageK},
                                    {"finish", tile::stringifyFinish(c.getEpilogue())},
                                    {"experts", tile::stringifyExperts(c.getExperts())}});
       auto dest = offset(workspace, c.getDest());

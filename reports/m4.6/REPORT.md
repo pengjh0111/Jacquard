@@ -36,7 +36,7 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Keep one byte tensor per engine. Use an ordered copy of the encoded bucket slice on the current stream. Reserve global partial storage for all runtime thresholds.
   - Evidence: A captured graph retains the original parameter pointer. The WP15 graph test changes the last block width after capture.
   - Impact: M5 can change runtime data without rebuilding the cubin. Later tables extend the shared layout.
-  - Commit: this change
+  - Commit: ceb630a
 
 - M4.6-D05 Materialize partition boundaries
   - Where: WP15 §10.1
@@ -44,7 +44,7 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Planning threads compute both lines in parallel over workers and publish aligned shared arrays before emitting routed queues. Test the compiled prefix length before processing prefix flags in Partial.
   - Evidence: The zero-spill gate exposed repeated boundary calculation in PlanLines and Partial. The B=256 handler also retained seed exchange code with a zero prefix. Both paths use the same worker endpoints.
   - Impact: M5 changes boundary inputs. Partial ownership reads the resulting endpoints without evaluating the cost model. Arrays cost two words per worker plus two sentinels.
-  - Commit: this change
+  - Commit: ceb630a
 
 - M4.6-D06 Limit gather loop expansion
   - Where: WP15 register pressure
@@ -52,6 +52,14 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Unroll the gather chunk loop by four. Preserve the panel count, width, states and activation ring.
   - Evidence: The default build spill gate failed at the two widest single-panel entries. Changing only the gather loop eliminated spills in both isolated entry builds. Register redistribution alone did not.
   - Impact: M5 can vary width and PageK independently. The unroll factor is internal to the gather implementation.
+  - Commit: ceb630a
+
+- M4.6-D07 Snapshot immutable device queues
+  - Where: WP16 §14.3
+  - Options: Stop after planning or continue through the epilogues
+  - Choice: Complete the launch and snapshot command and fill storage at the planner publication barrier. Use the compiled shared layout as the debug image layout. The optional launch pointer selects export.
+  - Evidence: The forced internal and external tests compare output bits and inspect device-produced queues, including cut and prefix cases. The graph test observes a new width through the same engine.
+  - Impact: M5 can inspect plans without a host partition algorithm. Cost water levels and pool descriptors will extend the image as they become available.
   - Commit: this change
 
 ## Deviations
@@ -69,7 +77,22 @@ WP14 schedule files at f5d1f46 passed scripts/check.sh in 410 seconds.
 WP14 policy isolation at 8f69257 passed in 382 seconds. All three WP14
 commits were pushed together.
 
+WP15 at ceb630a passed scripts/check.sh in 381 seconds and was pushed.
+
 ## Test results
+
+The second WP16 gate failed in 414 seconds. Moving the snapshot to the
+planner still caused spills on Qwen3 B=32, synthetic B=300 and shared_ext
+B=16. Compile snapshot support only for debug or trace artifacts. The
+launch pointer controls export independently of ordinary tracing.
+
+WP16's first full gate failed at 379 seconds on Qwen3 B=256 and
+synthetic B=300. The CTA exit snapshot extended register lifetimes
+through the compute loop. Moved it to the planner publication barrier.
+
+The WP16 export run passed 13 targeted cases in test_mechanisms.py,
+covering six forced schedules in each routing mode and a graph replay.
+The output check is bitwise. The only WP15 skip was the optional checkpoint.
 
 The third WP15 gate failed in 399 seconds with spill assertions for
 synthetic B=300 and Qwen3 B=1024. D06 addresses both failures.

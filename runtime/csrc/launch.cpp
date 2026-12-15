@@ -40,7 +40,8 @@ CUlaunchConfig Launch::config(CUlaunchAttribute (&attrs)[3], CUstream stream) co
 }
 
 Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &valid,
-                        const at::Tensor &externalIds, const at::Tensor &externalWeights) {
+                        const at::Tensor &externalIds, const at::Tensor &externalWeights,
+                        at::Tensor *plan) {
   std::lock_guard lock(mutex);
   TORCH_CHECK(external == externalIds.defined() && external == externalWeights.defined(),
               "jacquard engine routing mode is ", external ? "external" : "internal",
@@ -92,6 +93,10 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
                       reinterpret_cast<const void *const *>(addresses.data_ptr()),
                       reinterpret_cast<const int32_t *>(schedule.data_ptr())};
   const auto &launch = launches[params.bucket];
+  if (plan) {
+    *plan = at::empty({launch.grid, launch.smem}, x.options().dtype(at::kByte));
+    params.plan = plan->data_ptr<uint8_t>();
+  }
   void *args[]{&params};
   CUlaunchAttribute attrs[3]{};
   auto config = launch.config(attrs, current);

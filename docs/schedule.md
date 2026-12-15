@@ -71,3 +71,12 @@ object and updates that engine on the current stream. Replay graphs on
 that stream or establish stream ordering before replay. The device buffer
 address stays fixed. `engine.runtime_schedule(bucket)` returns a copy.
 Separate engines can use different values for the same compiled artifact.
+
+Use `engine.dump_plan(bucket, routing)` outside graph capture with a
+`debug=True` or `trace=True` build. The routing
+dictionary contains the same device tensors as forward, keyed by `hidden`
+and `valid_tokens`, plus `topk_ids` and `topk_weights` in external mode.
+The optional `layer` is zero by default. The call runs the kernel, returns
+its output tensor and copies each CTA's published queues and boundaries to
+the host. Pass the result to `jacquard.tools.plancheck.check` to validate
+coverage, CSR counts, queue termination, fills and boundary agreement.

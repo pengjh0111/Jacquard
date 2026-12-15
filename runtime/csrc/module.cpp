@@ -91,6 +91,16 @@ PYBIND11_MODULE(_C, module) {
     result["time_ns"] = record->time_ns;
     return result;
   });
+  module.def("dump_plan",
+             [](int64_t handle, int64_t layer, const at::Tensor &x, const at::Tensor &valid,
+                const at::Tensor &ids, const at::Tensor &weights) {
+               auto engine = engineFor(handle);
+               at::Tensor plan;
+               auto [output, chosen, scores] =
+                   engine->forward(layer, x, valid, engine->external ? ids : at::Tensor{},
+                                   engine->external ? weights : at::Tensor{}, &plan);
+               return std::make_tuple(plan, output, chosen);
+             });
   module.def("read_trace", [](int64_t handle, int64_t offset, int64_t size) {
     return engineFor(handle)->readTrace(offset, size);
   });

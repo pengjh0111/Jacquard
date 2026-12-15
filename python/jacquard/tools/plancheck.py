@@ -1,0 +1,112 @@
+"""Decode the device planner's published queues and check coverage."""
+
+from collections import Counter, defaultdict
+from typing import Any
+
+import numpy as np
+
+COMMAND = np.dtype(
+    [(n, "u1") for n in ("opcode", "flags", "line", "variant")]
+    + [(n, "<u2") for n in ("expert", "block", "row", "page", "pages", "len")]
+    + [(n, "<u4") for n in ("offset", "wait", "target", "notify")]
+)
+FILL = np.dtype([("command", "<u2"), ("ring", "u1"), ("policy", "u1")])
+
+
+def decode(images: np.ndarray, kernel: dict, schedule: dict) -> dict[str, Any]:
+    layout = schedule["derived"]
+    groups = kernel["groups"]
+    rings = groups // kernel["act_group"]
+    capacity = layout["capacity"]
+    ctas = []
+    for image in images:
+
+        def region(name, dtype, image=image):
+            start, size = layout["smem"][name]
+            return image[start : start + size].view(dtype)
+
+        tails = region("tails", "<u4")
+
+        def queues(name, dtype, n, offset, tails=tails, region=region):
+            data = region(name, dtype).reshape(n, capacity)
+            return [
+                [dict(zip(dtype.names, row, strict=True)) for row in entries[:tail].tolist()]
+                for entries, tail in zip(data, tails[offset : offset + n], strict=True)
+            ]
+
+        ctas.append(
+            {
+                "commands": queues("commands", COMMAND, groups, 0),
+                "weight_fills": queues("weight_fills", FILL, groups, groups),
+                "act_fills": queues("act_fills", FILL, rings, 2 * groups),
+                "boundaries": region("boundaries", "<i4").reshape(2, -1).tolist(),
+                "offsets": region("plan_offsets", "<u4").tolist(),
+            }
+        )
+    return {"ctas": ctas, "kernel": kernel, "schedule": schedule, "pool": []}
+
+
+def check(plan: dict[str, Any]) -> None:
+    """Check the work domain without predicting any worker's partition."""
+    kernel = plan["kernel"]
+    pair = kernel["act_group"]
+    actions = {o["id"]: o["action"] for o in kernel["opcodes"]}
+    lines = {entry["id"]: entry for entry in kernel["lines"] if entry["experts"] == "routed"}
+    counts = Counter(e for row in plan["ids"] for e in row if e >= 0)
+    width = max(kernel["variants"])
+    coverage = defaultdict(list)
+    bounds = plan["ctas"][0]["boundaries"]
+    if any(b[0] != 0 or sorted(b) != b for b in bounds):
+        raise ValueError("nonmonotonic worker boundaries")
+    offsets = plan["ctas"][0]["offsets"]
+    if offsets[0] or any(
+        b - a != counts[e] for e, (a, b) in enumerate(zip(offsets, offsets[1:], strict=False))
+    ):
+        raise ValueError("CSR counts disagree with routing")
+    for rank, cta in enumerate(plan["ctas"]):
+        if cta["boundaries"] != bounds or cta["offsets"] != offsets:
+            raise ValueError(f"inconsistent planner metadata at CTA {rank}")
+        for wg, commands in enumerate(cta["commands"]):
+            if not commands or actions[commands[-1]["opcode"]] != "end":
+                raise ValueError(f"unterminated queue at CTA {rank} WG {wg}")
+            for name, ring, skip in (
+                ("weight_fills", wg, 4),
+                ("act_fills", wg // pair, 32),
+            ):
+                if name == "act_fills" and wg % pair:
+                    continue
+                actual = [(f["command"], f["ring"]) for f in cta[name][ring]]
+                expected = [
+                    (i, ring)
+                    for i, c in enumerate(commands)
+                    if actions[c["opcode"]] in ("step", "end") and not c["flags"] & skip
+                ]
+                if actual != expected:
+                    raise ValueError(f"inconsistent {name} at CTA {rank} WG {wg}")
+            for c in commands:
+                line = c["line"]
+                if line not in lines or actions[c["opcode"]] != "step":
+                    continue
+                e = c["expert"]
+                start = c["block"] * width
+                if (
+                    c["offset"] != offsets[e] + start
+                    or c["len"] != min(counts[e] - start, width)
+                    or not c["pages"]
+                ):
+                    raise ValueError(f"invalid command {c}")
+                coverage[line, e, c["block"], c["row"]].append((c["page"], c["page"] + c["pages"]))
+    for line, shape in lines.items():
+        for expert, n in counts.items():
+            for block in range((n + width - 1) // width):
+                for row in range(shape["rows"]):
+                    key = line, expert, block, row
+                    end = 0
+                    for a, b in sorted(coverage.pop(key, ())):
+                        if a != end:
+                            raise ValueError(f"gap or overlap at {key} page {end}")
+                        end = b
+                    if end != shape["pages"]:
+                        raise ValueError(f"incomplete work at {key} page {end}")
+    if coverage:
+        raise ValueError(f"extra work at {next(iter(coverage))}")

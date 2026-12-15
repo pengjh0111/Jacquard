@@ -30,7 +30,8 @@ struct Engine {
   void encodeMap(int64_t slot, void *ptr, int64_t rows, int64_t columns, int bk, int bm);
   void setWeight(int layer, int index, const at::Tensor &tensor, int bk, int bm);
   Outputs forward(int64_t layer, const at::Tensor &x, const at::Tensor &valid,
-                  const at::Tensor &ids = {}, const at::Tensor &weights = {});
+                  const at::Tensor &ids = {}, const at::Tensor &weights = {},
+                  at::Tensor *plan = nullptr);
   at::Tensor readTrace(int64_t offset, int64_t size) const;
 
   std::mutex mutex;

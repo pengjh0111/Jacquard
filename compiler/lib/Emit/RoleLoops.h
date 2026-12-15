@@ -155,6 +155,23 @@ JQ_DEVICE void control(Context &c){
   Planner::sync();
   planner.emit(c.line(upLine),c.line(downLine),c.rank,Grid,c.sm<int>(sh_boundaries),push);
   Planner::sync();
+#if defined(JQ_KERNEL_DEBUG) || defined(JQ_KERNEL_TRACE)
+  if(c.p.plan){
+    // Snapshot only the immutable plan regions. The compute groups may
+    // still be using the receive slots and their phase counters.
+    auto *dst=c.p.plan+c.rank*PlanStride;
+    auto copy=[&](int start,int size){
+      for(int i=threadIdx.x*4;i<size;i+=threadsPerGroup*4)
+        *reinterpret_cast<uint32_t*>(dst+start+i)=*c.sm<uint32_t>(start+i);
+    };
+    copy(sh_commands,Groups*Capacity*sizeof(l1::Command));
+    copy(sh_weight_fills,Groups*Capacity*sizeof(l1::Fill));
+    copy(sh_act_fills,ActRings*Capacity*sizeof(l1::Fill));
+    copy(sh_tails,4*(Groups*2+ActRings));
+    copy(sh_plan_offsets,4*(E+1));
+    copy(sh_boundaries,8*(Grid*ActRings+1));
+  }
+#endif
   if(c.warp!=ControlWarp)return;
   c.finish(Plan,0,0);
   c.mark(3);

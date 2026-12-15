@@ -1024,7 +1024,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Keep one byte tensor per engine. Use an ordered copy of the encoded bucket slice on the current stream. Reserve global partial storage for all runtime thresholds.
   - Evidence: A captured graph retains the original parameter pointer. The WP15 graph test changes the last block width after capture.
   - Impact: M5 can change runtime data without rebuilding the cubin. Later tables extend the shared layout.
-  - Commit: this change
+  - Commit: ceb630a
 
 - M4.6-D05 Materialize partition boundaries
   - Where: WP15 §10.1
@@ -1032,7 +1032,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Planning threads compute both lines in parallel over workers and publish aligned shared arrays before emitting routed queues. Test the compiled prefix length before processing prefix flags in Partial.
   - Evidence: The zero-spill gate exposed repeated boundary calculation in PlanLines and Partial. The B=256 handler also retained seed exchange code with a zero prefix. Both paths use the same worker endpoints.
   - Impact: M5 changes boundary inputs. Partial ownership reads the resulting endpoints without evaluating the cost model. Arrays cost two words per worker plus two sentinels.
-  - Commit: this change
+  - Commit: ceb630a
 
 - M4.6-D06 Limit gather loop expansion
   - Where: WP15 register pressure
@@ -1040,4 +1040,12 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Unroll the gather chunk loop by four. Preserve the panel count, width, states and activation ring.
   - Evidence: The default build spill gate failed at the two widest single-panel entries. Changing only the gather loop eliminated spills in both isolated entry builds. Register redistribution alone did not.
   - Impact: M5 can vary width and PageK independently. The unroll factor is internal to the gather implementation.
+  - Commit: ceb630a
+
+- M4.6-D07 Snapshot immutable device queues
+  - Where: WP16 §14.3
+  - Options: Stop after planning or continue through the epilogues
+  - Choice: Complete the launch and snapshot command and fill storage at the planner publication barrier. Use the compiled shared layout as the debug image layout. The optional launch pointer selects export.
+  - Evidence: The forced internal and external tests compare output bits and inspect device-produced queues, including cut and prefix cases. The graph test observes a new width through the same engine.
+  - Impact: M5 can inspect plans without a host partition algorithm. Cost water levels and pool descriptors will extend the image as they become available.
   - Commit: this change
