@@ -124,7 +124,7 @@ public:
         workspace.add(buf.getSymName(), bytes, g.workspaceAlign);
       }
       if (trace)
-        workspace.add(schema::trace, (g.recordsPerWarp + 1) * maxWarps * device.numSms * 48,
+        workspace.add(schema::trace, (g.recordsPerWarp + 1) * maxWarps * device.numSms * 64,
                       g.workspaceAlign);
       // Queue slices come last so maps and trace offsets are shared by all buckets.
       workspace.add("commands", 32 * g.capacity * g.groups * g.grid, g.workspaceAlign);

@@ -14,7 +14,7 @@ namespace {
 using namespace warp;
 constexpr StringLiteral markers[] = {
     "x_ready", "logits_done",     "ids_visible", "plan_done",    "first_weight", "last_w13",
-    "h_ready", "first_w2_weight", "last_w2",     "combine_done", "entry"};
+    "h_ready", "first_w2_weight", "last_w2",     "combine_done", "entry",        "plan_start"};
 StringRef typeName(Type t) {
   if (t.isBF16())
     return "cutlass::bfloat16_t";

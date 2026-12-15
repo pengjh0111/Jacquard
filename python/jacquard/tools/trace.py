@@ -23,6 +23,13 @@ RECORD = np.dtype(
         ("wait_event_cycles", "<u4"),
         ("len", "<u2"),
         ("dispatch_cycles", "<u2"),
+        ("expert", "<u2"),
+        ("row", "<u2"),
+        ("block", "<u2"),
+        ("page", "<u2"),
+        ("pages", "<u2"),
+        ("flags", "<u2"),
+        ("finish_cycles", "<u4"),
     ]
 )
 
@@ -61,6 +68,11 @@ def to_chrome(records: np.ndarray, manifest: dict[str, Any], path: str | Path) -
                 tid=int(record["warp"]),
                 args={
                     "line": int(record["line"]),
+                    **{
+                        k: int(record[k])
+                        for k in ("expert", "row", "block", "page", "pages", "flags")
+                    },
+                    "finish_ns": int(record["finish_cycles"]) * ns_per_cycle,
                     "len": int(record["len"]),
                     "wait_weight_ns": int(record["wait_weight_cycles"]) * ns_per_cycle,
                     "wait_act_ns": int(record["wait_act_cycles"]) * ns_per_cycle,

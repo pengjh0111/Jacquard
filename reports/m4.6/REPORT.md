@@ -132,6 +132,14 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Use separate weight and activation hints on router, both shared projections and both routed projections. Reuse-sensitive weight priority is an explicit menu value.
   - Evidence: The publication path already has a reuse flag. Weight TMA accepts policy operands and the same feature supports activation TMA and gather.
   - Impact: M5 can choose eviction priorities independently per operand. PTX treats the priorities as hints. Physical retention is unconfirmed.
+  - Commit: 2b45938
+
+- M4.6-D17 Production trace for unit fitting
+  - Where: WP22 §13.1 and WP23 §14.1
+  - Options: Infer command size from the bucket or record the issued command
+  - Choice: Collect page, row and block coordinates and epilogue cycles before fitting. Use controlled duplicate blocks of each live expert to observe first=0. Use the planning entry after routing visibility as the start marker.
+  - Evidence: Cut fragments can have different lengths in one bucket. A separate finish interval makes the fixed and finish contributions observable on complete rows.
+  - Impact: M5 can fit page, first-block and finish terms using device records. The trace ABI grows and requires a new trace-overhead measurement.
   - Commit: this change
 
 ## Deviations
@@ -173,6 +181,8 @@ WP18 at 8b465bd passed scripts/check.sh in 404 seconds and was pushed.
 WP19 at 40745e8 passed scripts/check.sh in 398 seconds and was pushed.
 
 WP20 at 43bca98 passed scripts/check.sh in 427 seconds and was pushed.
+
+WP21 at 2b45938 passed scripts/check.sh in 431 seconds and was pushed.
 
 ## Test results
 

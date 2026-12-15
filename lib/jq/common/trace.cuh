@@ -11,14 +11,17 @@ struct TraceRecord {
   uint16_t seq, line;
   uint32_t cycles, wait_weight_cycles, wait_act_cycles, wait_event_cycles;
   uint16_t len, dispatch;
+  uint16_t expert, row, block, page, pages, flags;
+  uint32_t finish;
 };
-static_assert(sizeof(TraceRecord) == 48);
+static_assert(sizeof(TraceRecord) == 64);
 
 struct TraceWriter {
   TraceRecord *shard;
   uint32_t capacity;
   uint32_t waitWeight = 0, waitAct = 0, waitEvent = 0;
   uint16_t dispatch = 0;
+  uint32_t finishStart = 0;
   uint64_t beginNs, beginCycle;
 
   __device__ __forceinline__ void reset() const { *reinterpret_cast<uint32_t *>(shard) = 0; }
@@ -26,24 +29,44 @@ struct TraceWriter {
   __device__ __forceinline__ void start() {
     waitWeight = waitAct = waitEvent = 0;
     dispatch = 0;
+    finishStart = 0;
     beginNs = l0::globaltimer_ns();
     beginCycle = clock64();
   }
 
   __device__ __forceinline__ void emit(uint16_t warp, uint16_t kind, uint8_t variant,
                                        uint8_t config, uint16_t sequence, uint16_t line = 0,
-                                       uint32_t len = 0) {
+                                       uint32_t len = 0, uint16_t expert = 0, uint16_t row = 0,
+                                       uint16_t block = 0, uint16_t page = 0, uint16_t pages = 0,
+                                       uint16_t flags = 0) {
     uint32_t cycles = clock64() - beginCycle;
     auto end = l0::globaltimer_ns();
     auto *count = reinterpret_cast<uint32_t *>(shard);
     if (*count >= capacity) {
       *count |= 0x80000000;
     } else {
-      shard[*count + 1] = {beginNs,   end,           static_cast<uint16_t>(blockIdx.x),
-                           warp,      kind,          variant,
-                           config,    sequence,      line,
-                           cycles,    waitWeight,    waitAct,
-                           waitEvent, uint16_t(len), dispatch};
+      shard[*count + 1] = {beginNs,
+                           end,
+                           static_cast<uint16_t>(blockIdx.x),
+                           warp,
+                           kind,
+                           variant,
+                           config,
+                           sequence,
+                           line,
+                           cycles,
+                           waitWeight,
+                           waitAct,
+                           waitEvent,
+                           uint16_t(len),
+                           dispatch,
+                           expert,
+                           row,
+                           block,
+                           page,
+                           pages,
+                           flags,
+                           finishStart ? cycles - finishStart : 0};
       ++*count;
     }
     waitWeight = waitAct = waitEvent = 0;

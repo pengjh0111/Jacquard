@@ -205,7 +205,7 @@ def test_tail_width(device):
         spec,
         device=device.index,
         schedule={"all": {"compile": {"kernel": {"widths": [8, 24, 40]}}}},
-        policy_overrides={"trace.records_per_warp": 24576},
+        policy_overrides={"trace.records_per_warp": 16384},
         trace=True,
     )
     engine = jq.Engine(artifact, device=device.index)

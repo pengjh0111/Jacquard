@@ -1176,4 +1176,12 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Use separate weight and activation hints on router, both shared projections and both routed projections. Reuse-sensitive weight priority is an explicit menu value.
   - Evidence: The publication path already has a reuse flag. Weight TMA accepts policy operands and the same feature supports activation TMA and gather.
   - Impact: M5 can choose eviction priorities independently per operand. PTX treats the priorities as hints. Physical retention is unconfirmed.
+  - Commit: 2b45938
+
+- M4.6-D17 Production trace for unit fitting
+  - Where: WP22 §13.1 and WP23 §14.1
+  - Options: Infer command size from the bucket or record the issued command
+  - Choice: Collect page, row and block coordinates and epilogue cycles before fitting. Use controlled duplicate blocks of each live expert to observe first=0. Use the planning entry after routing visibility as the start marker.
+  - Evidence: Cut fragments can have different lengths in one bucket. A separate finish interval makes the fixed and finish contributions observable on complete rows.
+  - Impact: M5 can fit page, first-block and finish terms using device records. The trace ABI grows and requires a new trace-overhead measurement.
   - Commit: this change

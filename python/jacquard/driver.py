@@ -116,12 +116,6 @@ def compile(
         if calibration is not None
         else pkg / "data" / "calibration" / f"{key}.json"
     )
-    if not costs.is_file():
-        raise CompileError(
-            f"jacquard compile missing calibration {costs}. Run "
-            f"PYTHONPATH=bench python -m jqcalibrate --device {device} "
-            f"--groups stream,sync,step,dispatch --out calibration/{key}.json"
-        )
     tuning = load_policy(pkg / "data" / "policy.yaml", policy_overrides)
     (directory / "policy.yaml").write_text(yaml.safe_dump(tuning))
     dev_options = ["--chooser", chooser]

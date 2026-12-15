@@ -96,9 +96,9 @@ struct Context {
     trace.start();
 #endif
   }
-  JQ_DEVICE void finish(int code,int variant,int seq,int line=0,int len=0) {
+  JQ_DEVICE void finish(int code,int variant,int seq,int line=0,int len=0,l1::Command cmd={}) {
 #ifdef JQ_KERNEL_TRACE
-    if(!lane)trace.emit(warp,code,variant,p.bucket,seq,line,len);
+    if(!lane)trace.emit(warp,code,variant,p.bucket,seq,line,len,cmd.expert,cmd.row,cmd.block,cmd.page,cmd.pages,cmd.flags);
 #endif
   }
   JQ_DEVICE void mark(int index,int expert=0,int group=0) {
@@ -146,6 +146,7 @@ JQ_DEVICE void control(Context &c){
     else c.events.wait(uint32_t(IdsReady),(c.valid+SelectTokens-1)/SelectTokens);
     if(c.warp==ControlWarp)c.mark(2);
   }
+  if(c.warp==ControlWarp)c.mark(11);
   Planner planner{c.sm<uint32_t>(sh_plan_counts),c.sm<uint32_t>(sh_plan_offsets),
                   c.sm<uint32_t>(sh_plan_pairs),c.sm<uint32_t>(sh_targets)};
 #ifdef JQ_KERNEL_DEBUG
@@ -323,7 +324,7 @@ inline constexpr llvm::StringLiteral afterGather = R"cuda(
         }
 #endif
       }
-      c.finish(code,cmd.variant,cursor[r],cmd.line);
+      c.finish(code,cmd.variant,cursor[r],cmd.line,cmd.len,cmd);
       if(!hold)state.advance();
       if(++pos[r]==count){++cursor[r];pos[r]=0;}
     }
@@ -412,6 +413,9 @@ inline constexpr llvm::StringLiteral merge = R"cuda(
   }
 )cuda";
 inline constexpr llvm::StringLiteral finish = R"cuda(
+#ifdef JQ_KERNEL_TRACE
+  c.trace.finishStart=clock64()-c.trace.beginCycle;
+#endif
   if(cmd.len){
     CsrPairs pairs{int(cmd.offset),c.sm<uint32_t>(sh_plan_pairs),K};
     Dense dense{int(cmd.offset)};
@@ -516,7 +520,7 @@ inline constexpr llvm::StringLiteral afterDispatch = R"cuda(
     }
     l0::named_bar_sync(barrier,threadsPerGroup);
     if(leader && cmd.notify!=kNoEvent)c.events.notify(cmd.notify);
-    c.finish(cmd.opcode,cmd.variant,seq,cmd.line,cmd.len);
+    c.finish(cmd.opcode,cmd.variant,seq,cmd.line,cmd.len,cmd);
   }
 }
 JQ_DEVICE void run(KernelParams p,uint8_t *storage){

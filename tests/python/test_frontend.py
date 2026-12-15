@@ -57,9 +57,13 @@ def test_missing_calibration(monkeypatch, tmp_path):
 
     package = driver.package_dir()
     (tmp_path / "targets").symlink_to(package / "targets", target_is_directory=True)
+    (tmp_path / "bin").symlink_to(package / "bin", target_is_directory=True)
+    (tmp_path / "data").mkdir()
+    for name in ("ops.json", "policy.yaml"):
+        (tmp_path / "data" / name).symlink_to(package / "data" / name)
     monkeypatch.setattr(driver, "package_dir", lambda: tmp_path)
     with pytest.raises(
-        jq.CompileError, match=r"missing calibration .*python -m jqcalibrate .*--out"
+        jq.CompileError, match=r"calibration .*unavailable .*python -m jqcalibrate .*--out"
     ):
         spec = jq.MoESpec.from_json(Path(__file__).parents[2] / "specs" / "small_f16.json")
         jq.compile(spec, device=int(os.getenv("JQ_TEST_DEVICE", "0").split(":")[-1]))
