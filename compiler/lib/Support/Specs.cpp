@@ -328,7 +328,10 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   policy.pair = kernel.number("pair", 0);
   kernel.check(policy.pair <= 2, "pair", "expected automatic (0), 1 or 2");
   policy.depth = kernel.number("depth", 0);
-  auto mode = kernel.child("act").child("mode");
+  auto act = kernel.child("act");
+  policy.actWarps = act.number("warps");
+  act.check(policy.actWarps <= 2, "warps", "expected one or two activation warps");
+  auto mode = act.child("mode");
   policy.residentUp = mode.text("w13", {"stream", "resident"}) == "resident";
   policy.residentDown = mode.text("w2", {"stream", "resident"}) == "resident";
   policy.mmaInflight = kernel.number("mma_inflight");

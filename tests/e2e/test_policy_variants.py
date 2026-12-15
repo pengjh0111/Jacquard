@@ -12,7 +12,7 @@ def test_warp_groups(build_engine, device, groups, states, valid):
 
 
 def test_pipeline_depth(build_engine, device):
-    overrides = {"ring.min_depth": 2, "ring.act_depth": 2}
+    overrides = {"ring.min_depth": 2, "ring.act_depth": 2, "kernel.act.warps": 2}
     engine, block = build_engine("small_f16", overrides=overrides)
     x, count = inputs(block, 64, device)
     check_internal(engine.forward(0, x, count), x, block, 64)

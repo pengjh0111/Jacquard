@@ -14,15 +14,12 @@ __global__ void topk(const float *partials, int32_t *ids, float *weights, int e,
   using Select = jq::l2::route::TopkSelect<16, 32>;
   __shared__ int32_t localIds[bucket * 32];
   __shared__ float localWeights[bucket * 32];
-  if (renorm) {
-    if (threadIdx.x < jq::warpSize)
-      Select::unit<T, true>(partials, ids, weights, localIds, localWeights, true, 0, bucket, bucket,
-                            valid, bucket, e, k, splits, renorm);
-  } else {
-    int t = threadIdx.x / jq::warpSize;
-    Select::unit<T, false>(partials, ids, weights, nullptr, nullptr, false, t, t + 1, bucket, valid,
-                           bucket, e, k, splits, renorm);
-  }
+  if (renorm)
+    Select::unit<T, true, splits>(partials, ids, weights, localIds, localWeights, true, 0, bucket,
+                                  bucket, valid, bucket, e, k, renorm);
+  else
+    Select::unit<T, false, splits>(partials, ids, weights, nullptr, nullptr, false, 0, bucket,
+                                   bucket, valid, bucket, e, k, renorm);
 }
 
 template <class T> bool test(int experts, int k, bool renorm) {
@@ -32,6 +29,12 @@ template <class T> bool test(int experts, int k, bool renorm) {
     for (int t = 0; t < bucket; ++t)
       for (int e = 0; e < experts; ++e)
         partials[(s * bucket + t) * experts + e] = ((e + t * 3 + s * 7) % 17 - 8) * 0.0237f;
+  // A tie broken by expert ID depends on adding splits in index order.
+  for (int i : {0, 1}) {
+    partials[i] = 0x1p26f;
+    partials[bucket * experts + i] = -0x1p26f;
+    partials[2 * bucket * experts + i] = 1.0f;
+  }
   float *dPartials, *dWeights;
   int32_t *dIds;
   check(cudaMalloc(&dPartials, partials.size() * sizeof(float)));
@@ -79,7 +82,7 @@ template <class T> bool test(int experts, int k, bool renorm) {
 
 int main() {
   selectDevice();
-  for (int experts : {24, 128, 256})
+  for (int experts : {23, 24, 128, 256})
     for (int k : {4, 8})
       for (bool renorm : {false, true})
         if (!test<float>(experts, k, renorm) || !test<cutlass::bfloat16_t>(experts, k, renorm))

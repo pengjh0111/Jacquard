@@ -151,7 +151,7 @@ public:
             return events.attr().getAs<DenseI64ArrayAttr>(dep.getEventAttr().getValue())[0];
         return UINT32_MAX;
       };
-      int64_t mask = 0, dot = 0, run = 0;
+      int64_t mask = 0, dot = 0, run = 0, choose = 0;
       for (auto op : config.getOps<warp::Opcode>()) {
         if (op.getAction() == warp::Action::step) {
           run = op.getCode();
@@ -160,6 +160,8 @@ public:
               mask |= n;
         } else if (op.getAction() == warp::Action::router)
           dot = op.getCode();
+        else if (op.getAction() == warp::Action::select)
+          choose = op.getCode();
       }
       if (!mask)
         return llvm::createStringError("missing variants from jq-warp-roles");
@@ -169,15 +171,26 @@ public:
       // Each row starts with the destination WG, then the 14 command fields.
       // A zero-length partner drains a paired activation without storing a row.
       auto programs = llvm::to_vector(config.getOps<warp::StaticProgram>());
-      std::stable_partition(programs.begin(), programs.end(), [&](auto program) {
+      // Never enqueue a SELECT wait in front of any router work.
+      auto order = [&](auto program) {
         auto c = layer.lookupSymbol<tile::Contract>(program.getSource());
-        return c && c.getEpilogue() == tile::Finish::swiglu;
-      });
+        if (!c)
+          return 1;
+        return c.getEpilogue() == tile::Finish::logits ? 0 : 2;
+      };
+      llvm::stable_sort(programs, [&](auto a, auto b) { return order(a) < order(b); });
       for (auto program : programs) {
         auto source = layer.lookupSymbol(program.getSource());
         if (isa<tile::Select>(source)) {
-          for (int t = 0; t < g.batch; t += g.selectTokens)
-            owners.push_back(g.replica ? 0 : t / g.selectTokens % g.grid);
+          for (int64_t t = 0; t < g.batch; t += g.selectTokens) {
+            int owner = g.replica ? 0 : t / g.selectTokens % g.grid;
+            owners.push_back(owner);
+            // M5 replaces round-robin ownership. Replicas export on CTA zero.
+            for (int rank = g.replica ? 0 : owner; rank < (g.replica ? g.grid : owner + 1); ++rank)
+              records[rank].append({0, choose, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    std::min(g.batch - t, g.selectTokens), t,
+                                    event(tile::Goal::router_units), routerUnits, UINT32_MAX});
+          }
           continue;
         }
         auto c = cast<tile::Contract>(source);

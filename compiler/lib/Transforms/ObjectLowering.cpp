@@ -34,6 +34,7 @@ DictionaryAttr Geometry::attr(Builder &b) const {
       b.getNamedAttr("seed", b.getBoolAttr(seed)),
       b.getNamedAttr("residentUp", b.getBoolAttr(residentUp)),
       b.getNamedAttr("residentDown", b.getBoolAttr(residentDown)),
+      b.getNamedAttr("actWarps", b.getI64IntegerAttr(actWarps)),
       b.getNamedAttr("prefix", b.getI64IntegerAttr(prefix)),
       b.getNamedAttr("cuts", b.getBoolAttr(cuts)),
       b.getNamedAttr("sigma_cta", b.getI64IntegerAttr(snapCta)),
@@ -71,6 +72,7 @@ Geometry Geometry::read(DictionaryAttr d) {
       d.getAs<BoolAttr>("seed").getValue(),
       d.getAs<BoolAttr>("residentUp").getValue(),
       d.getAs<BoolAttr>("residentDown").getValue(),
+      integer(d, "actWarps"),
       integer(d, "prefix"),
       integer(d, "sigma_cta"),
       integer(d, "sigma_cluster"),
@@ -234,6 +236,10 @@ struct Lowering {
         g.capacity += llvm::divideCeil(units, g.grid) + 1;
       }
     }
+    if (internal) {
+      auto units = llvm::divideCeil(g.batch, g.selectTokens);
+      g.capacity += g.replica ? units : llvm::divideCeil(units, g.grid);
+    }
     if (g.capacity > UINT16_MAX)
       return llvm::createStringError("command count exceeds 16-bit fill index");
     auto limit = std::min(target.smemPerCtaMax, device.smemPerBlockOptin);
@@ -281,6 +287,7 @@ struct Lowering {
         --g.splits;
     }
     g.actDepth = ring->actDepth;
+    g.actWarps = p.actWarps;
     g.residentUp = p.residentUp;
     g.residentDown = p.residentDown;
     auto total = g.shared(layer.getDims(), p.align.smem, [](auto...) {});
@@ -388,8 +395,11 @@ struct Lowering {
       b.setInsertionPointToEnd(&config.getBody().front());
       int index = 0;
       for (auto kind : {RoleKind::control, RoleKind::weight, RoleKind::act, RoleKind::aux}) {
-        role(stringifyRoleKind(kind), kind, index, index + 1, regs->producerRegs);
-        ++index;
+        if (kind == RoleKind::aux && g.actWarps == 2)
+          continue;
+        int count = kind == RoleKind::act ? g.actWarps : 1;
+        role(stringifyRoleKind(kind), kind, index, index + count, regs->producerRegs);
+        index += count;
       }
       role("compute", RoleKind::compute, index, regs->threads / warpSize, regs->computeRegs);
       resources(g);
@@ -477,7 +487,7 @@ struct Lowering {
                             {}, s.getK(), e);
         if (!impl)
           return impl.takeError();
-        auto entry = opcode("choose", RoleKind::aux, Action::select,
+        auto entry = opcode("choose", RoleKind::compute, Action::select,
                             g.replica ? Scope::cta : Scope::gpu, ref(string(*impl, "name")),
                             {number("MaxPerLane", integer(*impl, "max_e") / warpSize),
                              number("MaxK", integer(*impl, "max_k"))});

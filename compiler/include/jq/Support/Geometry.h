@@ -13,6 +13,7 @@ struct Geometry {
   int64_t splits, selectTokens, combineTokens, panel, elementBytes;
   bool gemv, replica, pdl, cuts;
   bool temporal, seed, residentUp, residentDown;
+  int64_t actWarps;
   int64_t prefix;
   int64_t snapCta, snapCluster, snapGlobal, pushMax;
 

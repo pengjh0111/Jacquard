@@ -24,6 +24,7 @@
 // CHECK: jq_warp.opcode @step {{.*}} step scope wg impl @mma_step
 // CHECK: jq_warp.line @router_line contract @router
 // CHECK: jq_warp.static_program @router commands [@load, @gather, @step, @logits]
+// CHECK: jq_warp.opcode @choose {{.*}} @compute select scope gpu impl @topk_select
 // EXT: jq_warp.static_program @shared_up
 // EXT: jq_warp.static_program @shared_down
 // SYN: jq_warp.config @cfg300

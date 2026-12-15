@@ -52,7 +52,7 @@ LogicalResult Config::verify() {
         return role.emitOpError("compute requires whole aligned warpgroups, got ")
                << role.getBegin() << ", " << role.getEnd();
     }
-    if (kind != RoleKind::compute && count != 1)
+    if (kind != RoleKind::compute && count != 1 && !(kind == RoleKind::act && count == 2))
       return role.emitOpError("expected one warp for ")
              << stringifyRoleKind(kind) << ", got " << count;
     auto regs = static_cast<int64_t>(role.getRegs());
@@ -66,7 +66,8 @@ LogicalResult Config::verify() {
     total += regs * warpSize * (role.getEnd() - role.getBegin());
     covered = role.getEnd();
   }
-  if (controllers != 1 || computes != 1 || seen.size() != 5)
+  if (controllers != 1 || computes != 1 || !seen.contains(RoleKind::weight) ||
+      !seen.contains(RoleKind::act))
     return emitOpError("expected one controller and one compute role, got ")
            << controllers << ", " << computes;
   {
@@ -149,6 +150,8 @@ LogicalResult Opcode::verify() {
     expected = getScope();
     break;
   case Action::select:
+    if (role.getKind() != RoleKind::compute)
+      return emitOpError("select requires a compute group");
     if (getScope() != Scope::cta && getScope() != Scope::gpu)
       return emitOpError("selection requires CTA or GPU scope");
     expected = getScope();

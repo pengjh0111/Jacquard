@@ -5,7 +5,7 @@
 
 // CHECK: namespace b1
 // CHECK: inline constexpr int Grid = 4;
-// CHECK: __device__ const int offsets[] = {0, 1, 2, 3, 4};
+// CHECK: __device__ const int offsets[] = {0, 2, 4, 6, 8};
 // CHECK: __device__ const Entry table[]
 // CHECK: __launch_bounds__(384, 1) void jq_moe_b1
 // CHECK: __launch_bounds__(384, 1) void jq_moe_b256

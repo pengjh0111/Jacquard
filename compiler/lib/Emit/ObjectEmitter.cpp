@@ -204,7 +204,7 @@ struct Generator {
     }
     constant("Done", offset(events, schema::cta_done));
     constant("RouterUnits", planning.getRouterUnits());
-    constant("SelectUnits", planning.getSelectOwners().size());
+    constant("ActWarps", g.actWarps);
     auto event = [&](tile::Goal goal) -> int64_t {
       for (auto d : layer.getOps<tile::Dep>())
         if (d.getGoal() == goal && d.getEventAttr())
@@ -384,8 +384,6 @@ struct Generator {
           << (c.getEpilogue() == tile::Finish::swiglu ? g.residentUp : g.residentDown) << "};\n";
     }
     integers("offsets", table.getOffsets());
-    if (router >= 0)
-      integers("owners", planning.getSelectOwners());
     out << "__device__ const Entry table[] = {\n";
     auto records = table.getCommands();
     if (records.empty())
@@ -397,8 +395,6 @@ struct Generator {
       records = records.drop_front(15);
     }
     out << "};\n" << emit::context;
-    if (router >= 0)
-      out << emit::select;
     out << emit::producer;
     for (auto n : widths)
       out << "case " << llvm::Log2_64(n) << ": gather<" << n << ">(c,cmd,dst,page,bar); break;\n";
@@ -414,6 +410,8 @@ struct Generator {
     for (auto n : widths)
       out << "case " << llvm::Log2_64(n) << ": execute<" << n << ">(c,wg,cmd,ws,as); break;\n";
     out << "}\nbreak;\n";
+    if (router >= 0)
+      out << emit::select;
     if (g.gemv)
       out << emit::dot;
     if (g.seed)
@@ -442,8 +440,6 @@ struct Generator {
     if (cfg.getRealloc())
       out << "l0::regs_dec<" << producers << ">();\n";
     out << emit::nonCompute;
-    if (router >= 0)
-      out << "else if(c.warp==AuxWarp)selection(c);\n";
     out << "}else{\n";
     if (cfg.getRealloc())
       out << "l0::regs_inc<" << compute << ">();\n";
@@ -489,6 +485,7 @@ struct Generator {
         {"page_k", g.pageK},
         {"resident_up", g.residentUp},
         {"resident_down", g.residentDown},
+        {"act_warps", g.actWarps},
         {"act_depth", g.actDepth},
         {"mma_inflight", g.inflight},
         {"depth", g.depth}});

@@ -21,16 +21,16 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
       .maxK = 32,
       .maxE = 512};
 
-  // One auxiliary warp selects either a whole local replica or one distributed
+  // Each warp in the compute group processes a strided subset of this
   // token range. Only the designated replica exports the ABI results.
-  template <class Logits, bool Replica>
+  template <class Logits, bool Replica, int Splits>
   __device__ __forceinline__ static void unit(const float *partials, int32_t *ids, float *weights,
                                               int32_t *localIds, float *localWeights, bool writer,
                                               int begin, int end, int bucket, int valid, int stride,
-                                              int experts, int topK, int splits, bool renorm) {
-    for (int b = begin; b < end; ++b) {
-      run<Logits>(partials, Replica ? localIds : ids, Replica ? localWeights : weights, b, bucket,
-                  valid, stride, experts, topK, splits, renorm);
+                                              int experts, int topK, bool renorm) {
+    for (int b = begin + threadIdx.x / warpSize % warpsPerGroup; b < end; b += warpsPerGroup) {
+      run<Logits, Splits>(partials, Replica ? localIds : ids, Replica ? localWeights : weights, b,
+                          bucket, valid, stride, experts, topK, renorm);
       if constexpr (Replica) {
         __syncwarp();
         int lane = threadIdx.x % warpSize;
@@ -44,10 +44,10 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
     __syncwarp();
   }
 
-  template <class Logits>
+  template <class Logits, int Splits>
   __device__ __forceinline__ static void run(const float *partials, int32_t *ids, float *weights,
                                              int b, int bucket, int valid, int stride, int experts,
-                                             int topK, int splits, bool renorm) {
+                                             int topK, bool renorm) {
     if (b >= bucket)
       return;
     int lane = threadIdx.x % warpSize;
@@ -62,25 +62,47 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
     }
     float logits[MaxPerLane];
     float maximum = -CUDART_INF_F;
+    // Vectorize consecutive experts when the row stride preserves alignment.
+    // The scalar width is the exact layout for unaligned rows.
+    constexpr int Pack = 4;
+    auto index = [&](int i) {
+      return experts % Pack ? lane + i * warpSize
+                            : (lane + (i / Pack) * warpSize) * Pack + i % Pack;
+    };
 #pragma unroll
-    for (int i = 0; i < MaxPerLane; ++i) {
-      int e = lane + i * warpSize;
-      float value = -CUDART_INF_F;
-      if (e < experts) {
-        value = 0;
-        for (int s = 0; s < splits; ++s)
-          value += partials[(static_cast<int64_t>(s) * stride + b) * experts + e];
-        value = static_cast<float>(Logits(value));
+    for (int i = 0; i < MaxPerLane; i += Pack) {
+      float sums[Pack] = {};
+#pragma unroll
+      for (int s = 0; s < Splits; ++s) {
+        auto *base = partials + (int64_t(s) * stride + b) * experts;
+        if (experts % Pack == 0) {
+          if (index(i) < experts) {
+            auto v = *reinterpret_cast<const float4 *>(base + index(i));
+            sums[0] += v.x;
+            sums[1] += v.y;
+            sums[2] += v.z;
+            sums[3] += v.w;
+          }
+        } else {
+#pragma unroll
+          for (int j = 0; j < Pack; ++j)
+            if (index(i + j) < experts)
+              sums[j] += base[index(i + j)];
+        }
       }
-      logits[i] = value;
-      maximum = fmaxf(maximum, value);
+#pragma unroll
+      for (int j = 0; j < Pack; ++j) {
+        float v = index(i + j) < experts ? static_cast<float>(Logits(sums[j])) : -CUDART_INF_F;
+        logits[i + j] = v;
+        maximum = fmaxf(maximum, v);
+      }
     }
     for (int delta = warpSize / 2; delta > 0; delta /= 2)
       maximum = fmaxf(maximum, __shfl_xor_sync(fullWarpMask, maximum, delta));
     float total = 0;
 #pragma unroll
     for (int i = 0; i < MaxPerLane; ++i)
-      if (lane + i * warpSize < experts)
+      if (index(i) < experts)
         total += expf(logits[i] - maximum);
     for (int delta = warpSize / 2; delta > 0; delta /= 2)
       total += __shfl_xor_sync(fullWarpMask, total, delta);
@@ -92,7 +114,7 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
       int id = INT_MAX;
 #pragma unroll
       for (int i = 0; i < MaxPerLane; ++i) {
-        int candidate = lane + i * warpSize;
+        int candidate = index(i);
         if (candidate < experts && !(selected & (1u << i)) &&
             (logits[i] > best || (logits[i] == best && candidate < id))) {
           best = logits[i];
@@ -107,8 +129,10 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
           id = otherId;
         }
       }
-      if (id % warpSize == lane)
-        selected |= 1u << (id / warpSize);
+#pragma unroll
+      for (int i = 0; i < MaxPerLane; ++i)
+        if (index(i) == id)
+          selected |= 1u << i;
       if (lane == 0) {
         ids[k] = id;
         float probability = expf(best - maximum) / total;

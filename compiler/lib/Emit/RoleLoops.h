@@ -165,23 +165,20 @@ JQ_DEVICE void control(Context &c){
 )cuda";
 
 inline constexpr llvm::StringLiteral select = R"cuda(
-JQ_DEVICE void selection(Context &c){
-  c.start(Choose,0);
-  c.events.wait(LogitsDone,RouterUnits);
-  c.mark(1);
-  c.finish(Choose,0,0);
-  for(int i=0;i<SelectUnits;++i){
-    if(!Replica && owners[i]!=c.rank)continue;
-    int start=i*SelectTokens;
-    c.start(Choose,i);
-    ChooseOp::unit<Logit,Replica>(c.ws<float>(Logits),c.p.topk_ids,c.p.topk_weights,
-        c.ids(),c.weights(),c.rank==owners[i],start,min(B,start+SelectTokens),B,c.valid,BMax,
-        E,K,Splits,Renorm);
-    if(!Replica && !c.lane && start<c.valid)c.events.notify(IdsReady);
-    c.finish(Choose,0,i);
-  }
-  if(Replica && !c.lane)c.signal(0);
-}
+      case Choose:{
+        if(leader)c.events.wait(cmd.wait,cmd.target);
+        l0::named_bar_sync(barrier,threadsPerGroup);
+        c.mark(1);
+        ChooseOp::unit<Logit,Replica,Splits>(c.ws<float>(Logits),c.p.topk_ids,c.p.topk_weights,
+          c.ids(),c.weights(),c.rank==0,cmd.offset,cmd.offset+cmd.len,B,c.valid,BMax,E,K,Renorm);
+        l0::named_bar_sync(barrier,threadsPerGroup);
+        if(leader){
+          if constexpr(Replica){
+            if(cmd.offset+cmd.len==B)c.signal(0);
+          }else if(cmd.offset<c.valid)c.events.notify(IdsReady);
+        }
+        break;
+      }
 )cuda";
 
 inline constexpr llvm::StringLiteral producer = R"cuda(
@@ -201,7 +198,10 @@ JQ_DEVICE void producer(Context &c){
   constexpr int nr=A?ActRings:Groups;
   PipeState<A?ActDepth:Depth> states[nr]{};
   int cursor[nr]{},pos[nr]{};
-  int live=(1<<nr)-1;
+  int live=0;
+#pragma unroll
+  for(int r=0;r<nr;++r)
+    if(!A || r%ActWarps==c.warp-ActWarp)live|=1<<r;
 #ifdef JQ_KERNEL_TRACE
   bool sawWeight=false,sawDown=false;
 #endif
@@ -476,6 +476,6 @@ inline constexpr llvm::StringLiteral nonCompute = R"cuda(
     if(!Internal)c.mark(2);
     control(c);
   }else if(c.warp==WeightWarp)producer<false>(c);
-  else if(c.warp==ActWarp)producer<true>(c);
+  else if(c.warp>=ActWarp && c.warp<ActWarp+ActWarps)producer<true>(c);
 )cuda";
 } // namespace jq::emit

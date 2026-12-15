@@ -108,7 +108,7 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Support both via one expression for the longest contribution path. Use the common H upper bound for cross-schedule tests and specify the actual count for the D42 replay. Compute extremal probabilities and include conservative FP32 arithmetic slack.
   - Evidence: test_router_rounding_boundary and test_internal. The path and softmax bounds are derived in Router arithmetic and conformance.
   - Impact: M5 may change splits with a consistent set and weight test. It must keep the fixed order inside a schedule.
-  - Commit: this change
+  - Commit: c5d809c
 
 - M4.5-D13 Router splits after page selection
   - Where: §5.3, ObjectLowering.cpp and WarpToSched.cpp
@@ -116,6 +116,22 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Choose the largest divisor of H / page_k up to eight unless overridden. Use one for GEMV. Bound queue storage before selecting the page and allocate logits from the actual maximum.
   - Evidence: The original forced single panel excludes wider expert pages. E3 measures this change. The production prologue calibration follows in WP22.
   - Impact: M5 replaces prologue.router.form and splits. The divisor check still applies.
+  - Commit: c5d809c
+
+- M4.5-D14 Select ownership and ordering
+  - Where: §§5.4 and 12.1, WarpToSched.cpp and topk_select.cuh
+  - Options: Alternate compute groups or place the units on group zero in each owner CTA
+  - Choice: Schedule the router before selection and shared work. Put selection on group zero. Assign one warp to each token in strides of four. Only rank zero exports replica outputs. Load four adjacent experts when aligned.
+  - Evidence: test_topk_select checks ordered cancellation, ties and both placements. A single group can publish the completion of a multi-unit replica with no extra join. E2 measures the resulting IDs timeline.
+  - Impact: M5 can change the owner table. In particular the router and SELECT must precede any shared command that needs planning.
+  - Commit: this change
+
+- M4.5-D15 Activation warp ownership
+  - Where: §4.2, RoleLoops.h and ObjectLowering.cpp
+  - Options: Partition rings or split K panels within every page
+  - Choice: Assign whole rings modulo the number of activation warps. Keep one issuing warp per ring. Pairing can leave a second warp with no independent ring.
+  - Evidence: test_pipeline_depth forces two warps. This preserves the per-slot arrival count and supports a one-panel page. E3 tests forced counts.
+  - Impact: M5 sets kernel.act.warps. The assignment never needs a cross-warp barrier inside a page.
   - Commit: this change
 
 ## Deviations
