@@ -2,8 +2,7 @@
 #include "jq/Dialect/Sched/Sched.h"
 #include "jq/Dialect/Warp/Warp.h"
 #include "jq/Emit/CudaEmitter.h"
-#include "jq/Support/Geometry.h"
-#include "jq/Support/Policy.h"
+#include "jq/Support/Schedule.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/raw_ostream.h"
@@ -35,7 +34,7 @@ int64_t offset(DictionaryAttr ranges, StringRef field) {
 }
 struct Generator {
   tile::Layer layer;
-  const Policy &policy;
+  Schedule common;
   CudaArtifacts result;
   llvm::raw_string_ostream out;
   llvm::StringMap<DictionaryAttr> ops;
@@ -44,8 +43,10 @@ struct Generator {
   int64_t mapHeights = 0;
   int64_t bytes = 0;
   DictionaryAttr workspace;
-  Generator(tile::Layer layer, const Policy &policy)
-      : layer(layer), policy(policy), out(result.source) {
+  Generator(tile::Layer layer)
+      : layer(layer),
+        common(Schedule::read((*layer.getOps<warp::Config>().begin()).getChoicesAttr())),
+        out(result.source) {
     auto entries = layer->getParentOfType<ModuleOp>()->getAttrOfType<ArrayAttr>("jq.ops");
     for (auto entry : entries.getAsRange<DictionaryAttr>())
       ops[string(entry, "name")] = entry;
@@ -96,12 +97,12 @@ struct Generator {
     constant("Shared", dim(schema::Is) > 0);
     constant("NumWeights", weights.size());
     for (auto cfg : layer.getOps<Config>())
-      mapHeights = std::max(mapHeights, Geometry::read(cfg.getChoicesAttr()).width);
+      mapHeights = std::max(mapHeights, Schedule::read(cfg.getChoicesAttr()).width);
     constant("MapHeights", mapHeights);
     constant("WeightBase", mapHeights * (1 + (dim(schema::Is) > 0)));
     constant("Marker", 0xff00);
-    constant("TraceCapacity", policy.recordsPerWarp);
-    out << "inline constexpr uint64_t Timeout = " << policy.timeoutMs * 1000000 << "ull;\n";
+    constant("TraceCapacity", common.recordsPerWarp);
+    out << "inline constexpr uint64_t Timeout = " << common.timeoutMs * 1000000 << "ull;\n";
     out << "struct Entry {int wg; l1::Command cmd;};\n";
     out << "JQ_DEVICE int weightIndex(int line){switch(line){\n";
     for (auto c : layer.getOps<tile::Contract>())
@@ -142,7 +143,7 @@ struct Generator {
     return llvm::Error::success();
   }
   llvm::Error variant(sched::Kernel kernel, Config cfg) {
-    auto g = Geometry::read(cfg.getChoicesAttr());
+    auto g = Schedule::read(cfg.getChoicesAttr());
     auto layout = *kernel.getOps<sched::Workspace>().begin();
     workspace = layout.getRanges();
     bytes = std::max(bytes, layout->getAttrOfType<IntegerAttr>("bytes").getInt());
@@ -458,7 +459,7 @@ struct Generator {
         << kernel.getSymName()
         << "(const __grid_constant__ KernelParams p){\n"
            "extern __shared__ __align__("
-        << policy.align.smem
+        << common.smemAlign
         << ") uint8_t storage[];\n"
            "b"
         << g.batch << "::run(p,storage);\n}\n";
@@ -507,7 +508,7 @@ struct Generator {
       return llvm::createStringError("missing scheduled variants");
     auto first = *kernels.begin();
     auto firstConfig = layer.lookupSymbol<Config>(first.getConfig());
-    auto geometry = Geometry::read(firstConfig.getChoicesAttr());
+    auto geometry = Schedule::read(firstConfig.getChoicesAttr());
     for (auto kernel : kernels) {
       auto config = layer.lookupSymbol<Config>(kernel.getConfig());
       if (auto error = variant(kernel, config))
@@ -579,7 +580,7 @@ struct Generator {
       writer.attribute("markers", std::move(marks));
       writer.attribute("debug", debug);
       writer.attribute(schema::trace, bool(trace));
-      writer.attribute("records_per_warp", policy.recordsPerWarp);
+      writer.attribute("records_per_warp", common.recordsPerWarp);
       writer.attributeObject("workspace", [&] {
         writer.attribute("bytes", bytes);
         writer.attributeObject("buffers", [&] {
@@ -598,7 +599,7 @@ struct Generator {
   }
 };
 } // namespace
-llvm::Expected<CudaArtifacts> emitObjects(tile::Layer layer, const Policy &policy, bool debug) {
-  return Generator(layer, policy).emitAll(debug);
+llvm::Expected<CudaArtifacts> emitObjects(tile::Layer layer, bool debug) {
+  return Generator(layer).emitAll(debug);
 }
 } // namespace jq

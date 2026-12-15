@@ -4,7 +4,6 @@
 #include "jq/Dialect/Tile/Tile.h"
 #include "jq/Dialect/Warp/Warp.h"
 #include "jq/Support/IR.h"
-#include "jq/Support/Policy.h"
 #include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
 #include "llvm/Support/FileSystem.h"
@@ -16,16 +15,13 @@ using namespace mlir;
 using llvm::StringRef;
 
 namespace jq {
-llvm::Expected<CudaArtifacts> emitObjects(tile::Layer, const Policy &, bool);
+llvm::Expected<CudaArtifacts> emitObjects(tile::Layer, bool);
 llvm::Expected<CudaArtifacts> emitCuda(ModuleOp module, bool debug) {
-  auto policy = Policy::read(module->getAttrOfType<DictionaryAttr>("jq.policy"), "jq.policy");
-  if (!policy)
-    return policy.takeError();
   auto layers = module.getOps<tile::Layer>();
   if (!llvm::hasSingleElement(layers))
     return llvm::createStringError("jq-emit: expected a single jq_tile.layer");
   auto layer = *layers.begin();
-  return emitObjects(layer, *policy, debug);
+  return emitObjects(layer, debug);
 }
 llvm::Error writeArtifacts(llvm::StringRef directory,
                            llvm::ArrayRef<std::pair<std::string, std::string>> files) {

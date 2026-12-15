@@ -993,3 +993,11 @@ Decisions for previous releases remain in their milestone reports.
   - Evidence: test_forced_external and test_forced_internal cover paired ring prefixes and drops. They retain the configured widths and depth.
   - Impact: M5 can use the same worker coordinate for cost partitioning. The paired seed charges both rows.
   - Commit: 3c2223f
+
+- M4.6-D01 Separate schedule selection from lowering
+  - Where: WP14 and §9.7
+  - Options: Introduce runtime storage immediately or move the existing choices through a module attribute first
+  - Choice: First move selection into jq-choose-schedule. Preserve the existing per-config projection to keep emitted bytes comparable. Carry register allocations and layout parameters with each bucket.
+  - Evidence: WarpRoles previously recomputed register allocations and WarpToSched consulted the original prefix policy across buckets. The four-spec migration check covers both consumers.
+  - Impact: M5 replaces the rule chooser. Object lowering and emission consume the same schedule contract regardless of its source.
+  - Commit: this change

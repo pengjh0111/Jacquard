@@ -1,0 +1,410 @@
+#include "jq/Dialect/Warp/Warp.h"
+#include "jq/Support/CostModel.h"
+#include "jq/Support/Derived.h"
+#include "jq/Support/OpRegistry.h"
+#include "jq/Support/Schedule.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/Support/FormatVariadic.h"
+
+#include "jq/Transforms/Passes.h"
+using namespace mlir;
+namespace jq {
+
+#define GEN_PASS_DEF_CHOOSESCHEDULE
+#include "jq/Transforms/Passes.h.inc"
+DictionaryAttr Schedule::attr(Builder &b) const {
+  return b.getDictionaryAttr({
+      b.getNamedAttr("receive", b.getBoolAttr(receive)),
+      b.getNamedAttr("fit", b.getBoolAttr(fit)),
+      b.getNamedAttr("widths", b.getDenseI64ArrayAttr(widths)),
+      b.getNamedAttr("batch", b.getI64IntegerAttr(batch)),
+      b.getNamedAttr("groups", b.getI64IntegerAttr(groups)),
+      b.getNamedAttr("grid", b.getI64IntegerAttr(grid)),
+      b.getNamedAttr("cluster", b.getI64IntegerAttr(cluster)),
+      b.getNamedAttr("m", b.getI64IntegerAttr(m)),
+      b.getNamedAttr("states", b.getI64IntegerAttr(states)),
+      b.getNamedAttr("width", b.getI64IntegerAttr(width)),
+      b.getNamedAttr("pair", b.getI64IntegerAttr(pair)),
+      b.getNamedAttr("pageK", b.getI64IntegerAttr(pageK)),
+      b.getNamedAttr("depth", b.getI64IntegerAttr(depth)),
+      b.getNamedAttr("actDepth", b.getI64IntegerAttr(actDepth)),
+      b.getNamedAttr("inflight", b.getI64IntegerAttr(inflight)),
+      b.getNamedAttr("capacity", b.getI64IntegerAttr(capacity)),
+      b.getNamedAttr("splits", b.getI64IntegerAttr(splits)),
+      b.getNamedAttr("selectTokens", b.getI64IntegerAttr(selectTokens)),
+      b.getNamedAttr("combineTokens", b.getI64IntegerAttr(combineTokens)),
+      b.getNamedAttr("panel", b.getI64IntegerAttr(panel)),
+      b.getNamedAttr("elementBytes", b.getI64IntegerAttr(elementBytes)),
+      b.getNamedAttr("gemv", b.getBoolAttr(gemv)),
+      b.getNamedAttr("replica", b.getBoolAttr(replica)),
+      b.getNamedAttr("temporal", b.getBoolAttr(temporal)),
+      b.getNamedAttr("seed", b.getBoolAttr(seed)),
+      b.getNamedAttr("residentUp", b.getBoolAttr(residentUp)),
+      b.getNamedAttr("residentDown", b.getBoolAttr(residentDown)),
+      b.getNamedAttr("actWarps", b.getI64IntegerAttr(actWarps)),
+      b.getNamedAttr("prefix", b.getI64IntegerAttr(prefix)),
+      b.getNamedAttr("cuts", b.getBoolAttr(cuts)),
+      b.getNamedAttr("sigma_cta", b.getI64IntegerAttr(snapCta)),
+      b.getNamedAttr("sigma_cluster", b.getI64IntegerAttr(snapCluster)),
+      b.getNamedAttr("sigma_global", b.getI64IntegerAttr(snapGlobal)),
+      b.getNamedAttr("push_max", b.getI64IntegerAttr(pushMax)),
+      b.getNamedAttr("pdl", b.getBoolAttr(pdl)),
+      b.getNamedAttr("producerRegs", b.getI64IntegerAttr(producerRegs)),
+      b.getNamedAttr("computeRegs", b.getI64IntegerAttr(computeRegs)),
+      b.getNamedAttr("threads", b.getI64IntegerAttr(threads)),
+      b.getNamedAttr("realloc", b.getBoolAttr(realloc)),
+      b.getNamedAttr("smemAlign", b.getI64IntegerAttr(smemAlign)),
+      b.getNamedAttr("workspaceAlign", b.getI64IntegerAttr(workspaceAlign)),
+      b.getNamedAttr("recordsPerWarp", b.getI64IntegerAttr(recordsPerWarp)),
+      b.getNamedAttr("timeoutMs", b.getI64IntegerAttr(timeoutMs)),
+  });
+}
+Schedule Schedule::read(DictionaryAttr d) {
+  return {
+      integer(d, "batch"),
+      integer(d, "groups"),
+      integer(d, "grid"),
+      integer(d, "cluster"),
+      integer(d, "m"),
+      integer(d, "states"),
+      integer(d, "width"),
+      integer(d, "pair"),
+      integer(d, "pageK"),
+      integer(d, "depth"),
+      integer(d, "actDepth"),
+      integer(d, "inflight"),
+      integer(d, "capacity"),
+      integer(d, "splits"),
+      integer(d, "selectTokens"),
+      integer(d, "combineTokens"),
+      integer(d, "panel"),
+      integer(d, "elementBytes"),
+      d.getAs<BoolAttr>("gemv").getValue(),
+      d.getAs<BoolAttr>("replica").getValue(),
+      d.getAs<BoolAttr>("pdl").getValue(),
+      d.getAs<BoolAttr>("cuts").getValue(),
+      d.getAs<BoolAttr>("temporal").getValue(),
+      d.getAs<BoolAttr>("seed").getValue(),
+      d.getAs<BoolAttr>("residentUp").getValue(),
+      d.getAs<BoolAttr>("residentDown").getValue(),
+      integer(d, "actWarps"),
+      integer(d, "prefix"),
+      integer(d, "sigma_cta"),
+      integer(d, "sigma_cluster"),
+      integer(d, "sigma_global"),
+      integer(d, "push_max"),
+      d.getAs<BoolAttr>("fit").getValue(),
+      d.getAs<BoolAttr>("receive").getValue(),
+      d.getAs<DenseI64ArrayAttr>("widths").asArrayRef().vec(),
+      integer(d, "producerRegs"),
+      integer(d, "computeRegs"),
+      integer(d, "threads"),
+      d.getAs<BoolAttr>("realloc").getValue(),
+      integer(d, "smemAlign"),
+      integer(d, "workspaceAlign"),
+      integer(d, "recordsPerWarp"),
+      integer(d, "timeoutMs"),
+  };
+}
+
+tile::OptionAttr Schedule::option(tile::Contract c) const {
+  const auto &g = *this;
+  auto form = c.getEpilogue() == tile::Finish::logits
+                  ? (g.gemv ? tile::Form::rows_gemv : tile::Form::mma_splitk)
+              : c.getExperts() == tile::Experts::routed ? tile::Form::line
+                                                        : tile::Form::static_;
+  if (auto menu = c.getMenuAttr())
+    for (auto attr : menu) {
+      auto item = cast<tile::OptionAttr>(attr);
+      if (item.getForm() == form &&
+          (item.getCut() == tile::Cut::page) == (form == tile::Form::line && g.cuts) &&
+          (form == tile::Form::rows_gemv ||
+           (item.getStates() == g.states && item.getActGroup() == g.pair)))
+        return item;
+    }
+  return {};
+}
+
+namespace {
+struct RuleChooser {
+  tile::Layer layer;
+  const TargetSpec &target;
+  const DeviceInfo &device;
+  const Policy &p;
+  const CostModel &cost;
+  MLIRContext *ctx;
+  int64_t dim(StringRef key) { return integer(layer.getDims(), key); }
+  llvm::Expected<Schedule> choose(int64_t index, RegisterBudget budget) {
+    Schedule g{};
+    g.batch = layer.getBuckets()[index];
+    g.groups = p.warps.computeWgs;
+    if (g.groups != 2 && g.groups != 3)
+      return llvm::createStringError("warps.compute_wgs must be 2 or 3");
+    g.cluster = p.clusterSize;
+    auto capacity = device.maxActiveClusters.find(g.cluster);
+    if (!target.has({"cluster.max_portable"}) ||
+        (g.cluster > target.clusterPortable && !target.has({"cluster.max_nonportable"})) ||
+        capacity == device.maxActiveClusters.end() || !capacity->second)
+      return llvm::createStringError("cluster.size=%lld unavailable, unverified or nonresident",
+                                     (long long)g.cluster);
+    g.grid = g.cluster * capacity->second;
+    g.m = target.mma.m;
+    // M5 replaces these policy thresholds with costed synthesis.
+    g.states = p.states.size() == 1 ? p.states.front() : p.states[index];
+    g.width = std::min<int64_t>(budget.width(target, p, g.states),
+                                std::max<uint64_t>(8, llvm::PowerOf2Ceil(g.batch)));
+    if (g.width < 8)
+      return llvm::createStringError("insufficient accumulator registers");
+    g.fit = p.fit;
+    if (!p.widths.empty()) {
+      int64_t prev = 0;
+      for (auto n : p.widths) {
+        if (n <= prev || n % 8 || n > 256 || n > budget.width(target, p, g.states))
+          return llvm::createStringError("kernel.widths must be strictly increasing register-safe "
+                                         "multiples of 8 up to 256, got %lld",
+                                         (long long)n);
+        prev = n;
+      }
+      g.width = prev;
+    }
+    g.snapCta = p.snapCta;
+    g.snapCluster = p.snapCluster;
+    g.snapGlobal = p.snapGlobal;
+    g.pushMax = p.pushMax;
+    g.temporal = p.temporal[p.temporal.size() == 1 ? 0 : index];
+    g.seed = p.prefixRing[p.prefixRing.size() == 1 ? 0 : index];
+    g.prefix = p.prefixPages;
+    if (g.seed && !g.prefix)
+      return llvm::createStringError("prefix.ring needs positive prefix.pages");
+    if (!target.has({"copy.cache_hint"}))
+      return llvm::createStringError("copy.cache_hint unavailable or unverified");
+    g.receive = p.receiveSlots;
+    bool local = g.snapCta < 32768 || (g.cluster > 1 && g.snapCluster < 32768 && g.pushMax);
+    if (local && !g.receive)
+      return llvm::createStringError(
+          "cuts.receive_slots: local or cluster transfers require one receive slot per group");
+    g.cuts =
+        g.seed || g.receive || g.snapGlobal < 32768 || (g.cluster > 1 && g.snapCluster < 32768);
+    g.widths = p.widths;
+    if (g.widths.empty())
+      for (int64_t n = 8; n <= g.width; n *= 2)
+        g.widths.push_back(n);
+    g.pair = p.pair ? p.pair : (g.width >= p.pairMin ? 2 : 1);
+    g.elementBytes = layer.getDtype().getIntOrFloatBitWidth() / 8;
+    g.panel = p.tile.bkBytes / g.elementBytes;
+    if ((dim(schema::I) * g.elementBytes) % 16)
+      return llvm::createStringError(
+          "jq-tile-to-warp: I times element size must be a multiple of 16 bytes");
+    g.gemv = layer.getMode() == graph::Mode::internal &&
+             (p.router.form == "gemv" || (p.router.form == "auto" && g.batch <= p.router.gemvMax));
+    g.replica = layer.getMode() == graph::Mode::internal && g.batch <= p.select.replicateMax;
+    g.pdl = target.has({"launch.pdl"});
+    g.inflight = p.mmaInflight;
+    g.selectTokens = p.select.taskTokens;
+    g.combineTokens = p.combineBlock;
+    // Bound static command storage before picking a page width.
+    bool internal = layer.getMode() == graph::Mode::internal;
+    if (g.gemv && p.router.splits > 1)
+      return llvm::createStringError("prologue.router.splits must equal one for gemv");
+    g.splits = !internal || g.gemv
+                   ? 1
+                   : (p.router.splits ? p.router.splits
+                                      : std::min(p.router.maxSplits, dim(schema::H) / g.panel));
+    if (g.batch > UINT16_MAX || dim(schema::E) > UINT16_MAX || g.splits > UINT16_MAX)
+      return llvm::createStringError(
+          "bucket, experts or split index exceeds 16-bit command coordinates");
+    int64_t pairs = g.batch * dim(schema::K);
+    int64_t blocks = std::min(pairs, dim(schema::E) + pairs / g.width);
+    // An interval rounds twice, first at CTA and then WG boundaries.
+    g.capacity = 1 + (g.seed ? llvm::divideCeil(dim(schema::E), g.grid) : 0);
+    for (auto c : layer.getOps<tile::Contract>()) {
+      if (c.getExperts() == tile::Experts::routed) {
+        auto order =
+            tile::OrderAttr::get(ctx, g.temporal ? tile::Order::temporal : tile::Order::spatial);
+        auto prefix = tile::PrefixAttr::get(ctx, g.seed     ? tile::Prefix::ring
+                                                 : g.prefix ? tile::Prefix::l2
+                                                            : tile::Prefix::none);
+        if (!c.getOrdersAttr() || !llvm::is_contained(c.getOrdersAttr(), order) ||
+            (c.getEpilogue() == tile::Finish::swiglu &&
+             (!c.getPrefixesAttr() || !llvm::is_contained(c.getPrefixesAttr(), prefix))))
+          return llvm::createStringError("requested order or prefix unavailable for @%s",
+                                         c.getSymName().str().c_str());
+      }
+      if (!g.option(c))
+        return llvm::createStringError("no legal menu item for @%s (S=%lld, act_group=%lld)",
+                                       c.getSymName().str().c_str(), (long long)g.states,
+                                       (long long)g.pair);
+      auto rows = llvm::divideCeil(c.getRows(), g.rows());
+      if (rows > UINT16_MAX || c.getDepth() / g.panel > UINT16_MAX)
+        return llvm::createStringError("row or page coordinate exceeds 16-bit command for @%s",
+                                       c.getSymName().str().c_str());
+      if (c.getExperts() == tile::Experts::routed) {
+        auto perGroup = llvm::divideCeil(rows * blocks, g.grid * g.groups) + 2;
+        g.capacity += perGroup * (c.getEpilogue() == tile::Finish::weighted_slot ? 2 : 1);
+      } else {
+        bool router = c.getEpilogue() == tile::Finish::logits;
+        auto units = router && g.gemv
+                         ? 1
+                         : llvm::divideCeil(rows, g.pair) * llvm::divideCeil(g.batch, g.width) *
+                               (router ? g.splits : 1);
+        g.capacity += llvm::divideCeil(units, g.grid) + 1;
+      }
+    }
+    if (internal) {
+      auto units = llvm::divideCeil(g.batch, g.selectTokens);
+      g.capacity += g.replica ? units : llvm::divideCeil(units, g.grid);
+    }
+    if (dim(schema::E) > UINT16_MAX || g.batch * dim(schema::K) > UINT16_MAX + 1)
+      return llvm::createStringError("planner requires 16-bit expert and pair indices");
+    if (g.capacity > UINT16_MAX)
+      return llvm::createStringError("command count exceeds 16-bit fill index");
+    auto limit = std::min(target.smemPerCtaMax, device.smemPerBlockOptin);
+    auto minDepth = std::max(p.ring.minDepth, g.inflight + 1);
+    if (p.depth) {
+      if (p.depth < minDepth)
+        return llvm::createStringError(
+            "kernel.depth must exceed kernel.mma_inflight and meet ring.min_depth");
+      minDepth = p.depth;
+    }
+    SmallVector<RingCandidate> candidates;
+    for (int64_t k : p.ring.pageK) {
+      if (k % g.panel || !llvm::all_of(layer.getOps<tile::Contract>(),
+                                       [&](auto c) { return c.getDepth() % k == 0; }))
+        continue;
+
+      g.pageK = k;
+      g.depth = 0;
+      for (auto act : p.ring.actDepth) {
+        if (act <= g.inflight)
+          continue;
+        g.actDepth = act;
+        // Choose the base rings without reserving optional mechanisms.
+        auto base = g;
+        base.seed = base.cuts = false;
+        if (g.seed)
+          base.capacity -= llvm::divideCeil(dim(schema::E), g.grid);
+        auto left = limit - base.shared(layer.getDims(), p.align.smem, [](auto...) {});
+        int64_t depth = left / (g.groups * (g.weightBytes() + 16));
+        if (p.depth)
+          depth = std::min(depth, p.depth);
+        if (depth >= minDepth)
+          candidates.push_back({k, g.weightBytes(), depth, act, limit - left});
+      }
+    }
+    auto ring = cost.selectRing(candidates, g.groups, minDepth);
+    if (!ring)
+      return ring.takeError();
+    g.pageK = ring->pageK;
+    g.depth = ring->depth;
+    if (g.prefix && g.prefix + g.seed > dim(schema::H) / g.pageK)
+      return llvm::createStringError("prefix.pages exceeds the selected page range");
+    if (internal && !g.gemv) {
+      int64_t pages = dim(schema::H) / g.pageK;
+      if (p.router.splits && pages % g.splits)
+        return llvm::createStringError(
+            "prologue.router.splits=%lld must divide H / kernel.page_k=%lld", (long long)g.splits,
+            (long long)pages);
+      // M5 replaces the largest legal factor under the policy ceiling.
+      while (pages % g.splits)
+        --g.splits;
+    }
+    g.actDepth = ring->actDepth;
+    g.actWarps = p.actWarps;
+    g.residentUp = p.residentUp;
+    g.residentDown = p.residentDown;
+    auto total = g.shared(layer.getDims(), p.align.smem, [](auto...) {});
+    if (total > limit)
+      return llvm::createStringError(
+          "%s: combined optional storage requires %lld bytes, budget %lld",
+          g.seed      ? "prefix.form"
+          : g.receive ? "cuts.receive_slots"
+                      : "kernel.act.mode",
+          (long long)total, (long long)limit);
+    g.producerRegs = budget.producerRegs;
+    g.computeRegs = budget.computeRegs;
+    g.threads = budget.threads;
+    g.realloc = budget.realloc;
+    g.smemAlign = p.align.smem;
+    g.workspaceAlign = p.align.workspace;
+    g.recordsPerWarp = p.recordsPerWarp;
+    g.timeoutMs = p.timeoutMs;
+    return g;
+  }
+
+  llvm::Expected<DictionaryAttr> run() {
+    auto valid = [&](auto &v) { return v.size() == 1 || v.size() == layer.getBuckets().size(); };
+    if (!valid(p.temporal) || !valid(p.prefixRing))
+      return llvm::createStringError("sharing.order and prefix.ring must be scalar or per bucket");
+    if (p.states.size() != 1 && p.states.size() != layer.getBuckets().size())
+      return llvm::createStringError("states.per_wg must be scalar or per bucket");
+    auto regs = RegisterBudget::get(target, p);
+    if (!regs)
+      return regs.takeError();
+
+    Builder b(ctx);
+    NamedAttrList buckets;
+    for (auto [i, batch] : llvm::enumerate(layer.getBuckets())) {
+      auto result = choose(i, *regs);
+      if (!result)
+        return llvm::createStringError("buckets.%lld.%s", (long long)batch,
+                                       llvm::toString(result.takeError()).c_str());
+      buckets.append(std::to_string(batch), result->attr(b));
+    }
+    return b.getDictionaryAttr({b.getNamedAttr("schema", b.getI64IntegerAttr(1)),
+                                b.getNamedAttr("buckets", buckets.getDictionary(ctx))});
+  }
+};
+
+class ChooseSchedule : public impl::ChooseScheduleBase<ChooseSchedule> {
+  void runOnOperation() override {
+    if (auto error = run()) {
+      getOperation().emitError("jq-choose-schedule: ") << llvm::toString(std::move(error));
+      signalPassFailure();
+    }
+  }
+  llvm::Error run() {
+    auto module = getOperation();
+    auto layers = module.getOps<tile::Layer>();
+    if (!llvm::hasSingleElement(layers))
+      return llvm::createStringError("expected one layer");
+    auto target = TargetSpec::read(module->getAttrOfType<DictionaryAttr>("jq.target"), "jq.target");
+    if (!target)
+      return target.takeError();
+    auto device = DeviceInfo::read(module->getAttrOfType<DictionaryAttr>("jq.device"), "jq.device");
+    if (!device)
+      return device.takeError();
+    auto policy = Policy::read(module->getAttrOfType<DictionaryAttr>("jq.policy"), "jq.policy");
+    if (!policy)
+      return policy.takeError();
+    auto profile = module->getAttrOfType<StringAttr>("jq.calibration");
+    if (!profile)
+      return llvm::createStringError("missing jq.calibration");
+    auto cost = CostModel::parse(profile.getValue());
+    if (!cost)
+      return cost.takeError();
+    auto layer = *layers.begin();
+    auto targetAttr = module->getAttrOfType<DictionaryAttr>("jq.target");
+    OpRegistry registry(module->getAttrOfType<ArrayAttr>("jq.ops"), targetAttr, *target);
+    Builder b(&getContext());
+    StringRef dtype = layer.getDtype().isBF16() ? "bf16" : "f16";
+    auto detail =
+        (" (mma.family=" + target->mma.family + ", a=" + dtype + ", b=" + dtype + ", acc=f32)")
+            .str();
+    auto step = registry.select("jq_warp.step",
+                                {b.getNamedAttr("T", b.getStringAttr(dtype)),
+                                 b.getNamedAttr("M", b.getI64IntegerAttr(target->mma.m))},
+                                {}, 0, 0, detail);
+    if (!step)
+      return step.takeError();
+    auto result =
+        RuleChooser{*layers.begin(), *target, *device, *policy, *cost, &getContext()}.run();
+    if (!result)
+      return result.takeError();
+    NamedAttrList selected(*result);
+    selected.append("step", step->get("name"));
+    module->setAttr("jq.schedule", selected.getDictionary(&getContext()));
+    return llvm::Error::success();
+  }
+};
+} // namespace
+} // namespace jq

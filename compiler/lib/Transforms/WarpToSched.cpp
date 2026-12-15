@@ -2,9 +2,8 @@
 #include "jq/Dialect/Tile/Tile.h"
 #include "jq/Dialect/Warp/Warp.h"
 #include "jq/Support/DeviceInfo.h"
-#include "jq/Support/Geometry.h"
 #include "jq/Support/IR.h"
-#include "jq/Support/Policy.h"
+#include "jq/Support/Schedule.h"
 #include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
 #include "llvm/Support/MathExtras.h"
@@ -38,10 +37,9 @@ private:
 
 class ScheduleBuilder {
 public:
-  ScheduleBuilder(tile::Layer layer, const TargetSpec &target, const DeviceInfo &device,
-                  const Policy &policy, bool trace)
-      : layer(layer), target(target), device(device), policy(policy), trace(trace),
-        b(layer.getContext()), loc(layer.getLoc()) {}
+  ScheduleBuilder(tile::Layer layer, const TargetSpec &target, const DeviceInfo &device, bool trace)
+      : layer(layer), target(target), device(device), trace(trace), b(layer.getContext()),
+        loc(layer.getLoc()) {}
 
   llvm::Error build() {
     auto dims = layer.getDims();
@@ -50,14 +48,17 @@ public:
     auto configs = layer.getOps<warp::Config>();
     if (std::distance(configs.begin(), configs.end()) != int64_t(layer.getBuckets().size()))
       return llvm::createStringError("expected a configuration per bucket");
+    bool anySeed = false;
     int64_t splits = 1;
     for (auto config : configs) {
       if (!config.getChoicesAttr().get("batch"))
         return llvm::createStringError("missing budgeted geometry from jq-warp-roles");
-      splits = std::max(splits, Geometry::read(config.getChoicesAttr()).splits);
+      auto cfg = Schedule::read(config.getChoicesAttr());
+      anySeed |= cfg.seed;
+      splits = std::max(splits, cfg.splits);
     }
     for (auto config : configs) {
-      auto g = Geometry::read(config.getChoicesAttr());
+      auto g = Schedule::read(config.getChoicesAttr());
       Layout events(b), workspace(b);
       // Reserve a uniform region across buckets, even when a replica only
       // synchronizes within its own CTA and needs no IDs counter.
@@ -88,9 +89,9 @@ public:
       int64_t partials = 2 * g.groups * g.grid;
       if (g.cuts)
         events.add(schema::partials, partials + (g.seed ? g.pair * integer(dims, schema::E) : 0));
-      else if (policy.prefixPages && llvm::is_contained(policy.prefixRing, true))
+      else if (anySeed)
         unused += partials;
-      if (llvm::is_contained(policy.prefixRing, true))
+      if (anySeed)
         unused += (2 - (g.seed ? g.pair : 0)) * integer(dims, schema::E);
       events.add(schema::cta_done, 1);
       workspace.add(schema::events, (events.bytes() + unused) * 4);
@@ -114,17 +115,16 @@ public:
             bytes *= cast<tile::SymDimAttr>(d).getValue() == tile::SymDim::tokens ? bMax : pairs;
         if (buf.getKind() == Kind::logits)
           bytes *= splits;
-        workspace.add(buf.getSymName(), bytes, policy.align.workspace);
+        workspace.add(buf.getSymName(), bytes, g.workspaceAlign);
       }
       if (trace)
         workspace.add(schema::trace,
-                      (policy.recordsPerWarp + 1) * config.getWarps() * device.numSms * 48,
-                      policy.align.workspace);
+                      (g.recordsPerWarp + 1) * config.getWarps() * device.numSms * 48,
+                      g.workspaceAlign);
       NamedAttrList regions;
-      auto smem =
-          g.shared(dims, policy.align.smem, [&](StringRef name, int64_t offset, int64_t size) {
-            regions.append(name, b.getDenseI64ArrayAttr({offset, size}));
-          });
+      auto smem = g.shared(dims, g.smemAlign, [&](StringRef name, int64_t offset, int64_t size) {
+        regions.append(name, b.getDenseI64ArrayAttr({offset, size}));
+      });
       if (smem > std::min(target.smemPerCtaMax, device.smemPerBlockOptin))
         return llvm::createStringError("shared memory %lld exceeds hardware budget",
                                        (long long)smem);
@@ -271,7 +271,7 @@ private:
   tile::Layer layer;
   const TargetSpec &target;
   const DeviceInfo &device;
-  const Policy &policy;
+
   bool trace;
   OpBuilder b;
   Location loc;
@@ -297,11 +297,8 @@ private:
     auto device = DeviceInfo::read(module->getAttrOfType<DictionaryAttr>("jq.device"), "jq.device");
     if (!device)
       return device.takeError();
-    auto policy = Policy::read(module->getAttrOfType<DictionaryAttr>("jq.policy"), "jq.policy");
-    if (!policy)
-      return policy.takeError();
     for (auto layer : module.getOps<tile::Layer>())
-      if (auto error = ScheduleBuilder(layer, *target, *device, *policy, trace).build())
+      if (auto error = ScheduleBuilder(layer, *target, *device, trace).build())
         return error;
     return llvm::Error::success();
   }

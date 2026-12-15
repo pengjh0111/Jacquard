@@ -1,5 +1,6 @@
 #pragma once
 
+#include "jq/Dialect/Tile/Tile.h"
 #include "jq/Support/IR.h"
 #include "jq/Support/Schema.h"
 #include "llvm/Support/MathExtras.h"
@@ -7,7 +8,7 @@
 namespace jq {
 // This is the resource contract between selection and scheduling. Coordinates
 // count elements. All region sizes and offsets count bytes.
-struct Geometry {
+struct Schedule {
   int64_t batch, groups, grid, cluster, m, states, width, pair, pageK, depth, actDepth, inflight,
       capacity;
   int64_t splits, selectTokens, combineTokens, panel, elementBytes;
@@ -19,6 +20,10 @@ struct Geometry {
 
   bool fit, receive;
   std::vector<int64_t> widths;
+  int64_t producerRegs, computeRegs, threads;
+  bool realloc;
+  int64_t smemAlign, workspaceAlign, recordsPerWarp, timeoutMs;
+  tile::OptionAttr option(tile::Contract c) const;
   int64_t rows() const { return m * states; }
   int64_t weightBytes() const { return rows() * pageK * elementBytes; }
   int64_t actBytes() const { return width * pageK * elementBytes; }
@@ -69,6 +74,6 @@ struct Geometry {
     return llvm::alignTo(bytes, 16);
   }
   mlir::DictionaryAttr attr(mlir::Builder &b) const;
-  static Geometry read(mlir::DictionaryAttr d);
+  static Schedule read(mlir::DictionaryAttr d);
 };
 } // namespace jq

@@ -34,6 +34,9 @@ def TileEvents : Pass<"jq-tile-events", "::mlir::ModuleOp"> {
 def TileDecompose : Pass<"jq-tile-decompose", "::mlir::ModuleOp"> {
   let summary = "Enumerate legal contract decompositions independently of costs";
 }
+def ChooseSchedule : Pass<"jq-choose-schedule", "::mlir::ModuleOp"> {
+  let summary = "Choose a schedule for each token bucket";
+}
 def TileToWarp : Pass<"jq-tile-to-warp", "::mlir::ModuleOp"> {
   let summary = "Bind contractions to object lines and warp resources";
   let dependentDialects = ["::jq::warp::JqWarpDialect"];

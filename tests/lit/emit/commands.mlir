@@ -1,10 +1,10 @@
-// RUN: jq-opt %inputs/internal.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.internal" -o /dev/null
+// RUN: jq-opt %inputs/internal.mlir %program --jq-tile-events --jq-tile-decompose --jq-choose-schedule --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.internal" -o /dev/null
 // RUN: FileCheck %s --check-prefix=INT < %t.internal/kernel.cu
-// RUN: jq-opt %inputs/small_f16.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.small_f16" -o /dev/null
+// RUN: jq-opt %inputs/small_f16.mlir %program --jq-tile-events --jq-tile-decompose --jq-choose-schedule --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.small_f16" -o /dev/null
 // RUN: FileCheck %s --check-prefix=HALF < %t.small_f16/kernel.cu
-// RUN: jq-opt %inputs/external.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.external" -o /dev/null
+// RUN: jq-opt %inputs/external.mlir %program --jq-tile-events --jq-tile-decompose --jq-choose-schedule --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.external" -o /dev/null
 // RUN: FileCheck %s --check-prefix=EXT < %t.external/kernel.cu
-// RUN: jq-opt %inputs/synthetic.mlir %program --jq-tile-events --jq-tile-decompose --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.synthetic" -o /dev/null
+// RUN: jq-opt %inputs/synthetic.mlir %program --jq-tile-events --jq-tile-decompose --jq-choose-schedule --jq-tile-to-warp --jq-warp-roles --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.synthetic" -o /dev/null
 // RUN: FileCheck %s --check-prefix=SYN < %t.synthetic/kernel.cu
 // RUN: FileCheck %s --check-prefix=MAN < %t.internal/manifest.json
 // INT: using T = cutlass::bfloat16_t
