@@ -317,7 +317,7 @@ struct RuleChooser {
         g.widths.push_back(n);
     g.pair = p.pair ? p.pair : (g.width >= p.pairMin ? 2 : 1);
     g.elementBytes = layer.getDtype().getIntOrFloatBitWidth() / 8;
-    g.panel = p.tile.bkBytes / g.elementBytes;
+    g.panel = panelBytes / g.elementBytes;
     if ((dim(schema::I) * g.elementBytes) % 16)
       return llvm::createStringError(
           "jq-tile-to-warp: I times element size must be a multiple of 16 bytes");

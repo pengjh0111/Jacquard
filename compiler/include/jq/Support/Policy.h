@@ -12,9 +12,6 @@ class DictionaryAttr;
 namespace jq {
 struct Policy {
   struct {
-    int64_t bkBytes;
-  } tile;
-  struct {
     int64_t maxSplits, gemvMax, splits;
     std::string form;
   } router;

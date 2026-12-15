@@ -15,9 +15,8 @@ namespace jq {
 namespace {
 class TileBuilder {
 public:
-  TileBuilder(func::FuncOp func, graph::MoeLayer layer, const LayerShape &shape,
-              const Policy &policy)
-      : func(func), graphLayer(layer), b(func), loc(layer.getLoc()), shape(shape), policy(policy) {}
+  TileBuilder(func::FuncOp func, graph::MoeLayer layer, const LayerShape &shape)
+      : func(func), graphLayer(layer), b(func), loc(layer.getLoc()), shape(shape) {}
 
   LogicalResult lower() {
     auto mode = graphLayer.getRouting().getMode();
@@ -135,7 +134,7 @@ public:
     contract("up", "w13", "x", "hidden", 2 * i, h, Finish::swiglu, true, ActsIndex::token);
     contract("down", "w2", "hidden", "slots", h, i, Finish::weighted_slot, true, ActsIndex::pair);
     NamedAttrList args({s("sym_name", "merge"), ref("slots", "slots"), ref("ids", "topk_ids"),
-                        ref("out", "out"), num("k", k), num("token_block", policy.combineBlock)});
+                        ref("out", "out"), num("k", k)});
     if (shared)
       args.append(ref("shared_out", "shared_out"));
     createOp<Combine>(b, loc, args.getAttrs());
@@ -172,8 +171,6 @@ private:
   OpBuilder b;
   Location loc;
   LayerShape shape;
-
-  const Policy &policy;
 };
 
 class GraphToTile : public impl::GraphToTileBase<GraphToTile> {
@@ -195,9 +192,6 @@ private:
     auto device = DeviceInfo::read(module->getAttrOfType<DictionaryAttr>("jq.device"), "jq.device");
     if (!device)
       return device.takeError();
-    auto policy = Policy::read(module->getAttrOfType<DictionaryAttr>("jq.policy"), "jq.policy");
-    if (!policy)
-      return policy.takeError();
     auto buckets = module->getAttrOfType<DenseI64ArrayAttr>("jq.buckets");
     if (!buckets || buckets.empty() || buckets[0] < 1 ||
         std::adjacent_find(buckets.asArrayRef().begin(), buckets.asArrayRef().end(),
@@ -219,9 +213,9 @@ private:
       LayerShape shape{
           x.getDimSize(1),    w13[1] / 2,          w13[0], layer.getRouting().getTopK(), shared,
           x.getElementType(), buckets.asArrayRef()};
-      if (auto error = shape.validate(*policy))
+      if (auto error = shape.validate())
         return error;
-      if (failed(TileBuilder(func, layer, shape, *policy).lower()))
+      if (failed(TileBuilder(func, layer, shape).lower()))
         return llvm::createStringError("unable to lower the layer bindings");
     }
     return llvm::Error::success();

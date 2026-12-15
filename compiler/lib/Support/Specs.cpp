@@ -322,8 +322,6 @@ llvm::Error DeviceInfo::verify(const TargetSpec &target, llvm::StringRef source)
 llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source) {
   Reader root(attrs, source);
   Policy policy{};
-  auto tile = root.child("tile");
-  policy.tile = {tile.number("bk_bytes")};
   auto router = root.child("router");
   auto prologue = root.child("prologue").child("router");
   policy.router = {router.number("max_splits"), router.number("gemv_max_tokens", 0),

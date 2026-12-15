@@ -80,6 +80,11 @@ for name, value, path in [
     ("device", {"device": "different"}, "device"),
     ("spec", {"spec": "different"}, "spec"),
     ("version", {"schema": 2}, "schema"),
+    (
+        "combine",
+        {"all": {"compile": {"combine": {"tokens": 0}}}},
+        "buckets.1.compile.combine.tokens",
+    ),
     ("snap", {"all": {"runtime": {"snap": {"cta": 2}}}}, "all.runtime.snap.cta"),
 ]:
     compile_case(name, value, path)

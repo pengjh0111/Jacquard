@@ -17,7 +17,7 @@ All defaults below are rule inputs for M5 to replace. See M4.5 E3 for
 mechanism comparisons, E4 for register limits and E5 for page and dispatch
 measurements. Layout alignment comes from align.smem and align.workspace.
 Debug and trace storage use debug.timeout_ms and trace.records_per_warp.
-The panel size comes from tile.bk_bytes.
+Both activation registry entries require SWIZZLE_128B panels.
 
 | Path | Type | Domain | Reader | Rule input |
 |---|---|---|---|---|

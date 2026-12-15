@@ -23,7 +23,7 @@
 // RUN: sed 's/, prefixes = \[[^]]*\]//' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=AXES
 // AXES: decomposition axes inconsistent
 // RUN: sed 's/sigma_cta: 1/sigma_cta: -0.1/' %jq_policy > %t.bad
-// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t.bad ops=%jq_ops" 2>&1 | FileCheck %s --check-prefix=SIGMA
+// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t.bad ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-events --jq-tile-decompose --jq-choose-schedule 2>&1 | FileCheck %s --check-prefix=SIGMA
 // SIGMA: fixup: sigma_cta: expected threshold in [0,1]
 // RUN: sed 's/receive_slots: 1/receive_slots: 0/' %t.cfg > %t.missing
 // RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t.missing ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-events --jq-tile-decompose --jq-choose-schedule --jq-tile-to-warp 2>&1 | FileCheck %s --check-prefix=SLOTS

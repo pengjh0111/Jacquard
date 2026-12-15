@@ -11,7 +11,7 @@
 // RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%t/negative.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=NEG
 // RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%cost_cc120_test target=%jq_targets/sm90a.yaml device=%inputs/device_cc120_test.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=CC
 // RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%t/regs.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=REGS
-// RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t/policy.yaml ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=POLICY
+// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%t/policy.yaml ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-decompose --jq-choose-schedule 2>&1 | FileCheck %s --check-prefix=POLICY
 
 // RUN: sed 's/n: {min: 8/n: {min: 0/' %jq_targets/sm90a.yaml > %t/invalid-target.yaml
 // RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%t/invalid-target.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=TARGET
@@ -22,7 +22,7 @@
 // CC: jq-attach-specs: {{.*}}device_cc120_test.json: compute_capability=[12, 0] does not match target [9, 0]
 // REGS: jq-attach-specs: {{.*}}regs.json: regs_per_sm=32768 does not match target regs.file_per_sm=65536
 // TARGET: jq-attach-specs: {{.*}}invalid-target.yaml: mma: n: min: expected integer >= 1, got 0
-// POLICY: jq-attach-specs: {{.*}}policy.yaml: tile: bk_bytes: expected integer, got "wide"
+// POLICY: jq-choose-schedule: jq.policy: router: max_splits: expected integer, got "wide"
 
 //--- input.mlir
 module {}
@@ -39,4 +39,5 @@ name: missing_nvcc_arch
  "mem_clock_khz":1000000, "driver_version":"synthetic", "cooperative_launch":true,
  "max_active_clusters":{"1":4}}
 //--- policy.yaml
-tile: {bk_bytes: wide}
+router: {max_splits: wide}
+prologue: {router: {form: auto, splits: 0}}

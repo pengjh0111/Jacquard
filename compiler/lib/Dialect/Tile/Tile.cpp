@@ -188,8 +188,8 @@ LogicalResult Combine::verify() {
   auto slots = bufferAt(*this, getSlots());
   if (!slots || slots.getKind() != BufferKind::slots || !bufferAt(*this, getIds()) ||
       !bufferAt(*this, getOut()) || (getSharedOut() && !bufferAt(*this, *getSharedOut())) ||
-      getTokenBlockAttr().getInt() < 1 || getKAttr().getInt() < 1)
-    return emitOpError("expected valid combine bindings, token block and top-k");
+      getKAttr().getInt() < 1)
+    return emitOpError("expected valid combine bindings and top-k");
   return success();
 }
 } // namespace jq::tile

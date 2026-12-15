@@ -58,8 +58,8 @@ def Tile_Plan : TileOp<"plan", [Symbol]> {
 def Tile_Combine : TileOp<"combine", [Symbol]> {
   let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$slots,
     FlatSymbolRefAttr:$ids, OptionalAttr<FlatSymbolRefAttr>:$shared_out,
-    FlatSymbolRefAttr:$out, I64Attr:$k, I64Attr:$token_block);
-  let assemblyFormat = "$sym_name $slots `,` $ids (`shared` $shared_out^)? `->` $out `k` $k `token_block` $token_block attr-dict";
+    FlatSymbolRefAttr:$out, I64Attr:$k);
+  let assemblyFormat = "$sym_name $slots `,` $ids (`shared` $shared_out^)? `->` $out `k` $k attr-dict";
   let hasVerifier = 1;
 }
 

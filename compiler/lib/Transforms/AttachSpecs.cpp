@@ -48,9 +48,6 @@ private:
     auto policyAttrs = readYaml(context, policy.getValue());
     if (!policyAttrs)
       return policyAttrs.takeError();
-    auto tuning = Policy::read(*policyAttrs, policy.getValue());
-    if (!tuning)
-      return tuning.takeError();
 
     auto registry = readJson(context, ops.getValue());
     if (!registry)

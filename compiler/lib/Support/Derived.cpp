@@ -5,15 +5,11 @@
 
 using namespace jq;
 
-llvm::Error LayerShape::validate(const Policy &policy) const {
+llvm::Error LayerShape::validate() const {
   if (!dtype.isBF16() && !dtype.isF16())
     return llvm::createStringError("jq-graph-to-tile: expected bf16 or f16 element type");
   int64_t elementBytes = dtype.getIntOrFloatBitWidth() / 8;
-  if (policy.tile.bkBytes % elementBytes != 0)
-    return llvm::createStringError(
-        "jq-graph-to-tile: tile.bk_bytes=%lld is not aligned to %lld bytes",
-        (long long)policy.tile.bkBytes, (long long)elementBytes);
-  int64_t bk = policy.tile.bkBytes / elementBytes;
+  int64_t bk = panelBytes / elementBytes;
   for (auto [name, dimension] :
        {std::pair{"hidden", hidden}, std::pair{"intermediate", intermediate},
         std::pair{"shared.intermediate", sharedIntermediate.value_or(bk)}}) {
