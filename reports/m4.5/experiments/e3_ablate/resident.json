@@ -1,0 +1,28 @@
+{
+  "spec": "specs/qwen3_30b_a3b.json",
+  "buckets": [
+    1,
+    8
+  ],
+  "trace_calls": 5,
+  "routings": [
+    "natural",
+    "uniform"
+  ],
+  "specialize": true,
+  "base": {
+    "ring.page_k": [
+      64
+    ],
+    "kernel.depth": 2,
+    "kernel.pair": 2
+  },
+  "changes": {
+    "kernel.act.mode.w13": [
+      "resident"
+    ],
+    "kernel.act.mode.w2": [
+      "resident"
+    ]
+  }
+}

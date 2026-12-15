@@ -1,0 +1,93 @@
+{
+  "stamp": {
+    "command": "python reports/m4.5/experiments/router_boundary/measure.py --out /tmp/jq45/results/router_boundary.json",
+    "commit": "c5d809c9c1cdbb822a864d12c58fc69c6f351980",
+    "dirty": false,
+    "gpu": {
+      "index": "1",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-14T09:31:39.382702+00:00"
+  },
+  "rows": [
+    {
+      "valid": 1000,
+      "panels": 1,
+      "token": 954,
+      "expert": 6,
+      "device_logit": 13.9375,
+      "exact_rounded": 13.9375,
+      "ulps": 0,
+      "set_valid": true,
+      "weights_valid": true,
+      "invalid_tokens": 0
+    },
+    {
+      "valid": 1024,
+      "panels": 1,
+      "token": 954,
+      "expert": 6,
+      "device_logit": 13.9375,
+      "exact_rounded": 13.9375,
+      "ulps": 0,
+      "set_valid": true,
+      "weights_valid": true,
+      "invalid_tokens": 0
+    },
+    {
+      "valid": 1000,
+      "panels": 2,
+      "token": 954,
+      "expert": 6,
+      "device_logit": 13.875,
+      "exact_rounded": 13.9375,
+      "ulps": 1,
+      "set_valid": true,
+      "weights_valid": true,
+      "invalid_tokens": 0
+    },
+    {
+      "valid": 1024,
+      "panels": 2,
+      "token": 954,
+      "expert": 6,
+      "device_logit": 13.875,
+      "exact_rounded": 13.9375,
+      "ulps": 1,
+      "set_valid": true,
+      "weights_valid": true,
+      "invalid_tokens": 0
+    },
+    {
+      "valid": 1000,
+      "panels": 4,
+      "token": 954,
+      "expert": 6,
+      "device_logit": 13.875,
+      "exact_rounded": 13.9375,
+      "ulps": 1,
+      "set_valid": true,
+      "weights_valid": true,
+      "invalid_tokens": 0
+    },
+    {
+      "valid": 1024,
+      "panels": 4,
+      "token": 954,
+      "expert": 6,
+      "device_logit": 13.875,
+      "exact_rounded": 13.9375,
+      "ulps": 1,
+      "set_valid": true,
+      "weights_valid": true,
+      "invalid_tokens": 0
+    }
+  ]
+}

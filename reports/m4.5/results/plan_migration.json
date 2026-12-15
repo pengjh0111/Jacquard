@@ -1,0 +1,342 @@
+{
+  "stamp": {
+    "command": "reports/m4.5/experiments/plan_migration/run.sh",
+    "commit": "e1e3f7a76249ae7e8cd7d45a52422de9e6a57d23",
+    "dirty": false,
+    "gpu": {
+      "index": "1",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-15T02:39:32.132631+00:00"
+  },
+  "baseline": "27c3cf2",
+  "rows": [
+    {
+      "bucket": 1,
+      "experts": 40,
+      "distribution": 0,
+      "commands": 108,
+      "fills": 184,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1,
+      "experts": 40,
+      "distribution": 1,
+      "commands": 135,
+      "fills": 236,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1,
+      "experts": 40,
+      "distribution": 2,
+      "commands": 135,
+      "fills": 236,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1,
+      "experts": 40,
+      "distribution": 3,
+      "commands": 135,
+      "fills": 236,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 7,
+      "experts": 40,
+      "distribution": 0,
+      "commands": 566,
+      "fills": 1068,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 7,
+      "experts": 40,
+      "distribution": 1,
+      "commands": 432,
+      "fills": 808,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 7,
+      "experts": 40,
+      "distribution": 2,
+      "commands": 513,
+      "fills": 964,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 7,
+      "experts": 40,
+      "distribution": 3,
+      "commands": 135,
+      "fills": 236,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 64,
+      "experts": 40,
+      "distribution": 0,
+      "commands": 1106,
+      "fills": 2108,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 64,
+      "experts": 40,
+      "distribution": 1,
+      "commands": 1106,
+      "fills": 2108,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 64,
+      "experts": 40,
+      "distribution": 2,
+      "commands": 1106,
+      "fills": 2108,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 64,
+      "experts": 40,
+      "distribution": 3,
+      "commands": 135,
+      "fills": 236,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 256,
+      "experts": 40,
+      "distribution": 0,
+      "commands": 1106,
+      "fills": 2108,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 256,
+      "experts": 40,
+      "distribution": 1,
+      "commands": 1263,
+      "fills": 2420,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 256,
+      "experts": 40,
+      "distribution": 2,
+      "commands": 1185,
+      "fills": 2264,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 256,
+      "experts": 40,
+      "distribution": 3,
+      "commands": 446,
+      "fills": 860,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1024,
+      "experts": 40,
+      "distribution": 0,
+      "commands": 2147,
+      "fills": 4188,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1024,
+      "experts": 40,
+      "distribution": 1,
+      "commands": 2247,
+      "fills": 4396,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1024,
+      "experts": 40,
+      "distribution": 2,
+      "commands": 2511,
+      "fills": 4916,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1024,
+      "experts": 40,
+      "distribution": 3,
+      "commands": 1694,
+      "fills": 3356,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1,
+      "experts": 128,
+      "distribution": 0,
+      "commands": 108,
+      "fills": 184,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1,
+      "experts": 128,
+      "distribution": 1,
+      "commands": 135,
+      "fills": 236,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1,
+      "experts": 128,
+      "distribution": 2,
+      "commands": 135,
+      "fills": 236,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1,
+      "experts": 128,
+      "distribution": 3,
+      "commands": 135,
+      "fills": 236,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 7,
+      "experts": 128,
+      "distribution": 0,
+      "commands": 675,
+      "fills": 1276,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 7,
+      "experts": 128,
+      "distribution": 1,
+      "commands": 540,
+      "fills": 1016,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 7,
+      "experts": 128,
+      "distribution": 2,
+      "commands": 566,
+      "fills": 1068,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 7,
+      "experts": 128,
+      "distribution": 3,
+      "commands": 135,
+      "fills": 236,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 64,
+      "experts": 128,
+      "distribution": 0,
+      "commands": 2943,
+      "fills": 5644,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 64,
+      "experts": 128,
+      "distribution": 1,
+      "commands": 1754,
+      "fills": 3356,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 64,
+      "experts": 128,
+      "distribution": 2,
+      "commands": 2781,
+      "fills": 5332,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 64,
+      "experts": 128,
+      "distribution": 3,
+      "commands": 135,
+      "fills": 236,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 256,
+      "experts": 128,
+      "distribution": 0,
+      "commands": 3482,
+      "fills": 6684,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 256,
+      "experts": 128,
+      "distribution": 1,
+      "commands": 3183,
+      "fills": 6112,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 256,
+      "experts": 128,
+      "distribution": 2,
+      "commands": 3561,
+      "fills": 6840,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 256,
+      "experts": 128,
+      "distribution": 3,
+      "commands": 446,
+      "fills": 860,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1024,
+      "experts": 128,
+      "distribution": 0,
+      "commands": 3482,
+      "fills": 6684,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1024,
+      "experts": 128,
+      "distribution": 1,
+      "commands": 4419,
+      "fills": 8556,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1024,
+      "experts": 128,
+      "distribution": 2,
+      "commands": 3873,
+      "fills": 7464,
+      "mismatched_workers": 0
+    },
+    {
+      "bucket": 1024,
+      "experts": 128,
+      "distribution": 3,
+      "commands": 1694,
+      "fills": 3356,
+      "mismatched_workers": 0
+    }
+  ]
+}

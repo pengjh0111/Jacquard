@@ -1,0 +1,18 @@
+{
+  "spec": "specs/qwen3_30b_a3b.json",
+  "buckets": [
+    64,
+    256
+  ],
+  "trace_calls": 5,
+  "routings": [
+    "natural",
+    "uniform"
+  ],
+  "specialize": true,
+  "changes": {
+    "kernel.act.warps": [
+      2
+    ]
+  }
+}

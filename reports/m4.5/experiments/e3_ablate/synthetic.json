@@ -1,0 +1,14 @@
+{
+  "spec": "specs/synthetic.json",
+  "buckets": [
+    1,
+    3,
+    17,
+    64,
+    300
+  ],
+  "routings": [
+    "natural"
+  ],
+  "trace_calls": 5
+}

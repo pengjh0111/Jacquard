@@ -1,0 +1,54 @@
+{
+  "spec": "specs/qwen3_30b_a3b.json",
+  "buckets": [
+    1,
+    16,
+    256,
+    1024
+  ],
+  "trace_calls": 5,
+  "routings": [
+    "natural",
+    "uniform"
+  ],
+  "specialize": true,
+  "changes": {
+    "kernel.act.warps": [
+      2
+    ],
+    "kernel.pair": [
+      1,
+      2
+    ],
+    "runtime.blocks": [
+      "fit"
+    ],
+    "ring.act_depth": [
+      2,
+      3
+    ],
+    "prologue.router.splits": [
+      1
+    ],
+    "prefix.pages": [
+      1,
+      2
+    ],
+    "fixup.sigma_global": [
+      0
+    ],
+    "cuts.receive_slots": [
+      1
+    ]
+  },
+  "configs": {
+    "ring1": {
+      "prefix.pages": 1,
+      "prefix.ring": true
+    },
+    "ring2": {
+      "prefix.pages": 2,
+      "prefix.ring": true
+    }
+  }
+}

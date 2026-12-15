@@ -1,0 +1,12 @@
+{
+  "spec": "specs/small_f16.json",
+  "buckets": [
+    1,
+    8,
+    64
+  ],
+  "routings": [
+    "natural"
+  ],
+  "trace_calls": 5
+}

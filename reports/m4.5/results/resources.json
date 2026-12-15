@@ -1,0 +1,4667 @@
+{
+  "stamp": {
+    "command": "python reports/m4.5/experiments/e4_resources/measure.py --out /tmp/jq45/results/resources.json",
+    "commit": "3c2223f8bfe3758703549b349d1cabc5ad6c2d7b",
+    "dirty": false,
+    "gpu": {
+      "index": "2",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-15T06:52:19.708319+00:00"
+  },
+  "producer": null,
+  "rows": [
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 1,
+      "name": "jq_moe_b1",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8
+      ],
+      "smem": 151392,
+      "local_frames": {},
+      "bytes": 200448,
+      "handlers": {
+        "interpreter": {
+          "bytes": 17744,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1328,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3920,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 960,
+          "peak_live": 56,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1232,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1152,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 3344,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 2832,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 1120,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "router_rows": {
+          "bytes": 2048,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10032,
+          "peak_live": 112,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 132272,
+          "peak_live": 104,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3056,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 9504,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 5760,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 4144,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 2,
+      "name": "jq_moe_b2",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8
+      ],
+      "smem": 151712,
+      "local_frames": {},
+      "bytes": 200448,
+      "handlers": {
+        "interpreter": {
+          "bytes": 17744,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1328,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3920,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 960,
+          "peak_live": 55,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1232,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1120,
+          "peak_live": 66,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 3376,
+          "peak_live": 66,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 2832,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 1120,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "router_rows": {
+          "bytes": 2048,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10032,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 132272,
+          "peak_live": 104,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3056,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 9504,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 5760,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 4144,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 4,
+      "name": "jq_moe_b4",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8
+      ],
+      "smem": 152320,
+      "local_frames": {},
+      "bytes": 200448,
+      "handlers": {
+        "interpreter": {
+          "bytes": 17744,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1328,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3920,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 960,
+          "peak_live": 56,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1232,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1152,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 3344,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 2832,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 1120,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "router_rows": {
+          "bytes": 2048,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10032,
+          "peak_live": 112,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 132272,
+          "peak_live": 104,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3056,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 9504,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 5760,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 4144,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 8,
+      "name": "jq_moe_b8",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8
+      ],
+      "smem": 153056,
+      "local_frames": {},
+      "bytes": 204288,
+      "handlers": {
+        "interpreter": {
+          "bytes": 18032,
+          "peak_live": 94,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1296,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3936,
+          "peak_live": 84,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1616,
+          "peak_live": 80,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1328,
+          "peak_live": 96,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1056,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 3424,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 400,
+          "peak_live": 59,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 2976,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 1088,
+          "peak_live": 111,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10336,
+          "peak_live": 108,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 134784,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3392,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 7232,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 9312,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 4080,
+          "peak_live": 87,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 16,
+      "name": "jq_moe_b16",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16
+      ],
+      "smem": 171456,
+      "local_frames": {},
+      "bytes": 238592,
+      "handlers": {
+        "interpreter": {
+          "bytes": 17504,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1360,
+          "peak_live": 94,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3888,
+          "peak_live": 85,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1472,
+          "peak_live": 82,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 624,
+          "peak_live": 65,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 80,
+          "peak_live": 64,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1264,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 16,
+          "peak_live": 64,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1184,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1072,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 3424,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 60,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 6496,
+          "peak_live": 72,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 2960,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1136,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 3344,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10352,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 135984,
+          "peak_live": 110,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3664,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 11104,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 5888,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 15520,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 5600,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 4144,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 32,
+      "name": "jq_moe_b32",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32
+      ],
+      "smem": 204992,
+      "local_frames": {},
+      "bytes": 287360,
+      "handlers": {
+        "interpreter": {
+          "bytes": 18544,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1360,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3952,
+          "peak_live": 86,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1488,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 400,
+          "peak_live": 70,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 80,
+          "peak_live": 69,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1264,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 2992,
+          "peak_live": 75,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1248,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1072,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 3424,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1024,
+          "peak_live": 69,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 5280,
+          "peak_live": 83,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 4944,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1200,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1056,
+          "peak_live": 85,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 3424,
+          "peak_live": 85,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 62,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 3744,
+          "peak_live": 75,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 1984,
+          "peak_live": 112,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1136,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 3344,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10352,
+          "peak_live": 112,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 135520,
+          "peak_live": 110,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3392,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 7568,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 6896,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 5648,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 17600,
+          "peak_live": 103,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 5872,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 26960,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 4080,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 64,
+      "name": "jq_moe_b64",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32,
+        64
+      ],
+      "smem": 140480,
+      "local_frames": {},
+      "bytes": 287232,
+      "handlers": {
+        "interpreter": {
+          "bytes": 18528,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1360,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3952,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1488,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 400,
+          "peak_live": 65,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 96,
+          "peak_live": 64,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1264,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 16,
+          "peak_live": 64,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1200,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1040,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 1712,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 57,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 3744,
+          "peak_live": 71,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 1984,
+          "peak_live": 108,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1040,
+          "peak_live": 77,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 1712,
+          "peak_live": 77,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n64": {
+          "bytes": 11488,
+          "peak_live": 94,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n64": {
+          "bytes": 9120,
+          "peak_live": 120,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n64": {
+          "bytes": 1440,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n64": {
+          "bytes": 1104,
+          "peak_live": 104,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n64": {
+          "bytes": 1664,
+          "peak_live": 104,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n64": {
+          "bytes": 2208,
+          "peak_live": 84,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1344,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1040,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 1712,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1040,
+          "peak_live": 69,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 5312,
+          "peak_live": 78,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 4016,
+          "peak_live": 112,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10352,
+          "peak_live": 111,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 135648,
+          "peak_live": 110,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3392,
+          "peak_live": 96,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n64": {
+          "bytes": 4576,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 4960,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 2960,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 17584,
+          "peak_live": 99,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 8624,
+          "peak_live": 99,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 2880,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 3600,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n64": {
+          "bytes": 9088,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 2032,
+          "peak_live": 80,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 128,
+      "name": "jq_moe_b128",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32,
+        64,
+        128
+      ],
+      "smem": 142288,
+      "local_frames": {},
+      "bytes": 292480,
+      "handlers": {
+        "interpreter": {
+          "bytes": 16704,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1152,
+          "peak_live": 108,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3904,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1504,
+          "peak_live": 98,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 480,
+          "peak_live": 60,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 128,
+          "peak_live": 59,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1072,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 16,
+          "peak_live": 59,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1024,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1040,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 1712,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 49,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 3728,
+          "peak_live": 58,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 1984,
+          "peak_live": 104,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1040,
+          "peak_live": 63,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 1712,
+          "peak_live": 63,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n64": {
+          "bytes": 11456,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n64": {
+          "bytes": 9120,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n128": {
+          "bytes": 1488,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n128": {
+          "bytes": 1056,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n128": {
+          "bytes": 1680,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n128": {
+          "bytes": 4512,
+          "peak_live": 94,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n128": {
+          "bytes": 14896,
+          "peak_live": 104,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n128": {
+          "bytes": 16320,
+          "peak_live": 130,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n64": {
+          "bytes": 1280,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n64": {
+          "bytes": 1040,
+          "peak_live": 87,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n64": {
+          "bytes": 1712,
+          "peak_live": 87,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n64": {
+          "bytes": 2208,
+          "peak_live": 66,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1168,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1040,
+          "peak_live": 74,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 1712,
+          "peak_live": 74,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1056,
+          "peak_live": 54,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 5280,
+          "peak_live": 62,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 4016,
+          "peak_live": 106,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10560,
+          "peak_live": 111,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 121632,
+          "peak_live": 123,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3392,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n128": {
+          "bytes": 3136,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 1712,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 1216,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 4784,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 1440,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n64": {
+          "bytes": 7856,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n128": {
+          "bytes": 6384,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n64": {
+          "bytes": 1600,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 6384,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 1600,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 2032,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 256,
+      "name": "jq_moe_b256",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "smem": 211952,
+      "local_frames": {},
+      "bytes": 375296,
+      "handlers": {
+        "interpreter": {
+          "bytes": 17600,
+          "peak_live": 173,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1120,
+          "peak_live": 108,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3936,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1600,
+          "peak_live": 99,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 128,
+          "peak_live": 65,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 416,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1040,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 16,
+          "peak_live": 66,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1072,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1088,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 1664,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1024,
+          "peak_live": 61,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 5280,
+          "peak_live": 69,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 3968,
+          "peak_live": 118,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1008,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1104,
+          "peak_live": 74,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 1648,
+          "peak_live": 74,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 59,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 3744,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 1984,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1056,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 1696,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n256": {
+          "bytes": 30624,
+          "peak_live": 171,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n256": {
+          "bytes": 33632,
+          "peak_live": 169,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n256": {
+          "bytes": 2000,
+          "peak_live": 175,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n256": {
+          "bytes": 1184,
+          "peak_live": 178,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n256": {
+          "bytes": 1584,
+          "peak_live": 178,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n256": {
+          "bytes": 9056,
+          "peak_live": 163,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n128": {
+          "bytes": 1520,
+          "peak_live": 120,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n128": {
+          "bytes": 1056,
+          "peak_live": 122,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n128": {
+          "bytes": 1696,
+          "peak_live": 122,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n128": {
+          "bytes": 4448,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n128": {
+          "bytes": 14848,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n128": {
+          "bytes": 16256,
+          "peak_live": 138,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n64": {
+          "bytes": 1264,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n64": {
+          "bytes": 1008,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n64": {
+          "bytes": 1744,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n64": {
+          "bytes": 2144,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n64": {
+          "bytes": 8448,
+          "peak_live": 80,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n64": {
+          "bytes": 8048,
+          "peak_live": 123,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10592,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 121376,
+          "peak_live": 126,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3392,
+          "peak_live": 117,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n256": {
+          "bytes": 3360,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 1472,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 1088,
+          "peak_live": 117,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 6448,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 1600,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n128": {
+          "bytes": 1888,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n128": {
+          "bytes": 6512,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 4832,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 1440,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n256": {
+          "bytes": 7952,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n64": {
+          "bytes": 6448,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n64": {
+          "bytes": 1600,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 2032,
+          "peak_live": 104,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 512,
+      "name": "jq_moe_b512",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "smem": 220416,
+      "local_frames": {},
+      "bytes": 375168,
+      "handlers": {
+        "interpreter": {
+          "bytes": 17504,
+          "peak_live": 173,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1120,
+          "peak_live": 108,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3936,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1600,
+          "peak_live": 99,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 128,
+          "peak_live": 65,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 416,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1040,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 16,
+          "peak_live": 66,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1072,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1088,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 1664,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1024,
+          "peak_live": 61,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 5280,
+          "peak_live": 69,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 3968,
+          "peak_live": 118,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1008,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1104,
+          "peak_live": 74,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 1648,
+          "peak_live": 74,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 59,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 3744,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 1984,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1056,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 1696,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n256": {
+          "bytes": 30624,
+          "peak_live": 171,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n256": {
+          "bytes": 33632,
+          "peak_live": 169,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n256": {
+          "bytes": 2000,
+          "peak_live": 175,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n256": {
+          "bytes": 1184,
+          "peak_live": 178,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n256": {
+          "bytes": 1584,
+          "peak_live": 178,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n256": {
+          "bytes": 9056,
+          "peak_live": 163,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n128": {
+          "bytes": 1520,
+          "peak_live": 120,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n128": {
+          "bytes": 1056,
+          "peak_live": 122,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n128": {
+          "bytes": 1696,
+          "peak_live": 122,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n128": {
+          "bytes": 4448,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n128": {
+          "bytes": 14848,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n128": {
+          "bytes": 16256,
+          "peak_live": 138,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n64": {
+          "bytes": 1264,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n64": {
+          "bytes": 1008,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n64": {
+          "bytes": 1744,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n64": {
+          "bytes": 2144,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n64": {
+          "bytes": 8448,
+          "peak_live": 80,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n64": {
+          "bytes": 8048,
+          "peak_live": 123,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10592,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 121344,
+          "peak_live": 126,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3392,
+          "peak_live": 117,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n256": {
+          "bytes": 3360,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 1472,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 1088,
+          "peak_live": 117,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 6448,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 1600,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n128": {
+          "bytes": 1888,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n128": {
+          "bytes": 6512,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 4832,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 1440,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n256": {
+          "bytes": 7952,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n64": {
+          "bytes": 6448,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n64": {
+          "bytes": 1600,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 2032,
+          "peak_live": 104,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "qwen3_30b_a3b",
+      "bucket": 1024,
+      "name": "jq_moe_b1024",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "smem": 171856,
+      "local_frames": {},
+      "bytes": 430720,
+      "handlers": {
+        "interpreter": {
+          "bytes": 17824,
+          "peak_live": 173,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1136,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3904,
+          "peak_live": 106,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1600,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 128,
+          "peak_live": 72,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 416,
+          "peak_live": 72,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 2976,
+          "peak_live": 70,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1040,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1104,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1088,
+          "peak_live": 82,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 784,
+          "peak_live": 82,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1024,
+          "peak_live": 65,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 5264,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 3920,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1024,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1056,
+          "peak_live": 77,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 832,
+          "peak_live": 77,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 65,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 3728,
+          "peak_live": 71,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 1968,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1104,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 768,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n256": {
+          "bytes": 33136,
+          "peak_live": 165,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n256": {
+          "bytes": 2016,
+          "peak_live": 175,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n256": {
+          "bytes": 1008,
+          "peak_live": 176,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n256": {
+          "bytes": 912,
+          "peak_live": 177,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n256": {
+          "bytes": 9056,
+          "peak_live": 162,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n256": {
+          "bytes": 27632,
+          "peak_live": 171,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n128": {
+          "bytes": 1536,
+          "peak_live": 118,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n128": {
+          "bytes": 1104,
+          "peak_live": 120,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n128": {
+          "bytes": 784,
+          "peak_live": 120,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n128": {
+          "bytes": 4448,
+          "peak_live": 103,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n128": {
+          "bytes": 14832,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n128": {
+          "bytes": 16016,
+          "peak_live": 135,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n64": {
+          "bytes": 1280,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n64": {
+          "bytes": 1104,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n64": {
+          "bytes": 784,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n64": {
+          "bytes": 2144,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n64": {
+          "bytes": 8432,
+          "peak_live": 82,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n64": {
+          "bytes": 7936,
+          "peak_live": 121,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 10608,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 123424,
+          "peak_live": 125,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3392,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n128": {
+          "bytes": 23536,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 5744,
+          "peak_live": 118,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 880,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n128": {
+          "bytes": 2720,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 3008,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 624,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 1696,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 480,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n256": {
+          "bytes": 48688,
+          "peak_live": 120,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n256": {
+          "bytes": 4464,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n64": {
+          "bytes": 11632,
+          "peak_live": 118,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n64": {
+          "bytes": 1392,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 1072,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "shared_ext",
+      "bucket": 1,
+      "name": "jq_moe_b1",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8
+      ],
+      "smem": 150112,
+      "local_frames": {},
+      "bytes": 193408,
+      "handlers": {
+        "interpreter": {
+          "bytes": 16224,
+          "peak_live": 94,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1360,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit_n8": {
+          "bytes": 3536,
+          "peak_live": 63,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3904,
+          "peak_live": 84,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1552,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1056,
+          "peak_live": 54,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 3424,
+          "peak_live": 54,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 368,
+          "peak_live": 49,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 4992,
+          "peak_live": 96,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 2176,
+          "peak_live": 107,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 4432,
+          "peak_live": 62,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 880,
+          "peak_live": 43,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 128656,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 7456,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 9312,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 4080,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "shared_ext",
+      "bucket": 16,
+      "name": "jq_moe_b16",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16
+      ],
+      "smem": 167648,
+      "local_frames": {},
+      "bytes": 235008,
+      "handlers": {
+        "interpreter": {
+          "bytes": 16736,
+          "peak_live": 103,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1360,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit_n16": {
+          "bytes": 3488,
+          "peak_live": 63,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3920,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 384,
+          "peak_live": 52,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 32,
+          "peak_live": 48,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 128,
+          "peak_live": 53,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1504,
+          "peak_live": 103,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1072,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 3424,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 528,
+          "peak_live": 49,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1744,
+          "peak_live": 103,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 5040,
+          "peak_live": 103,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 5904,
+          "peak_live": 105,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 9520,
+          "peak_live": 63,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1136,
+          "peak_live": 65,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 3344,
+          "peak_live": 65,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit_n8": {
+          "bytes": 3472,
+          "peak_live": 63,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 880,
+          "peak_live": 37,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 129840,
+          "peak_live": 110,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 8352,
+          "peak_live": 110,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 5888,
+          "peak_live": 103,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 5600,
+          "peak_live": 103,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 17568,
+          "peak_live": 110,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 4144,
+          "peak_live": 78,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "shared_ext",
+      "bucket": 128,
+      "name": "jq_moe_b128",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32,
+        64,
+        128
+      ],
+      "smem": 137456,
+      "local_frames": {},
+      "bytes": 335360,
+      "handlers": {
+        "interpreter": {
+          "bytes": 15248,
+          "peak_live": 110,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1152,
+          "peak_live": 87,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3872,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 432,
+          "peak_live": 54,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 192,
+          "peak_live": 57,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 32,
+          "peak_live": 50,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1360,
+          "peak_live": 94,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1248,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1008,
+          "peak_live": 66,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 1744,
+          "peak_live": 66,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 528,
+          "peak_live": 48,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit_n16": {
+          "bytes": 3520,
+          "peak_live": 58,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 5328,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 3952,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 5200,
+          "peak_live": 58,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1040,
+          "peak_live": 63,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 1712,
+          "peak_live": 63,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit_n8": {
+          "bytes": 3520,
+          "peak_live": 58,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n64": {
+          "bytes": 18176,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n64": {
+          "bytes": 14336,
+          "peak_live": 72,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n128": {
+          "bytes": 1728,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n128": {
+          "bytes": 1056,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n128": {
+          "bytes": 1632,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n128": {
+          "bytes": 4448,
+          "peak_live": 97,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit_n128": {
+          "bytes": 3472,
+          "peak_live": 58,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n128": {
+          "bytes": 32736,
+          "peak_live": 127,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n128": {
+          "bytes": 16256,
+          "peak_live": 103,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n64": {
+          "bytes": 1504,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n64": {
+          "bytes": 1040,
+          "peak_live": 88,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n64": {
+          "bytes": 1712,
+          "peak_live": 88,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n64": {
+          "bytes": 2160,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit_n64": {
+          "bytes": 3520,
+          "peak_live": 58,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1296,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1008,
+          "peak_live": 74,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 1744,
+          "peak_live": 74,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1040,
+          "peak_live": 52,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit_n32": {
+          "bytes": 3520,
+          "peak_live": 58,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 7952,
+          "peak_live": 105,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 6736,
+          "peak_live": 58,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 880,
+          "peak_live": 34,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 118080,
+          "peak_live": 108,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n128": {
+          "bytes": 3856,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 1712,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 1136,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 1440,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n64": {
+          "bytes": 7744,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 4592,
+          "peak_live": 99,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n128": {
+          "bytes": 6256,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n64": {
+          "bytes": 1600,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 1600,
+          "peak_live": 93,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 6272,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 2032,
+          "peak_live": 83,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "small_f16",
+      "bucket": 1,
+      "name": "jq_moe_b1",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8
+      ],
+      "smem": 71504,
+      "local_frames": {},
+      "bytes": 179968,
+      "handlers": {
+        "interpreter": {
+          "bytes": 18128,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1312,
+          "peak_live": 78,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 3616,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3936,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 960,
+          "peak_live": 60,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1184,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1136,
+          "peak_live": 70,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 752,
+          "peak_live": 70,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3600,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 1104,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "router_rows": {
+          "bytes": 2304,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 7984,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 127792,
+          "peak_live": 99,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 3936,
+          "peak_live": 84,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 1088,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 1136,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "small_f16",
+      "bucket": 8,
+      "name": "jq_moe_b8",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8
+      ],
+      "smem": 71808,
+      "local_frames": {},
+      "bytes": 183424,
+      "handlers": {
+        "interpreter": {
+          "bytes": 19424,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1280,
+          "peak_live": 87,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 3872,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3952,
+          "peak_live": 80,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1584,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1248,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1136,
+          "peak_live": 64,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 752,
+          "peak_live": 64,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 384,
+          "peak_live": 54,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3856,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 1104,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 7712,
+          "peak_live": 112,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 131520,
+          "peak_live": 107,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 3440,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 1088,
+          "peak_live": 86,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 1072,
+          "peak_live": 83,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "small_f16",
+      "bucket": 64,
+      "name": "jq_moe_b64",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32,
+        64
+      ],
+      "smem": 101376,
+      "local_frames": {},
+      "bytes": 278912,
+      "handlers": {
+        "interpreter": {
+          "bytes": 18496,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1312,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3904,
+          "peak_live": 82,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1472,
+          "peak_live": 77,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 464,
+          "peak_live": 59,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 128,
+          "peak_live": 60,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1232,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 16,
+          "peak_live": 56,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1312,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1056,
+          "peak_live": 63,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 832,
+          "peak_live": 63,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 51,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 1760,
+          "peak_live": 56,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n64": {
+          "bytes": 16160,
+          "peak_live": 72,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 3856,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 2016,
+          "peak_live": 109,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1056,
+          "peak_live": 62,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 832,
+          "peak_live": 62,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n64": {
+          "bytes": 9152,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n64": {
+          "bytes": 1504,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n64": {
+          "bytes": 1072,
+          "peak_live": 78,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n64": {
+          "bytes": 832,
+          "peak_live": 78,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n64": {
+          "bytes": 2224,
+          "peak_live": 64,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1408,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1056,
+          "peak_live": 69,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 832,
+          "peak_live": 69,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1072,
+          "peak_live": 53,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 6224,
+          "peak_live": 60,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 4048,
+          "peak_live": 110,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 7952,
+          "peak_live": 108,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 132912,
+          "peak_live": 110,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 18624,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 8624,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 944,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 3088,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 4528,
+          "peak_live": 97,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 656,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n64": {
+          "bytes": 12128,
+          "peak_live": 100,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n64": {
+          "bytes": 2480,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 1136,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "synthetic",
+      "bucket": 1,
+      "name": "jq_moe_b1",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8
+      ],
+      "smem": 71872,
+      "local_frames": {},
+      "bytes": 182528,
+      "handlers": {
+        "interpreter": {
+          "bytes": 18480,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1312,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 3952,
+          "peak_live": 71,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3936,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 960,
+          "peak_live": 58,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1184,
+          "peak_live": 83,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1136,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 752,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 4144,
+          "peak_live": 85,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 1104,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "router_rows": {
+          "bytes": 2048,
+          "peak_live": 69,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 8064,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 129296,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 3936,
+          "peak_live": 86,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 1088,
+          "peak_live": 82,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 1136,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "synthetic",
+      "bucket": 3,
+      "name": "jq_moe_b3",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8
+      ],
+      "smem": 72128,
+      "local_frames": {},
+      "bytes": 182528,
+      "handlers": {
+        "interpreter": {
+          "bytes": 18480,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1312,
+          "peak_live": 81,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 3952,
+          "peak_live": 71,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3936,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 960,
+          "peak_live": 58,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1184,
+          "peak_live": 83,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1136,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 752,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 4144,
+          "peak_live": 85,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 1104,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "router_rows": {
+          "bytes": 2048,
+          "peak_live": 69,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 8064,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 129296,
+          "peak_live": 102,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 3936,
+          "peak_live": 86,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 1088,
+          "peak_live": 82,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 1136,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "synthetic",
+      "bucket": 17,
+      "name": "jq_moe_b17",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32
+      ],
+      "smem": 84960,
+      "local_frames": {},
+      "bytes": 231936,
+      "handlers": {
+        "interpreter": {
+          "bytes": 18576,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1312,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 3328,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3888,
+          "peak_live": 82,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1472,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 384,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 80,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 7072,
+          "peak_live": 85,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1216,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1280,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1072,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 832,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1024,
+          "peak_live": 70,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 4208,
+          "peak_live": 92,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 4944,
+          "peak_live": 117,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1232,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1056,
+          "peak_live": 83,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 832,
+          "peak_live": 83,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 62,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 4800,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 1984,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1056,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 832,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 8384,
+          "peak_live": 108,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 133472,
+          "peak_live": 110,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 12576,
+          "peak_live": 94,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 1456,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 2176,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 5952,
+          "peak_live": 94,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 3136,
+          "peak_live": 94,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 656,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 1136,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "synthetic",
+      "bucket": 64,
+      "name": "jq_moe_b64",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32,
+        64
+      ],
+      "smem": 102432,
+      "local_frames": {},
+      "bytes": 282496,
+      "handlers": {
+        "interpreter": {
+          "bytes": 18816,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1312,
+          "peak_live": 88,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3888,
+          "peak_live": 80,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1472,
+          "peak_live": 75,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 464,
+          "peak_live": 65,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 128,
+          "peak_live": 64,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1232,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 16,
+          "peak_live": 62,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1312,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1072,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 816,
+          "peak_live": 67,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 57,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 1760,
+          "peak_live": 60,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n64": {
+          "bytes": 16752,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 4240,
+          "peak_live": 91,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 2016,
+          "peak_live": 112,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1056,
+          "peak_live": 66,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 832,
+          "peak_live": 66,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n64": {
+          "bytes": 9152,
+          "peak_live": 117,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n64": {
+          "bytes": 1504,
+          "peak_live": 90,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n64": {
+          "bytes": 1072,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n64": {
+          "bytes": 832,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n64": {
+          "bytes": 2224,
+          "peak_live": 66,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1408,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1056,
+          "peak_live": 72,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 832,
+          "peak_live": 72,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1072,
+          "peak_live": 57,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 6416,
+          "peak_live": 62,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 4048,
+          "peak_live": 112,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 8608,
+          "peak_live": 112,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 134368,
+          "peak_live": 111,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 18704,
+          "peak_live": 99,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 8592,
+          "peak_live": 99,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 944,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 3088,
+          "peak_live": 89,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 4480,
+          "peak_live": 96,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 656,
+          "peak_live": 88,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n64": {
+          "bytes": 12128,
+          "peak_live": 99,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n64": {
+          "bytes": 2480,
+          "peak_live": 88,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 1136,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    },
+    {
+      "spec": "synthetic",
+      "bucket": 300,
+      "name": "jq_moe_b300",
+      "stack": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "registers": 168,
+      "variants": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "smem": 139872,
+      "local_frames": {},
+      "bytes": 434688,
+      "handlers": {
+        "interpreter": {
+          "bytes": 17744,
+          "peak_live": 174,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring": {
+          "bytes": 1120,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "commands": {
+          "bytes": 3920,
+          "peak_live": 107,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "counters": {
+          "bytes": 1568,
+          "peak_live": 104,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n8": {
+          "bytes": 128,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n8": {
+          "bytes": 400,
+          "peak_live": 76,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n8": {
+          "bytes": 1008,
+          "peak_live": 74,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n8": {
+          "bytes": 1008,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n32": {
+          "bytes": 1088,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n32": {
+          "bytes": 1056,
+          "peak_live": 85,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n32": {
+          "bytes": 832,
+          "peak_live": 85,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n32": {
+          "bytes": 1024,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n32": {
+          "bytes": 35072,
+          "peak_live": 172,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "combine_unit": {
+          "bytes": 4304,
+          "peak_live": 115,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n32": {
+          "bytes": 3920,
+          "peak_live": 117,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n16": {
+          "bytes": 1024,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n16": {
+          "bytes": 1056,
+          "peak_live": 80,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n16": {
+          "bytes": 832,
+          "peak_live": 80,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n16": {
+          "bytes": 512,
+          "peak_live": 68,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n16": {
+          "bytes": 4816,
+          "peak_live": 74,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n16": {
+          "bytes": 1968,
+          "peak_live": 117,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n8": {
+          "bytes": 1056,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n8": {
+          "bytes": 832,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n256": {
+          "bytes": 3056,
+          "peak_live": 73,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n256": {
+          "bytes": 33136,
+          "peak_live": 167,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n256": {
+          "bytes": 2016,
+          "peak_live": 176,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n256": {
+          "bytes": 1008,
+          "peak_live": 177,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n256": {
+          "bytes": 912,
+          "peak_live": 178,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n256": {
+          "bytes": 9056,
+          "peak_live": 163,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n128": {
+          "bytes": 1536,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n128": {
+          "bytes": 1056,
+          "peak_live": 121,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n128": {
+          "bytes": 832,
+          "peak_live": 121,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n128": {
+          "bytes": 4448,
+          "peak_live": 105,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n128": {
+          "bytes": 15920,
+          "peak_live": 111,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n128": {
+          "bytes": 16016,
+          "peak_live": 137,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "interpreter_n64": {
+          "bytes": 1280,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "ring_n64": {
+          "bytes": 1056,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "mma_step_n64": {
+          "bytes": 832,
+          "peak_live": 95,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_store_f32_n64": {
+          "bytes": 2144,
+          "peak_live": 79,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_weighted_slot_n64": {
+          "bytes": 9520,
+          "peak_live": 85,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "epi_swiglu_store_n64": {
+          "bytes": 7936,
+          "peak_live": 123,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "topk_select": {
+          "bytes": 8624,
+          "peak_live": 118,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "plan_lines": {
+          "bytes": 120832,
+          "peak_live": 126,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n32": {
+          "bytes": 6112,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n128": {
+          "bytes": 23744,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n32": {
+          "bytes": 880,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n128": {
+          "bytes": 2720,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n16": {
+          "bytes": 3136,
+          "peak_live": 116,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n16": {
+          "bytes": 624,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n8": {
+          "bytes": 1728,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n8": {
+          "bytes": 480,
+          "peak_live": 114,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n256": {
+          "bytes": 48944,
+          "peak_live": 119,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n256": {
+          "bytes": 4464,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "gather_rows_n64": {
+          "bytes": 11888,
+          "peak_live": 118,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_rows_n64": {
+          "bytes": 1392,
+          "peak_live": 113,
+          "local_loads": 0,
+          "local_stores": 0
+        },
+        "tma_page": {
+          "bytes": 1072,
+          "peak_live": 101,
+          "local_loads": 0,
+          "local_stores": 0
+        }
+      },
+      "diagnostics": []
+    }
+  ]
+}

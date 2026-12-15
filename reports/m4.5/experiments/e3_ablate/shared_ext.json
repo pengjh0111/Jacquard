@@ -1,0 +1,12 @@
+{
+  "spec": "specs/shared_ext.json",
+  "buckets": [
+    1,
+    16,
+    128
+  ],
+  "routings": [
+    "uniform"
+  ],
+  "trace_calls": 5
+}
