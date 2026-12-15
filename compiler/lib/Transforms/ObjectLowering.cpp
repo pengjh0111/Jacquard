@@ -240,6 +240,8 @@ struct Lowering {
       auto units = llvm::divideCeil(g.batch, g.selectTokens);
       g.capacity += g.replica ? units : llvm::divideCeil(units, g.grid);
     }
+    if (dim(schema::E) > UINT16_MAX || g.batch * dim(schema::K) > UINT16_MAX + 1)
+      return llvm::createStringError("planner requires 16-bit expert and pair indices");
     if (g.capacity > UINT16_MAX)
       return llvm::createStringError("command count exceeds 16-bit fill index");
     auto limit = std::min(target.smemPerCtaMax, device.smemPerBlockOptin);

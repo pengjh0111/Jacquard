@@ -1,4 +1,6 @@
 #pragma once
+#include "jq/l0/cp_async.cuh"
+#include "jq/l0/mbarrier.cuh"
 #include "jq/l0/sync.cuh"
 #include "jq/l1/commands.cuh"
 #include "jq/l1/kernel_abi.h"
@@ -94,6 +96,7 @@ struct PlanLines {
   uint32_t *scratch, *offsets, *pairs, *targets;
   int active, blocks;
   int *ends = nullptr;
+  uint32_t *blockEnds = nullptr;
   __device__ __forceinline__ void compact(Line up) const {
     ends[0] = 0;
     for (int i = 0; i < active; ++i) {
@@ -121,81 +124,134 @@ struct PlanLines {
     return cmd;
   }
 
-  __device__ __forceinline__ static void csr(const int32_t *ids, int valid, int experts, int k,
-                                             uint32_t *counts, uint32_t *offsets, uint32_t *pairs) {
-    int lane = threadIdx.x % warpSize;
-    for (int e = lane; e < experts; e += warpSize)
-      counts[e] = 0;
-    __syncwarp();
-    int length = valid * k;
-    for (int p = lane; p < length; p += warpSize) {
-      int e = ids[p];
-      if (e >= 0)
-        atomicAdd(counts + e, 1u);
-    }
-    __syncwarp();
-
-    if (lane == 0)
-      offsets[0] = 0;
-    uint32_t carry = 0;
-    for (int base = 0; base < experts; base += warpSize) {
-      int e = base + lane;
-      uint32_t owned = e < experts ? counts[e] : 0;
-      uint32_t sum = owned;
-      for (int delta = 1; delta < warpSize; delta *= 2) {
-        uint32_t earlier = __shfl_up_sync(fullWarpMask, sum, delta);
-        if (lane >= delta)
-          sum += earlier;
-      }
-      if (e < experts) {
-        offsets[e + 1] = carry + sum;
-        counts[e] = carry + sum - owned;
-      }
-      carry += __shfl_sync(fullWarpMask, sum, warpSize - 1);
-    }
-    __syncwarp();
-
-    const uint32_t lower = l0::lanemask_lt();
-    for (int base = 0; base < length; base += warpSize) {
-      int p = base + lane;
-      int e = p < length ? ids[p] : -1;
-      uint32_t peers = l0::match_any(e);
-      int rank = __popc(peers & lower);
-      if (e >= 0)
-        pairs[counts[e] + rank] = p;
-      __syncwarp();
-      if (e >= 0 && rank == 0)
-        counts[e] += __popc(peers);
-      __syncwarp();
-    }
+  // Barrier 0 belongs to the CTA. Each compute group uses 1 + group.
+  __device__ __forceinline__ static void sync() {
+    l0::named_bar_sync(1 + warpsPerGroup, threadsPerGroup);
   }
+  __device__ __forceinline__ static unsigned scan(unsigned v) {
+    for (int d = 1; d < warpSize; d *= 2) {
+      unsigned x = __shfl_up_sync(fullWarpMask, v, d);
+      if (int(threadIdx.x % warpSize) >= d)
+        v += x;
+    }
+    return v;
+  }
+  // The staged ID and the scattered CSR index occupy disjoint half words.
+  // The final barrier separates the scatter from expansion to uint32_t.
+  template <bool Local = false>
   __device__ __forceinline__ void build(const int32_t *ids, int experts, int k, int bucket,
                                         int valid, int maxN, int tb, bool shared) {
-    int lane = threadIdx.x % warpSize;
-    for (int i = lane; i * tb < bucket; i += warpSize)
+    int tid = threadIdx.x, warp = tid / warpSize, lane = tid % warpSize;
+    int length = valid * k;
+    auto *bar = reinterpret_cast<uint64_t *>(scratch);
+    scratch += 2;
+    auto *hist = scratch + warp * experts;
+    auto *totals = scratch + warpsPerGroup * experts;
+    auto *item = reinterpret_cast<ushort2 *>(pairs);
+    if constexpr (!Local) {
+      if (!tid)
+        l0::mbar_init(bar, threadsPerGroup);
+      sync();
+      for (int p = tid * 4; p < length; p += 4 * threadsPerGroup)
+        l0::cp_async_16_zfill(pairs + p, ids + p, min(16, 4 * (length - p)));
+      l0::cp_async_arrive(bar);
+    } else {
+      for (int p = tid; p < length; p += threadsPerGroup)
+        pairs[p] = ids[p];
+    }
+    for (int i = tid; i * tb < bucket; i += threadsPerGroup)
       targets[i] = shared ? min(tb, max(0, valid - i * tb)) : 0;
+    if constexpr (!Local)
+      l0::mbar_wait_parity(bar, 0);
+    sync();
+    for (int e = lane; e < experts; e += warpSize)
+      hist[e] = 0;
     __syncwarp();
-    for (int p = lane; p < valid * k; p += warpSize)
-      if (ids[p] >= 0)
-        atomicAdd(targets + p / (k * tb), 1u);
-    csr(ids, valid, experts, k, scratch, offsets, pairs);
+    int lo = length * warp / warpsPerGroup, hi = length * (warp + 1) / warpsPerGroup;
+    auto lower = l0::lanemask_lt();
+    for (int b = lo; b < hi; b += warpSize) {
+      int p = b + lane;
+      unsigned e = p < hi ? item[p].x : UINT16_MAX;
+      unsigned same = l0::match_any(e);
+      if (e < unsigned(experts) && !(same & lower))
+        atomicAdd(hist + e, __popc(same));
+      int block = p / (k * tb);
+      unsigned validMask = __ballot_sync(fullWarpMask, e < unsigned(experts));
+      unsigned here = l0::match_any(block) & validMask;
+      if ((here >> lane & 1) && !(here & lower))
+        atomicAdd(targets + block, __popc(here));
+    }
+    sync();
+    unsigned carry = 0;
+    if (!tid)
+      offsets[0] = 0;
+    for (int base = 0; base < experts; base += threadsPerGroup) {
+      int e = base + tid;
+      unsigned n = 0;
+#pragma unroll
+      for (int w = 0; w < warpsPerGroup; ++w)
+        if (e < experts)
+          n += scratch[w * experts + e];
+      unsigned prefix = scan(n);
+      if (lane == warpSize - 1)
+        totals[warp] = prefix;
+      sync();
+      unsigned start = carry + prefix - n;
+#pragma unroll
+      for (int w = 0; w < warpsPerGroup; ++w) {
+        unsigned t = totals[w];
+        if (w < warp)
+          start += t;
+        carry += t;
+      }
+      if (e < experts) {
+        offsets[e + 1] = start + n;
+#pragma unroll
+        for (int w = 0; w < warpsPerGroup; ++w) {
+          auto &cursor = scratch[w * experts + e];
+          auto count = cursor;
+          cursor = start;
+          start += count;
+        }
+      }
+      sync();
+    }
+    for (int b = lo; b < hi; b += warpSize) {
+      int p = b + lane;
+      unsigned e = p < hi ? item[p].x : UINT16_MAX;
+      unsigned peers = l0::match_any(e);
+      int rank = __popc(peers & lower);
+      unsigned start = 0;
+      if (e < unsigned(experts) && !rank)
+        start = atomicAdd(hist + e, __popc(peers));
+      start = __shfl_sync(fullWarpMask, start, __ffs(peers) - 1);
+      if (e < unsigned(experts))
+        item[start + rank].y = p;
+    }
+    sync();
+    for (unsigned i = tid; i < carry; i += threadsPerGroup)
+      pairs[i] = item[i].y;
     active = blocks = 0;
+    // All warps need the totals, only the first writes the compact list.
     for (int base = 0; base < experts; base += warpSize) {
       int e = base + lane;
-      int count = e < experts ? int(offsets[e + 1] - offsets[e]) : 0;
-      unsigned mask = __ballot_sync(fullWarpMask, count > 0);
-      if (count)
-        scratch[active + __popc(mask & l0::lanemask_lt())] = e;
-      active += __popc(mask);
-      int value = (count + maxN - 1) / maxN;
-      for (int delta = warpSize / 2; delta; delta /= 2)
-        value += __shfl_xor_sync(fullWarpMask, value, delta);
-      blocks += value;
+      int n = e < experts ? int(offsets[e + 1] - offsets[e]) : 0;
+      unsigned live = __ballot_sync(fullWarpMask, n > 0);
+      unsigned prefix = scan((n + maxN - 1) / maxN);
+      if (!warp && n) {
+        int a = active + __popc(live & lower);
+        scratch[a] = e;
+        scratch[experts + a] = blocks + prefix;
+      }
+      active += __popc(live);
+      blocks += __shfl_sync(fullWarpMask, prefix, warpSize - 1);
     }
-    __syncwarp();
+    blockEnds = scratch + experts;
+    sync();
   }
 
-  // Only lane zero publishes. Every CTA derives its interval locally.
+  // One warp owns each stream. First intersect expert ranges, then publish
+  // consecutive runs in lane order. Queue scans also skip absent fills.
   template <class Publish>
   __device__ __forceinline__ void segment(Line l, int priorRows, int rank, int grid, int wg,
                                           Publish &publish) const {
@@ -203,104 +259,97 @@ struct PlanLines {
     int worker = rank * l.groups + wg;
     int begin = l.pair == 1 ? d.split(worker) : d.cta(rank) + wg * l.pages;
     int end = l.pair == 1 ? d.split(worker + 1) : d.cta(rank + 1);
-    int base = 0;
-    // Delay a resident command until its successor determines the release.
-    l1::Command pending{};
-    bool held = false, phase = false;
-    auto append = [&](l1::Command cmd) {
-      if (!l.resident) {
-        publish(wg, cmd);
-        return;
-      }
-      bool run = cmd.opcode == l.run;
-      if (held) {
-        if (run && pending.offset == cmd.offset)
-          cmd.flags |= l1::ActReuse;
-        else {
-          pending.flags |= l1::ActRelease;
-          phase = !phase;
+    int lane = threadIdx.x % warpSize;
+    bool phase = false;
+    for (int first = 0; first < active && (l.prefix || begin < end); first += warpSize) {
+      int a = first + lane;
+      int id = a < active ? scratch[a] : 0;
+      int start = a && a < active ? blockEnds[a - 1] : 0;
+      int stop = a < active ? blockEnds[a] : 0;
+      int from = start * l.rows * l.pages - a * l.prefix,
+          to = stop * l.rows * l.pages - (a + 1) * l.prefix;
+      bool seedHere = l.prefix && d.prefixWorker(id) == worker;
+      unsigned overlap = __ballot_sync(
+          fullWarpMask, a < active && (seedHere || (begin < to && end > from && begin < end)));
+      while (overlap) {
+        int src = __ffs(overlap) - 1;
+        overlap &= overlap - 1;
+        int e = __shfl_sync(fullWarpMask, id, src);
+        int base = __shfl_sync(fullWarpMask, from, src);
+        int limit = __shfl_sync(fullWarpMask, to, src);
+        int nb = __shfl_sync(fullWarpMask, stop - start, src);
+        int count = offsets[e + 1] - offsets[e];
+        int low = max(begin, base + (l.pair > 1 ? wg * l.pages : 0)), high = min(end, limit);
+        if (l.prefix && d.prefixWorker(e) == worker) {
+          auto cmd = seed(l, e);
+          cmd.target = d.owner(base + l.pages - l.prefix);
+          if (l.resident) {
+            cmd.flags |= l1::ActRelease | (phase ? l1::ActPhase : 0);
+            phase = !phase;
+          }
+          publish.batch(wg, cmd, !lane);
         }
-        publish(wg, pending);
-      }
-      held = run;
-      if (run) {
-        if (phase)
-          cmd.flags |= l1::ActPhase;
-        pending = cmd;
-      } else
-        publish(wg, cmd);
-    };
-    for (int a = 0; a < active && (l.prefix || begin < end); ++a) {
-      int e = scratch[a], count = offsets[e + 1] - offsets[e], nb = (count + l.maxN - 1) / l.maxN;
-      int limit = base + l.rows * nb * l.pages - l.prefix;
-      // Inserting the seed before this expert (rather than before all
-      // experts) keeps blocking handoffs in a common global order.
-      if (l.prefix && d.prefixWorker(e) == worker) {
-        auto cmd = seed(l, e);
-        cmd.target = d.owner(base + l.pages - l.prefix);
-        append(cmd);
-      }
-      if (begin < limit && begin < end) {
+        if (low >= high)
+          continue;
         uint32_t event = l.event + e;
-        uint32_t target = priorRows * nb;
         l1::Command cmd{};
         cmd.line = l.id;
         cmd.expert = e;
         cmd.wait = priorRows ? event : kNoEvent;
-        cmd.target = target;
+        cmd.target = priorRows * nb;
         cmd.notify = kNoEvent;
         if (priorRows) {
           cmd.opcode = l.wait;
-          append(cmd);
+          publish.batch(wg, cmd, !lane);
         }
         cmd.opcode = l.run;
-
         cmd.variant = variant(l, count);
-        while (begin < min(end, limit)) {
-          int index = (begin - base + l.prefix) / l.pages;
-          cmd.page = (begin - base + l.prefix) % l.pages;
-          cmd.pages = min(l.pages - cmd.page, end - begin);
-          cmd.flags =
-              (!cmd.page ? l1::First : 0) | (cmd.page + cmd.pages == l.pages ? l1::Last : 0);
-          if (l.prefix && !index)
-            cmd.flags |= l1::Head;
-          if (nb > 1)
-            cmd.flags |= l1::Reuse;
+        int origin = base - l.prefix;
+        int firstRow = (low - origin) / l.pages;
+        int lastRow = (high - origin + l.pages - 1) / l.pages;
+        auto block = [&](int i) { return l.temporal ? (i / l.pair) % nb : i / l.rows; };
+        for (int t = firstRow; t < lastRow; t += warpSize * l.pair) {
+          int i = t + lane * l.pair;
+          bool live = i < lastRow;
+          int rowBase = origin + i * l.pages;
+          int left = max(low, rowBase), right = min(high, rowBase + l.pages);
+          cmd.page = left - rowBase;
+          cmd.pages = right - left;
+          cmd.flags = (!cmd.page ? l1::First : 0) | (right == rowBase + l.pages ? l1::Last : 0) |
+                      (l.prefix && !i ? l1::Head : 0) | (nb > 1 ? l1::Reuse : 0);
           cmd.notify = !priorRows && (cmd.flags & l1::Last) ? event : kNoEvent;
-          begin += cmd.pages + (l.pair - 1) * l.pages;
-          if (l.temporal) {
-            int tile = index / l.pair;
-            cmd.row = tile / nb * l.pair + index % l.pair;
-            cmd.block = tile % nb;
-          } else {
-            cmd.row = index % l.rows;
-            cmd.block = index / l.rows;
+          cmd.row = l.temporal ? i / l.pair / nb * l.pair + i % l.pair : i % l.rows;
+          cmd.block = block(i);
+          int offset = cmd.block * l.maxN;
+          cmd.offset = offsets[e] + offset;
+          cmd.len = min(count - offset, l.maxN);
+          if (l.resident) {
+            bool release = live && (i + l.pair >= lastRow || block(i + l.pair) != cmd.block);
+            unsigned releases = __ballot_sync(fullWarpMask, release);
+            if (i > firstRow && block(i - l.pair) == cmd.block)
+              cmd.flags |= l1::ActReuse;
+            if (release)
+              cmd.flags |= l1::ActRelease;
+            if (phase ^ (__popc(releases & l0::lanemask_lt()) & 1))
+              cmd.flags |= l1::ActPhase;
+            phase ^= __popc(releases) & 1;
           }
-          int first = cmd.block * l.maxN;
-          cmd.offset = offsets[e] + first;
-          cmd.len = min(count - first, l.maxN);
-          append(cmd);
+          publish.batch(wg, cmd, live);
         }
       }
-      base = limit;
-    }
-    if (held) {
-      pending.flags |= l1::ActRelease;
-      publish(wg, pending);
     }
   }
-
   template <class Publish>
   __device__ __forceinline__ void emit(Line up, Line down, int rank, int grid,
                                        Publish &publish) const {
-    if (threadIdx.x % warpSize == 0)
-      for (int wg = 0; wg < up.groups; ++wg) {
-        segment(up, 0, rank, grid, wg, publish);
-        segment(down, up.rows, rank, grid, wg, publish);
-        l1::Command end{};
-        end.opcode = up.finish;
-        publish(wg, end);
-      }
+    int wg = threadIdx.x / warpSize;
+    if (wg < up.groups) {
+      segment(up, 0, rank, grid, wg, publish);
+      segment(down, up.rows, rank, grid, wg, publish);
+      l1::Command end{};
+      end.opcode = up.finish;
+      publish.batch(wg, end, threadIdx.x % warpSize == 0);
+    }
   }
 };
 } // namespace jq::l2::ctrl

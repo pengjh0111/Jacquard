@@ -124,7 +124,7 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Schedule the router before selection and shared work. Put selection on group zero. Assign one warp to each token in strides of four. Only rank zero exports replica outputs. Load four adjacent experts when aligned.
   - Evidence: test_topk_select checks ordered cancellation, ties and both placements. A single group can publish the completion of a multi-unit replica with no extra join. E2 measures the resulting IDs timeline.
   - Impact: M5 can change the owner table. In particular the router and SELECT must precede any shared command that needs planning.
-  - Commit: this change
+  - Commit: ede1fde
 
 - M4.5-D15 Activation warp ownership
   - Where: §4.2, RoleLoops.h and ObjectLowering.cpp
@@ -132,6 +132,22 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Assign whole rings modulo the number of activation warps. Keep one issuing warp per ring. Pairing can leave a second warp with no independent ring.
   - Evidence: test_pipeline_depth forces two warps. This preserves the per-slot arrival count and supports a one-panel page. E3 tests forced counts.
   - Impact: M5 sets kernel.act.warps. The assignment never needs a cross-warp barrier inside a page.
+  - Commit: ede1fde
+
+- M4.5-D16 Planning participants and ID storage
+  - Where: §6, plan_lines.cuh and RoleLoops.h
+  - Options: Use control plus auxiliary or all four producer warps. Allocate a second pair array or reuse its two half words.
+  - Choice: Use four warps after router fills. Barrier 5 joins only producers. The CTA barrier is 0 and compute groups use 1 through 3. Stage each global int4 once with zero padding. Each staged ID and scattered CSR index occupy distinct half words until expansion after the scatter barrier. Reject an expert or pair domain beyond 16 bits.
+  - Evidence: test_plan_lines checks stable CSR for four distributions. The second activation warp can also be a planner. One full extra ID array would double the largest CSR allocation. E2 and E3 measure planning time. The two-warp alternative was not benchmarked.
+  - Impact: M5 can reuse four-way scans and O(E) active block prefixes for cost prefix sums. Static shared fills wait until planning returns.
+  - Commit: this change
+
+- M4.5-D17 Parallel command publication
+  - Where: §6, commands.cuh and plan_lines.cuh
+  - Options: Use an expert per lane for writes or a warp per compute group with concurrent writes within expert ranges
+  - Choice: Use one warp per group. Intersect expert ranges by ballot, then use lane prefixes to publish consecutive commands and matching fills. A single release advances each tail after a warp rendezvous.
+  - Evidence: The detached comparison uses the unmodified 27c3cf2 planner and compares full command and fill arrays. Consecutive writes distribute a single hot expert across lanes.
+  - Impact: M5 can replace interval boundaries independently of publication and CSR. No host partition function is retained.
   - Commit: this change
 
 ## Deviations
@@ -168,6 +184,8 @@ pipeline, routing, planning, widths, spills and resource isolation.
   described in M4.5-D12. Expert tolerances and the external path are intact.
   The final prologue calibration is ordered after this temporary rule in
   §18. The split ceiling uses the explicit option in §5.3 pending E3.
+
+- §6. The two passes use an expert overlap ballot and per-batch publication prefixes instead of materializing a count per expert. Static router fills finish before planning. Shared work follows the rendezvous to avoid waiting for a combine target that the planner has not published. The two-warp alternative and its pause time were not measured. See M4.5-D16 and M4.5-D17.
 
 ## Process
 

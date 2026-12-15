@@ -18,6 +18,18 @@ struct Record {
 };
 struct Writer {
   Record *out;
+  __device__ void batch(int wg, Command c, bool live) const {
+    unsigned mask = __ballot_sync(jq::fullWarpMask, live);
+    int lane = threadIdx.x % jq::warpSize;
+    int base = __shfl_sync(jq::fullWarpMask, lane ? 0 : out->count[wg], 0);
+    int at = base + __popc(mask & jq::l0::lanemask_lt());
+    if (live && at < slots)
+      out->entries[wg][at] = c;
+    __syncwarp();
+    if (!lane)
+      out->count[wg] = base + __popc(mask);
+    __syncwarp();
+  }
   __device__ void operator()(int wg, Command c) const {
     int i = out->count[wg]++;
     if (i < slots)
@@ -25,7 +37,8 @@ struct Writer {
   }
 };
 __global__ void plan(const int *ids, int b, int experts, int pair, Record *records) {
-  __shared__ uint32_t scratch[128], offsets[129], pairs[1024 * k], targets[1024 / tb];
+  __shared__ __align__(16) uint32_t scratch[4 * 128 + 6], offsets[129], pairs[1024 * k],
+      targets[1024 / tb];
   PlanLines planner{scratch, offsets, pairs, targets};
   planner.build(ids, experts, k, b, b, maxN, tb, false);
   Record *out = records + blockIdx.x;
@@ -43,9 +56,11 @@ __global__ void plan(const int *ids, int b, int experts, int pair, Record *recor
       for (int e = blockIdx.x; e < experts; e += grid)
         if (offsets[e + 1] == offsets[e])
           emit(0, planner.seed(up, e));
-      for (int i = 0; i < groups; ++i)
-        planner.segment(up, 0, blockIdx.x, grid, i, emit);
     }
+    PlanLines::sync();
+    int wg = threadIdx.x / jq::warpSize;
+    if (wg < groups)
+      planner.segment(up, 0, blockIdx.x, grid, wg, emit);
     return;
   }
   if (pair == 0) {
@@ -99,13 +114,13 @@ bool test(int *ids, Record *records, int b, int experts, int dist) {
     ordered.insert(ordered.end(), csr[e].begin(), csr[e].end());
   }
   check(cudaMemset(records, 0, sizeof(Record) * grid));
-  plan<<<grid, 32>>>(ids, b, experts, 0, records);
+  plan<<<grid, jq::threadsPerGroup>>>(ids, b, experts, 0, records);
   check(cudaDeviceSynchronize());
   for (int line : {0, 1}) {
     int rows = line ? 16 : 10, pages = line ? 5 : 11, at = 0;
     int total = blocks.size() * rows * pages;
     for (int rank = 0; rank < grid; ++rank) {
-      int a = total * rank / grid, end = total * (rank + 1) / grid;
+
       for (int wg = 0; wg < groups; ++wg) {
         auto &r = records[rank];
         if (r.count[wg] > slots)
@@ -123,15 +138,13 @@ bool test(int *ids, Record *records, int b, int experts, int dist) {
             return false;
           at += cmd.pages;
         }
-        if (at != a + (end - a) * (wg + 1) / groups)
-          return false;
       }
     }
     if (at != total)
       return false;
   }
   check(cudaMemset(records, 0, sizeof(Record) * grid));
-  plan<<<grid, 32>>>(ids, b, experts, -1, records);
+  plan<<<grid, jq::threadsPerGroup>>>(ids, b, experts, -1, records);
   check(cudaDeviceSynchronize());
   std::vector<int> pages, seeds(experts, -1), owners(experts, -1);
   for (int rank = 0; rank < grid; ++rank) {
@@ -174,46 +187,54 @@ bool test(int *ids, Record *records, int b, int experts, int dist) {
     return false;
   for (int pair : {1, 2}) {
     check(cudaMemset(records, 0, sizeof(Record) * grid));
-    plan<<<grid, 32>>>(ids, b, experts, pair, records);
+    plan<<<grid, jq::threadsPerGroup>>>(ids, b, experts, pair, records);
     check(cudaDeviceSynchronize());
+    int seen[2]{};
     for (int rank = 0; rank < grid; ++rank) {
       auto &r = records[rank];
       if (!std::equal(ordered.begin(), ordered.end(), r.pairs) ||
           !std::equal(targets.begin(), targets.end(), r.targets))
         return false;
       for (int wg = 0; wg < groups; ++wg) {
-        int i = 0;
-        for (int line : {0, 1}) {
-          int rows = line ? 16 : 10, pages = line ? 5 : 11;
-          auto split = [&](int n, int id, int total, int grain) {
-            int p = n * pages * id / total;
-            return int(std::round(double(p) / (grain * pages))) * grain;
-          };
-          int start = split(blocks.size() * rows, rank, grid, pair);
-          int len = split(blocks.size() * rows, rank + 1, grid, pair) - start;
-          int first = pair == 1 ? split(len, wg, groups, 1) : wg;
-          int last = pair == 1 ? split(len, wg + 1, groups, 1) : len;
-          int prev = -1;
-          for (int j = first; j < last; j += pair) {
-            auto &block = blocks[(start + j) / rows];
-            if (line && prev != block.e) {
-              auto &cmd = r.entries[wg][i++];
-              if (cmd.opcode != wait || cmd.target != block.nb * 10 || cmd.wait != 12 + block.e)
-                return false;
-            }
-            prev = block.e;
-            auto &cmd = r.entries[wg][i++];
-            if (cmd.opcode != run || cmd.line != line || cmd.expert != block.e ||
-                cmd.row != (start + j) % rows || cmd.pages != pages || cmd.page ||
-                cmd.block != block.index || cmd.len != block.len || cmd.variant != block.variant ||
-                cmd.offset != block.offset || (!line && cmd.notify != 12 + block.e))
-              return false;
-          }
-        }
-        if (i + 1 != r.count[wg] || r.entries[wg][i].opcode != stop)
+        if (!r.count[wg] || r.count[wg] > slots || r.entries[wg][r.count[wg] - 1].opcode != stop)
           return false;
+        int prior = -1, line = 0;
+        for (int i = 0; i < r.count[wg] - 1; ++i) {
+          auto &cmd = r.entries[wg][i];
+          if (cmd.line < line || cmd.line > 1)
+            return false;
+          line = cmd.line;
+          int rows = line ? 16 : 10, pages = line ? 5 : 11;
+          int index = seen[line];
+          if (pair == 2 && wg == 1) {
+            auto &peer = r.entries[0][i];
+            if (cmd.opcode != peer.opcode || cmd.line != peer.line || cmd.expert != peer.expert ||
+                cmd.block != peer.block || (cmd.opcode == run && cmd.row != peer.row + 1))
+              return false;
+            continue;
+          }
+          if (index / rows >= blocks.size())
+            return false;
+          auto &block = blocks[index / rows];
+          if (line && prior != block.e) {
+            if (cmd.opcode != wait || cmd.target != block.nb * 10 || cmd.wait != 12 + block.e)
+              return false;
+            prior = block.e;
+            continue;
+          }
+          if (cmd.opcode != run || cmd.expert != block.e || cmd.row != index % rows ||
+              cmd.pages != pages || cmd.page || cmd.block != block.index || cmd.len != block.len ||
+              cmd.variant != block.variant || cmd.offset != block.offset ||
+              (!line && cmd.notify != 12 + block.e))
+            return false;
+          seen[line] += pair;
+        }
       }
+      if (pair == 2 && r.count[0] != r.count[1])
+        return false;
     }
+    if (seen[0] != 10 * blocks.size() || seen[1] != 16 * blocks.size())
+      return false;
   }
   return true;
 }

@@ -101,50 +101,43 @@ struct Context {
 
 struct Publish {
   Context &c;
-  JQ_DEVICE void operator()(int wg,l1::Command cmd) {
-    auto q=c.queue(wg);
-    uint32_t index=q.next();
-    q.publish(index,cmd);
-    if(cmd.opcode!=Step && cmd.opcode!=End)return;
-    auto w=c.fills<false>(wg);
+  JQ_DEVICE void batch(int wg,l1::Command cmd,bool live,unsigned participants=fullWarpMask) {
+    auto index=c.queue(wg).append(cmd,live,participants);
+    bool fill=live && (cmd.opcode==Step || cmd.opcode==End);
     // M5 replaces the fixed eviction rules.
     bool keep=(cmd.flags&l1::Reuse)||(PrefixPages && cmd.line==Up && !cmd.row);
-    if(!(cmd.flags&l1::Prefix))
-      w.publish(w.next(),{uint16_t(index),uint8_t(wg),uint8_t(keep)});
-    if(!(wg%Pair) && !(cmd.flags&l1::ActReuse)){
-      auto a=c.fills<true>(wg/Pair);
-      a.publish(a.next(),{uint16_t(index),uint8_t(wg/Pair),0});
-    }
+    c.fills<false>(wg).append({uint16_t(index),uint8_t(wg),uint8_t(keep)},
+                              fill && !(cmd.flags&l1::Prefix),participants);
+    if(!(wg%Pair))
+      c.fills<true>(wg/Pair).append({uint16_t(index),uint8_t(wg/Pair),0},
+                                   fill && !(cmd.flags&l1::ActReuse),participants);
   }
+  JQ_DEVICE void operator()(int wg,l1::Command cmd){batch(wg,cmd,true,1u);}
 };
 JQ_DEVICE void control(Context &c){
   Publish push{c};
-  if(!c.lane)
-    for(int i=offsets[c.rank];i<offsets[c.rank+1];++i)
-      push(table[i].wg,table[i].cmd);
-  __syncwarp();
-  c.start(Plan,0);
+  if(c.warp==ControlWarp)c.start(Plan,0);
   if constexpr (Internal){
     if constexpr (Replica)c.await(0);
     else c.events.wait(uint32_t(IdsReady),(c.valid+SelectTokens-1)/SelectTokens);
-    c.mark(2);
+    if(c.warp==ControlWarp)c.mark(2);
   }
   Planner planner{c.sm<uint32_t>(sh_plan_counts),c.sm<uint32_t>(sh_plan_offsets),
                   c.sm<uint32_t>(sh_plan_pairs),c.sm<uint32_t>(sh_targets)};
 #ifdef JQ_KERNEL_DEBUG
-  for (int i=c.lane;i<c.valid*K;i+=warpSize) {
+  for (int i=threadIdx.x;i<c.valid*K;i+=threadsPerGroup) {
     int e=c.ids()[i];
     if(e < -1 || e>=E)c.debug.fail(FailureKind::routeId,i,E,e,l0::globaltimer_ns());
   }
 #endif
-  planner.build(c.ids(),E,K,B,c.valid,Width,CombineTokens,Shared);
-  if(!c.lane){
+  planner.build<Replica>(c.ids(),E,K,B,c.valid,Width,CombineTokens,Shared);
+  if constexpr(Seeded)planner.ends=c.sm<int>(Ends);
+  if(!threadIdx.x){
     if constexpr(Cuts){
       c.sm<int>(BlockCount)[0]=planner.blocks;
       c.sm<int>(BlockCount)[1]=planner.active;
     }
     if constexpr(Seeded){
-      planner.ends=c.sm<int>(Ends);
       planner.compact(upLine);
       for(int i=0;i<Assignments;++i){
         int e=seedExperts[c.rank*Assignments+i];
@@ -153,8 +146,10 @@ JQ_DEVICE void control(Context &c){
     }
     c.signal(1);
   }
+  Planner::sync();
   planner.emit(upLine,downLine,c.rank,Grid,push);
-  __syncwarp();
+  Planner::sync();
+  if(c.warp!=ControlWarp)return;
   c.finish(Plan,0,0);
   c.mark(3);
   auto unit=c.combine();
@@ -205,17 +200,30 @@ JQ_DEVICE void producer(Context &c){
 #ifdef JQ_KERNEL_TRACE
   bool sawWeight=false,sawDown=false;
 #endif
+  int rings=live;
+#pragma unroll 1
+  for(int pass=0;pass<2;++pass){
+    // Only router fills can delay IDs. Other static work can wait for the
+    // CSR and must not prevent a producer from joining the planning group.
+    if(pass){
+      control(c);
+      live=rings;
+    }
   while(live){
 #pragma unroll
     for(int r=0;r<nr;++r){
       if(!(live&(1<<r)))continue;
       auto queue=c.fills<A>(r);
       int ready=!c.lane && queue.ready(cursor[r]);
-      if(!__shfl_sync(fullWarpMask,ready,0))continue;
+      if(!__shfl_sync(fullWarpMask,ready,0)){
+        if(!pass)live&=~(1<<r);
+        continue;
+      }
       if(c.lane)Context::Tail(*queue.tail).load(cuda::memory_order_acquire);
       auto item=queue.entries[cursor[r]];
       int wg=A?r*Pair:r;
       auto cmd=c.queue(wg).entries[item.command];
+      if(!pass && cmd.line!=Router){live&=~(1<<r);continue;}
       if(cmd.opcode==End){live &= ~(1<<r);continue;}
       auto pipe=c.ring<A>(r);
       auto &state=states[r];
@@ -260,6 +268,7 @@ inline constexpr llvm::StringLiteral afterGather = R"cuda(
       c.finish(code,cmd.variant,cursor[r],cmd.line);
       if(!hold)state.advance();
       if(++pos[r]==count){++cursor[r];pos[r]=0;}
+    }
     }
   }
 }
@@ -474,8 +483,15 @@ inline constexpr llvm::StringLiteral nonCompute = R"cuda(
   if(c.warp==ControlWarp){
     c.mark(0);
     if(!Internal)c.mark(2);
-    control(c);
-  }else if(c.warp==WeightWarp)producer<false>(c);
+    if(!c.lane) {
+      Publish push{c};
+      for(int i=offsets[c.rank];i<offsets[c.rank+1];++i)
+        push(table[i].wg,table[i].cmd);
+    }
+  }
+  Planner::sync();
+  if(c.warp==WeightWarp)producer<false>(c);
   else if(c.warp>=ActWarp && c.warp<ActWarp+ActWarps)producer<true>(c);
+  else control(c);
 )cuda";
 } // namespace jq::emit

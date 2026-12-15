@@ -49,9 +49,9 @@ struct Geometry {
     take("weight_fills", 4 * capacity * groups);
     take("act_fills", 4 * capacity * actRings());
     take("tails", 4 * (groups * 2 + actRings() + 2));
-    take(schema::plan_counts, 4 * experts);
+    take(schema::plan_counts, 4 * (4 * experts + 6));
     take(schema::plan_offsets, 4 * (experts + 1));
-    take(schema::plan_pairs, 4 * batch * k);
+    take(schema::plan_pairs, llvm::alignTo(4 * batch * k, 16));
     take("targets", 4 * llvm::divideCeil(batch, combineTokens));
     if (cuts) {
       take("partial_slots", groups * rows() * width * 4);
