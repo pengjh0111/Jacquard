@@ -183,7 +183,12 @@ class Engine:
             self._handle, routing.get("layer", 0), x, valid, ids, weights
         )
         kernel = manifest["kernels"][manifest["buckets"].index(bucket)]
-        plan = decode(snapshot.cpu().numpy(), kernel, self._schedule["buckets"][str(bucket)])
+        schedule = self._schedule["buckets"][str(bucket)]
+        streams = {
+            key: _C.read_trace(self._handle, *schedule["derived"]["workspace"][key]).numpy()
+            for key in ("commands", "weight_fills", "act_fills")
+        }
+        plan = decode(snapshot.cpu().numpy(), kernel, schedule, streams)
         plan["ids"] = selected[:count].tolist()
         plan["output"] = output
         return plan

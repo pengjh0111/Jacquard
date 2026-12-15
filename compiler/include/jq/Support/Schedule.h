@@ -17,9 +17,16 @@ struct Schedule {
     Temporal,
     Fit,
     CountDesc,
-    WordCount
+    CostRule,
+    Channels,
+    CutCosts,
+    UpCommand = CutCosts + 3,
+    DownCommand,
+    UpPrices,
+    DownPrices = UpPrices + 3 * 32,
+    StaticLoad = DownPrices + 3 * 32
   };
-  static constexpr int64_t runtimeBytes = WordCount * sizeof(uint32_t);
+  int64_t runtimeBytes() const { return (StaticLoad + grid * actRings()) * sizeof(uint32_t); }
   int64_t batch, groups, grid, cluster, m, states, width, pair, pageK, depth, actDepth, inflight,
       capacity;
   int64_t splits, selectTokens, combineTokens, panel, elementBytes;
@@ -34,6 +41,9 @@ struct Schedule {
   int64_t producerRegs, computeRegs, threads;
   bool realloc;
   int64_t smemAlign, workspaceAlign, recordsPerWarp, timeoutMs;
+  bool costRule;
+  int64_t channels;
+  std::vector<int64_t> prices, loads;
   tile::OptionAttr option(tile::Contract c) const;
   int64_t rows() const { return m * states; }
   int64_t weightBytes() const { return rows() * pageK * elementBytes; }
@@ -63,14 +73,16 @@ struct Schedule {
       take("ends", 4 * (experts + 1));
     }
     take(schema::barriers, 16 * (groups * depth + actRings() * actDepth));
-    take("commands", 32 * capacity * groups);
-    take("weight_fills", 4 * capacity * groups);
-    take("act_fills", 4 * capacity * actRings());
     take("tails", 4 * (groups * 2 + actRings() + 2));
     take(schema::plan_counts, 4 * (4 * experts + 6));
     take(schema::plan_offsets, 4 * (experts + 1));
     take(schema::plan_pairs, llvm::alignTo(4 * batch * k, 16));
-    take("runtime", runtimeBytes);
+    take("runtime", runtimeBytes());
+    take("resume", 8 * (groups + actRings()));
+    take("cost_prefix", 4 * (experts + 1));
+    take("prediction", 4 * (4 + 4 * grid * actRings()));
+    take("positions", 4 * (1 + grid * actRings()));
+    take("reduction", 4 * 8);
     take("targets", 4 * llvm::divideCeil(batch, combineTokens));
     if (cuts) {
       if (receive) {

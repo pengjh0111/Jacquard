@@ -49,12 +49,15 @@ public:
     if (std::distance(configs.begin(), configs.end()) != int64_t(layer.getBuckets().size()))
       return llvm::createStringError("expected a configuration per bucket");
     bool anySeed = false;
-    int64_t splits = 1;
+    int64_t splits = 1, maxWorkers = 0, minCombine = bMax, maxWarps = 0;
     for (auto config : configs) {
       if (!config.getChoicesAttr().get("batch"))
         return llvm::createStringError("missing budgeted geometry from jq-warp-roles");
       auto cfg = Schedule::read(config.getChoicesAttr());
       anySeed |= cfg.seed;
+      maxWorkers = std::max(maxWorkers, cfg.grid * cfg.groups);
+      minCombine = std::min(minCombine, cfg.combineTokens);
+      maxWarps = std::max<int64_t>(maxWarps, config.getWarps());
       splits = std::max(splits, cfg.splits);
     }
     for (auto config : configs) {
@@ -79,14 +82,14 @@ public:
           n = integer(dims, schema::E);
           break;
         case tile::Granularity::token_row:
-          n = llvm::divideCeil(bMax, g.combineTokens) * llvm::divideCeil(h, g.m);
+          n = llvm::divideCeil(bMax, minCombine) * llvm::divideCeil(h, g.m);
           break;
         case tile::Granularity::local:
           continue;
         }
         events.add(event.getSymName(), n);
       }
-      int64_t partials = 2 * g.groups * g.grid;
+      int64_t partials = 2 * maxWorkers;
       if (g.cuts)
         events.add(schema::partials, partials + (g.seed ? g.pair * integer(dims, schema::E) : 0));
       else if (anySeed)
@@ -118,9 +121,15 @@ public:
         workspace.add(buf.getSymName(), bytes, g.workspaceAlign);
       }
       if (trace)
-        workspace.add(schema::trace,
-                      (g.recordsPerWarp + 1) * config.getWarps() * device.numSms * 48,
+        workspace.add(schema::trace, (g.recordsPerWarp + 1) * maxWarps * device.numSms * 48,
                       g.workspaceAlign);
+      // Queue slices come last so maps and trace offsets are shared by all buckets.
+      workspace.add("commands", 32 * g.capacity * g.groups * g.grid, g.workspaceAlign);
+      workspace.add("weight_fills", 8 * g.capacity * g.groups * g.grid, g.workspaceAlign);
+      workspace.add("act_fills", 8 * g.capacity * g.actRings() * g.grid, g.workspaceAlign);
+      if (workspace.bytes() > INT32_MAX)
+        return llvm::createStringError(
+            "compile.kernel.widths: workspace exceeds signed byte offsets");
       NamedAttrList regions;
       auto smem = g.shared(dims, g.smemAlign, [&](StringRef name, int64_t offset, int64_t size) {
         regions.append(name, b.getDenseI64ArrayAttr({offset, size}));

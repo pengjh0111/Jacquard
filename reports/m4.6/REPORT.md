@@ -68,6 +68,30 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Rank by count descending then ID ascending across the planning threads. Use the last two planes of the retired warp histograms for the reordered IDs and cumulative block counts.
   - Evidence: The forced external cases exercise holes in the ID table and the exported queue checker compares the ordered keys. The rank computation requires no scratch expansion and works for non-power-of-two counts.
   - Impact: M5 can change expert_order at runtime. The rank computation has quadratic total work in active expert count, to be measured in E1.
+  - Commit: fbdf89b
+
+- M4.6-D09 Queue capacity under unequal load
+  - Where: WP17 §§10.4 and 14.3
+  - Options: Average-sized shared queues or per-stream workspace slices
+  - Choice: Reserve a complete routed domain plus static work per stream in the workspace. Keep block-scope publication tails in shared memory. Use 32-bit fill indices and read the immutable queues directly for plan export.
+  - Evidence: With one zero initial load and every other load above total work the first worker can receive every row. A per-worker average plus two cannot bound this case.
+  - Impact: M5 may choose arbitrary valid initial loads without recompiling. Workspace and global queue traffic increase. Measure the latency impact in E1.
+  - Commit: this change
+
+- M4.6-D10 Integer water level and pricing
+  - Where: WP17 §§10.2–10.5
+  - Options: Per-page storage or expert prefix plus closed-form row sums
+  - Choice: Use compact expert prefixes and first, body and tail row prices. Charge command at the first page and finish at the last. Use a group reduction for the minimum integer water level and clamp cumulative budgets to the domain. Resolve ties toward the later row boundary.
+  - Evidence: The maximum row count scales with batch and hidden size. Three row prices suffice for uniform and fit under either traversal.
+  - Impact: M5 replaces synthetic integer coefficients and explicit worker loads. The device consumes the same tables and returns predicted worker costs.
+  - Commit: this change
+
+- M4.6-D11 Producer state across planning
+  - Where: WP17 §10.4
+  - Options: Keep cursor and pipe state live or stage them at the producer handoff
+  - Choice: Save cursor and phase times depth plus index in two words per ring. Instantiate the same producer loop before and after the common planner.
+  - Evidence: The first gate reported spills for Qwen3 B=128, synthetic B=300 and shared_ext B=16. Separating the two lifetimes eliminated the spills in isolated builds.
+  - Impact: M5 can change the planner inputs independently of the saved producer state. Geometry and accumulator sizes are preserved.
   - Commit: this change
 
 ## Deviations
@@ -87,8 +111,26 @@ commits were pushed together.
 
 WP15 at ceb630a passed scripts/check.sh in 381 seconds and was pushed.
 WP16 at e444b7d passed scripts/check.sh in 417 seconds and was pushed.
+WP17a at fbdf89b passed scripts/check.sh in 387 seconds. Push with WP17b.
 
 ## Test results
+
+WP17b's first gate failed after 581 seconds. The three zero-spill
+assertions in D11 failed. The remaining 201 pytest cases passed with
+the optional checkpoint skipped. The inline audit attributed local
+instructions to planner and producer frames on all three and to partial
+handoff on synthetic. D11 separates the two producer lifetimes.
+
+The concentrated graph replay passed the output check but overflowed
+the default trace shard. A trial at 32768 entries exceeded the signed
+workspace extent. A second test at 8192 overflowed. The test uses 24576 entries per warp for this bucket.
+
+The first WP17b GPU property run exceeded the test writer's 1024 entries
+at E=128 B=1024 on the skew distribution. Bounding the test storage by
+all rows, expert waits and END fixed the failure. Both traversal orders
+passed the 40 input combinations with synthetic prices and unequal loads.
+The test checks coverage, minimum feasible water level and actual row
+charges against the device predictions.
 
 WP17a's first gate failed after 426 seconds. The checker concatenated
 paired queues as consecutive worker intervals. Global, paired and prefetch

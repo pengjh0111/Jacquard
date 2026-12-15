@@ -7,11 +7,14 @@
 using namespace jq::l2::ctrl;
 using jq::l1::Command;
 namespace {
-constexpr int grid = 7, k = 4, tb = 8, slots = 1024, groups = 2;
+constexpr int grid = 7, k = 4, tb = 8, slots = (128 + 1024 * k / 64) * (10 + 16) + 128 + 1,
+              groups = 2;
 constexpr int maxN = 64, variants = 1 | (1 << 2) | (1 << 7);
 constexpr int run = 1, wait = 2, stop = 3;
 struct Record {
   int count[groups];
+  unsigned summary[4], workers[4 * groups * grid];
+  int bounds[2 * (groups * grid + 1)];
   Command entries[groups][slots];
   unsigned pairs[1024 * k], targets[1024 / tb];
 };
@@ -47,6 +50,29 @@ __global__ void plan(const int *ids, int b, int experts, int pair, Record *recor
   for (int i = threadIdx.x; i * tb < b; i += blockDim.x)
     out->targets[i] = targets[i];
   Writer emit{out};
+  if (pair >= 3) {
+    constexpr int n = groups * grid;
+    __shared__ unsigned prefix[129], position[n + 1], load[n], prices[24], cut[3];
+    __shared__ unsigned long long reduction[4];
+    int t = threadIdx.x;
+    if (t < n)
+      load[t] = t * t * 3;
+    if (t < 24)
+      prices[t] = t + 1;
+    if (t < 3)
+      cut[t] = 0;
+    Line up{0, 10, 11, maxN, variants, groups, 1, run, wait, stop, 12};
+    Line down{1, 16, 5, maxN, variants, groups, 1, run, wait, stop, 12};
+    up.temporal = down.temporal = pair == 4;
+    up.fit = down.fit = true;
+    PlanLines::sync();
+    planner.emit(up, down, blockIdx.x, grid, edges, emit,
+                 {load, cut, prefix, out->workers, position, out->summary, reduction}, {prices, 4},
+                 {prices, 9});
+    if (t < 2 * (n + 1))
+      out->bounds[t] = edges[t];
+    return;
+  }
   if (pair < 0) {
     __shared__ int ends[129];
     planner.ends = ends;
@@ -187,6 +213,52 @@ bool test(int *ids, Record *records, int b, int experts, int dist) {
             return false;
   if (cursor != pages.size())
     return false;
+  for (int mode : {3, 4}) {
+    check(cudaMemset(records, 0, sizeof(Record) * grid));
+    plan<<<grid, jq::threadsPerGroup>>>(ids, b, experts, mode, records);
+    check(cudaDeviceSynchronize());
+    constexpr int n = groups * grid;
+    for (int line : {0, 1}) {
+      unsigned level = records->summary[2 * line], total = records->summary[2 * line + 1];
+      auto *edges = records->bounds + line * (n + 1);
+      int rows = line ? 16 : 10, pages = line ? 5 : 11;
+      if (edges[0] || edges[n] != int(blocks.size()) * rows * pages ||
+          !std::is_sorted(edges, edges + n + 1))
+        return false;
+      unsigned offer = 0, less = 0, assigned = 0;
+      for (int w = 0; w < n; ++w) {
+        auto &r = records[w / groups];
+        if (!std::equal(edges, edges + n + 1, r.bounds + line * (n + 1)))
+          return false;
+        unsigned base = r.workers[2 * n * line + w], end = r.workers[2 * n * line + n + w];
+        if (base != (line ? r.workers[n + w] : unsigned(w * w * 3)))
+          return false;
+        unsigned room = level - std::min(base, level);
+        offer += room;
+        less += room ? room - 1 : 0;
+        unsigned actual = 0;
+        if (r.count[w % groups] > slots)
+          return false;
+        for (int j = 0; j < r.count[w % groups]; ++j) {
+          auto c = r.entries[w % groups][j];
+          if (c.opcode != run || c.line != line)
+            continue;
+          if (c.page || c.pages != pages)
+            return false;
+          unsigned v = 3 * (c.variant - 1);
+          actual += (line ? 9 : 4) + pages * (v + (c.block ? 1 : 2)) + v + 3;
+        }
+        if (end != base + actual || abs(int(actual) - int(room)) > 24 * (pages + 1) + 9 + n) {
+          fprintf(stderr, "mode %d line %d w %d base %u end %u actual %u room %u\n", mode, line, w,
+                  base, end, actual, room);
+          return false;
+        }
+        assigned += actual;
+      }
+      if (assigned != total || offer < total || (level && less >= total))
+        return false;
+    }
+  }
   for (int pair : {1, 2}) {
     check(cudaMemset(records, 0, sizeof(Record) * grid));
     plan<<<grid, jq::threadsPerGroup>>>(ids, b, experts, pair, records);

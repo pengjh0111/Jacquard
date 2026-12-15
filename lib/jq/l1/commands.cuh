@@ -25,8 +25,8 @@ static_assert(sizeof(Command) == 32);
 // A fill references the immutable coordinates and event of one RUN. One entry
 // covers all pages in its range. The queue determines the operand and ring.
 struct Fill {
-  uint16_t command;
-  uint8_t ring, policy;
+  uint32_t command;
+  uint16_t ring, policy;
 };
 
 template <class Entry> struct Publication {

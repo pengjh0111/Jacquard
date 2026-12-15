@@ -93,6 +93,18 @@ for name, value, path in [
 ]:
     compile_case(name, value, path)
 
+for key, values in [
+    ("costs", [1]),
+    ("static_load", [0]),
+    ("costs", [0] * 11),
+    ("costs", [2**32 - 1] * 11),
+]:
+    compile_case(
+        "partition_" + key,
+        {"buckets": {"1": {"runtime": {"partition": {key: values}}}}},
+        "buckets.1.runtime.partition." + key,
+    )
+
 schema = json.loads(subprocess.check_output(["jq-compile", "--print-schedule-schema"]))
 docs = (Path(__file__).resolve().parents[3] / "docs/schedule.md").read_text()
 assert {field["name"] for field in schema["fields"]} == {

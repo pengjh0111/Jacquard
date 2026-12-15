@@ -15,6 +15,10 @@ namespace jq {
 DictionaryAttr Schedule::attr(Builder &b) const {
   return b.getDictionaryAttr({
       b.getNamedAttr("receive", b.getBoolAttr(receive)),
+      b.getNamedAttr("costRule", b.getBoolAttr(costRule)),
+      b.getNamedAttr("channels", b.getI64IntegerAttr(channels)),
+      b.getNamedAttr("prices", b.getDenseI64ArrayAttr(prices)),
+      b.getNamedAttr("loads", b.getDenseI64ArrayAttr(loads)),
       b.getNamedAttr("countDesc", b.getBoolAttr(countDesc)),
       b.getNamedAttr("fit", b.getBoolAttr(fit)),
       b.getNamedAttr("widths", b.getDenseI64ArrayAttr(widths)),
@@ -106,6 +110,10 @@ Schedule Schedule::read(DictionaryAttr d) {
       integer(d, "workspaceAlign"),
       integer(d, "recordsPerWarp"),
       integer(d, "timeoutMs"),
+      d.getAs<BoolAttr>("costRule").getValue(),
+      integer(d, "channels"),
+      d.getAs<DenseI64ArrayAttr>("prices").asArrayRef().vec(),
+      d.getAs<DenseI64ArrayAttr>("loads").asArrayRef().vec(),
   };
 }
 
@@ -137,7 +145,7 @@ llvm::Error derive(tile::Layer layer, Schedule &g) {
         "bucket, experts or split index exceeds 16-bit command coordinates");
   int64_t pairs = g.batch * dim(schema::K);
   int64_t blocks = std::min(pairs, dim(schema::E) + pairs / g.width);
-  // An interval rounds twice, first at CTA and then WG boundaries.
+  // A worker may own the entire domain under an arbitrary static load.
   g.capacity = 1 + (g.seed ? llvm::divideCeil(dim(schema::E), g.grid) : 0);
   for (auto c : layer.getOps<tile::Contract>()) {
     if (c.getExperts() == tile::Experts::routed) {
@@ -161,7 +169,7 @@ llvm::Error derive(tile::Layer layer, Schedule &g) {
       return llvm::createStringError("row or page coordinate exceeds 16-bit command for @%s",
                                      c.getSymName().str().c_str());
     if (c.getExperts() == tile::Experts::routed) {
-      auto perGroup = llvm::divideCeil(rows * blocks, g.grid * g.groups) + 2;
+      auto perGroup = llvm::divideCeil(rows, g.pair) * blocks;
       g.capacity += perGroup * (c.getEpilogue() == tile::Finish::weighted_slot ? 2 : 1);
     } else {
       bool router = c.getEpilogue() == tile::Finish::logits;
@@ -169,17 +177,17 @@ llvm::Error derive(tile::Layer layer, Schedule &g) {
                        ? 1
                        : llvm::divideCeil(rows, g.pair) * llvm::divideCeil(g.batch, g.width) *
                              (router ? g.splits : 1);
-      g.capacity += llvm::divideCeil(units, g.grid) + 1;
+      g.capacity += units;
     }
   }
   if (internal) {
     auto units = llvm::divideCeil(g.batch, g.selectTokens);
-    g.capacity += g.replica ? units : llvm::divideCeil(units, g.grid);
+    g.capacity += units;
   }
   if (dim(schema::E) > UINT16_MAX || g.batch * dim(schema::K) > UINT16_MAX + 1)
     return llvm::createStringError("planner requires 16-bit expert and pair indices");
-  if (g.capacity > UINT16_MAX)
-    return llvm::createStringError("command count exceeds 16-bit fill index");
+  if (g.capacity > INT32_MAX)
+    return llvm::createStringError("command count exceeds signed fill cursor");
 
   return llvm::Error::success();
 }
@@ -219,7 +227,8 @@ llvm::Error validate(tile::Layer layer, Schedule &g, const TargetSpec &t, const 
                "external routing has no prologue");
   if (g.prefix + g.seed > pages)
     return bad("prefix.pages", "exceeds available pages");
-  if (!g.receive && (g.snapCta < 32768 || (g.cluster > 1 && g.snapCluster < 32768 && g.pushMax)))
+  if (!g.receive && ((g.channels & 1 && g.snapCta < 32768) ||
+                     (g.channels & 2 && g.cluster > 1 && g.snapCluster < 32768 && g.pushMax)))
     return bad("cuts.receive_slots", "local transfers require one slot");
   g.cuts = true;
   auto active = d.maxActiveClusters.find(g.cluster);
@@ -228,6 +237,17 @@ llvm::Error validate(tile::Layer layer, Schedule &g, const TargetSpec &t, const 
       active == d.maxActiveClusters.end() || !active->second)
     return bad("kernel.cluster", "unsupported or nonresident");
   g.grid = g.cluster * active->second;
+  // Unit page prices are the equal-pages ablation. M5 replaces the rule values.
+  if (g.prices.empty()) {
+    if (g.costRule)
+      return llvm::createStringError(
+          "runtime.partition.costs: supply explicit costs for cost partition");
+    g.prices.resize(5);
+    for (size_t i = 0; i < 2 * g.widths.size(); ++i)
+      g.prices.insert(g.prices.end(), {1, 1, 0});
+  }
+  if (g.loads.empty())
+    g.loads.resize(g.grid * g.actRings());
   g.threads = threadsPerGroup * (1 + g.groups);
   if (g.threads > t.threadsPerCtaMax)
     return bad("kernel.groups", "thread budget exceeded");
@@ -285,6 +305,8 @@ struct RuleChooser {
       return llvm::createStringError("insufficient accumulator registers");
     g.fit = p.fit;
     g.countDesc = false; // M5 replaces the rule default.
+    g.channels = 7;
+    g.costRule = false;
     if (!p.widths.empty()) {
       int64_t prev = 0;
       for (auto n : p.widths) {
@@ -364,8 +386,6 @@ struct RuleChooser {
         // Choose the base rings without reserving optional mechanisms.
         auto base = g;
         base.seed = base.receive = false;
-        if (g.seed)
-          base.capacity -= llvm::divideCeil(dim(schema::E), g.grid);
         auto left = limit - base.shared(layer.getDims(), p.align.smem, [](auto...) {});
         int64_t depth = left / (g.groups * (g.weightBytes() + 16));
         if (p.depth)
@@ -433,12 +453,9 @@ struct RuleChooser {
                                        llvm::toString(result.takeError()).c_str());
       if (auto err = file.apply(*result))
         return err;
-      // Preserve the rule's conservative queue bound for identical schedules.
-      auto initial = *result;
       if (auto err = validate(layer, *result, target, device))
         return llvm::createStringError("buckets.%lld.%s", (long long)batch,
                                        llvm::toString(std::move(err)).c_str());
-      result->capacity = std::max(initial.capacity, result->capacity);
       buckets.append(std::to_string(batch), result->attr(b));
     }
     return b.getDictionaryAttr({b.getNamedAttr("schema", b.getI64IntegerAttr(1)),

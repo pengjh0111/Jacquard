@@ -4,6 +4,7 @@
 #include "jq/l0/sync.cuh"
 #include "jq/l1/commands.cuh"
 #include "jq/l1/kernel_abi.h"
+#include "jq/l2/ctrl/waterfill.cuh"
 #include "jq/registry/traits.h"
 
 namespace jq::l2::ctrl {
@@ -288,6 +289,112 @@ struct PlanLines {
     scratch = ordered;
     blockEnds = endsByRank;
   }
+  __device__ __forceinline__ RowPrices prices(Line l, Prices p, int a) const {
+    int e = scratch[a], n = offsets[e + 1] - offsets[e];
+    int nb = (n + l.maxN - 1) / l.maxN;
+    int main = variant(l, n), tail = l.fit ? variant(l, n - (nb - 1) * l.maxN) : main;
+    auto row = [&](int v, bool first) {
+      return p.command + p.page(v, first) * l.pages + p.finish(v);
+    };
+    return {row(main, true), row(main, false), row(tail, false), nb, l.rows, l.temporal};
+  }
+
+  // Locate the expert by cumulative cost, then the row by closed-form
+  // prefix sums. The seed's page charge belongs to its assigned worker.
+  __device__ __forceinline__ Boundary locate(Line l, Prices p, const unsigned *prefix,
+                                             unsigned target, unsigned sigma) const {
+    if (target == prefix[active])
+      return {blocks * l.rows * l.pages - active * l.prefix, target, false};
+    int lo = 0, hi = active;
+    while (lo < hi) {
+      int mid = (lo + hi) / 2;
+      if (prefix[mid + 1] <= target)
+        lo = mid + 1;
+      else
+        hi = mid;
+    }
+    int a = lo, start = a ? blockEnds[a - 1] : 0;
+    auto r = prices(l, p, a);
+    unsigned skip =
+        l.prefix * p.page(variant(l, offsets[scratch[a] + 1] - offsets[scratch[a]]), true);
+    unsigned rel = target - prefix[a] + skip;
+    lo = 0;
+    hi = r.blocks * l.rows;
+    while (lo < hi) {
+      int mid = (lo + hi) / 2;
+      if (r.before(mid + 1) <= rel)
+        lo = mid + 1;
+      else
+        hi = mid;
+    }
+    int i = lo, first = i ? 0 : l.prefix;
+    int b = l.temporal ? i % r.blocks : i / l.rows;
+    int e = scratch[a], n = offsets[e + 1] - offsets[e];
+    unsigned page = p.page(variant(l, l.fit ? n - b * l.maxN : n), !b);
+    unsigned left = r.before(i) + (i ? 0 : skip), right = r.before(i + 1);
+    unsigned distance = min(rel - left, right - rel);
+    int pos;
+    if (uint64_t(distance) * 65536 <= uint64_t(sigma) * (right - left))
+      pos = rel - left < right - rel ? first : l.pages;
+    else
+      pos = min(l.pages - 1, first + int((rel - left - min(p.command, rel - left)) / page));
+    unsigned actual = pos == first     ? left
+                      : pos == l.pages ? right
+                                       : r.before(i) + p.command + page * pos;
+    return {(start * l.rows + i) * l.pages - (a + 1) * l.prefix + pos, prefix[a] + actual - skip,
+            pos > first && pos < l.pages};
+  }
+
+  __device__ __forceinline__ void balance(Line line, int grid, int *out, Prices price, Waterfill f,
+                                          int phase) const {
+    auto d = Division{line, blocks, grid, ends, active}.workers();
+    auto l = d.line;
+    int n = grid * l.groups;
+    unsigned *base = f.workers + phase * 2 * n, *finish = base + n;
+    if (!threadIdx.x)
+      f.prefix[0] = 0;
+    for (int w = threadIdx.x; w < n; w += threadsPerGroup)
+      base[w] = phase ? max(f.load[w], f.workers[n + w]) : f.load[w];
+    sync();
+    for (int a = threadIdx.x; a < active; a += threadsPerGroup) {
+      auto r = prices(l, price, a);
+      int e = scratch[a];
+      unsigned seed = l.prefix * price.page(variant(l, offsets[e + 1] - offsets[e]), true);
+      f.prefix[a + 1] = r.before(r.blocks * l.rows) - seed;
+      if (l.prefix)
+        atomicAdd(base + d.prefixWorker(e), seed + price.command);
+    }
+    sync();
+    f.scan<false>(f.prefix + 1, active, UINT32_MAX);
+    unsigned total = f.prefix[active], level = f.level(base, n, total);
+    if (!threadIdx.x) {
+      f.summary[2 * phase] = level;
+      f.summary[2 * phase + 1] = total;
+      f.position[0] = 0;
+      out[0] = 0;
+    }
+    for (int w = threadIdx.x; w < n; w += threadsPerGroup)
+      f.position[w + 1] = level - min(level, base[w]);
+    sync();
+    f.scan<false>(f.position + 1, n, total);
+    for (int w = threadIdx.x + 1; w <= n; w += threadsPerGroup) {
+      int ch = w % l.groups ? 0 : w % (l.groups * l.cluster) ? 1 : 2;
+      unsigned sigma = ch == 0 ? l.ctaSnap : ch == 1 ? l.clusterSnap : l.globalSnap;
+      auto b = locate(l, price, f.prefix, f.position[w], sigma);
+      out[w] = b.page;
+      f.position[w] = b.cost;
+      finish[w - 1] = b.cut ? f.cut[ch] : 0;
+    }
+    sync();
+    f.scan<true>(reinterpret_cast<unsigned *>(out) + 1, n, UINT32_MAX);
+    f.scan<true>(f.position + 1, n, UINT32_MAX);
+    for (int w = threadIdx.x; w < n; w += threadsPerGroup) {
+      unsigned extra = out[w + 1] > out[w] ? finish[w] : 0;
+      finish[w] = base[w] + (f.position[w + 1] - f.position[w]) + extra;
+    }
+    sync();
+  }
+
   // Materialize once for queue publication and all partial transfers.
   __device__ __forceinline__ void partition(Line l, int grid, int *out) const {
     auto d = Division{l, blocks, grid, ends, active}.workers();
@@ -389,10 +496,16 @@ struct PlanLines {
   }
   template <class Publish>
   __device__ __forceinline__ void emit(Line up, Line down, int rank, int grid, int *boundaries,
-                                       Publish &publish) const {
+                                       Publish &publish, Waterfill f = {}, Prices a = {},
+                                       Prices b = {}) const {
     auto *second = boundaries + grid * (up.groups / up.pair) + 1;
-    partition(up, grid, boundaries);
-    partition(down, grid, second);
+    if (f.load) {
+      balance(up, grid, boundaries, a, f, 0);
+      balance(down, grid, second, b, f, 1);
+    } else {
+      partition(up, grid, boundaries);
+      partition(down, grid, second);
+    }
     sync();
     int wg = threadIdx.x / warpSize;
     if (wg < up.groups) {

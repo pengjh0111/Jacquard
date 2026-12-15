@@ -23,9 +23,9 @@ struct Context {
   JQ_DEVICE int *runtime() const { return sm<int>(sh_runtime); }
   JQ_DEVICE l2::ctrl::Line line(l2::ctrl::Line l) const {
     auto *r=runtime();
-    l.ctaSnap=r[RtCta];
-    l.clusterSnap=r[RtCluster];
-    l.globalSnap=r[RtGlobal];
+    l.ctaSnap=(r[RtChannels]&1)?r[RtCta]:65536;
+    l.clusterSnap=(r[RtChannels]&2)?r[RtCluster]:65536;
+    l.globalSnap=(r[RtChannels]&4)?r[RtGlobal]:65536;
     l.temporal=r[RtTemporal];
     l.fit=r[RtFit];
     return l;
@@ -38,10 +38,10 @@ struct Context {
     return Replica?sm<float>(ReplicaWeights):p.topk_weights;
   }
   JQ_DEVICE Commands queue(int group) const {
-    return {{sm<l1::Command>(sh_commands)+group*Capacity,tails()+group}};
+    return {{ws<l1::Command>(CommandBase)+(rank*Groups+group)*Capacity,tails()+group}};
   }
   template<bool A> JQ_DEVICE Fills fills(int ring) const {
-    return {{sm<l1::Fill>(A?sh_act_fills:sh_weight_fills)+ring*Capacity,
+    return {{ws<l1::Fill>(A?ActFillBase:WeightFillBase)+(rank*(A?ActRings:Groups)+ring)*Capacity,
              tails()+(A?2*Groups:Groups)+ring}};
   }
   template<bool A> JQ_DEVICE auto ring(int index) {
@@ -116,10 +116,10 @@ struct Publish {
     bool fill=live && (cmd.opcode==Step || cmd.opcode==End);
     // M5 replaces the fixed eviction rules.
     bool keep=(cmd.flags&l1::Reuse)||(PrefixPages && cmd.line==Up && !cmd.row);
-    c.fills<false>(wg).append({uint16_t(index),uint8_t(wg),uint8_t(keep)},
+    c.fills<false>(wg).append({index,uint8_t(wg),uint8_t(keep)},
                               fill && !(cmd.flags&l1::Prefix),participants);
     if(!(wg%Pair))
-      c.fills<true>(wg/Pair).append({uint16_t(index),uint8_t(wg/Pair),0},
+      c.fills<true>(wg/Pair).append({index,uint8_t(wg/Pair),0},
                                    fill && !(cmd.flags&l1::ActReuse),participants);
   }
   JQ_DEVICE void operator()(int wg,l1::Command cmd){batch(wg,cmd,true,1u);}
@@ -154,7 +154,12 @@ JQ_DEVICE void control(Context &c){
     c.signal(1);
   }
   Planner::sync();
-  planner.emit(c.line(upLine),c.line(downLine),c.rank,Grid,c.sm<int>(sh_boundaries),push);
+  auto *rt=c.sm<unsigned>(sh_runtime);
+  auto *forecast=c.sm<unsigned>(sh_prediction);
+  planner.emit(c.line(upLine),c.line(downLine),c.rank,Grid,c.sm<int>(sh_boundaries),push,
+    {rt[RtCost]?rt+RtLoad:nullptr,rt+RtCut,c.sm<unsigned>(sh_cost_prefix),
+     forecast+4,c.sm<unsigned>(sh_positions),forecast,c.sm<unsigned long long>(sh_reduction)},
+    {rt+RtUp,rt[RtCommands]},{rt+RtDown,rt[RtCommands+1]});
   Planner::sync();
 #if defined(JQ_KERNEL_DEBUG) || defined(JQ_KERNEL_TRACE)
   if(c.p.plan){
@@ -165,9 +170,7 @@ JQ_DEVICE void control(Context &c){
       for(int i=threadIdx.x*4;i<size;i+=threadsPerGroup*4)
         *reinterpret_cast<uint32_t*>(dst+start+i)=*c.sm<uint32_t>(start+i);
     };
-    copy(sh_commands,Groups*Capacity*sizeof(l1::Command));
-    copy(sh_weight_fills,Groups*Capacity*sizeof(l1::Fill));
-    copy(sh_act_fills,ActRings*Capacity*sizeof(l1::Fill));
+    if(rt[RtCost])copy(sh_prediction,16*(1+Grid*ActRings));
     copy(sh_tails,4*(Groups*2+ActRings));
     copy(sh_plan_offsets,4*(E+1));
     copy(sh_boundaries,8*(Grid*ActRings+1));
@@ -212,7 +215,7 @@ JQ_DEVICE void gather(Context &c,l1::Command cmd,uint8_t *slot,int page,uint64_t
   else
     Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,Dense{int(cmd.offset)},cmd.len,page,barrier);
 }
-template<bool A>
+template<bool A,bool pass>
 JQ_DEVICE void producer(Context &c){
   constexpr int nr=A?ActRings:Groups;
   PipeState<A?ActDepth:Depth> states[nr]{};
@@ -224,15 +227,22 @@ JQ_DEVICE void producer(Context &c){
 #ifdef JQ_KERNEL_TRACE
   bool sawWeight=false,sawDown=false;
 #endif
-  int rings=live;
-#pragma unroll 1
-  for(int pass=0;pass<2;++pass){
-    // Only router fills can delay IDs. Other static work can wait for the
-    // CSR and must not prevent a producer from joining the planning group.
-    if(pass){
-      control(c);
-      live=rings;
+  // Router fills finish whole commands before planning. Only the next
+  // command and the modulo-two ring position survive the handoff.
+  auto *saved=c.sm<int>(sh_resume);
+  if constexpr(pass && Internal && RouterUnits){
+#pragma unroll
+    for(int r=0;r<nr;++r){
+      int j=A?Groups+r:r;
+      cursor[r]=saved[2*j];
+      int pages=saved[2*j+1];
+      constexpr int stages=A?ActDepth:Depth;
+      states[r]={pages%stages,unsigned(pages/stages)&1};
+#ifdef JQ_KERNEL_TRACE
+      sawWeight|=cursor[r]!=0;
+#endif
     }
+  }
   while(live){
 #pragma unroll
     for(int r=0;r<nr;++r){
@@ -293,6 +303,13 @@ inline constexpr llvm::StringLiteral afterGather = R"cuda(
       if(!hold)state.advance();
       if(++pos[r]==count){++cursor[r];pos[r]=0;}
     }
+    }
+  if constexpr(!pass){
+#pragma unroll
+    for(int r=0;r<nr;++r)if(!c.lane && (!A || r%ActWarps==c.warp-ActWarp)){
+      int j=A?Groups+r:r;
+      saved[2*j]=cursor[r];
+      saved[2*j+1]=states[r].index+states[r].phase*(A?ActDepth:Depth);
     }
   }
 }
@@ -455,7 +472,7 @@ JQ_DEVICE void run(KernelParams p,uint8_t *storage){
 #endif
   if(c.warp==ControlWarp)
     for(int i=c.lane;i<RuntimeWords;i+=warpSize)
-      c.runtime()[i]=p.schedule[p.bucket*RuntimeWords+i];
+      c.runtime()[i]=p.schedule[RuntimeStart+i];
   if(threadIdx.x==0){
     for(int i=0;i<Groups;++i)c.ring<false>(i).init(1);
     for(int i=0;i<ActRings;++i){
@@ -521,8 +538,12 @@ inline constexpr llvm::StringLiteral nonCompute = R"cuda(
     }
   }
   Planner::sync();
-  if(c.warp==WeightWarp)producer<false>(c);
-  else if(c.warp>=ActWarp && c.warp<ActWarp+ActWarps)producer<true>(c);
-  else control(c);
+  if constexpr(Internal && RouterUnits){
+    if(c.warp==WeightWarp)producer<false,false>(c);
+    else if(c.warp>=ActWarp && c.warp<ActWarp+ActWarps)producer<true,false>(c);
+  }
+  control(c);
+  if(c.warp==WeightWarp)producer<false,true>(c);
+  else if(c.warp>=ActWarp && c.warp<ActWarp+ActWarps)producer<true,true>(c);
 )cuda";
 } // namespace jq::emit

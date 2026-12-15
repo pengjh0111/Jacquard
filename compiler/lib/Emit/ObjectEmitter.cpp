@@ -142,6 +142,7 @@ struct Generator {
     out << ";\n";
     return llvm::Error::success();
   }
+  int64_t runtimeStart = 0;
   llvm::Error variant(sched::Kernel kernel, Config cfg) {
     auto g = Schedule::read(cfg.getChoicesAttr());
     auto layout = *kernel.getOps<sched::Workspace>().begin();
@@ -173,6 +174,9 @@ struct Generator {
     constant("WeightBytes", g.weightBytes());
     constant("ActBytes", g.actBytes());
     constant("Capacity", g.capacity);
+    constant("CommandBase", offset(workspace, "commands"));
+    constant("WeightFillBase", offset(workspace, "weight_fills"));
+    constant("ActFillBase", offset(workspace, "act_fills"));
     constant("PlanStride", kernel.getSmemBytes());
     constant("SelectTokens", g.selectTokens);
     constant("CombineTokens", g.combineTokens);
@@ -182,7 +186,16 @@ struct Generator {
     constant("Events", offset(workspace, schema::events));
     constant("Trace", offset(workspace, schema::trace));
     constant("Cuts", g.cuts);
-    constant("RuntimeWords", Schedule::WordCount);
+    constant("RuntimeWords", g.runtimeBytes() / 4);
+    constant("RuntimeStart", runtimeStart);
+    runtimeStart += g.runtimeBytes() / 4;
+    constant("RtCost", Schedule::CostRule);
+    constant("RtChannels", Schedule::Channels);
+    constant("RtCut", Schedule::CutCosts);
+    constant("RtCommands", Schedule::UpCommand);
+    constant("RtUp", Schedule::UpPrices);
+    constant("RtDown", Schedule::DownPrices);
+    constant("RtLoad", Schedule::StaticLoad);
     constant("RtCta", Schedule::CtaSnap);
     constant("RtCluster", Schedule::ClusterSnap);
     constant("RtGlobal", Schedule::GlobalSnap);

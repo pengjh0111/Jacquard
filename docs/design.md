@@ -1056,4 +1056,28 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Rank by count descending then ID ascending across the planning threads. Use the last two planes of the retired warp histograms for the reordered IDs and cumulative block counts.
   - Evidence: The forced external cases exercise holes in the ID table and the exported queue checker compares the ordered keys. The rank computation requires no scratch expansion and works for non-power-of-two counts.
   - Impact: M5 can change expert_order at runtime. The rank computation has quadratic total work in active expert count, to be measured in E1.
+  - Commit: fbdf89b
+
+- M4.6-D09 Queue capacity under unequal load
+  - Where: WP17 §§10.4 and 14.3
+  - Options: Average-sized shared queues or per-stream workspace slices
+  - Choice: Reserve a complete routed domain plus static work per stream in the workspace. Keep block-scope publication tails in shared memory. Use 32-bit fill indices and read the immutable queues directly for plan export.
+  - Evidence: With one zero initial load and every other load above total work the first worker can receive every row. A per-worker average plus two cannot bound this case.
+  - Impact: M5 may choose arbitrary valid initial loads without recompiling. Workspace and global queue traffic increase. Measure the latency impact in E1.
+  - Commit: this change
+
+- M4.6-D10 Integer water level and pricing
+  - Where: WP17 §§10.2–10.5
+  - Options: Per-page storage or expert prefix plus closed-form row sums
+  - Choice: Use compact expert prefixes and first, body and tail row prices. Charge command at the first page and finish at the last. Use a group reduction for the minimum integer water level and clamp cumulative budgets to the domain. Resolve ties toward the later row boundary.
+  - Evidence: The maximum row count scales with batch and hidden size. Three row prices suffice for uniform and fit under either traversal.
+  - Impact: M5 replaces synthetic integer coefficients and explicit worker loads. The device consumes the same tables and returns predicted worker costs.
+  - Commit: this change
+
+- M4.6-D11 Producer state across planning
+  - Where: WP17 §10.4
+  - Options: Keep cursor and pipe state live or stage them at the producer handoff
+  - Choice: Save cursor and phase times depth plus index in two words per ring. Instantiate the same producer loop before and after the common planner.
+  - Evidence: The first gate reported spills for Qwen3 B=128, synthetic B=300 and shared_ext B=16. Separating the two lifetimes eliminated the spills in isolated builds.
+  - Impact: M5 can change the planner inputs independently of the saved producer state. Geometry and accumulator sizes are preserved.
   - Commit: this change

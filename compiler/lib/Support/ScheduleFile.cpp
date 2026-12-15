@@ -44,6 +44,12 @@ constexpr Field fields[] = {
     {"compile.prefix.form", "enum", "none|l2|ring", "prefix"},
     {"compile.prefix.pages", "integer", "nonnegative", "prefix"},
     {"compile.cuts.receive_slots", "integer", "0 or 1", "handoff"},
+    {"runtime.partition.rule", "enum", "equal_pages|cost", "plan"},
+    {"runtime.partition.costs", "array", "3 cuts, 2 commands, triples per line and width", "plan"},
+    {"runtime.partition.static_load", "array", "one initial load per worker", "plan"},
+    {"runtime.cuts.channels.cta", "boolean", "enabled", "division"},
+    {"runtime.cuts.channels.cluster", "boolean", "enabled", "division"},
+    {"runtime.cuts.channels.global", "boolean", "enabled", "division"},
     {"runtime.snap.cta", "number", "[0,1]", "division"},
     {"runtime.snap.cluster", "number", "[0,1]", "division"},
     {"runtime.snap.global", "number", "[0,1]", "division"},
@@ -81,10 +87,22 @@ Object encode(const Schedule &g) {
                                                        : "none"},
                                    {"pages", g.prefix}}},
                  {"cuts", Object{{"receive_slots", int(g.receive)}}}};
-  Object runtime{{"snap", Object{{"cta", g.snapCta / 65536.0},
+  Array prices, loads;
+  for (auto x : g.prices)
+    prices.push_back(x);
+  for (auto x : g.loads)
+    loads.push_back(x);
+  Object partition{{"rule", g.costRule ? "cost" : "equal_pages"},
+                   {"costs", std::move(prices)},
+                   {"static_load", std::move(loads)}};
+  Object channels{{"cta", bool(g.channels & 1)},
+                  {"cluster", bool(g.channels & 2)},
+                  {"global", bool(g.channels & 4)}};
+  Object runtime{{"partition", std::move(partition)},
+                 {"snap", Object{{"cta", g.snapCta / 65536.0},
                                  {"cluster", g.snapCluster / 65536.0},
                                  {"global", g.snapGlobal / 65536.0}}},
-                 {"cuts", Object{{"push_max_bytes", g.pushMax}}},
+                 {"cuts", Object{{"channels", std::move(channels)}, {"push_max_bytes", g.pushMax}}},
                  {"traversal", g.temporal ? "temporal" : "spatial"},
                  {"expert_order", g.countDesc ? "count_desc" : "id"},
                  {"blocks", g.fit ? "fit" : "uniform"}};
@@ -258,6 +276,15 @@ llvm::Error ScheduleFile::apply(Schedule &g) const {
   if (slots > 1)
     return invalid("buckets." + id + ".compile.cuts.receive_slots", "expected 0 or 1");
   g.receive = slots;
+  auto &partition = *r.getObject("partition");
+  g.costRule = partition.getString("rule") == "cost";
+  for (auto &v : *partition.getArray("costs"))
+    g.prices.push_back(*v.getAsInteger());
+  for (auto &v : *partition.getArray("static_load"))
+    g.loads.push_back(*v.getAsInteger());
+  auto &channels = *r.getObject("cuts")->getObject("channels");
+  g.channels = *channels.getBoolean("cta") + 2 * *channels.getBoolean("cluster") +
+               4 * *channels.getBoolean("global");
   g.temporal = r.getString("traversal") == "temporal";
   g.countDesc = r.getString("expert_order") == "count_desc";
   g.fit = r.getString("blocks") == "fit";
@@ -269,6 +296,7 @@ llvm::Error ScheduleFile::apply(Schedule &g) const {
 }
 llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
   Object buckets;
+  int64_t byteOffset = 0;
   for (auto kernel : layer.getOps<sched::Kernel>()) {
     auto config = layer.lookupSymbol<warp::Config>(kernel.getConfig());
     auto g = Schedule::read(config.getChoicesAttr());
@@ -277,9 +305,12 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
     Array widths;
     for (int n = 1; n <= g.width; ++n)
       widths.push_back(*std::lower_bound(g.widths.begin(), g.widths.end(), n));
-    auto index = std::distance(layer.getBuckets().begin(), llvm::find(layer.getBuckets(), g.batch));
-    Object runtime{{"offset", index * Schedule::runtimeBytes},
-                   {"bytes", Schedule::runtimeBytes},
+    Object runtime{{"offset", byteOffset},
+                   {"bytes", g.runtimeBytes()},
+                   {"partition.rule", 4 * Schedule::CostRule},
+                   {"partition.costs", 4 * Schedule::CutCosts},
+                   {"partition.static_load", 4 * Schedule::StaticLoad},
+                   {"cuts.channels", 4 * Schedule::Channels},
                    {"snap.cta", 4 * Schedule::CtaSnap},
                    {"snap.cluster", 4 * Schedule::ClusterSnap},
                    {"snap.global", 4 * Schedule::GlobalSnap},
@@ -287,7 +318,18 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
                    {"traversal", 4 * Schedule::Temporal},
                    {"expert_order", 4 * Schedule::CountDesc},
                    {"blocks", 4 * Schedule::Fit}};
+    byteOffset += g.runtimeBytes();
+    Array limits;
+    auto pairs = g.batch * integer(layer.getDims(), schema::K);
+    auto blocks = std::min(pairs, integer(layer.getDims(), schema::E) + pairs / g.width);
+    for (auto finish : {tile::Finish::swiglu, tile::Finish::weighted_slot})
+      for (auto c : layer.getOps<tile::Contract>())
+        if (c.getExperts() == tile::Experts::routed && c.getEpilogue() == finish) {
+          limits.push_back(llvm::divideCeil(c.getRows(), g.rows() * g.pair) * blocks);
+          limits.push_back(c.getDepth() / g.pageK);
+        }
     Object derived{{"runtime", std::move(runtime)},
+                   {"domain_bounds", std::move(limits)},
                    {"grid", g.grid},
                    {"capacity", g.capacity},
                    {"smem_bytes", kernel.getSmemBytes()},
@@ -315,14 +357,16 @@ llvm::Expected<std::string> runtimeTable(StringRef schedule) {
   auto *buckets = root ? root->getObject("buckets") : nullptr;
   if (!buckets)
     return invalid("buckets", "missing resolved schedule");
-  std::string bytes(buckets->size() * Schedule::runtimeBytes, 0);
+  std::string bytes;
+  uint64_t size = 0;
   for (auto &[id, item] : *buckets) {
     auto *entry = item.getAsObject();
     auto *derived = entry ? entry->getObject("derived") : nullptr;
     auto *layout = derived ? derived->getObject("runtime") : nullptr;
     auto offset = layout ? layout->getInteger("offset") : std::nullopt;
-    if (!offset || *offset < 0 || uint64_t(*offset) > bytes.size() - Schedule::runtimeBytes ||
-        *offset % Schedule::runtimeBytes)
+    auto length = layout ? layout->getInteger("bytes") : std::nullopt;
+    if (!offset || !length || *offset < 0 || *offset % 4 || *length <= 4 * Schedule::StaticLoad ||
+        *length % 4 || *length > INT32_MAX || *offset > INT32_MAX - *length)
       return invalid("buckets." + StringRef(id) + ".derived.runtime", "invalid offset");
     auto *r = entry->getObject("runtime");
     auto *snap = r ? r->getObject("snap") : nullptr;
@@ -331,7 +375,7 @@ llvm::Expected<std::string> runtimeTable(StringRef schedule) {
         !snap->getNumber("global") || !cuts->getInteger("push_max_bytes") ||
         !r->getString("traversal") || !r->getString("blocks") || !r->getString("expert_order"))
       return invalid("runtime", "incomplete table");
-    int32_t words[Schedule::WordCount]{};
+    std::vector<uint32_t> words(*length / 4);
     words[Schedule::CtaSnap] = encodeFraction(*snap, "cta");
     words[Schedule::ClusterSnap] = encodeFraction(*snap, "cluster");
     words[Schedule::GlobalSnap] = encodeFraction(*snap, "global");
@@ -342,14 +386,77 @@ llvm::Expected<std::string> runtimeTable(StringRef schedule) {
     auto *c = entry->getObject("compile");
     if (!c || !c->getObject("cuts") || !c->getObject("kernel"))
       return invalid("compile", "missing geometry");
+    auto *channels = cuts->getObject("channels");
+    auto *part = r->getObject("partition");
+    auto *widths = c->getObject("kernel")->getArray("widths");
+    auto *limits = derived->getArray("domain_bounds");
+    auto path = ("buckets." + StringRef(id) + ".runtime.partition.").str();
+    if (!part || !channels || !widths || !limits || limits->size() != 4)
+      return invalid(path, "incomplete layout");
+    words[Schedule::CostRule] = part->getString("rule") == "cost";
+    int bit = 1;
+    for (auto name : {"cta", "cluster", "global"}) {
+      if (channels->getBoolean(name).value_or(false))
+        words[Schedule::Channels] |= bit;
+      bit *= 2;
+    }
+    auto *prices = part->getArray("costs");
+    auto *loads = part->getArray("static_load");
+    auto valid = [](const Array *a, size_t count) {
+      return a && a->size() == count && llvm::all_of(*a, [](const Value &v) {
+               auto x = v.getAsInteger();
+               return x && *x >= 0 && *x <= UINT32_MAX;
+             });
+    };
+    if (!valid(prices, 5 + 6 * widths->size()))
+      return invalid(path + "costs", "expected 5 + 6 per width unsigned entries");
+    if (!valid(loads, words.size() - Schedule::StaticLoad))
+      return invalid(path + "static_load", "expected one unsigned entry per worker");
+    uint64_t peak = 0;
+    for (auto [i, v] : llvm::enumerate(*loads)) {
+      words[Schedule::StaticLoad + i] = *v.getAsInteger();
+      peak = std::max<uint64_t>(peak, *v.getAsInteger());
+    }
+    uint64_t cut = 0;
+    for (int i = 0; i < 5; ++i) {
+      words[Schedule::CutCosts + i] = *(*prices)[i].getAsInteger();
+      if (i < 3)
+        cut = std::max<uint64_t>(cut, words[Schedule::CutCosts + i]);
+    }
+    for (int l = 0; l < 2; ++l) {
+      uint64_t maxPage = 0, maxFinish = 0;
+      for (auto [i, v] : llvm::enumerate(*widths)) {
+        int at = (l ? Schedule::DownPrices : Schedule::UpPrices) + 3 * (*v.getAsInteger() / 8 - 1);
+        for (int j = 0; j < 3; ++j) {
+          auto x = *(*prices)[5 + 3 * (l * widths->size() + i) + j].getAsInteger();
+          if (j < 2 && !x)
+            return invalid(path + "costs", "page cost must be positive");
+          words[at + j] = x;
+          auto &m = j == 2 ? maxFinish : maxPage;
+          m = std::max<uint64_t>(m, x);
+        }
+      }
+      uint64_t rows = *(*limits)[l * 2].getAsInteger(),
+               pages = *(*limits)[l * 2 + 1].getAsInteger();
+      auto row = maxPage * pages + maxFinish + 2ull * words[Schedule::UpCommand + l] + cut;
+      if (row > UINT32_MAX || peak + row * rows > UINT32_MAX)
+        return invalid(path + "costs", "worst-case finish exceeds uint32");
+      peak += row * rows;
+    }
     if (!c->getObject("cuts")->getInteger("receive_slots").value_or(0) &&
-        (words[Schedule::CtaSnap] < 32768 ||
-         (c->getObject("kernel")->getInteger("cluster").value_or(0) > 1 &&
+        ((words[Schedule::Channels] & 1 && words[Schedule::CtaSnap] < 32768) ||
+         (words[Schedule::Channels] & 2 &&
+          c->getObject("kernel")->getInteger("cluster").value_or(0) > 1 &&
           words[Schedule::ClusterSnap] < 32768 && words[Schedule::PushLimit])))
       return invalid("buckets." + StringRef(id) + ".compile.cuts.receive_slots",
                      "local transfers require one slot");
-    std::memcpy(bytes.data() + *offset, words, sizeof(words));
+    size += *length;
+    if (bytes.size() < uint64_t(*offset + *length))
+      bytes.resize(*offset + *length);
+    std::memcpy(bytes.data() + *offset, words.data(), *length);
   }
+  if (bytes.size() != size)
+    return invalid("derived.runtime", "invalid table extent");
   return bytes;
 }
 

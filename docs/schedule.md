@@ -44,6 +44,12 @@ Both activation registry entries require SWIZZLE_128B panels.
 | `compile.prefix.form` | enum | none or l2 or ring | prefix | prefix.ring and prefix.pages |
 | `compile.prefix.pages` | integer | nonnegative | prefix | prefix.pages |
 | `compile.cuts.receive_slots` | integer | 0 or 1 | handoff | cuts.receive_slots |
+| `runtime.partition.rule` | enum | equal_pages or cost | plan | equal_pages |
+| `runtime.partition.costs` | array | unsigned charges | plan | unit pages |
+| `runtime.partition.static_load` | array | unsigned worker loads | plan | zeros |
+| `runtime.cuts.channels.cta` | boolean | enabled | division | true |
+| `runtime.cuts.channels.cluster` | boolean | enabled | division | true |
+| `runtime.cuts.channels.global` | boolean | enabled | division | true |
 | `runtime.snap.cta` | number | [0,1] | division | fixup.sigma_cta |
 | `runtime.snap.cluster` | number | [0,1] | division | fixup.sigma_cluster |
 | `runtime.snap.global` | number | [0,1] | division | fixup.sigma_global |
@@ -56,7 +62,7 @@ The cluster must be resident, pair must divide groups, and the initial
 whole register quanta must cover all producer and compute groups.
 Accumulation must leave registers free for control. The selected page
 divides each contract. Both streaming depths exceed the in-flight count.
-The aligned sum of the rings, queues, optional resident, replica, receive
+The aligned sum of the rings, runtime tables, planning scratch, optional resident, replica, receive
 and seed areas must fit both device and target. Local cuts require a
 receive slot. A ring prefix leaves at least one ordinary page. GEMV uses
 one split. External routes use one split and no replica.
@@ -72,6 +78,22 @@ object and updates that engine on the current stream. Replay graphs on
 that stream or establish stream ordering before replay. The device buffer
 address stays fixed. `engine.runtime_schedule(bucket)` returns a copy.
 Separate engines can use different values for the same compiled artifact.
+
+The cost rule consumes integer charges in a flat array. The first five
+words are CTA, cluster and global transfer costs, then W13 and W2 command
+costs. For W13 and then W2, append one triple for each compiled width in
+ascending order. Each triple gives the subsequent page cost, first page
+cost and finish cost. First refers to token block zero of that expert.
+Page costs must be positive. Static loads are ordered by CTA then by
+worker within the CTA. The compiler checks the worst case of all rows
+assigned to one worker with the largest starting load. A disabled
+boundary channel forces snapping even at zero sigma.
+
+Queue capacity bounds all static commands and all routed rows, including
+waits, prefixes and END. Command and fill storage follows the common
+workspace buffers. Shared tails publish completed entries to the CTA.
+Cost plans report each line's total, minimum feasible water level,
+starting loads and predicted ends in the per-CTA prediction list.
 
 Use `engine.dump_plan(bucket, routing)` outside graph capture with a
 `debug=True` or `trace=True` build. The routing

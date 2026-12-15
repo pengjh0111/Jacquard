@@ -124,6 +124,7 @@ def test_tail_width(device):
         spec,
         device=device.index,
         schedule={"all": {"compile": {"kernel": {"widths": [8, 24, 40]}}}},
+        policy_overrides={"trace.records_per_warp": 24576},
         trace=True,
     )
     engine = jq.Engine(artifact, device=device.index)
@@ -160,4 +161,29 @@ def test_tail_width(device):
             } == ({5} if rule == "uniform" else {1, 5})
             return out.clone()
 
-        assert torch.equal(replay("uniform").view(torch.uint8), replay("fit").view(torch.uint8))
+        reference = replay("uniform")
+        assert torch.equal(reference.view(torch.uint8), replay("fit").view(torch.uint8))
+        config = engine.runtime_schedule(64)["partition"]
+        n = len(config["static_load"])
+        engine.set_runtime_schedule(
+            64,
+            {
+                "partition": {
+                    "rule": "cost",
+                    "costs": [1, 2, 3, 4, 5] + [2, 3, 1] * 6,
+                    "static_load": [0] + [1000000] * (n - 1),
+                }
+            },
+        )
+        graph.replay()
+        assert torch.equal(reference.view(torch.uint8), out.view(torch.uint8))
+        records = engine.read_trace()
+        step = next(
+            o["id"] for o in artifact.manifest["kernels"][0]["opcodes"] if o["action"] == "step"
+        )
+        assert len(set(records["sm"][records["kind"] == step])) == 1
+        plan = engine.dump_plan(
+            64, dict(hidden=x, valid_tokens=valid, topk_ids=ids, topk_weights=weights)
+        )
+        check(plan)
+        assert all(b[1] == b[-1] > 0 for b in plan["ctas"][0]["boundaries"])

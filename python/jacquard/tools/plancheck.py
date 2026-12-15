@@ -10,16 +10,16 @@ COMMAND = np.dtype(
     + [(n, "<u2") for n in ("expert", "block", "row", "page", "pages", "len")]
     + [(n, "<u4") for n in ("offset", "wait", "target", "notify")]
 )
-FILL = np.dtype([("command", "<u2"), ("ring", "u1"), ("policy", "u1")])
+FILL = np.dtype([("command", "<u4"), ("ring", "<u2"), ("policy", "<u2")])
 
 
-def decode(images: np.ndarray, kernel: dict, schedule: dict) -> dict[str, Any]:
+def decode(images: np.ndarray, kernel: dict, schedule: dict, streams: dict) -> dict[str, Any]:
     layout = schedule["derived"]
     groups = kernel["groups"]
     rings = groups // kernel["act_group"]
     capacity = layout["capacity"]
     ctas = []
-    for image in images:
+    for rank, image in enumerate(images):
 
         def region(name, dtype, image=image):
             start, size = layout["smem"][name]
@@ -27,15 +27,31 @@ def decode(images: np.ndarray, kernel: dict, schedule: dict) -> dict[str, Any]:
 
         tails = region("tails", "<u4")
 
-        def queues(name, dtype, n, offset, tails=tails, region=region):
-            data = region(name, dtype).reshape(n, capacity)
+        def queues(name, dtype, n, offset, tails=tails, rank=rank):
+            data = streams[name].view(dtype).reshape(len(images), n, capacity)[rank]
+            if (tails[offset : offset + n] > capacity).any():
+                raise ValueError(f"queue overflow at CTA {rank}")
             return [
                 [dict(zip(dtype.names, row, strict=True)) for row in entries[:tail].tolist()]
                 for entries, tail in zip(data, tails[offset : offset + n], strict=True)
             ]
 
+        prediction = []
+        if schedule["runtime"]["partition"]["rule"] == "cost":
+            data = region("prediction", "<u4")
+            workers = data[4:].reshape(2, 2, -1)
+            prediction = [
+                {
+                    "level": int(data[2 * i]),
+                    "total": int(data[2 * i + 1]),
+                    "base": base.tolist(),
+                    "finish": end.tolist(),
+                }
+                for i, (base, end) in enumerate(workers)
+            ]
         ctas.append(
             {
+                "prediction": prediction,
                 "commands": queues("commands", COMMAND, groups, 0),
                 "weight_fills": queues("weight_fills", FILL, groups, groups),
                 "act_fills": queues("act_fills", FILL, rings, 2 * groups),
@@ -60,13 +76,26 @@ def check(plan: dict[str, Any]) -> None:
     bounds = plan["ctas"][0]["boundaries"]
     if any(b[0] != 0 or sorted(b) != b for b in bounds):
         raise ValueError("nonmonotonic worker boundaries")
+    prediction = plan["ctas"][0]["prediction"]
+    for line in prediction:
+        level, total = line["level"], line["total"]
+
+        def offered(t, base=line["base"]):
+            return sum(max(0, t - b) for b in base)
+
+        if offered(level) < total or (level and offered(level - 1) >= total):
+            raise ValueError("nonminimal water level")
     offsets = plan["ctas"][0]["offsets"]
     if offsets[0] or any(
         b - a != counts[e] for e, (a, b) in enumerate(zip(offsets, offsets[1:], strict=False))
     ):
         raise ValueError("CSR counts disagree with routing")
     for rank, cta in enumerate(plan["ctas"]):
-        if cta["boundaries"] != bounds or cta["offsets"] != offsets:
+        if (
+            cta["boundaries"] != bounds
+            or cta["offsets"] != offsets
+            or cta["prediction"] != prediction
+        ):
             raise ValueError(f"inconsistent planner metadata at CTA {rank}")
         for wg, commands in enumerate(cta["commands"]):
             if not commands or actions[commands[-1]["opcode"]] != "end":
