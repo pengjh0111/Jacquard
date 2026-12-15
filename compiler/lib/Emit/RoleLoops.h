@@ -113,7 +113,16 @@ struct Context {
 struct Publish {
   Context &c;
   JQ_DEVICE void batch(int wg,l1::Command cmd,bool live,unsigned participants=fullWarpMask) {
+    if constexpr(Pool>=0){
+      if(live && cmd.opcode==Claim){
+        auto *saved=c.sm<unsigned>(Pool)+3+2*E;
+        saved[wg]=c.queue(wg).next()+1;
+        saved[Groups+wg]=c.fills<false>(wg).next();
+        saved[2*Groups+wg]=c.fills<true>(wg).next();
+      }
+    }
     auto index=c.queue(wg).append(cmd,live,participants);
+    if constexpr(Pool>=0)if(__any_sync(participants,live&&cmd.opcode==Claim))return;
     bool fill=live && (cmd.opcode==Step || cmd.opcode==End);
     // M5 replaces the fixed eviction rules.
     bool keep=(cmd.flags&l1::Reuse)||(PrefixPages && cmd.line==Up && !cmd.row);
@@ -157,10 +166,16 @@ JQ_DEVICE void control(Context &c){
   Planner::sync();
   auto *rt=c.sm<unsigned>(sh_runtime);
   auto *forecast=c.sm<unsigned>(sh_prediction);
-  planner.emit(c.line(upLine),c.line(downLine),c.rank,Grid,c.sm<int>(sh_boundaries),push,
-    {rt[RtCost]?rt+RtLoad:nullptr,rt+RtCut,c.sm<unsigned>(sh_cost_prefix),
-     forecast+4,c.sm<unsigned>(sh_positions),forecast,c.sm<unsigned long long>(sh_reduction)},
-    {rt+RtUp,rt[RtCommands]},{rt+RtDown,rt[RtCommands+1]},rt[RtMerged]);
+  l2::ctrl::Waterfill f{rt[RtCost]?rt+RtLoad:nullptr,rt+RtCut,c.sm<unsigned>(sh_cost_prefix),
+     forecast+4,c.sm<unsigned>(sh_positions),forecast,c.sm<unsigned long long>(sh_reduction)};
+  l2::ctrl::Prices a{rt+RtUp,rt[RtCommands]},b{rt+RtDown,rt[RtCommands+1]};
+  auto up=c.line(upLine),down=c.line(downLine);
+  auto *pool=Pool>=0?c.sm<unsigned>(Pool):nullptr;
+  if constexpr(Pool>=0){
+    planner.pool(up,down,a,b,f,rt+RtPhi,pool,E);
+    up.finish=Claim;
+  }
+  planner.emit(up,down,c.rank,Grid,c.sm<int>(sh_boundaries),push,f,a,b,rt[RtMerged],pool);
   Planner::sync();
 #if defined(JQ_KERNEL_DEBUG) || defined(JQ_KERNEL_TRACE)
   if(c.p.plan){
@@ -172,7 +187,11 @@ JQ_DEVICE void control(Context &c){
         *reinterpret_cast<uint32_t*>(dst+start+i)=*c.sm<uint32_t>(start+i);
     };
     if(rt[RtCost])copy(sh_prediction,16*(1+Grid*ActRings));
-    copy(sh_tails,4*(Groups*2+ActRings));
+    if constexpr(Pool>=0){
+      copy(Pool,4*(3+2*E));
+      for(int i=threadIdx.x;i<Groups*3;i+=threadsPerGroup)
+        reinterpret_cast<unsigned*>(dst+sh_tails)[i]=pool[3+2*E+i];
+    }else copy(sh_tails,4*(Groups*2+ActRings));
     copy(sh_plan_offsets,4*(E+1));
     copy(sh_boundaries,8*(Grid*ActRings+1));
   }
@@ -430,8 +449,39 @@ JQ_DEVICE void compute(Context &c,int wg){
   PipeState<ActDepth> as;
   int barrier=wg+1;
   bool leader=threadIdx.x%threadsPerGroup==0;
+  bool claiming=false;
+  auto issue=[&](){
+    if constexpr(Pool>=0){
+      auto ticket=l0::atom_add_acq_rel_gpu(c.events.base+ClaimCounter,1);
+      auto next=Planner::claim(c.sm<unsigned>(Pool),E,c.sm<unsigned>(sh_plan_offsets),
+        c.line(upLine),c.line(downLine),c.runtime()[RtMerged],ticket,End);
+#if defined(JQ_KERNEL_DEBUG) || defined(JQ_KERNEL_TRACE)
+      if(c.p.plan && next.opcode!=End){
+        auto *dst=reinterpret_cast<unsigned*>(c.p.plan+c.rank*PlanStride+Pool);
+        dst[3+2*E+wg]=c.queue(wg).next()+1;
+        auto *tickets=c.ws<unsigned>(Tickets);
+        tickets[(c.rank*Groups+wg)*Capacity+c.queue(wg).next()]=ticket;
+      }
+#endif
+      Publish{c}(wg,next);
+    }
+  };
   for(int seq=0;;++seq){
+    if constexpr(Pool>=0){
+      if(claiming && leader && commands.next()==unsigned(seq)){
+        issue();
+      }
+    }
     l1::Command cmd=commands.get(seq);
+    if constexpr(Pool>=0){
+      if(claiming && cmd.opcode==Step){
+        if(leader && c.runtime()[RtLookahead] && commands.next()==unsigned(seq+1)){
+        issue();
+        }
+        if(leader && cmd.wait!=kNoEvent)c.events.wait(cmd.wait,cmd.target);
+        l0::named_bar_sync(barrier,threadsPerGroup);
+      }
+    }
     c.start(cmd.opcode,seq);
     switch(cmd.opcode){
       case End:
@@ -444,6 +494,11 @@ JQ_DEVICE void compute(Context &c,int wg){
         break;
       case Step:
         switch(cmd.variant){
+)cuda";
+inline constexpr llvm::StringLiteral claim = R"cuda(
+      case Claim:
+        claiming=true;
+        continue;
 )cuda";
 inline constexpr llvm::StringLiteral dot = R"cuda(
       case Dot:

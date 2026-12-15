@@ -154,6 +154,45 @@ def test_static_workers(device, placement):
                     assert rank == spec.num_experts - 1 - cmd["expert"]
 
 
+def test_claims(device):
+    spec = replace(routed(SPECS["qwen3"], "external"), buckets=(64,))
+    block = jq.JqMoEBlock.random(spec, device, seed=38)
+    x, valid = inputs(block, 57, device)
+    k = spec.routing.top_k
+    ids = make_ids("uniform", 64, spec.num_experts, k, 7).to(device)
+    weights = torch.full_like(ids, 1 / k, dtype=torch.float32)
+    artifact = jq.compile(
+        spec,
+        device=device.index,
+        debug=True,
+        schedule={"all": {"compile": {"claims": {"enabled": True}}}},
+    )
+    engine = jq.Engine(artifact, device=device.index)
+    engine.set_layer(0, weights_from_block(block, artifact.manifest))
+    args = (0, x, ids, weights, valid)
+    reference = engine.forward_routed(*args)
+    check_experts(reference, x, ids, weights, block, 57)
+    for order in ("phase", "merged"):
+        for rule in ("equal_pages", "cost"):
+            for ahead in (0, 1):
+                engine.set_runtime_schedule(
+                    64,
+                    {
+                        "order": order,
+                        "partition": {"rule": rule},
+                        "claims": {"phi": {"w13": 0.25, "w2": 0.5}, "lookahead": ahead},
+                    },
+                )
+                out = engine.forward_routed(*args)
+                assert torch.equal(reference.view(torch.uint8), out.view(torch.uint8))
+                plan = engine.dump_plan(
+                    64, dict(hidden=x, valid_tokens=valid, topk_ids=ids, topk_weights=weights)
+                )
+                assert torch.equal(reference.view(torch.uint8), plan["output"].view(torch.uint8))
+                assert plan["pool"]
+                check(plan)
+
+
 def test_tail_width(device):
     spec = replace(routed(SPECS["qwen3"], "external"), buckets=(64,))
     block = jq.JqMoEBlock.random(spec, device, seed=38)

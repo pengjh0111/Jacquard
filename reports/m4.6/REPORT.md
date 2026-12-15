@@ -116,9 +116,22 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Find one expert-major boundary. Project the two consumed page counts to the existing line arrays. Emit in expert-major order and carry both resident phases across experts.
   - Evidence: Each projection is monotone. Partial owners use the same line-local coordinates for both orders. No per-page or host data structure is needed.
   - Impact: M5 sets runtime.order. One water level is exported for merged.
+  - Commit: 40745e8
+
+- M4.6-D15 Claim publication and storage
+  - Where: WP20 §12.4
+  - Options: Recycle entries or use a statically bounded claim area
+  - Choice: Append to the existing worst-case workspace slices. The CLAIM entry hands ownership to one leader. Keep static tail snapshots for export. Use the invocation counter reset by the last CTA.
+  - Evidence: Any stream can own the entire domain under explicit initial loads. Removing whole experts from the static domain frees at least one slot per claimed row. Lookahead changes publication time only.
+  - Impact: M5 selects phi and lookahead. Initial claim legality uses unpaired streaming rows without ring seeds to preserve single-writer handoff.
   - Commit: this change
 
 ## Deviations
+
+WP20 initially restricts claims to unpaired, streaming workers with no
+ring seed. Paired workers require a shared claim handoff. Resident
+activation requires a phase handoff. A pooled row must include all pages,
+which precludes a separately executed ring prefix.
 
 WP19 models a credit rendezvous within one logical row. The current
 local sender can wait for a receiver at a later page in that row, so the
@@ -149,7 +162,13 @@ WP17a at fbdf89b passed scripts/check.sh in 387 seconds. WP17b at 617ab5d passed
 
 WP18 at 8b465bd passed scripts/check.sh in 404 seconds and was pushed.
 
+WP19 at 40745e8 passed scripts/check.sh in 398 seconds and was pushed.
+
 ## Test results
+
+The first WP20 test reached the empty export placeholder. Added pool
+metadata and ticket export. The replay test checks the zero-fraction
+reference against eight order, partition and lookahead combinations.
 
 The initial WP18 lit run passed 26 tests and failed sched/cuts.mlir.
 The verifier diagnosed a missing expert with different wording. Keep the

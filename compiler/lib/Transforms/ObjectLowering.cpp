@@ -150,6 +150,8 @@ struct Lowering {
       auto step = opcode("step", RoleKind::compute, Action::step, Scope::wg, stepImpl,
                          {number("M", g.m), number("S", g.states)});
       opcode("wait", RoleKind::compute, Action::wait, Scope::gpu, select("jq_warp.counter"));
+      if (g.claims)
+        opcode("claim", RoleKind::compute, Action::claim, Scope::gpu, select("jq_warp.counter"));
       opcode("end", RoleKind::compute, Action::end, Scope::wg, select("jq_warp.queue.command"));
       opcode("plan", RoleKind::control, Action::plan, Scope::cta, select("jq_warp.plan"));
       opcode("reduce", RoleKind::compute, Action::reduce, Scope::gpu,

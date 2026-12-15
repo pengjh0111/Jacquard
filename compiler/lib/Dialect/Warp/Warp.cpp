@@ -140,6 +140,7 @@ LogicalResult Opcode::verify() {
   case Action::plan:
     expected = Scope::cta;
     break;
+  case Action::claim:
   case Action::wait:
   case Action::reduce:
     expected = Scope::gpu;

@@ -50,7 +50,7 @@ def Warp_Action : JqWarp_Enum<"Action", [
   I32EnumAttrCase<"wait", 7>,
   I32EnumAttrCase<"drop", 8>,
   I32EnumAttrCase<"end", 9>,
-  I32EnumAttrCase<"router", 10>]>;
+  I32EnumAttrCase<"router", 10>, I32EnumAttrCase<"claim", 11>]>;
 def Warp_ActionAttr : EnumAttr<JqWarp_Dialect, Warp_Action, "action">;
 
 #endif

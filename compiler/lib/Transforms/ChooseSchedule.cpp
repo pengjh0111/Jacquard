@@ -19,6 +19,10 @@ DictionaryAttr Schedule::attr(Builder &b) const {
       b.getNamedAttr("owners", b.getDenseI64ArrayAttr(owners)),
       b.getNamedAttr("prefixOwners", b.getDenseI64ArrayAttr(prefixOwners)),
       b.getNamedAttr("receive", b.getBoolAttr(receive)),
+      b.getNamedAttr("claims", b.getBoolAttr(claims)),
+      b.getNamedAttr("phiUp", b.getI64IntegerAttr(phiUp)),
+      b.getNamedAttr("phiDown", b.getI64IntegerAttr(phiDown)),
+      b.getNamedAttr("lookahead", b.getI64IntegerAttr(lookahead)),
       b.getNamedAttr("merged", b.getBoolAttr(merged)),
       b.getNamedAttr("costRule", b.getBoolAttr(costRule)),
       b.getNamedAttr("channels", b.getI64IntegerAttr(channels)),
@@ -117,6 +121,10 @@ Schedule Schedule::read(DictionaryAttr d) {
       integer(d, "timeoutMs"),
       d.getAs<BoolAttr>("costRule").getValue(),
       d.getAs<BoolAttr>("merged").getValue(),
+      d.getAs<BoolAttr>("claims").getValue(),
+      integer(d, "phiUp"),
+      integer(d, "phiDown"),
+      integer(d, "lookahead"),
       integer(d, "channels"),
       d.getAs<DenseI64ArrayAttr>("prices").asArrayRef().vec(),
       d.getAs<DenseI64ArrayAttr>("loads").asArrayRef().vec(),
@@ -156,7 +164,7 @@ llvm::Error derive(tile::Layer layer, Schedule &g) {
   int64_t pairs = g.batch * dim(schema::K);
   int64_t blocks = std::min(pairs, dim(schema::E) + pairs / g.width);
   // A worker may own the entire domain under an arbitrary static load.
-  g.capacity = 1 + (g.seed ? g.seedCount(dim(schema::E)) : 0);
+  g.capacity = 1 + g.claims + (g.seed ? g.seedCount(dim(schema::E)) : 0);
   for (auto c : layer.getOps<tile::Contract>()) {
     if (c.getExperts() == tile::Experts::routed) {
       auto order =
@@ -211,6 +219,8 @@ llvm::Error validate(tile::Layer layer, Schedule &g, const TargetSpec &t, const 
     return bad("kernel.states", "expected 1 or 2");
   if ((g.pair != 1 && g.pair != 2) || g.groups % g.pair)
     return bad("kernel.pair", "must divide groups and be 1 or 2");
+  if (g.claims && (g.pair != 1 || g.seed || g.residentUp || g.residentDown))
+    return bad("claims.enabled", "requires independent streaming rings without ring prefixes");
   if (g.inflight < 1 || g.inflight > 2)
     return bad("kernel.mma_inflight", "expected 1 or 2");
   if (g.depth <= g.inflight)
@@ -333,6 +343,7 @@ struct RuleChooser {
     g.channels = 7;
     g.costRule = false;
     g.merged = false;
+    g.claims = false; // M5 replaces the disabled pool default.
     if (!p.widths.empty()) {
       int64_t prev = 0;
       for (auto n : p.widths) {

@@ -94,7 +94,7 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
                       reinterpret_cast<const int32_t *>(schedule.data_ptr())};
   const auto &launch = launches[params.bucket];
   if (plan) {
-    *plan = at::empty({launch.grid, launch.smem}, x.options().dtype(at::kByte));
+    *plan = at::zeros({launch.grid, launch.smem}, x.options().dtype(at::kByte));
     params.plan = plan->data_ptr<uint8_t>();
   }
   void *args[]{&params};

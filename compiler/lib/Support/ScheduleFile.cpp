@@ -59,6 +59,10 @@ constexpr Field fields[] = {
     {"runtime.snap.global", "number", "[0,1]", "division"},
     {"runtime.cuts.push_max_bytes", "integer", "nonnegative", "handoff"},
     {"runtime.traversal", "enum", "spatial|temporal", "plan"},
+    {"compile.claims.enabled", "boolean", "independent workers", "claim"},
+    {"runtime.claims.phi.w13", "number", "[0,1)", "claim"},
+    {"runtime.claims.phi.w2", "number", "[0,1)", "claim"},
+    {"runtime.claims.lookahead", "integer", "0 or 1", "claim"},
     {"runtime.order", "enum", "phase|merged", "plan"},
     {"runtime.expert_order", "enum", "id|count_desc", "plan"},
     {"runtime.blocks", "enum", "uniform|fit", "plan"},
@@ -92,6 +96,7 @@ Object encode(const Schedule &g) {
   Object compile{
       {"static",
        Object{{"placement", g.placement}, {"workers", g.workers}, {"explicit", std::move(owners)}}},
+      {"claims", Object{{"enabled", g.claims}}},
       {"kernel", std::move(kernel)},
       {"prologue", std::move(prologue)},
       {"combine", Object{{"tokens", g.combineTokens}}},
@@ -112,15 +117,18 @@ Object encode(const Schedule &g) {
   Object channels{{"cta", bool(g.channels & 1)},
                   {"cluster", bool(g.channels & 2)},
                   {"global", bool(g.channels & 4)}};
-  Object runtime{{"partition", std::move(partition)},
-                 {"snap", Object{{"cta", g.snapCta / 65536.0},
-                                 {"cluster", g.snapCluster / 65536.0},
-                                 {"global", g.snapGlobal / 65536.0}}},
-                 {"cuts", Object{{"channels", std::move(channels)}, {"push_max_bytes", g.pushMax}}},
-                 {"traversal", g.temporal ? "temporal" : "spatial"},
-                 {"order", g.merged ? "merged" : "phase"},
-                 {"expert_order", g.countDesc ? "count_desc" : "id"},
-                 {"blocks", g.fit ? "fit" : "uniform"}};
+  Object runtime{
+      {"claims", Object{{"phi", Object{{"w13", g.phiUp / 65536.0}, {"w2", g.phiDown / 65536.0}}},
+                        {"lookahead", g.lookahead}}},
+      {"partition", std::move(partition)},
+      {"snap", Object{{"cta", g.snapCta / 65536.0},
+                      {"cluster", g.snapCluster / 65536.0},
+                      {"global", g.snapGlobal / 65536.0}}},
+      {"cuts", Object{{"channels", std::move(channels)}, {"push_max_bytes", g.pushMax}}},
+      {"traversal", g.temporal ? "temporal" : "spatial"},
+      {"order", g.merged ? "merged" : "phase"},
+      {"expert_order", g.countDesc ? "count_desc" : "id"},
+      {"blocks", g.fit ? "fit" : "uniform"}};
   return Object{{"compile", std::move(compile)}, {"runtime", std::move(runtime)}};
 }
 
@@ -304,6 +312,12 @@ llvm::Error ScheduleFile::apply(Schedule &g) const {
   if (slots > 1)
     return invalid("buckets." + id + ".compile.cuts.receive_slots", "expected 0 or 1");
   g.receive = slots;
+  g.claims = *c.getObject("claims")->getBoolean("enabled");
+  auto *claims = r.getObject("claims");
+  auto *fraction = claims->getObject("phi");
+  g.phiUp = encodeFraction(*fraction, "w13");
+  g.phiDown = encodeFraction(*fraction, "w2");
+  g.lookahead = *claims->getInteger("lookahead");
   auto &partition = *r.getObject("partition");
   g.costRule = partition.getString("rule") == "cost";
   for (auto &v : *partition.getArray("costs"))
@@ -345,6 +359,9 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
                    {"snap.global", 4 * Schedule::GlobalSnap},
                    {"cuts.push_max_bytes", 4 * Schedule::PushLimit},
                    {"traversal", 4 * Schedule::Temporal},
+                   {"claims.phi.w13", 4 * Schedule::PhiUp},
+                   {"claims.phi.w2", 4 * Schedule::PhiDown},
+                   {"claims.lookahead", 4 * Schedule::Lookahead},
                    {"order", 4 * Schedule::Merged},
                    {"expert_order", 4 * Schedule::CountDesc},
                    {"blocks", 4 * Schedule::Fit}};
@@ -425,6 +442,22 @@ llvm::Expected<std::string> runtimeTable(StringRef schedule) {
     auto *c = entry->getObject("compile");
     if (!c || !c->getObject("cuts") || !c->getObject("kernel"))
       return invalid("compile", "missing geometry");
+    auto *claims = r->getObject("claims");
+    auto *fraction = claims ? claims->getObject("phi") : nullptr;
+    if (!fraction || !fraction->getNumber("w13") || !fraction->getNumber("w2") ||
+        !claims->getInteger("lookahead") || !c->getObject("claims"))
+      return invalid("runtime.claims", "incomplete table");
+    words[Schedule::PhiUp] = encodeFraction(*fraction, "w13");
+    words[Schedule::PhiDown] = encodeFraction(*fraction, "w2");
+    words[Schedule::Lookahead] = *claims->getInteger("lookahead");
+    auto claimPath = ("buckets." + StringRef(id) + ".runtime.claims.").str();
+    if (words[Schedule::Lookahead] > 1)
+      return invalid(claimPath + "lookahead", "expected 0 or 1");
+    for (auto index : {Schedule::PhiUp, Schedule::PhiDown})
+      if (words[index] >= 65536 ||
+          (words[index] && !c->getObject("claims")->getBoolean("enabled").value_or(false)))
+        return invalid(claimPath + (index == Schedule::PhiUp ? "phi.w13" : "phi.w2"),
+                       "expected Q16 below one and enabled pool for positive fraction");
     auto *channels = cuts->getObject("channels");
     auto *part = r->getObject("partition");
     auto *widths = c->getObject("kernel")->getArray("widths");

@@ -190,6 +190,13 @@ struct Generator {
     constant("RuntimeStart", runtimeStart);
     runtimeStart += g.runtimeBytes() / 4;
     constant("RtMerged", Schedule::Merged);
+    constant("ClaimCounter", offset(events, "claim_counter"));
+    constant("Tickets", offset(workspace, "tickets"));
+    constant("Pool", offset(smem, "pool"));
+    constant("RtPhi", Schedule::PhiUp);
+    constant("RtLookahead", Schedule::Lookahead);
+    if (!g.claims)
+      constant("Claim", -1);
     constant("RtCost", Schedule::CostRule);
     constant("RtChannels", Schedule::Channels);
     constant("RtCut", Schedule::CutCosts);
@@ -354,6 +361,9 @@ struct Generator {
       case Action::drop:
         label = "Drop";
         break;
+      case Action::claim:
+        label = "Claim";
+        break;
       case Action::end:
         label = "End";
         break;
@@ -457,6 +467,8 @@ struct Generator {
       out << emit::select;
     if (g.gemv)
       out << emit::dot;
+    if (g.claims)
+      out << emit::claim;
     if (g.seed)
       out << emit::drop;
     out << emit::afterDispatch;

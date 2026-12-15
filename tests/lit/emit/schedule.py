@@ -128,6 +128,12 @@ for key, value in [
     compile_case(
         "invalid_" + key, {"buckets": {"1": {"compile": {key: value}}}}, "buckets.1.compile." + key
     )
+for key, value in [("lookahead", 2), ("phi", {"w13": 1}), ("phi", {"w2": 0.25})]:
+    compile_case(
+        "claim_" + key,
+        {"buckets": {"1": {"runtime": {"claims": {key: value}}}}},
+        "buckets.1.runtime.claims." + key,
+    )
 schema = json.loads(subprocess.check_output(["jq-compile", "--print-schedule-schema"]))
 docs = (Path(__file__).resolve().parents[3] / "docs/schedule.md").read_text()
 assert {field["name"] for field in schema["fields"]} == {

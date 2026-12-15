@@ -186,7 +186,8 @@ class Engine:
         schedule = self._schedule["buckets"][str(bucket)]
         streams = {
             key: _C.read_trace(self._handle, *schedule["derived"]["workspace"][key]).numpy()
-            for key in ("commands", "weight_fills", "act_fills")
+            for key in ("commands", "weight_fills", "act_fills", "tickets")
+            if key in schedule["derived"]["workspace"]
         }
         plan = decode(snapshot.cpu().numpy(), kernel, schedule, streams)
         plan["ids"] = selected[:count].tolist()

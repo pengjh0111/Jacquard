@@ -1104,7 +1104,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Find one expert-major boundary. Project the two consumed page counts to the existing line arrays. Emit in expert-major order and carry both resident phases across experts.
   - Evidence: Each projection is monotone. Partial owners use the same line-local coordinates for both orders. No per-page or host data structure is needed.
   - Impact: M5 sets runtime.order. One water level is exported for merged.
-  - Commit: this change
+  - Commit: 40745e8
 
 ### Progress of the static streams
 
@@ -1145,3 +1145,27 @@ command-key form of I1. The checker models credit separately from data
 publication. It uses the exported queue coordinates, event targets,
 ring depths and releases to test two random orders and largest-key-first
 execution.
+
+- M4.6-D15 Claim publication and storage
+  - Where: WP20 §12.4
+  - Options: Recycle entries or use a statically bounded claim area
+  - Choice: Append to the existing worst-case workspace slices. The CLAIM entry hands ownership to one leader. Keep static tail snapshots for export. Use the invocation counter reset by the last CTA.
+  - Evidence: Any stream can own the entire domain under explicit initial loads. Removing whole experts from the static domain frees at least one slot per claimed row. Lookahead changes publication time only.
+  - Impact: M5 selects phi and lookahead. Initial claim legality uses unpaired streaming rows without ring seeds to preserve single-writer handoff.
+  - Commit: this change
+
+
+The claim pool contains complete rows. Its W2 suffix starts at or before
+its W13 suffix. A static W2 therefore depends only on static W13. Claim
+tickets advance in key order. Each pool dependency either points into
+the static domain or to a smaller ticket. In particular an earlier
+ticket cannot be trapped behind a later one on the same worker. The
+last CTA clears the pool counter alongside the event counters.
+
+The planner freezes the three static tails before publishing CLAIM.
+The leader appends to those streams only after acquiring that command.
+The capacity bound reserves one entry per row of the entire two-line
+domain plus static work, waits, CLAIM and END. Pooled rows are removed
+before static division. Each ticket generates one row with no separate
+wait command. Even if one worker claims every pooled row, its complete
+queue fits. Lookahead issues an entry earlier and uses the same capacity.

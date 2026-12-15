@@ -48,13 +48,14 @@ public:
     auto configs = layer.getOps<warp::Config>();
     if (std::distance(configs.begin(), configs.end()) != int64_t(layer.getBuckets().size()))
       return llvm::createStringError("expected a configuration per bucket");
-    bool anySeed = false;
+    bool anySeed = false, anyClaim = false;
     int64_t splits = 1, maxWorkers = 0, minCombine = bMax, maxWarps = 0;
     for (auto config : configs) {
       if (!config.getChoicesAttr().get("batch"))
         return llvm::createStringError("missing budgeted geometry from jq-warp-roles");
       auto cfg = Schedule::read(config.getChoicesAttr());
       anySeed |= cfg.seed;
+      anyClaim |= cfg.claims;
       maxWorkers = std::max(maxWorkers, cfg.grid * cfg.groups);
       minCombine = std::min(minCombine, cfg.combineTokens);
       maxWarps = std::max<int64_t>(maxWarps, config.getWarps());
@@ -96,6 +97,8 @@ public:
         unused += partials;
       if (anySeed)
         unused += (2 - (g.seed ? g.pair : 0)) * integer(dims, schema::E);
+      if (anyClaim)
+        events.add("claim_counter", 1);
       events.add(schema::cta_done, 1);
       workspace.add(schema::events, (events.bytes() + unused) * 4);
       for (auto buf : layer.getOps<tile::Buffer>()) {
@@ -127,6 +130,8 @@ public:
       workspace.add("commands", 32 * g.capacity * g.groups * g.grid, g.workspaceAlign);
       workspace.add("weight_fills", 8 * g.capacity * g.groups * g.grid, g.workspaceAlign);
       workspace.add("act_fills", 8 * g.capacity * g.actRings() * g.grid, g.workspaceAlign);
+      if (g.claims)
+        workspace.add("tickets", 4 * g.capacity * g.grid * g.groups, g.workspaceAlign);
       if (workspace.bytes() > INT32_MAX)
         return llvm::createStringError(
             "compile.kernel.widths: workspace exceeds signed byte offsets");

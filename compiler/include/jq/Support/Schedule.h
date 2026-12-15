@@ -17,6 +17,9 @@ struct Schedule {
     Temporal,
     Fit,
     CountDesc,
+    PhiUp,
+    PhiDown,
+    Lookahead,
     Merged,
     CostRule,
     Channels,
@@ -42,7 +45,8 @@ struct Schedule {
   int64_t producerRegs, computeRegs, threads;
   bool realloc;
   int64_t smemAlign, workspaceAlign, recordsPerWarp, timeoutMs;
-  bool costRule, merged;
+  bool costRule, merged, claims;
+  int64_t phiUp, phiDown, lookahead;
   int64_t channels;
   std::vector<int64_t> prices, loads;
   std::string placement;
@@ -91,6 +95,8 @@ struct Schedule {
     take(schema::plan_pairs, llvm::alignTo(4 * batch * k, 16));
     take("runtime", runtimeBytes());
     take("resume", 8 * (groups + actRings()));
+    if (claims)
+      take("pool", 4 * (3 + 2 * experts + 3 * groups));
     take("cost_prefix", 4 * (experts + 1));
     take("prediction", 4 * (4 + 4 * grid * actRings()));
     take("positions", 4 * (1 + grid * actRings()));

@@ -19,6 +19,7 @@ def decode(images: np.ndarray, kernel: dict, schedule: dict, streams: dict) -> d
     rings = groups // kernel["act_group"]
     capacity = layout["capacity"]
     ctas = []
+    pool = {}
     for rank, image in enumerate(images):
 
         def region(name, dtype, image=image):
@@ -36,6 +37,27 @@ def decode(images: np.ndarray, kernel: dict, schedule: dict, streams: dict) -> d
                 for entries, tail in zip(data, tails[offset : offset + n], strict=True)
             ]
 
+        claimed = [[] for _ in range(groups)]
+        if "pool" in layout["smem"]:
+            meta = region("pool", "<u4")
+            e = len(region("plan_offsets", "<u4")) - 1
+            active, u, v = map(int, meta[:3])
+            description = {
+                "up": u,
+                "down": v,
+                "experts": meta[3 : 3 + active].tolist(),
+                "blocks": meta[3 + e : 3 + e + active].tolist(),
+            }
+            if rank and pool != description:
+                raise ValueError("inconsistent claim pool")
+            pool = description
+            tickets = streams["tickets"].view("<u4").reshape(len(images), groups, capacity)[rank]
+            rows = streams["commands"].view(COMMAND).reshape(len(images), groups, capacity)[rank]
+            for wg in range(groups):
+                stop = int(meta[3 + 2 * e + wg])
+                for j in range(int(tails[wg]), stop):
+                    entry = dict(zip(COMMAND.names, rows[wg, j].tolist(), strict=True))
+                    claimed[wg].append({**entry, "ticket": int(tickets[wg, j])})
         prediction = []
         if schedule["runtime"]["partition"]["rule"] == "cost":
             data = region("prediction", "<u4")
@@ -53,6 +75,7 @@ def decode(images: np.ndarray, kernel: dict, schedule: dict, streams: dict) -> d
         ctas.append(
             {
                 "prediction": prediction,
+                "claimed": claimed,
                 "commands": queues("commands", COMMAND, groups, 0),
                 "weight_fills": queues("weight_fills", FILL, groups, groups),
                 "act_fills": queues("act_fills", FILL, rings, 2 * groups),
@@ -60,7 +83,7 @@ def decode(images: np.ndarray, kernel: dict, schedule: dict, streams: dict) -> d
                 "offsets": region("plan_offsets", "<u4").tolist(),
             }
         )
-    return {"ctas": ctas, "kernel": kernel, "schedule": schedule, "pool": []}
+    return {"ctas": ctas, "kernel": kernel, "schedule": schedule, "pool": pool}
 
 
 def check(plan: dict[str, Any]) -> None:
@@ -99,7 +122,9 @@ def check(plan: dict[str, Any]) -> None:
         ):
             raise ValueError(f"inconsistent planner metadata at CTA {rank}")
         for wg, commands in enumerate(cta["commands"]):
-            if not commands or actions[commands[-1]["opcode"]] != "end":
+            if not commands or actions[commands[-1]["opcode"]] != (
+                "claim" if plan["pool"] else "end"
+            ):
                 raise ValueError(f"unterminated queue at CTA {rank} WG {wg}")
             for name, ring, skip in (
                 ("weight_fills", wg, 4),
@@ -115,13 +140,16 @@ def check(plan: dict[str, Any]) -> None:
                 ]
                 if actual != expected:
                     raise ValueError(f"inconsistent {name} at CTA {rank} WG {wg}")
-            for c in commands:
+            for c in commands + cta["claimed"][wg]:
                 line = c["line"]
                 if line not in lines or actions[c["opcode"]] != "step":
                     continue
                 e = c["expert"]
                 # Prefix fragments are placed independently of the main interval.
-                if not c["flags"] & 4:
+                if "ticket" in c:
+                    if c["page"] or c["pages"] != lines[line]["pages"]:
+                        raise ValueError("partial row in claim pool")
+                elif not c["flags"] & 4:
                     key = (-counts[e] if descending else 0, e)
                     # Partners traverse the same interval on different rows.
                     stream = line, wg % pair
@@ -197,18 +225,29 @@ def _progress(plan: dict[str, Any], counts: Counter) -> None:
         traversal = (c["row"], c["block"]) if temporal else (c["block"], c["row"])
         return (2, *order, *traversal, c["page"])
 
+    tickets = {}
     locations = {}
     for rank, cta in enumerate(plan["ctas"]):
         queues = []
         for group, stream in enumerate(cta["commands"]):
             previous = None
             active = []
-            for c in stream:
+            for c in stream + cta["claimed"][group]:
                 action = actions[c["opcode"]]
                 if action not in ("step", "router", "select"):
                     continue
                 key = command_key(c)
-                if previous is not None and keys[previous] >= key:
+                if key[0] == 2 and plan["pool"]:
+                    pool = plan["pool"]
+                    index = pool["experts"].index(c["expert"])
+                    cutoff = pool["down" if lines[c["line"]]["finish"] == "weighted_slot" else "up"]
+                    if (index >= cutoff) != ("ticket" in c):
+                        raise ValueError("pool ownership mismatch")
+                if "ticket" in c:
+                    if c["ticket"] in tickets:
+                        raise ValueError("duplicate claim ticket")
+                    tickets[c["ticket"]] = key
+                if previous is not None and "ticket" not in c and keys[previous] >= key:
                     raise ValueError(f"out-of-order command {key} after {keys[previous]}")
                 start = node(key)
                 if previous is not None:
@@ -263,6 +302,13 @@ def _progress(plan: dict[str, Any], counts: Counter) -> None:
                             edge(user, fill)
                     pending = (pending + [users] * occupied)[-depth:]
 
+    if plan["pool"]:
+        if plan["pool"]["down"] > plan["pool"]["up"]:
+            raise ValueError("static dependency on pooled work")
+        if sorted(tickets) != list(range(len(tickets))) or [
+            tickets[i] for i in range(len(tickets))
+        ] != sorted(tickets.values()):
+            raise ValueError("claim tickets out of key order")
     for c, wait in waits:
         sources = notifications[c["wait"]]
         if len(sources) != c["target"]:
