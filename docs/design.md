@@ -1184,4 +1184,28 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Collect page, row and block coordinates and epilogue cycles before fitting. Use controlled duplicate blocks of each live expert to observe first=0. Use the planning entry after routing visibility as the start marker.
   - Evidence: Cut fragments can have different lengths in one bucket. A separate finish interval makes the fixed and finish contributions observable on complete rows.
   - Impact: M5 can fit page, first-block and finish terms using device records. The trace ABI grows and requires a new trace-overhead measurement.
+  - Commit: 08835cc
+
+- M4.6-D18 Sampling the production kernel
+  - Where: WP22 §13
+  - Options: Full Cartesian sweep or measure legal shapes with multiple page counts
+  - Choice: Sweep depth by changing the input and intermediate dimensions at fixed tile geometry. Fit the measured finish interval separately then use nonnegative least squares for page and command terms. Use medians by page count for the fit and retain residual quantiles.
+  - Evidence: A complete row has a constant finish indicator. Fitting both the intercept and that indicator from duration alone is rank deficient. Different layer dimensions provide distinct page counts.
+  - Impact: M5 can consume coefficients and inspect fit diagnostics. Unmeasured combinations must be visible in the report.
+  - Commit: this change
+
+- M4.6-D19 Interpolating production measurements
+  - Where: WP22 §13.2
+  - Options: Predict on the observed grid only or interpolate within the grid
+  - Choice: Interpolate planner latency by batch and by the fraction of reachable experts above the concentrated case. For a fixed width count scale cycles by requested SASS bytes divided by measured bytes.
+  - Evidence: The reach of B tokens is bounded by B times top-k. The dispatch grid has one measured code size per width count, so it cannot independently identify a code size slope.
+  - Impact: M5 can query the production coefficients. The proportional dispatch estimate needs validation off the measured curve.
+  - Commit: this change
+
+- M4.6-D20 GPU lifetime in the gate
+  - Where: WP22, tests/e2e/conftest.py
+  - Options: Keep every packed layer live or cache artifacts separately
+  - Choice: Hold the most recent layer and reuse compiled artifacts across all cases.
+  - Evidence: The session fixture retains multiple full Qwen3 weight sets. All available GPUs had less than one tenth of memory free during the first calibration trials.
+  - Impact: M5 can run the same test matrix on a shared device. No cases or assertions change.
   - Commit: this change

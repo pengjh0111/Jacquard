@@ -16,6 +16,9 @@
     "share":{"cluster":{"axes":[[2,8],[0,2000]],"values":[1,2,2,3]}},
     "retention":{"default":{"axes":[[1024,2048],[0,2000]],"values":[1,0,1,0]}},
     "launch":{"gap":2000,"pdl":-100},
-    "dispatch":{"cycles":200,"sass":{"axes":[[1,2]],"values":[100,200]}}
+    "unit":{"w13_32_1_64_stream_1_1_page":137,"w13_32_1_64_stream_1_1_command":41,"w13_32_1_64_stream_1_1_finish":31},
+    "prologue":{"internal_mma_8_distributed_ids_visible":{"axes":[[2,6]],"values":[1200,1600]}},
+    "plan":{"top_k":2,"experts":16,"cost_merged_1":{"axes":[[2,6],[0,1]],"values":[100,200,300,400]}},
+    "dispatch":{"entry":{"axes":[[1,2]],"values":[80,100]},"sass":{"axes":[[1,2]],"values":[100,200]}}
   }
 }

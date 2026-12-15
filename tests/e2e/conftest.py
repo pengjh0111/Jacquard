@@ -27,12 +27,15 @@ def device():
 
 @pytest.fixture(scope="session")
 def build_engine(device):
-    builds = {}
+    artifacts = {}
+    last = {}
 
     def build(name, skew=False, *, buckets=None, overrides=None, debug=False, trace=False):
         key = (name, skew, buckets, tuple(sorted((overrides or {}).items())), debug, trace)
-        if key in builds:
-            return builds[key]
+        if key in last:
+            return last[key]
+        # Keep compiled artifacts, but release the previous layer before packing a new one.
+        last.clear()
         spec = SPECS[name]
         if buckets is not None:
             from dataclasses import replace
@@ -42,12 +45,12 @@ def build_engine(device):
         if skew:
             block.jq_w_router[: spec.routing.top_k, 0] = 3
         artifact_key = (name, buckets, key[3], debug, trace)
-        if artifact_key not in builds:
+        if artifact_key not in artifacts:
             source, options = spec, {}
             if name == "shared_ext":
                 source = export(jq.JqMoEBlock.meta(spec))
                 options["buckets"] = spec.buckets
-            builds[artifact_key] = jq.compile(
+            artifacts[artifact_key] = jq.compile(
                 source,
                 device=device.index,
                 policy_overrides=overrides,
@@ -56,17 +59,18 @@ def build_engine(device):
                 **options,
             )
             if not (overrides or debug or trace or buckets):
-                for kernel in builds[artifact_key].manifest["kernels"]:
+                for kernel in artifacts[artifact_key].manifest["kernels"]:
                     usage = kernel["resources"]
                     assert usage["spill_store_bytes"] == usage["spill_load_bytes"] == 0, (
                         name,
                         kernel["bucket"],
                         usage,
                     )
-        engine = jq.Engine(builds[artifact_key], device=device.index)
+        engine = jq.Engine(artifacts[artifact_key], device=device.index)
         engine.set_layer(0, weights_from_block(block, engine.artifact.manifest))
-        builds[key] = engine, block
+        last[key] = engine, block
         return engine, block
 
     yield build
-    builds.clear()
+    last.clear()
+    artifacts.clear()

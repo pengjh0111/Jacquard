@@ -54,8 +54,19 @@ struct TestCostModel : PassWrapper<TestCostModel, OperationPass<ModuleOp>> {
           return model->hop(params);
         if (name == "step")
           return model->stepTime("w13", 1.5, 64, params);
+        UnitShape shape{"w13", 32, 1, 64, "stream", 1, true};
+        if (name == "unit")
+          return model->unitCost(shape);
+        if (name == "command")
+          return model->commandOverhead(shape);
+        if (name == "finish")
+          return model->finishCost(shape);
+        if (name == "prologue")
+          return model->prologueTime(4, "internal", "mma", 8, "distributed");
+        if (name == "plan")
+          return model->planTime(4, 5, "cost", "merged", true);
         if (name == "dispatch")
-          return model->dispatchOverhead();
+          return model->dispatchPenalty(2, 400);
         if (name == "claim")
           return model->claim(true);
         if (name == "ring") {

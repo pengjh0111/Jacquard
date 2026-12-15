@@ -17,6 +17,14 @@ struct RingCandidate {
   int64_t pageK, bytesPerPage, maxDepth, actDepth, fixedBytes;
 };
 
+struct UnitShape {
+  llvm::StringRef line;
+  int64_t width, states, pageK;
+  llvm::StringRef mode;
+  int64_t pair;
+  bool first;
+};
+
 class CostModel {
   struct Table {
     std::vector<std::vector<double>> axes;
@@ -32,7 +40,14 @@ public:
   llvm::Expected<double> firstPage(llvm::StringRef level) const;
   llvm::Expected<double> stepTime(llvm::StringRef projection, double states, double n,
                                   llvm::StringRef source) const;
-  llvm::Expected<double> dispatchOverhead() const;
+  llvm::Expected<double> unitCost(UnitShape shape) const;
+  llvm::Expected<double> commandOverhead(UnitShape shape) const;
+  llvm::Expected<double> finishCost(UnitShape shape) const;
+  llvm::Expected<double> prologueTime(double batch, llvm::StringRef mode, llvm::StringRef form,
+                                      int64_t splits, llvm::StringRef placement) const;
+  llvm::Expected<double> planTime(double batch, double active, llvm::StringRef rule,
+                                  llvm::StringRef order, bool claims) const;
+  llvm::Expected<double> dispatchPenalty(double widthCount, double codeBytes) const;
   llvm::Expected<double> hop(llvm::StringRef scope) const;
   llvm::Expected<double> claim(bool contended = false) const;
   llvm::Expected<double> move(llvm::StringRef path, double bytes) const;

@@ -14,6 +14,8 @@ import torch
 from jacquard.spec import calibration_key, query_device
 from jqbench.env import require_idle, stamp
 
+from .production import plan, prologue, unit
+
 BIN = Path("build/bench/probe")
 REPS = 30
 KIB = 1024
@@ -284,7 +286,16 @@ def retention(s: Session) -> dict:
 
 M4 = {"share": share, "retention": retention, "move": move, "reduce": reduce, "launch": launch}
 
-GROUPS = {**M4, "stream": stream, "sync": sync, "step": step, "dispatch": dispatch}
+GROUPS = {
+    "unit": unit,
+    "prologue": prologue,
+    "plan": plan,
+    **M4,
+    "stream": stream,
+    "sync": sync,
+    "step": step,
+    "dispatch": dispatch,
+}
 
 
 def main() -> None:
@@ -292,7 +303,7 @@ def main() -> None:
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--groups", required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--results", type=Path, default=Path("reports/m4.5/results"))
+    parser.add_argument("--results", type=Path, default=Path("reports/m4.6/results"))
     args = parser.parse_args()
     names = args.groups.split(",")
     if len(names) != len(set(names)) or set(names) - GROUPS.keys():

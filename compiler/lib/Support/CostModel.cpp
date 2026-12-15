@@ -151,7 +151,47 @@ Expected<double> CostModel::stepTime(StringRef projection, double s, double n,
     return createStringError("cost model: unknown projection %s", projection.str().c_str());
   return query(("step." + source).str(), {s, n});
 }
-Expected<double> CostModel::dispatchOverhead() const { return query("dispatch.cycles"); }
+static std::string unitKey(UnitShape s, StringRef field) {
+  return formatv("unit.{0}_{1}_{2}_{3}_{4}_{5}_{6}_{7}", s.line, s.width, s.states, s.pageK, s.mode,
+                 s.pair, int(s.first), field)
+      .str();
+}
+Expected<double> CostModel::unitCost(UnitShape s) const { return query(unitKey(s, "page")); }
+Expected<double> CostModel::commandOverhead(UnitShape s) const {
+  return query(unitKey(s, "command"));
+}
+Expected<double> CostModel::finishCost(UnitShape s) const { return query(unitKey(s, "finish")); }
+Expected<double> CostModel::prologueTime(double batch, StringRef mode, StringRef form,
+                                         int64_t splits, StringRef placement) const {
+  return query(formatv("prologue.{0}_{1}_{2}_{3}_ids_visible", mode, form, splits, placement).str(),
+               {batch});
+}
+Expected<double> CostModel::planTime(double batch, double active, StringRef rule, StringRef order,
+                                     bool claims) const {
+  auto k = query("plan.top_k");
+  if (!k)
+    return k.takeError();
+  auto e = query("plan.experts");
+  if (!e)
+    return e.takeError();
+  if (*k <= 0 || *e < *k || active < 0)
+    return createStringError("cost model: invalid plan extent");
+  auto span = std::min(*e, batch * *k) - *k;
+  double fraction = span > 0 ? std::clamp((active - *k) / span, 0., 1.) : 0.;
+  return query(formatv("plan.{0}_{1}_{2}", rule, order, int(claims)).str(), {batch, fraction});
+}
+Expected<double> CostModel::dispatchPenalty(double count, double codeBytes) const {
+  auto cycles = query("dispatch.entry", {count});
+  if (!cycles)
+    return cycles.takeError();
+  auto bytes = query("dispatch.sass", {count});
+  if (!bytes)
+    return bytes.takeError();
+  if (!(*bytes > 0 && codeBytes > 0))
+    return createStringError("cost model: expected positive dispatch code size");
+  // Scale the observed dispatch interval by the relative instruction footprint.
+  return *cycles * codeBytes / *bytes;
+}
 
 Expected<double> CostModel::hop(StringRef scope) const { return query(("sync." + scope).str()); }
 Expected<double> CostModel::claim(bool contended) const {
