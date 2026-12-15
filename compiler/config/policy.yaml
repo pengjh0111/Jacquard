@@ -10,7 +10,9 @@ trace: {records_per_warp: 4096}
 combine: {token_block: 16}
 ring: {page_k: [64, 128, 256], min_depth: 2, act_depth: [2, 3]}
 # WP14 migration. M5 replaces the rule for in-flight groups.
+runtime: {blocks: uniform}
 kernel:
+  widths: auto
   mma_inflight: 1
   pair: 0
   depth: 0

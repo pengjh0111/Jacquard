@@ -82,6 +82,12 @@ public:
     return values;
   }
 
+  std::vector<int64_t> widths() {
+    if (llvm::isa_and_nonnull<ArrayAttr>(attr("widths")))
+      return numbers("widths");
+    text("widths", {"auto"});
+    return {};
+  }
   std::vector<int64_t> series(StringRef key) {
     if (llvm::isa_and_nonnull<ArrayAttr>(attr(key)))
       return numbers(key);
@@ -325,6 +331,8 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   auto ring = root.child("ring");
   policy.ring = {ring.numbers("page_k"), ring.number("min_depth"), ring.series("act_depth")};
   auto kernel = root.child("kernel");
+  policy.widths = kernel.widths();
+  policy.fit = root.child("runtime").text("blocks", {"uniform", "fit"}) == "fit";
   policy.pair = kernel.number("pair", 0);
   kernel.check(policy.pair <= 2, "pair", "expected automatic (0), 1 or 2");
   policy.depth = kernel.number("depth", 0);

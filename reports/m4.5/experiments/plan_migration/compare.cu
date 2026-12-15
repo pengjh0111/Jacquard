@@ -21,6 +21,9 @@ struct Writer {
   __device__ void operator()(int wg, Command cmd) {
     auto &t = out[wg];
     unsigned index = t.count++;
+    // The old stream encodes log2(N) and the new one encodes N/8.
+    if (cmd.variant)
+      cmd.variant = (1 << cmd.variant) / 8;
     t.commands[index] = cmd;
     if (cmd.opcode == 1 || cmd.opcode == 3) {
       t.w[t.weights++] = {uint16_t(index), uint8_t(wg), uint8_t(bool(cmd.flags & Reuse))};
@@ -76,7 +79,7 @@ int main() {
         constexpr int widths = (1 << 3) | (1 << 5) | (1 << 6);
         plan<l2::old_ctrl::PlanLines, l2::old_ctrl::Line, widths>
             <<<workers, jq::warpSize>>>(ids, n, e, a);
-        plan<l2::ctrl::PlanLines, l2::ctrl::Line, widths>
+        plan<l2::ctrl::PlanLines, l2::ctrl::Line, 1 | (1 << 3) | (1 << 7)>
             <<<workers, threadsPerGroup>>>(ids, n, e, b);
         check(cudaDeviceSynchronize());
         int mismatch = 0, commands = 0, fills = 0;

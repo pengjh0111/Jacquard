@@ -10,6 +10,8 @@ using namespace mlir;
 namespace jq {
 DictionaryAttr Geometry::attr(Builder &b) const {
   return b.getDictionaryAttr({
+      b.getNamedAttr("fit", b.getBoolAttr(fit)),
+      b.getNamedAttr("widths", b.getDenseI64ArrayAttr(widths)),
       b.getNamedAttr("batch", b.getI64IntegerAttr(batch)),
       b.getNamedAttr("groups", b.getI64IntegerAttr(groups)),
       b.getNamedAttr("grid", b.getI64IntegerAttr(grid)),
@@ -78,6 +80,8 @@ Geometry Geometry::read(DictionaryAttr d) {
       integer(d, "sigma_cluster"),
       integer(d, "sigma_global"),
       integer(d, "push_max"),
+      d.getAs<BoolAttr>("fit").getValue(),
+      d.getAs<DenseI64ArrayAttr>("widths").asArrayRef().vec(),
   };
 }
 
@@ -154,6 +158,18 @@ struct Lowering {
                                 std::max<uint64_t>(8, llvm::PowerOf2Ceil(g.batch)));
     if (g.width < 8)
       return llvm::createStringError("insufficient accumulator registers");
+    g.fit = p.fit;
+    if (!p.widths.empty()) {
+      int64_t prev = 0;
+      for (auto n : p.widths) {
+        if (n <= prev || n % 8 || n > 256 || n > budget.width(target, p, g.states))
+          return llvm::createStringError("kernel.widths must be strictly increasing register-safe "
+                                         "multiples of 8 up to 256, got %lld",
+                                         (long long)n);
+        prev = n;
+      }
+      g.width = prev;
+    }
     g.snapCta = p.snapCta;
     g.snapCluster = p.snapCluster;
     g.snapGlobal = p.snapGlobal;
@@ -175,6 +191,12 @@ struct Lowering {
       if (g.width < 8)
         return llvm::createStringError("no width fits partial slots");
     }
+    if (!p.widths.empty() && p.widths.back() != g.width)
+      return llvm::createStringError("kernel.widths exceed available partial storage");
+    g.widths = p.widths;
+    if (g.widths.empty())
+      for (int64_t n = 8; n <= g.width; n *= 2)
+        g.widths.push_back(n);
     g.pair = p.pair ? p.pair : (!g.cuts && g.width >= p.pairMin ? 2 : 1);
     g.elementBytes = layer.getDtype().getIntOrFloatBitWidth() / 8;
     g.panel = p.tile.bkBytes / g.elementBytes;

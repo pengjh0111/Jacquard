@@ -16,6 +16,6 @@
     "share":{"cluster":{"axes":[[2,8],[0,2000]],"values":[1,2,2,3]}},
     "retention":{"default":{"axes":[[1024,2048],[0,2000]],"values":[1,0,1,0]}},
     "launch":{"gap":2000,"pdl":-100},
-    "dispatch":{"cycles":200,"handler_bytes":16384,"budget_bytes":262144}
+    "dispatch":{"cycles":200,"sass":{"axes":[[1,2]],"values":[100,200]}}
   }
 }

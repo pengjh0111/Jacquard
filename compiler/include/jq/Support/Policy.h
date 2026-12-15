@@ -32,7 +32,8 @@ struct Policy {
   struct {
     int64_t replicateMax, taskTokens;
   } select;
-  std::vector<int64_t> states;
+  std::vector<int64_t> states, widths;
+  bool fit;
   int64_t actWarps, mmaInflight, pair, depth;
   bool residentUp, residentDown;
   int64_t pairMin, combineBlock, clusterSize;

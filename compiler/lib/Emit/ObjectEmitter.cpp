@@ -376,12 +376,13 @@ struct Generator {
       out << "inline constexpr l2::ctrl::Line "
           << (c.getEpilogue() == tile::Finish::swiglu ? "upLine" : "downLine") << "{" << id(c)
           << "," << llvm::divideCeil(c.getRows(), line.getRows()) << "," << line.getPages()
-          << ",Width," << planning.getVariants() << ",Groups,Pair,Step,Wait,End,"
+          << ",Width," << planning.getVariants() << "u,Groups,Pair,Step,Wait,End,"
           << event(tile::Goal::expert_rows) << ",ClusterSize," << g.snapCta << "," << g.snapCluster
           << "," << g.snapGlobal << ","
           << (g.seed && c.getEpilogue() == tile::Finish::swiglu ? g.prefix : 0)
           << (g.seed ? ",Drop," : ",0,") << int(g.temporal) << ","
-          << (c.getEpilogue() == tile::Finish::swiglu ? g.residentUp : g.residentDown) << "};\n";
+          << (c.getEpilogue() == tile::Finish::swiglu ? g.residentUp : g.residentDown) << ","
+          << int(g.fit) << "};\n";
     }
     integers("offsets", table.getOffsets());
     out << "__device__ const Entry table[] = {\n";
@@ -397,7 +398,7 @@ struct Generator {
     out << "};\n" << emit::context;
     out << emit::producer;
     for (auto n : widths)
-      out << "case " << llvm::Log2_64(n) << ": gather<" << n << ">(c,cmd,dst,page,bar); break;\n";
+      out << "case " << (n / 8) << ": gather<" << n << ">(c,cmd,dst,page,bar); break;\n";
     out << emit::afterGather << emit::compute;
     if (g.cuts)
       out << emit::merge;
@@ -408,7 +409,7 @@ struct Generator {
       out << emit::logitsFinish;
     out << emit::interpreter;
     for (auto n : widths)
-      out << "case " << llvm::Log2_64(n) << ": execute<" << n << ">(c,wg,cmd,ws,as); break;\n";
+      out << "case " << (n / 8) << ": execute<" << n << ">(c,wg,cmd,ws,as); break;\n";
     out << "}\nbreak;\n";
     if (router >= 0)
       out << emit::select;
@@ -472,7 +473,7 @@ struct Generator {
         {"lines", std::move(lines)},
         {"opcodes", std::move(codes)},
         {"variants", array(widths)},
-        {"estimated_bytes", cfg->getAttrOfType<IntegerAttr>("estimated_bytes").getInt()},
+        {"blocks", g.fit ? "fit" : "uniform"},
         {"page_cuts", g.cuts},
         {"prefix_pages", g.prefix},
         {"prefix_ring", g.seed},

@@ -1,5 +1,4 @@
 #include "jq/Dialect/Warp/Warp.h"
-#include "jq/Support/CostModel.h"
 #include "jq/Support/Derived.h"
 #include "jq/Support/Geometry.h"
 #include "jq/Transforms/Passes.h"
@@ -29,12 +28,6 @@ class WarpRoles : public impl::WarpRolesBase<WarpRoles> {
     auto regs = RegisterBudget::get(*target, *p);
     if (!regs)
       return regs.takeError();
-    auto data = module->getAttrOfType<StringAttr>("jq.calibration");
-    if (!data)
-      return llvm::createStringError("missing jq.calibration");
-    auto model = CostModel::parse(data.getValue());
-    if (!model)
-      return model.takeError();
     Builder b(&getContext());
     for (auto layer : module.getOps<tile::Layer>()) {
       for (auto cfg : layer.getOps<Config>()) {
@@ -42,20 +35,7 @@ class WarpRoles : public impl::WarpRolesBase<WarpRoles> {
           return llvm::createStringError("expected object configuration choices");
         auto g = Geometry::read(cfg.getChoicesAttr());
         auto &block = cfg.getBody().front();
-        auto projections = llvm::count_if(block.getOps<Opcode>(), [](auto op) {
-          return op.getAction() == Action::step || op.getAction() == Action::finish;
-        });
-        auto variants = model->selectVariants(g.batch, g.width, projections);
-        if (!variants)
-          return variants.takeError();
-        auto widths = b.getDenseI64ArrayAttr(variants->compiled);
-        cfg->setAttr("estimated_bytes", b.getI64IntegerAttr(variants->estimatedBytes));
-        if (!variants->removed.empty()) {
-          auto omitted = b.getDenseI64ArrayAttr(variants->removed);
-          cfg->setAttr("omitted", omitted);
-          llvm::errs() << "jq-warp-roles: @" << cfg.getSymName() << " dropped intermediate widths "
-                       << omitted << "\n";
-        }
+        auto widths = b.getDenseI64ArrayAttr(g.widths);
         for (auto role : block.getOps<Role>()) {
           SmallVector<Attribute> entries;
           role.setRegs(role.getKind() == RoleKind::compute ? regs->computeRegs

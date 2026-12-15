@@ -17,6 +17,8 @@ struct Geometry {
   int64_t prefix;
   int64_t snapCta, snapCluster, snapGlobal, pushMax;
 
+  bool fit;
+  std::vector<int64_t> widths;
   int64_t rows() const { return m * states; }
   int64_t weightBytes() const { return rows() * pageK * elementBytes; }
   int64_t actBytes() const { return width * pageK * elementBytes; }

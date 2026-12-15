@@ -64,12 +64,6 @@ struct TestCostModel : PassWrapper<TestCostModel, OperationPass<ModuleOp>> {
             return best.takeError();
           return best->depth;
         }
-        if (name == "variants") {
-          auto v = model->selectVariants(256, 256, 3);
-          if (!v)
-            return v.takeError();
-          return v->removed.empty() ? 0 : v->removed.front();
-        }
         if (name == "stream") {
           double page;
           if (!params.getAsDouble(page))

@@ -2,14 +2,13 @@
 #include "jq/l2/ctrl/plan_lines.cuh"
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <random>
 #include <vector>
 using namespace jq::l2::ctrl;
 using jq::l1::Command;
 namespace {
 constexpr int grid = 7, k = 4, tb = 8, slots = 1024, groups = 2;
-constexpr int maxN = 64, variants = (1 << 3) | (1 << 5) | (1 << 6);
+constexpr int maxN = 64, variants = 1 | (1 << 2) | (1 << 7);
 constexpr int run = 1, wait = 2, stop = 3;
 struct Record {
   int count[groups];
@@ -105,8 +104,8 @@ bool test(int *ids, Record *records, int b, int experts, int dist) {
   for (int e = 0; e < experts; ++e) {
     int size = csr[e].size();
     for (int i = 0; i < size; i += maxN) {
-      int v = std::bit_width(unsigned(std::min(size, maxN) - 1));
-      while (!(variants & (1 << v)))
+      int v = (std::min(size, maxN) + 7) / 8;
+      while (!(variants & (1 << (v - 1))))
         ++v;
       blocks.push_back({e, i / maxN, int(ordered.size()) + i, std::min(maxN, size - i), v,
                         (size + maxN - 1) / maxN});

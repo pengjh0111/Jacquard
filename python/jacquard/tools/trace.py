@@ -21,7 +21,8 @@ RECORD = np.dtype(
         ("wait_weight_cycles", "<u4"),
         ("wait_act_cycles", "<u4"),
         ("wait_event_cycles", "<u4"),
-        ("len", "<u4"),
+        ("len", "<u2"),
+        ("dispatch_cycles", "<u2"),
     ]
 )
 
@@ -46,8 +47,8 @@ def to_chrome(records: np.ndarray, manifest: dict[str, Any], path: str | Path) -
     events = []
     for record in records:
         name = labels[int(record["config"])][int(record["kind"])]
-        if log_n := int(record["variant"]):
-            name += f"_n{1 << log_n}"
+        if units := int(record["variant"]):
+            name += f"_n{8 * units}"
         begin, end = int(record["t_begin"]), int(record["t_end"])
         ns_per_cycle = (end - begin) / int(record["cycles"])
         events.append(

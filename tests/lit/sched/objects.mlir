@@ -8,17 +8,17 @@
 // CHECK: jq_sched.kernel @jq_moe_b1 config(@cfg1) grid(132) threads(384)
 // CHECK-NOT: ready_selection
 // CHECK: jq_sched.table offsets [0, 2, 4, 6
-// CHECK: jq_sched.planning variants 8 router 128 shared 0 select [0]
+// CHECK: jq_sched.planning variants 1 router 128 shared 0 select [0]
 // CHECK: jq_sched.kernel @jq_moe_b256
 // CHECK: jq_sched.events {{.*}}ready_merge = array<i64: 130, 512>
 // CHECK: jq_sched.workspace {{.*}}events = array<i64: 0, 2572>
 // CHECK: jq_sched.smem {{.*}}plan_pairs = array<i64: {{[0-9]+}}, 8192>
-// CHECK: jq_sched.planning variants 408 router 16 shared 0 select [0, 1, 2, 3
+// CHECK: jq_sched.planning variants 2147516555 router 16 shared 0 select [0, 1, 2, 3
 // INVALID: invalid static command offsets
 // PLAN: invalid planning variants
-// EXT: jq_sched.planning variants 216 router 0 shared 16 select []
-// F16: jq_sched.planning variants 120 router 1 shared 0 select [0, 1, 2, 3]
-// SYN: jq_sched.planning variants 408 router 16 shared 0 select [0, 1, 2, 3
+// EXT: jq_sched.planning variants 32907 router 0 shared 16 select []
+// F16: jq_sched.planning variants 139 router 1 shared 0 select [0, 1, 2, 3]
+// SYN: jq_sched.planning variants 2147516555 router 16 shared 0 select [0, 1, 2, 3
 // RUN: sed 's/config(@cfg1)/config(@missing)/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=CONFIG
 // RUN: sed 's/weight_slots = array<i64: 0, [0-9]*/weight_slots = array<i64: -1, 99/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=RANGE
 // RUN: sed 's/events = array<i64: 0, [0-9]*/events = array<i64: 0, 5/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=BYTES

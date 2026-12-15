@@ -84,7 +84,7 @@ def operands(compute: np.ndarray, kernel: dict) -> dict:
             steps["line"], [line["id"] for line in kernel["lines"] if line["experts"] == "routed"]
         )
     ]
-    width = np.left_shift(1, routed["variant"].astype(int))
+    width = 8 * routed["variant"].astype(int)
     return dict(
         operand_wait=float(np.median(weight + act)),
         weight_wait=float(np.median(weight)),

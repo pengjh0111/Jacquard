@@ -5,16 +5,16 @@
 
 namespace jq::l2::xform {
 template <int M, int S, int N> struct EpiWeightedSlot {
-  static constexpr reg::OpTraits kTraits{.name = "epi_weighted_slot",
-                                         .cls = "xform",
-                                         .role = "compute",
-                                         .header = "jq/l2/xform/epi_weighted_slot.cuh",
-                                         .cpp = "jq::l2::xform::EpiWeightedSlot",
-                                         .requirements = R"({"mma.family":"warpgroup_async"})",
-                                         .params =
-                                             R"({"M":[64],"S":[1,2],"N":[8,16,32,64,128,256]})",
-                                         .implements = "jq_warp.finish.weighted_slot",
-                                         .templ = "M,S,N"};
+  static constexpr reg::OpTraits kTraits{
+      .name = "epi_weighted_slot",
+      .cls = "xform",
+      .role = "compute",
+      .header = "jq/l2/xform/epi_weighted_slot.cuh",
+      .cpp = "jq::l2::xform::EpiWeightedSlot",
+      .requirements = R"({"mma.family":"warpgroup_async"})",
+      .params = R"({"M":[64],"S":[1,2],"N":{"min":8,"max":256,"step":8}})",
+      .implements = "jq_warp.finish.weighted_slot",
+      .templ = "M,S,N"};
   template <class T, class Finished>
   __device__ __forceinline__ static int run(const float (&acc)[S][M * N / threadsPerGroup],
                                             CsrPairs rows, int len, int tile, const float *weights,

@@ -73,3 +73,31 @@ def test_forced_internal(build_engine, device, case, skew):
     check_internal(first, x, block, 7)
     for a, b in zip(first, engine.forward(0, x, count), strict=True):
         assert torch.equal(a.view(torch.uint8), b.view(torch.uint8))
+
+
+def test_tail_width(device):
+    spec = replace(routed(SPECS["qwen3"], "external"), buckets=(64,))
+    block = jq.JqMoEBlock.random(spec, device, seed=38)
+    x, valid = inputs(block, 47, device)
+    k = spec.routing.top_k
+    ids = torch.arange(k, dtype=torch.int32, device=device).repeat(64, 1)
+    weights = torch.full_like(ids, 1 / k, dtype=torch.float32)
+
+    def run(rule):
+        artifact = jq.compile(
+            spec,
+            device=device.index,
+            policy_overrides={"kernel.widths": [8, 24, 40], "runtime.blocks": rule},
+            trace=True,
+        )
+        engine = jq.Engine(artifact, device=device.index)
+        engine.set_layer(0, weights_from_block(block, artifact.manifest))
+        out = engine.forward_routed(0, x, ids, weights, valid)
+        rows = engine.read_trace()
+        step = next(
+            o["id"] for o in artifact.manifest["kernels"][0]["opcodes"] if o["action"] == "step"
+        )
+        assert set(rows["variant"][rows["kind"] == step]) == ({5} if rule == "uniform" else {1, 5})
+        return out
+
+    assert torch.equal(run("uniform").view(torch.uint8), run("fit").view(torch.uint8))

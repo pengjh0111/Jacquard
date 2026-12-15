@@ -18,7 +18,7 @@
 // INT: l0::regs_inc<232>
 // INT: __launch_bounds__(384, 1) void jq_moe_b1(
 // INT: namespace b256
-// INT: case 8: execute<256>
+// INT: case 32: execute<256>
 // INT: __launch_bounds__(384, 1) void jq_moe_b256(
 // HALF: using T = cutlass::half_t
 // HALF: namespace b64

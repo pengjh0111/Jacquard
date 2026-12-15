@@ -152,7 +152,7 @@ Expected<double> CostModel::stepTime(StringRef projection, double s, double n,
   return query(("step." + source).str(), {s, n});
 }
 Expected<double> CostModel::dispatchOverhead() const { return query("dispatch.cycles"); }
-Expected<double> CostModel::handlerBudgetBytes() const { return query("dispatch.budget_bytes"); }
+
 Expected<double> CostModel::hop(StringRef scope) const { return query(("sync." + scope).str()); }
 Expected<double> CostModel::claim(bool contended) const {
   return query(contended ? "sync.contended" : "sync.claim");
@@ -203,30 +203,4 @@ Expected<RingChoice> CostModel::selectRing(ArrayRef<RingCandidate> candidates, i
   return best;
 }
 
-Expected<Variants> CostModel::selectVariants(int64_t batch, int64_t maxN,
-                                             int64_t projections) const {
-  auto budget = handlerBudgetBytes();
-  if (!budget)
-    return budget.takeError();
-  auto bytes = query("dispatch.handler_bytes");
-  if (!bytes)
-    return bytes.takeError();
-  if (*bytes <= 0 || *budget <= 0 || batch < 1 || maxN < 8 || projections < 1)
-    return createStringError("selectVariants: invalid handler size, budget or extent");
-  int64_t cap = std::min<int64_t>(maxN, std::max<uint64_t>(8, PowerOf2Ceil(batch)));
-  Variants out{};
-  for (int64_t n = 8; n <= cap; n *= 2)
-    out.compiled.push_back(n);
-  auto estimate = [&]() { return int64_t(std::ceil(*bytes * projections * out.compiled.size())); };
-  while (out.compiled.size() > 1 && estimate() > *budget) {
-    auto victim = out.compiled.begin() + (out.compiled.size() - 1) / 2;
-    out.removed.push_back(*victim);
-    out.compiled.erase(victim);
-  }
-  out.estimatedBytes = estimate();
-  if (out.estimatedBytes > *budget)
-    return createStringError("selectVariants: required handlers need %lld bytes, budget %g",
-                             (long long)out.estimatedBytes, *budget);
-  return out;
-}
 } // namespace jq

@@ -140,7 +140,7 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Use four warps after router fills. Barrier 5 joins only producers. The CTA barrier is 0 and compute groups use 1 through 3. Stage each global int4 once with zero padding. Each staged ID and scattered CSR index occupy distinct half words until expansion after the scatter barrier. Reject an expert or pair domain beyond 16 bits.
   - Evidence: test_plan_lines checks stable CSR for four distributions. The second activation warp can also be a planner. One full extra ID array would double the largest CSR allocation. E2 and E3 measure planning time. The two-warp alternative was not benchmarked.
   - Impact: M5 can reuse four-way scans and O(E) active block prefixes for cost prefix sums. Static shared fills wait until planning returns.
-  - Commit: this change
+  - Commit: e1e3f7a
 
 - M4.5-D17 Parallel command publication
   - Where: §6, commands.cuh and plan_lines.cuh
@@ -148,6 +148,22 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Use one warp per group. Intersect expert ranges by ballot, then use lane prefixes to publish consecutive commands and matching fills. A single release advances each tail after a warp rendezvous.
   - Evidence: The detached comparison uses the unmodified 27c3cf2 planner and compares full command and fill arrays. Consecutive writes distribute a single hot expert across lanes.
   - Impact: M5 can replace interval boundaries independently of publication and CSR. No host partition function is retained.
+  - Commit: e1e3f7a
+
+- M4.5-D18 Width representation and final blocks
+  - Where: §7.1–7.2, Geometry.h and plan_lines.cuh
+  - Options: One width set per kernel or per contract. Spread the remainder evenly or leave it last.
+  - Choice: Share a sorted set per kernel. Tag commands with N/8 and encode membership in a 32-bit mask. Keep the final short block and use its own width for fit. M5 replaces the initial power-of-two set and uniform default.
+  - Evidence: test_tail_width runs widths 8, 24 and 40 and checks identical output on 47 tokens. A common set keeps both lines and their paired readers aligned.
+  - Impact: M5 chooses widths and blocks without changing CSR order or the event target.
+  - Commit: this change
+
+- M4.5-D19 Dispatch measurement
+  - Where: §13.1, jqcalibrate.dispatch and trace.cuh
+  - Options: Subtract two whole command costs or time the production dispatch directly
+  - Choice: Measure cycles from command start to the selected RUN handler, with the same active width on a fixed all-same distribution. Include trace entry instrumentation, exclude queue acquisition. Measure code bytes from cuobjdump.
+  - Evidence: The old independent handler estimates missed actual inlined code. E5 measures the new interval with one through six compiled widths.
+  - Impact: M5 can use the measured entry penalty. The grid does not isolate the effect of occupancy or instruction fetch.
   - Commit: this change
 
 ## Deviations

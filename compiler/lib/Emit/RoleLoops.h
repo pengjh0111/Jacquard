@@ -277,6 +277,9 @@ inline constexpr llvm::StringLiteral compute = R"cuda(
 template<int N>
 JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
                        PipeState<ActDepth> &as){
+#ifdef JQ_KERNEL_TRACE
+  c.trace.dispatch=clock64()-c.trace.beginCycle;
+#endif
   auto w=c.ring<false>(wg);
   auto a=c.ring<true>(wg/Pair);
   int barrier=wg+1;

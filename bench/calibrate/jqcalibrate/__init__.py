@@ -102,29 +102,57 @@ def step(s: Session) -> dict:
 
 
 def dispatch(s: Session) -> dict:
-    counts = [1, 2, 4, 8, 16]
-    cases = [dict(handlers=n, run=r) for n, r in product(counts, [1, 4, 16])]
-    rows = s.run("p11_dispatch", cases)
-    listing = subprocess.check_output(["cuobjdump", "-sass", str(BIN / "p11_dispatch")], text=True)
-    size = {}
-    for body in listing.split("Function : ")[1:]:
-        if match := re.search(r"dispatchILi(\d+)ELb1E", body.splitlines()[0]):
-            size[int(match[1])] = 16 * len(re.findall(r"/\*[\da-f]+\*/", body))
-    samples = {}
-    for case, row in zip(cases, rows, strict=True):
-        n = case["handlers"]
-        row["sass_bytes"] = size[n]
-        samples.setdefault(n, []).append(row["cycles"]["median"])
-    cost = {n: median(values) for n, values in samples.items()}
-    crossing = next((n for n in counts[1:] if cost[n] > cost[1] * 1.2), None)
-    # A censored measurement gives a lower bound, never an extrapolated budget.
-    bound = size[crossing or counts[-1]]
-    s.probes["p11_dispatch"]["crossing"] = crossing
-    return {
-        "cycles": cost[1],
-        "budget_bytes": bound,
-        "handler_bytes": (size[counts[-1]] - size[1]) / (counts[-1] - 1),
-    }
+    """Measure the interval from the production dispatch loop to the selected RUN."""
+    from dataclasses import replace
+
+    import jacquard as jq
+    import numpy as np
+    from jqbench import engines
+
+    counts = list(range(1, 7))
+    sizes, medians = [], []
+    source = jq.MoESpec.from_json("specs/qwen3_30b_a3b.json")
+    b = 256
+    spec = replace(source, buckets=(b,))
+    k = spec.routing.top_k
+    x, valid = engines.inputs(spec, b)
+    ids = torch.arange(k, device="cuda", dtype=torch.int32).repeat(b, 1)
+    weights = torch.full(ids.shape, 1 / k, device="cuda")
+    torch.cuda.synchronize()
+    for n in counts:
+        widths = [8 << i for i in range(n - 1)] + [b]
+        engine, stream = engines.jacquard(
+            spec, "external", {"kernel.widths": widths}, 1, trace=True
+        )
+        cubin = engine.artifact.dir / "kernel.cubin"
+        listing = subprocess.check_output(["cuobjdump", "-sass", str(cubin)], text=True)
+        size = len(re.findall(r"^\s*/\*[\da-f]+\*/", listing, re.M)) * 16
+        if not size:
+            raise ValueError("no SASS instructions in " + str(cubin))
+        sizes.append(size)
+        kernel = engine.artifact.manifest["kernels"][0]
+        step = next(o["id"] for o in kernel["opcodes"] if o["action"] == "step")
+        samples = []
+        with torch.cuda.stream(stream):
+            for i in range(REPS + 5):
+                engine.forward_routed(0, x, ids, weights, valid)
+                if i >= 5:
+                    rows = engine.read_trace()
+                    samples.append(float(np.median(rows["dispatch_cycles"][rows["kind"] == step])))
+        medians.append(median(samples))
+        s.rows.append(
+            dict(
+                widths=widths,
+                code_bytes=size,
+                cycles=samples,
+                p10=float(np.percentile(samples, 10)),
+                median=medians[-1],
+                p90=float(np.percentile(samples, 90)),
+            )
+        )
+        del engine
+    s.probes["production"] = dict(spec="qwen3_30b_a3b", bucket=b, route="all-same", trace=True)
+    return {"cycles": medians[0], "sass": table([counts], sizes), "entry": table([counts], medians)}
 
 
 def share(s: Session) -> dict:

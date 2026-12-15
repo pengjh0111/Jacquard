@@ -52,7 +52,7 @@ public:
       return llvm::createStringError("expected a configuration per bucket");
     int64_t splits = 1;
     for (auto config : configs) {
-      if (!config.getChoicesAttr().get("batch") || !config->hasAttr("estimated_bytes"))
+      if (!config.getChoicesAttr().get("batch"))
         return llvm::createStringError("missing budgeted geometry from jq-warp-roles");
       splits = std::max(splits, Geometry::read(config.getChoicesAttr()).splits);
     }
@@ -157,7 +157,7 @@ public:
           run = op.getCode();
           if (auto variants = op.getVariantsAttr())
             for (auto n : variants.asArrayRef())
-              mask |= n;
+              mask |= 1LL << (n / 8 - 1);
         } else if (op.getAction() == warp::Action::router)
           dot = op.getCode();
         else if (op.getAction() == warp::Action::select)
@@ -228,7 +228,7 @@ public:
                 int64_t wg = g.pair == 1 ? unit / g.grid % g.groups : partner;
                 bool live = row + partner < rows;
                 int64_t len = live ? std::min(g.width, g.batch - first) : 0;
-                int64_t variant = llvm::Log2_64(g.width);
+                int64_t variant = g.width / 8;
                 records[unit % g.grid].append({wg, run, 3, line, variant, page / span,
                                                first / g.width, live ? row + partner : row, page,
                                                std::min(pages - page, span), len, first,

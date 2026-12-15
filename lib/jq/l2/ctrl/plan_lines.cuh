@@ -8,13 +8,15 @@
 
 namespace jq::l2::ctrl {
 struct Line {
-  int id, rows, pages, maxN, variants, groups, pair;
+  int id, rows, pages, maxN;
+  uint32_t variants;
+  int groups, pair;
   int run, wait, finish;
   uint32_t event;
   // M5 replaces these Q16 snapping thresholds with transfer costs.
   int cluster = 1, ctaSnap = 65536, clusterSnap = 65536, globalSnap = 65536;
   int prefix = 0, drop = 0;
-  bool temporal = false, resident = false;
+  bool temporal = false, resident = false, fit = false;
 };
 // Intervals are half open. A boundary shared by adjacent workers is
 // evaluated from exactly the same integer inputs on both CTAs.
@@ -106,8 +108,8 @@ struct PlanLines {
     }
   }
   __device__ __forceinline__ static int variant(Line l, int count) {
-    int width = 32 - __clz(min(count, l.maxN) - 1);
-    return __ffs(l.variants & (-1u << width)) - 1;
+    int first = (min(count, l.maxN) - 1) / 8;
+    return __ffs(l.variants & (~0u << first));
   }
   __device__ __forceinline__ l1::Command seed(Line l, int e) const {
     int count = offsets[e + 1] - offsets[e];
@@ -303,7 +305,7 @@ struct PlanLines {
           publish.batch(wg, cmd, !lane);
         }
         cmd.opcode = l.run;
-        cmd.variant = variant(l, count);
+
         int origin = base - l.prefix;
         int firstRow = (low - origin) / l.pages;
         int lastRow = (high - origin + l.pages - 1) / l.pages;
@@ -322,7 +324,8 @@ struct PlanLines {
           cmd.block = block(i);
           int offset = cmd.block * l.maxN;
           cmd.offset = offsets[e] + offset;
-          cmd.len = min(count - offset, l.maxN);
+          cmd.len = live ? min(count - offset, l.maxN) : 1;
+          cmd.variant = variant(l, l.fit ? cmd.len : count);
           if (l.resident) {
             bool release = live && (i + l.pair >= lastRow || block(i + l.pair) != cmd.block);
             unsigned releases = __ballot_sync(fullWarpMask, release);

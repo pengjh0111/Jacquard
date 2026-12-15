@@ -17,11 +17,6 @@ struct RingCandidate {
   int64_t pageK, bytesPerPage, maxDepth, actDepth, fixedBytes;
 };
 
-struct Variants {
-  std::vector<int64_t> compiled, removed;
-  int64_t estimatedBytes;
-};
-
 class CostModel {
   struct Table {
     std::vector<std::vector<double>> axes;
@@ -38,7 +33,6 @@ public:
   llvm::Expected<double> stepTime(llvm::StringRef projection, double states, double n,
                                   llvm::StringRef source) const;
   llvm::Expected<double> dispatchOverhead() const;
-  llvm::Expected<double> handlerBudgetBytes() const;
   llvm::Expected<double> hop(llvm::StringRef scope) const;
   llvm::Expected<double> claim(bool contended = false) const;
   llvm::Expected<double> move(llvm::StringRef path, double bytes) const;
@@ -50,7 +44,6 @@ public:
   llvm::Expected<double> pdlOffset() const;
   llvm::Expected<RingChoice> selectRing(llvm::ArrayRef<RingCandidate> candidates, int64_t groups,
                                         int64_t minDepth) const;
-  llvm::Expected<Variants> selectVariants(int64_t batch, int64_t maxN, int64_t projections) const;
 };
 } // namespace jq
 #endif
