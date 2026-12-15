@@ -2,7 +2,7 @@
 #include "jq/Support/CostModel.h"
 #include "jq/Support/Derived.h"
 #include "jq/Support/OpRegistry.h"
-#include "jq/Support/Schedule.h"
+#include "jq/Support/ScheduleFile.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/FormatVariadic.h"
 
@@ -126,7 +126,133 @@ tile::OptionAttr Schedule::option(tile::Contract c) const {
 }
 
 namespace {
+llvm::Error derive(tile::Layer layer, Schedule &g) {
+  auto *ctx = layer.getContext();
+  auto dim = [&](StringRef name) { return integer(layer.getDims(), name); };
+  bool internal = layer.getMode() == graph::Mode::internal;
+  if (g.batch > UINT16_MAX || dim(schema::E) > UINT16_MAX || g.splits > UINT16_MAX)
+    return llvm::createStringError(
+        "bucket, experts or split index exceeds 16-bit command coordinates");
+  int64_t pairs = g.batch * dim(schema::K);
+  int64_t blocks = std::min(pairs, dim(schema::E) + pairs / g.width);
+  // An interval rounds twice, first at CTA and then WG boundaries.
+  g.capacity = 1 + (g.seed ? llvm::divideCeil(dim(schema::E), g.grid) : 0);
+  for (auto c : layer.getOps<tile::Contract>()) {
+    if (c.getExperts() == tile::Experts::routed) {
+      auto order =
+          tile::OrderAttr::get(ctx, g.temporal ? tile::Order::temporal : tile::Order::spatial);
+      auto prefix = tile::PrefixAttr::get(ctx, g.seed     ? tile::Prefix::ring
+                                               : g.prefix ? tile::Prefix::l2
+                                                          : tile::Prefix::none);
+      if (!c.getOrdersAttr() || !llvm::is_contained(c.getOrdersAttr(), order) ||
+          (c.getEpilogue() == tile::Finish::swiglu &&
+           (!c.getPrefixesAttr() || !llvm::is_contained(c.getPrefixesAttr(), prefix))))
+        return llvm::createStringError("requested order or prefix unavailable for @%s",
+                                       c.getSymName().str().c_str());
+    }
+    if (!g.option(c))
+      return llvm::createStringError("no legal menu item for @%s (S=%lld, act_group=%lld)",
+                                     c.getSymName().str().c_str(), (long long)g.states,
+                                     (long long)g.pair);
+    auto rows = llvm::divideCeil(c.getRows(), g.rows());
+    if (rows > UINT16_MAX || c.getDepth() / g.panel > UINT16_MAX)
+      return llvm::createStringError("row or page coordinate exceeds 16-bit command for @%s",
+                                     c.getSymName().str().c_str());
+    if (c.getExperts() == tile::Experts::routed) {
+      auto perGroup = llvm::divideCeil(rows * blocks, g.grid * g.groups) + 2;
+      g.capacity += perGroup * (c.getEpilogue() == tile::Finish::weighted_slot ? 2 : 1);
+    } else {
+      bool router = c.getEpilogue() == tile::Finish::logits;
+      auto units = router && g.gemv
+                       ? 1
+                       : llvm::divideCeil(rows, g.pair) * llvm::divideCeil(g.batch, g.width) *
+                             (router ? g.splits : 1);
+      g.capacity += llvm::divideCeil(units, g.grid) + 1;
+    }
+  }
+  if (internal) {
+    auto units = llvm::divideCeil(g.batch, g.selectTokens);
+    g.capacity += g.replica ? units : llvm::divideCeil(units, g.grid);
+  }
+  if (dim(schema::E) > UINT16_MAX || g.batch * dim(schema::K) > UINT16_MAX + 1)
+    return llvm::createStringError("planner requires 16-bit expert and pair indices");
+  if (g.capacity > UINT16_MAX)
+    return llvm::createStringError("command count exceeds 16-bit fill index");
+
+  return llvm::Error::success();
+}
+llvm::Error validate(tile::Layer layer, Schedule &g, const TargetSpec &t, const DeviceInfo &d) {
+  auto bad = [](StringRef path, StringRef msg) {
+    return llvm::createStringError("compile.%s: %s", path.str().c_str(), msg.str().c_str());
+  };
+  if (g.groups != 2 && g.groups != 3)
+    return bad("kernel.groups", "expected 2 or 3");
+  if (g.states != 1 && g.states != 2)
+    return bad("kernel.states", "expected 1 or 2");
+  if ((g.pair != 1 && g.pair != 2) || g.groups % g.pair)
+    return bad("kernel.pair", "must divide groups and be 1 or 2");
+  if (g.inflight < 1 || g.inflight > 2)
+    return bad("kernel.mma_inflight", "expected 1 or 2");
+  if (g.depth <= g.inflight)
+    return bad("kernel.depth", "must exceed kernel.mma_inflight");
+  if (g.actDepth <= g.inflight)
+    return bad("kernel.act.depth", "must exceed kernel.mma_inflight");
+  if (g.actWarps < 1 || g.actWarps > 2)
+    return bad("kernel.act.warps", "expected 1 or 2");
+  if (g.pdl && !t.has({"launch.pdl"}))
+    return bad("kernel.pdl", "unsupported by target");
+  if (!g.pageK || g.pageK % g.panel ||
+      llvm::any_of(layer.getOps<tile::Contract>(), [&](auto c) { return c.getDepth() % g.pageK; }))
+    return bad("kernel.page_k", "must be a panel multiple dividing all contracts");
+  if (!g.combineTokens || g.combineTokens > UINT16_MAX)
+    return bad("combine.tokens", "outside command range");
+  if (!g.selectTokens || g.selectTokens > UINT16_MAX)
+    return bad("prologue.select.tokens_per_unit", "outside command range");
+  auto pages = integer(layer.getDims(), schema::H) / g.pageK;
+  if (!g.splits || pages % g.splits ||
+      ((g.gemv || layer.getMode() == graph::Mode::external) && g.splits != 1))
+    return bad("prologue.router.splits", "must divide H/page_k and equal one for gemv or external");
+  if (layer.getMode() == graph::Mode::external && (g.gemv || g.replica))
+    return bad(g.gemv ? "prologue.router.form" : "prologue.select.placement",
+               "external routing has no prologue");
+  if (g.prefix + g.seed > pages)
+    return bad("prefix.pages", "exceeds available pages");
+  if (!g.receive && (g.snapCta < 32768 || (g.cluster > 1 && g.snapCluster < 32768 && g.pushMax)))
+    return bad("cuts.receive_slots", "local transfers require one slot");
+  g.cuts = g.seed || g.receive || g.snapGlobal < 32768 || (g.cluster > 1 && g.snapCluster < 32768);
+  auto active = d.maxActiveClusters.find(g.cluster);
+  if (!t.has({"cluster.max_portable"}) ||
+      (g.cluster > t.clusterPortable && !t.has({"cluster.max_nonportable"})) ||
+      active == d.maxActiveClusters.end() || !active->second)
+    return bad("kernel.cluster", "unsupported or nonresident");
+  g.grid = g.cluster * active->second;
+  g.threads = threadsPerGroup * (1 + g.groups);
+  if (g.threads > t.threadsPerCtaMax)
+    return bad("kernel.groups", "thread budget exceeded");
+  int64_t step = t.regs.realloc ? t.regs.realloc->step : t.regs.allocStep;
+  auto initial = std::min(t.regs.filePerSm, d.regsPerSm) / g.threads / step * step;
+  if (!g.computeRegs || !g.producerRegs || g.computeRegs % step || g.producerRegs % step ||
+      (t.regs.realloc &&
+       (!t.regs.realloc->contains(g.computeRegs) || !t.regs.realloc->contains(g.producerRegs))) ||
+      g.computeRegs * g.groups + g.producerRegs > initial * (1 + g.groups))
+    return bad("kernel.registers", "invalid register allocation");
+  int64_t prev = 0;
+  for (auto n : g.widths) {
+    if (n <= prev || n > 256 || n % 8 || !t.mma.n.contains(n))
+      return bad("kernel.widths", "expected increasing legal multiples of 8 through 256");
+    prev = n;
+  }
+  if (g.width * g.rows() >= g.computeRegs * threadsPerGroup)
+    return bad("kernel.registers.compute", "insufficient accumulator registers");
+  if (auto error = derive(layer, g))
+    return error;
+  auto bytes = g.shared(layer.getDims(), g.smemAlign, [](auto...) {});
+  if (bytes > std::min(t.smemPerCtaMax, d.smemPerBlockOptin))
+    return bad("kernel.depth", "aligned shared memory exceeds device or target limit");
+  return llvm::Error::success();
+}
 struct RuleChooser {
+  const ScheduleFile &file;
   tile::Layer layer;
   const TargetSpec &target;
   const DeviceInfo &device;
@@ -210,54 +336,8 @@ struct RuleChooser {
                    ? 1
                    : (p.router.splits ? p.router.splits
                                       : std::min(p.router.maxSplits, dim(schema::H) / g.panel));
-    if (g.batch > UINT16_MAX || dim(schema::E) > UINT16_MAX || g.splits > UINT16_MAX)
-      return llvm::createStringError(
-          "bucket, experts or split index exceeds 16-bit command coordinates");
-    int64_t pairs = g.batch * dim(schema::K);
-    int64_t blocks = std::min(pairs, dim(schema::E) + pairs / g.width);
-    // An interval rounds twice, first at CTA and then WG boundaries.
-    g.capacity = 1 + (g.seed ? llvm::divideCeil(dim(schema::E), g.grid) : 0);
-    for (auto c : layer.getOps<tile::Contract>()) {
-      if (c.getExperts() == tile::Experts::routed) {
-        auto order =
-            tile::OrderAttr::get(ctx, g.temporal ? tile::Order::temporal : tile::Order::spatial);
-        auto prefix = tile::PrefixAttr::get(ctx, g.seed     ? tile::Prefix::ring
-                                                 : g.prefix ? tile::Prefix::l2
-                                                            : tile::Prefix::none);
-        if (!c.getOrdersAttr() || !llvm::is_contained(c.getOrdersAttr(), order) ||
-            (c.getEpilogue() == tile::Finish::swiglu &&
-             (!c.getPrefixesAttr() || !llvm::is_contained(c.getPrefixesAttr(), prefix))))
-          return llvm::createStringError("requested order or prefix unavailable for @%s",
-                                         c.getSymName().str().c_str());
-      }
-      if (!g.option(c))
-        return llvm::createStringError("no legal menu item for @%s (S=%lld, act_group=%lld)",
-                                       c.getSymName().str().c_str(), (long long)g.states,
-                                       (long long)g.pair);
-      auto rows = llvm::divideCeil(c.getRows(), g.rows());
-      if (rows > UINT16_MAX || c.getDepth() / g.panel > UINT16_MAX)
-        return llvm::createStringError("row or page coordinate exceeds 16-bit command for @%s",
-                                       c.getSymName().str().c_str());
-      if (c.getExperts() == tile::Experts::routed) {
-        auto perGroup = llvm::divideCeil(rows * blocks, g.grid * g.groups) + 2;
-        g.capacity += perGroup * (c.getEpilogue() == tile::Finish::weighted_slot ? 2 : 1);
-      } else {
-        bool router = c.getEpilogue() == tile::Finish::logits;
-        auto units = router && g.gemv
-                         ? 1
-                         : llvm::divideCeil(rows, g.pair) * llvm::divideCeil(g.batch, g.width) *
-                               (router ? g.splits : 1);
-        g.capacity += llvm::divideCeil(units, g.grid) + 1;
-      }
-    }
-    if (internal) {
-      auto units = llvm::divideCeil(g.batch, g.selectTokens);
-      g.capacity += g.replica ? units : llvm::divideCeil(units, g.grid);
-    }
-    if (dim(schema::E) > UINT16_MAX || g.batch * dim(schema::K) > UINT16_MAX + 1)
-      return llvm::createStringError("planner requires 16-bit expert and pair indices");
-    if (g.capacity > UINT16_MAX)
-      return llvm::createStringError("command count exceeds 16-bit fill index");
+    if (auto error = derive(layer, g))
+      return error;
     auto limit = std::min(target.smemPerCtaMax, device.smemPerBlockOptin);
     auto minDepth = std::max(p.ring.minDepth, g.inflight + 1);
     if (p.depth) {
@@ -348,6 +428,14 @@ struct RuleChooser {
       if (!result)
         return llvm::createStringError("buckets.%lld.%s", (long long)batch,
                                        llvm::toString(result.takeError()).c_str());
+      if (auto err = file.apply(*result))
+        return err;
+      // Preserve the rule's conservative queue bound for identical schedules.
+      auto initial = *result;
+      if (auto err = validate(layer, *result, target, device))
+        return llvm::createStringError("buckets.%lld.%s", (long long)batch,
+                                       llvm::toString(std::move(err)).c_str());
+      result->capacity = std::max(initial.capacity, result->capacity);
       buckets.append(std::to_string(batch), result->attr(b));
     }
     return b.getDictionaryAttr({b.getNamedAttr("schema", b.getI64IntegerAttr(1)),
@@ -396,8 +484,12 @@ class ChooseSchedule : public impl::ChooseScheduleBase<ChooseSchedule> {
                                 {}, 0, 0, detail);
     if (!step)
       return step.takeError();
+    auto source = module->getAttrOfType<StringAttr>("jq.schedule_file");
+    auto file = ScheduleFile::load(source ? source.getValue() : StringRef{}, layer, *device);
+    if (!file)
+      return file.takeError();
     auto result =
-        RuleChooser{*layers.begin(), *target, *device, *policy, *cost, &getContext()}.run();
+        RuleChooser{*file, *layers.begin(), *target, *device, *policy, *cost, &getContext()}.run();
     if (!result)
       return result.takeError();
     NamedAttrList selected(*result);

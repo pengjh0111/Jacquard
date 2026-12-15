@@ -19,6 +19,7 @@ add_library(jq-compiler STATIC
     lib/Emit/ObjectEmitter.cpp
     lib/Support/OpRegistry.cpp
     lib/Support/Derived.cpp
+    lib/Support/ScheduleFile.cpp
     lib/Support/CostModel.cpp
     lib/Support/SpecFiles.cpp
     lib/Support/Specs.cpp

@@ -3,7 +3,9 @@
 #include "jq/Dialect/Sched/Sched.h"
 #include "jq/Dialect/Tile/Tile.h"
 #include "jq/Dialect/Warp/Warp.h"
+#include "jq/Support/DeviceInfo.h"
 #include "jq/Support/IR.h"
+#include "jq/Support/ScheduleFile.h"
 #include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
 #include "llvm/Support/FileSystem.h"
@@ -64,8 +66,27 @@ struct EmitCuda : impl::EmitCudaBase<EmitCuda> {
       getOperation().emitError() << llvm::toString(artifacts.takeError());
       return signalPassFailure();
     }
+    auto module = getOperation();
+    auto device = DeviceInfo::read(module->getAttrOfType<DictionaryAttr>("jq.device"), "jq.device");
+    if (!device) {
+      module.emitError() << llvm::toString(device.takeError());
+      return signalPassFailure();
+    }
+    auto layer = *module.getOps<tile::Layer>().begin();
+    auto source = module->getAttrOfType<StringAttr>("jq.schedule_file");
+    auto file = ScheduleFile::load(source ? source.getValue() : StringRef{}, layer, *device);
+    if (!file) {
+      module.emitError() << llvm::toString(file.takeError());
+      return signalPassFailure();
+    }
+    auto schedule = file->dump(layer);
+    if (!schedule) {
+      module.emitError() << llvm::toString(schedule.takeError());
+      return signalPassFailure();
+    }
     if (auto error = writeArtifacts(outDir.getValue(),
-                                    {{"kernel.cu", std::move(artifacts->source)},
+                                    {{"schedule.json", std::move(*schedule)},
+                                     {"kernel.cu", std::move(artifacts->source)},
                                      {"manifest.json", std::move(artifacts->manifest)}})) {
       getOperation().emitError() << "jq-emit-cuda: " << llvm::toString(std::move(error));
       signalPassFailure();

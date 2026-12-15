@@ -1000,4 +1000,12 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: First move selection into jq-choose-schedule. Preserve the existing per-config projection to keep emitted bytes comparable. Carry register allocations and layout parameters with each bucket.
   - Evidence: WarpRoles previously recomputed register allocations and WarpToSched consulted the original prefix policy across buckets. The four-spec migration check covers both consumers.
   - Impact: M5 replaces the rule chooser. Object lowering and emission consume the same schedule contract regardless of its source.
+  - Commit: be53319
+
+- M4.6-D02 Schedule file identity and derived values
+  - Where: WP14 §9.5
+  - Options: File basename or canonical layer description
+  - Choice: Use the layer dimensions, routing and types as the spec identity since imported modules have no spec filename. Compute layouts after scheduling and compare any supplied derived object at export.
+  - Evidence: The Python driver accepts both in-memory MoESpec and exported programs. Only the lowered layout contains aligned workspace ranges.
+  - Impact: M5 can supply partial overrides without duplicating the layout calculator. M5 replaces rule defaults.
   - Commit: this change

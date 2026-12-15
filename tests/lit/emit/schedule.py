@@ -1,0 +1,91 @@
+"""Exercise the public schedule contract on the small compiler target."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+root, inputs, target, policy, ops, calibration = map(Path, sys.argv[1:])
+root.mkdir(exist_ok=True)
+
+
+def compile_case(case: str, data: dict | None = None, error: str | None = None) -> dict:
+    out = root / case
+    cmd = [
+        "jq-compile",
+        str(inputs / "internal.mlir"),
+        "--device",
+        str(inputs / "device_cc90_4sm.json"),
+        "--calibration",
+        str(calibration),
+        "--target",
+        str(target),
+        "--policy",
+        str(policy),
+        "--ops",
+        str(ops),
+        "--out-dir",
+        str(out),
+        "--chooser",
+        "rule",
+    ]
+    if data is not None:
+        path = root / f"{case}.json"
+        path.write_text(json.dumps(data))
+        cmd.extend(["--schedule", str(path)])
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if error:
+        assert proc.returncode == 1 and error in proc.stderr, (case, proc.stderr)
+        return {}
+    assert proc.returncode == 0, proc.stderr
+    return json.loads((out / "schedule.json").read_text())
+
+
+base = compile_case("base")
+assert base == compile_case("roundtrip", base)
+for file in ("kernel.cu", "manifest.json", "schedule.json"):
+    assert (root / "base" / file).read_bytes() == (root / "roundtrip" / file).read_bytes()
+edit = compile_case(
+    "override",
+    {"all": {"runtime": {"blocks": "fit"}}, "buckets": {"1": {"runtime": {"blocks": "uniform"}}}},
+)
+assert edit["buckets"]["1"]["runtime"]["blocks"] == "uniform"
+assert edit["buckets"]["256"]["runtime"]["blocks"] == "fit"
+for field, value in [
+    ("groups", 0),
+    ("states", 0),
+    ("registers.compute", 183),
+    ("pair", 3),
+    ("depth", 1),
+    ("page_k", 63),
+    ("mma_inflight", 3),
+    ("act.depth", 1),
+    ("act.warps", 3),
+    ("widths", [8, 8]),
+    ("cluster", 0),
+    ("pdl", 1),
+    ("missing", 2),
+]:
+    nested = value
+    for name in reversed(field.split(".")):
+        nested = {name: nested}
+    compile_case(
+        field,
+        {"buckets": {"1": {"compile": {"kernel": nested}}}},
+        "buckets.1.compile.kernel." + field.split(".compute")[0],
+    )
+for name, value, path in [
+    ("unknown", {"buckets": {"77": {}}}, "buckets.77"),
+    ("stale", {"buckets": {"1": {"derived": {}}}}, "buckets.1.derived"),
+    ("device", {"device": "different"}, "device"),
+    ("spec", {"spec": "different"}, "spec"),
+    ("version", {"schema": 2}, "schema"),
+    ("snap", {"all": {"runtime": {"snap": {"cta": 2}}}}, "all.runtime.snap.cta"),
+]:
+    compile_case(name, value, path)
+
+schema = json.loads(subprocess.check_output(["jq-compile", "--print-schedule-schema"]))
+docs = (Path(__file__).resolve().parents[3] / "docs/schedule.md").read_text()
+assert {field["name"] for field in schema["fields"]} == {
+    line.split("`")[1] for line in docs.splitlines() if line.startswith("| `")
+}

@@ -3,6 +3,7 @@
 #include "jq/Dialect/Tile/Tile.h"
 #include "jq/Dialect/Warp/Warp.h"
 #include "jq/Emit/CudaEmitter.h"
+#include "jq/Support/ScheduleFile.h"
 #include "jq/Transforms/Passes.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Parser/Parser.h"
@@ -23,14 +24,24 @@ cl::opt<std::string> policy("policy", cl::Required, cl::desc("Policy YAML file")
 cl::opt<std::string> ops("ops", cl::Required, cl::desc("Operation registry JSON file"));
 cl::opt<std::string> output("out-dir", cl::Required, cl::desc("Output directory"));
 cl::opt<bool> trace("trace", cl::desc("Allocate and emit trace records"));
+cl::opt<std::string> schedule("schedule", cl::desc("Schedule overrides"));
+cl::opt<std::string> chooser("chooser", cl::init("rule"));
 cl::opt<bool> dumpIr("dump-ir", cl::desc("Write the IR after each pass"));
 
 } // namespace
 
 int main(int argc, char **argv) {
+  if (argc == 2 && llvm::StringRef(argv[1]) == "--print-schedule-schema") {
+    llvm::outs() << jq::scheduleSchema();
+    return 0;
+  }
   cl::getRegisteredOptions().erase("debug");
   cl::opt<bool> debug("debug", cl::desc("Emit the debug configuration"));
   cl::ParseCommandLineOptions(argc, argv, "Jacquard MoE compiler\n");
+  if (chooser != "rule") {
+    llvm::errs() << "unknown chooser " << chooser << "\n";
+    return 1;
+  }
   DialectRegistry registry;
   registry.insert<func::FuncDialect, jq::graph::JqGraphDialect, jq::tile::JqTileDialect,
                   jq::warp::JqWarpDialect, jq::sched::JqSchedDialect>();
@@ -40,6 +51,8 @@ int main(int argc, char **argv) {
   if (!input)
     return 1;
 
+  if (!schedule.empty())
+    (*input)->setAttr("jq.schedule_file", StringAttr::get(&context, schedule));
   llvm::SmallVector<std::unique_ptr<Pass>> passes;
   jq::AttachSpecsOptions specs;
   specs.target = target;

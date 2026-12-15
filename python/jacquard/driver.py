@@ -30,6 +30,10 @@ class Artifact:
     manifest: dict[str, Any]
     _temporary: tempfile.TemporaryDirectory[str] | None = field(default=None, repr=False)
 
+    @property
+    def schedule(self) -> dict[str, Any]:
+        return json.loads((self.dir / "schedule.json").read_text())
+
 
 def package_dir() -> Path:
     return Path(distribution("jacquard").locate_file("jacquard"))
@@ -77,6 +81,8 @@ def compile(
     buckets: Sequence[int] | None = None,
     device: int = 0,
     policy_overrides: dict[str, Any] | None = None,
+    schedule: str | Path | dict[str, Any] | None = None,
+    chooser: str = "rule",
     calibration: str | None = None,
     debug: bool = False,
     trace: bool = False,
@@ -118,7 +124,14 @@ def compile(
         )
     tuning = load_policy(pkg / "data" / "policy.yaml", policy_overrides)
     (directory / "policy.yaml").write_text(yaml.safe_dump(tuning))
-    dev_options = []
+    dev_options = ["--chooser", chooser]
+    if schedule is not None:
+        if isinstance(schedule, dict):
+            override_file = directory / "overrides.json"
+            override_file.write_text(json.dumps(schedule, allow_nan=False))
+        else:
+            override_file = Path(schedule)
+        dev_options.extend(["--schedule", str(override_file)])
     nvcc_options = []
     if debug:
         dev_options.append("--debug")
