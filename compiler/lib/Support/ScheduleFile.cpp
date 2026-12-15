@@ -41,6 +41,10 @@ constexpr Field fields[] = {
     {"compile.prologue.select.placement", "enum", "distributed|replicated", "select"},
     {"compile.prologue.select.tokens_per_unit", "integer", "positive", "select"},
     {"compile.combine.tokens", "integer", "positive", "combine"},
+    {"compile.static.placement", "enum", "round_robin|packed|lpt|explicit", "static"},
+    {"compile.static.workers", "integer", "worker count", "static"},
+    {"compile.static.explicit", "array", "static owners", "static"},
+    {"compile.prefix.assignment", "assignment", "modulo or expert owners", "prefix"},
     {"compile.prefix.form", "enum", "none|l2|ring", "prefix"},
     {"compile.prefix.pages", "integer", "nonnegative", "prefix"},
     {"compile.cuts.receive_slots", "integer", "0 or 1", "handoff"},
@@ -79,14 +83,23 @@ Object encode(const Schedule &g) {
   Object prologue{{"router", Object{{"form", g.gemv ? "gemv" : "mma"}, {"splits", g.splits}}},
                   {"select", Object{{"placement", g.replica ? "replicated" : "distributed"},
                                     {"tokens_per_unit", g.selectTokens}}}};
-  Object compile{{"kernel", std::move(kernel)},
-                 {"prologue", std::move(prologue)},
-                 {"combine", Object{{"tokens", g.combineTokens}}},
-                 {"prefix", Object{{"form", g.seed     ? "ring"
-                                            : g.prefix ? "l2"
-                                                       : "none"},
-                                   {"pages", g.prefix}}},
-                 {"cuts", Object{{"receive_slots", int(g.receive)}}}};
+  Array owners, seeds;
+  for (auto w : g.owners)
+    owners.push_back(w);
+  for (auto w : g.prefixOwners)
+    seeds.push_back(w);
+  Object compile{
+      {"static",
+       Object{{"placement", g.placement}, {"workers", g.workers}, {"explicit", std::move(owners)}}},
+      {"kernel", std::move(kernel)},
+      {"prologue", std::move(prologue)},
+      {"combine", Object{{"tokens", g.combineTokens}}},
+      {"prefix", Object{{"assignment", seeds.empty() ? Value("modulo") : Value(std::move(seeds))},
+                        {"form", g.seed     ? "ring"
+                                 : g.prefix ? "l2"
+                                            : "none"},
+                        {"pages", g.prefix}}},
+      {"cuts", Object{{"receive_slots", int(g.receive)}}}};
   Array prices, loads;
   for (auto x : g.prices)
     prices.push_back(x);
@@ -143,9 +156,14 @@ llvm::Error merge(Object &dst, const Object &src, StringRef prefix, StringRef sc
     } else if (f->type == "number") {
       auto n = v.getAsNumber();
       valid = n && *n >= 0 && *n <= 1;
+    } else if (f->type == "assignment") {
+      auto *a = v.getAsArray();
+      valid = v.getAsString() == "modulo" || (a && !a->empty() && llvm::all_of(*a, [](auto &x) {
+                                                return x.getAsInteger().has_value();
+                                              }));
     } else if (f->type == "array") {
       auto a = v.getAsArray();
-      valid = a && !a->empty() &&
+      valid = a && (!a->empty() || name == "compile.static.explicit") &&
               llvm::all_of(*a, [](auto &n) { return n.getAsInteger().has_value(); });
     } else if (f->type == "boolean")
       valid = v.getAsBoolean().has_value();
@@ -268,6 +286,14 @@ llvm::Error ScheduleFile::apply(Schedule &g) const {
   g.replica = select.getString("placement") == "replicated";
   g.selectTokens = *select.getInteger("tokens_per_unit");
   g.combineTokens = *c.getObject("combine")->getInteger("tokens");
+  auto *placement = c.getObject("static");
+  g.placement = placement->getString("placement")->str();
+  g.workers = *placement->getInteger("workers");
+  for (auto &w : *placement->getArray("explicit"))
+    g.owners.push_back(*w.getAsInteger());
+  if (auto *a = prefix.getArray("assignment"))
+    for (auto &w : *a)
+      g.prefixOwners.push_back(*w.getAsInteger());
   g.seed = prefix.getString("form") == "ring";
   g.prefix = *prefix.getInteger("pages");
   if ((prefix.getString("form") == "none") != (g.prefix == 0))
@@ -328,7 +354,15 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
           limits.push_back(llvm::divideCeil(c.getRows(), g.rows() * g.pair) * blocks);
           limits.push_back(c.getDepth() / g.pageK);
         }
-    Object derived{{"runtime", std::move(runtime)},
+    auto table = *kernel.getOps<sched::Table>().begin();
+    Array assigned, work;
+    for (auto w : table->getAttrOfType<DenseI64ArrayAttr>("assigned").asArrayRef())
+      assigned.push_back(w);
+    for (auto w : table->getAttrOfType<DenseI64ArrayAttr>("work").asArrayRef())
+      work.push_back(w);
+    Object derived{{"static_owners", std::move(assigned)},
+                   {"static_work", std::move(work)},
+                   {"runtime", std::move(runtime)},
                    {"domain_bounds", std::move(limits)},
                    {"grid", g.grid},
                    {"capacity", g.capacity},

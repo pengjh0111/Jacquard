@@ -41,6 +41,10 @@ Both activation registry entries require SWIZZLE_128B panels.
 | `compile.prologue.select.placement` | enum | distributed or replicated | select | select.replicate_max_tokens |
 | `compile.prologue.select.tokens_per_unit` | integer | positive | select | select.task_tokens |
 | `compile.combine.tokens` | integer | positive | combine | combine.token_block |
+| `compile.static.placement` | enum | round_robin, packed, lpt or explicit | static | round_robin |
+| `compile.static.workers` | integer | 1 through worker count | static | all |
+| `compile.static.explicit` | array | distributed unit owners | static | empty |
+| `compile.prefix.assignment` | assignment | modulo or array by expert | prefix | modulo |
 | `compile.prefix.form` | enum | none or l2 or ring | prefix | prefix.ring and prefix.pages |
 | `compile.prefix.pages` | integer | nonnegative | prefix | prefix.pages |
 | `compile.cuts.receive_slots` | integer | 0 or 1 | handoff | cuts.receive_slots |

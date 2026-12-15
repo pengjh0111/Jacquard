@@ -208,7 +208,20 @@ struct Generator {
     constant("Ends", offset(smem, "ends"));
     constant("SeedBase", offset(smem, "seeds"));
     constant("SeedBars", offset(smem, "seed_bars"));
-    auto assignments = llvm::divideCeil(dim(schema::E), g.grid);
+    auto assignments = g.seedCount(dim(schema::E));
+    if (!g.prefixOwners.empty() && g.seed) {
+      integers("seedOwners", g.prefixOwners);
+      SmallVector<int64_t> index(dim(schema::E));
+      for (auto [i, e] : llvm::enumerate(table.getPrefixTableAttr().asArrayRef()))
+        if (e >= 0)
+          index[e] = i % assignments;
+      integers("seedIndex", index);
+      out << "JQ_DEVICE int seedSlot(int e){return seedIndex[e];}\n"
+             "JQ_DEVICE const int *seedMap(){return seedOwners;}\n";
+    } else {
+      out << "JQ_DEVICE int seedSlot(int e){return e/Grid;}\n"
+             "JQ_DEVICE const int *seedMap(){return nullptr;}\n";
+    }
     constant("SeedDepth", g.seed ? assignments * g.pair * g.prefix : 1);
     constant("Assignments", assignments);
     if (g.prefix)

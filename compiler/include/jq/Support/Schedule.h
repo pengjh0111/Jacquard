@@ -44,6 +44,17 @@ struct Schedule {
   bool costRule;
   int64_t channels;
   std::vector<int64_t> prices, loads;
+  std::string placement;
+  int64_t workers;
+  std::vector<int64_t> owners, prefixOwners;
+  int64_t seedCount(int64_t experts) const {
+    if (prefixOwners.empty())
+      return llvm::divideCeil(experts, grid);
+    std::vector<int64_t> counts(grid);
+    for (auto w : prefixOwners)
+      ++counts[w / actRings()];
+    return *std::max_element(counts.begin(), counts.end());
+  }
   tile::OptionAttr option(tile::Contract c) const;
   int64_t rows() const { return m * states; }
   int64_t weightBytes() const { return rows() * pageK * elementBytes; }
@@ -67,7 +78,7 @@ struct Schedule {
     if (residentDown)
       resident("resident_down", integer(dims, schema::I));
     if (seed) {
-      int64_t slots = pair * prefix * llvm::divideCeil(experts, grid);
+      int64_t slots = pair * prefix * seedCount(experts);
       take("seeds", slots * weightBytes(), alignment);
       take("seed_bars", slots * 16);
       take("ends", 4 * (experts + 1));

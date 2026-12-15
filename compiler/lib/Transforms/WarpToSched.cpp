@@ -146,8 +146,10 @@ public:
            attr("compute_capability", b.getDenseI64ArrayAttr(device.capability)),
            num("grid", g.grid), num("threads", config.getWarps() * 32), num("smem_bytes", smem),
            attr("buckets", b.getDenseI64ArrayAttr({g.batch})),
-           attr("static_placement", sched::StaticPlacementAttr::get(
-                                        b.getContext(), sched::StaticPlacement::round_robin))},
+           attr("static_placement",
+                sched::StaticPlacementAttr::get(
+                    b.getContext(), *sched::symbolizeStaticPlacement(
+                                        g.placement == "explicit" ? "explicit_" : g.placement)))},
           {}, {}, true);
       b.setInsertionPointToEnd(&kernel.getBody().front());
       createOp<sched::Events>(b, loc, {attr("ranges", events.attr())});
@@ -177,6 +179,15 @@ public:
       int64_t sharedUnits = 0, routerUnits = 0;
       SmallVector<int64_t> owners, seeds;
       std::vector<SmallVector<int64_t>> records(g.grid);
+      struct Unit {
+        int64_t owner, charge;
+        SmallVector<int64_t> data;
+      };
+      SmallVector<Unit> units;
+      auto add = [&](int64_t owner, int64_t charge) -> SmallVector<int64_t> & {
+        units.push_back({owner, charge, {}});
+        return units.back().data;
+      };
       // Each row starts with the destination WG, then the 14 command fields.
       // A zero-length partner drains a paired activation without storing a row.
       auto programs = llvm::to_vector(config.getOps<warp::StaticProgram>());
@@ -192,23 +203,23 @@ public:
         auto source = layer.lookupSymbol(program.getSource());
         if (isa<tile::Select>(source)) {
           for (int64_t t = 0; t < g.batch; t += g.selectTokens) {
-            int owner = g.replica ? 0 : t / g.selectTokens % g.grid;
-            owners.push_back(owner);
-            // M5 replaces round-robin ownership. Replicas export on CTA zero.
-            for (int rank = g.replica ? 0 : owner; rank < (g.replica ? g.grid : owner + 1); ++rank)
-              records[rank].append({0, choose, 0, 0, 0, 0, 0, 0, 0, 0,
-                                    std::min(g.batch - t, g.selectTokens), t,
-                                    event(tile::Goal::router_units), routerUnits, UINT32_MAX});
+            int64_t len = std::min(g.batch - t, g.selectTokens);
+            // A negative owner denotes one selection on every CTA.
+            add(g.replica ? -1 : (t / g.selectTokens % g.grid) * g.actRings(), len * g.splits)
+                .append({0, choose, 0, 0, 0, 0, 0, 0, 0, 0, len, t, event(tile::Goal::router_units),
+                         routerUnits, UINT32_MAX});
           }
           continue;
         }
         auto c = cast<tile::Contract>(source);
         if (c.getExperts() == tile::Experts::routed) {
-          for (int64_t rank = 0; rank < g.grid; ++rank)
-            for (int64_t i = 0; i < llvm::divideCeil(integer(dims, schema::E), g.grid); ++i) {
-              auto e = rank + i * g.grid;
-              seeds.push_back(e < integer(dims, schema::E) ? e : -1);
-            }
+          auto count = g.seedCount(integer(dims, schema::E));
+          seeds.assign(count * g.grid, -1);
+          SmallVector<int64_t> next(g.grid, 0);
+          for (int64_t e = 0; e < integer(dims, schema::E); ++e) {
+            auto rank = g.prefixOwners.empty() ? e % g.grid : g.prefixOwners[e] / g.actRings();
+            seeds[rank * count + next[rank]++] = e;
+          }
           continue;
         }
         int64_t line = std::distance(layer.getBody().front().begin(), c->getIterator());
@@ -221,31 +232,82 @@ public:
           for (int rank = 0; rank < routerUnits; ++rank) {
             int64_t begin = c.getRows() * rank / routerUnits,
                     end = c.getRows() * (rank + 1) / routerUnits;
-            records[rank].append(
-                {0, dot, 3, line, 0, 0, 0, 0, 0, 0, end - begin, begin, UINT32_MAX, 0, signal});
+            add(rank * g.actRings(), (end - begin) * c.getDepth() / g.pageK)
+                .append(
+                    {0, dot, 3, line, 0, 0, 0, 0, 0, 0, end - begin, begin, UINT32_MAX, 0, signal});
           }
           continue;
         }
         int64_t pages = c.getDepth() / g.pageK;
         int64_t span = router ? pages / g.splits : pages;
         int64_t rows = llvm::divideCeil(c.getRows(), g.rows());
-        int64_t unit = 0;
-        for (int64_t first = 0; first < g.batch; first += g.width)
-          for (int64_t page = 0; page < pages; page += span)
-            for (int64_t row = 0; row < rows; row += g.pair, ++unit)
+        for (int64_t page = 0; page < pages; page += span)
+          for (int64_t row = 0; row < rows; row += g.pair)
+            for (int64_t first = 0; first < g.batch; first += g.width) {
+              auto unit = ((first / g.width) * (pages / span) + page / span) *
+                              llvm::divideCeil(rows, g.pair) +
+                          row / g.pair;
+              auto &data = add(unit % g.grid * g.actRings() + unit / g.grid % g.actRings(), span);
               for (int64_t partner = 0; partner < g.pair; ++partner) {
-                int64_t wg = g.pair == 1 ? unit / g.grid % g.groups : partner;
                 bool live = row + partner < rows;
                 int64_t len = live ? std::min(g.width, g.batch - first) : 0;
-                int64_t variant = g.width / 8;
-                records[unit % g.grid].append({wg, run, 3, line, variant, page / span,
-                                               first / g.width, live ? row + partner : row, page,
-                                               std::min(pages - page, span), len, first,
-                                               down ? event(tile::Goal::shared_rows) : UINT32_MAX,
-                                               down ? sharedUnits : 0, live ? signal : UINT32_MAX});
+                data.append({partner, run, 3, line, g.width / 8, page / span, first / g.width,
+                             live ? row + partner : row, page, span, len, first,
+                             down ? event(tile::Goal::shared_rows) : UINT32_MAX,
+                             down ? sharedUnits : 0, live ? signal : UINT32_MAX});
                 if (live && !down)
                   ++(router ? routerUnits : sharedUnits);
               }
+            }
+      }
+      // M5 replaces the provisional work counts with calibrated unit charges.
+      SmallVector<Unit *> distributed;
+      int64_t total = 0;
+      for (auto &u : units)
+        if (u.owner >= 0) {
+          distributed.push_back(&u);
+          total += u.charge;
+        }
+      if (g.placement == "explicit" && distributed.size() != g.owners.size())
+        return llvm::createStringError(
+            "buckets.%lld.compile.static.explicit: expected %zu distributed owners",
+            (long long)g.batch, distributed.size());
+      if (g.placement == "lpt")
+        llvm::stable_sort(distributed, [](auto a, auto b) { return a->charge > b->charge; });
+      SmallVector<int64_t> loads(g.grid * g.actRings(), 0);
+      int64_t packed = 0;
+      for (auto [i, u] : llvm::enumerate(distributed)) {
+        if (g.placement == "explicit")
+          u->owner = g.owners[i];
+        else if (g.placement == "packed") {
+          u->owner = packed;
+          if (loads[packed] + u->charge >= llvm::divideCeil(total, g.workers) &&
+              packed + 1 < g.workers)
+            ++packed;
+        } else if (g.placement == "lpt") {
+          u->owner = std::min_element(loads.begin(), loads.begin() + g.workers) - loads.begin();
+        } else if (g.workers != int64_t(loads.size()))
+          u->owner = i % g.workers;
+        loads[u->owner] += u->charge;
+      }
+      SmallVector<int64_t> assigned;
+      for (auto &u : units) {
+        bool replica = u.owner < 0;
+        auto owner = replica ? 0 : u.owner / g.actRings();
+        if (!replica)
+          assigned.push_back(u.owner);
+        if (u.data[1] == choose)
+          owners.push_back(owner);
+        for (int64_t rank = owner; rank < (replica ? g.grid : owner + 1); ++rank) {
+          if (replica)
+            loads[rank * g.actRings()] += u.charge;
+          auto &r = records[rank];
+          auto begin = r.size();
+          r.append(u.data);
+          if (!replica)
+            for (size_t j = begin; j < r.size(); j += 15)
+              r[j] += u.owner % g.actRings() * g.pair;
+        }
       }
       SmallVector<int64_t> commands, offsets{0};
       for (auto &r : records) {
@@ -255,6 +317,8 @@ public:
       auto table = createOp<sched::Table>(b, loc,
                                           {attr("offsets", b.getDenseI64ArrayAttr(offsets)),
                                            attr("commands", b.getDenseI64ArrayAttr(commands))});
+      table->setAttr("assigned", b.getDenseI64ArrayAttr(assigned));
+      table->setAttr("work", b.getDenseI64ArrayAttr(loads));
       if (!seeds.empty())
         table.setPrefixTableAttr(b.getDenseI64ArrayAttr(seeds));
       createOp<sched::Planning>(b, loc,

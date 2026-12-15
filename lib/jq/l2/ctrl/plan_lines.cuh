@@ -18,6 +18,7 @@ struct Line {
   int cluster = 1, ctaSnap = 65536, clusterSnap = 65536, globalSnap = 65536;
   int prefix = 0, drop = 0;
   bool temporal = false, resident = false, fit = false;
+  const int *owners = nullptr;
 };
 // Intervals are half open. A boundary shared by adjacent workers is
 // evaluated from exactly the same integer inputs on both CTAs.
@@ -29,6 +30,8 @@ struct Division {
   const int *boundaries = nullptr;
   __device__ __forceinline__ int split(int w) const { return boundaries[w]; }
   __device__ __forceinline__ int prefixWorker(int e) const {
+    if (line.owners)
+      return line.owners[e];
     return (e % grid) * line.groups + (e / grid) % line.groups;
   }
   __device__ __forceinline__ int owner(int end) const {

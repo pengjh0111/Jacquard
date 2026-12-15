@@ -105,6 +105,29 @@ for key, values in [
         "buckets.1.runtime.partition." + key,
     )
 
+for placement in ("packed", "lpt"):
+    resolved = compile_case(
+        placement, {"all": {"compile": {"static": {"placement": placement, "workers": 2}}}}
+    )
+    owners = resolved["buckets"]["256"]["derived"]["static_owners"]
+    assert set(owners) == {0, 1}
+    explicit = compile_case(
+        "explicit_" + placement,
+        {
+            "buckets": {
+                "256": {"compile": {"static": {"placement": "explicit", "explicit": owners}}}
+            }
+        },
+    )
+    assert explicit["buckets"]["256"]["derived"]["static_owners"] == owners
+for key, value in [
+    ("static", {"workers": 0}),
+    ("static", {"placement": "explicit", "explicit": [0]}),
+    ("prefix", {"assignment": [0]}),
+]:
+    compile_case(
+        "invalid_" + key, {"buckets": {"1": {"compile": {key: value}}}}, "buckets.1.compile." + key
+    )
 schema = json.loads(subprocess.check_output(["jq-compile", "--print-schedule-schema"]))
 docs = (Path(__file__).resolve().parents[3] / "docs/schedule.md").read_text()
 assert {field["name"] for field in schema["fields"]} == {

@@ -67,14 +67,21 @@ LogicalResult Kernel::verify() {
       return emitOpError("prefix assignment table disagrees with configuration");
     if (seeds) {
       int64_t e = integer(layer.getDims(), schema::E), grid = getGrid();
-      int64_t n = (e + grid - 1) / grid;
-      if (seeds.size() != grid * n)
+      auto map = cfg.getChoicesAttr().getAs<DenseI64ArrayAttr>("prefixOwners");
+      auto groups = integer(cfg.getChoicesAttr(), "groups") / integer(cfg.getChoicesAttr(), "pair");
+      if (!seeds.size() || seeds.size() % grid)
         return emitOpError("invalid prefix table length");
-      for (int64_t i = 0; i < grid * n; ++i) {
-        int64_t index = i / n + i % n * grid;
-        if (seeds[i] != (index < e ? index : -1))
+      SmallVector<bool> seen(e, false);
+      for (auto [i, id] : llvm::enumerate(seeds.asArrayRef())) {
+        if (id == -1)
+          continue;
+        if (id < 0 || id >= e || seen[id] ||
+            i / (seeds.size() / grid) != (map.empty() ? id % grid : map[id] / groups))
           return emitOpError("invalid prefix assignment at ") << i;
+        seen[id] = true;
       }
+      if (llvm::is_contained(seen, false))
+        return emitOpError("invalid prefix assignment: missing expert");
     }
     auto offsets = table.getOffsets();
     if (offsets.size() != getGrid() + 1 || offsets.front() != 0 || !llvm::is_sorted(offsets) ||

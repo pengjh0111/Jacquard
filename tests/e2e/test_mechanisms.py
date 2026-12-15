@@ -112,6 +112,39 @@ def test_forced_internal(build_engine, device, case, skew):
         assert torch.equal(a.view(torch.uint8), b.view(torch.uint8))
 
 
+@pytest.mark.parametrize("placement", ["packed", "lpt", "explicit"])
+def test_static_workers(device, placement):
+    spec = replace(SPECS["synthetic"], buckets=(17,))
+    block = jq.JqMoEBlock.random(spec, device, seed=38)
+    static = {"placement": placement, "workers": 2}
+    if placement == "explicit":
+        template = jq.compile(spec, device=device.index, policy_overrides=CASES["paired"])
+        owners = template.schedule["buckets"]["17"]["derived"]["static_owners"]
+        static["explicit"] = [i % 2 for i in range(len(owners))]
+    schedule = {
+        "all": {
+            "compile": {
+                "static": static,
+                "prefix": {"assignment": list(reversed(range(spec.num_experts)))},
+            }
+        }
+    }
+    artifact = jq.compile(
+        spec, device=device.index, policy_overrides=CASES["paired"], schedule=schedule, debug=True
+    )
+    engine = jq.Engine(artifact, device=device.index)
+    engine.set_layer(0, weights_from_block(block, artifact.manifest))
+    x, valid = inputs(block, 17, device, False)
+    check_internal(engine.forward(0, x, valid), x, block, 17)
+    plan = engine.dump_plan(17, dict(hidden=x, valid_tokens=valid))
+    check(plan)
+    for rank, cta in enumerate(plan["ctas"]):
+        for queue in cta["commands"]:
+            for cmd in queue:
+                if cmd["flags"] & 4:
+                    assert rank == spec.num_experts - 1 - cmd["expert"]
+
+
 def test_tail_width(device):
     spec = replace(routed(SPECS["qwen3"], "external"), buckets=(64,))
     block = jq.JqMoEBlock.random(spec, device, seed=38)

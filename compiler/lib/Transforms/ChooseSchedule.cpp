@@ -14,6 +14,10 @@ namespace jq {
 #include "jq/Transforms/Passes.h.inc"
 DictionaryAttr Schedule::attr(Builder &b) const {
   return b.getDictionaryAttr({
+      b.getNamedAttr("placement", b.getStringAttr(placement)),
+      b.getNamedAttr("workers", b.getI64IntegerAttr(workers)),
+      b.getNamedAttr("owners", b.getDenseI64ArrayAttr(owners)),
+      b.getNamedAttr("prefixOwners", b.getDenseI64ArrayAttr(prefixOwners)),
       b.getNamedAttr("receive", b.getBoolAttr(receive)),
       b.getNamedAttr("costRule", b.getBoolAttr(costRule)),
       b.getNamedAttr("channels", b.getI64IntegerAttr(channels)),
@@ -114,6 +118,10 @@ Schedule Schedule::read(DictionaryAttr d) {
       integer(d, "channels"),
       d.getAs<DenseI64ArrayAttr>("prices").asArrayRef().vec(),
       d.getAs<DenseI64ArrayAttr>("loads").asArrayRef().vec(),
+      d.getAs<StringAttr>("placement").getValue().str(),
+      integer(d, "workers"),
+      d.getAs<DenseI64ArrayAttr>("owners").asArrayRef().vec(),
+      d.getAs<DenseI64ArrayAttr>("prefixOwners").asArrayRef().vec(),
   };
 }
 
@@ -146,7 +154,7 @@ llvm::Error derive(tile::Layer layer, Schedule &g) {
   int64_t pairs = g.batch * dim(schema::K);
   int64_t blocks = std::min(pairs, dim(schema::E) + pairs / g.width);
   // A worker may own the entire domain under an arbitrary static load.
-  g.capacity = 1 + (g.seed ? llvm::divideCeil(dim(schema::E), g.grid) : 0);
+  g.capacity = 1 + (g.seed ? g.seedCount(dim(schema::E)) : 0);
   for (auto c : layer.getOps<tile::Contract>()) {
     if (c.getExperts() == tile::Experts::routed) {
       auto order =
@@ -177,7 +185,7 @@ llvm::Error derive(tile::Layer layer, Schedule &g) {
                        ? 1
                        : llvm::divideCeil(rows, g.pair) * llvm::divideCeil(g.batch, g.width) *
                              (router ? g.splits : 1);
-      g.capacity += units;
+      g.capacity += router && g.gemv ? std::min<int64_t>(c.getRows(), g.grid) : units;
     }
   }
   if (internal) {
@@ -237,6 +245,19 @@ llvm::Error validate(tile::Layer layer, Schedule &g, const TargetSpec &t, const 
       active == d.maxActiveClusters.end() || !active->second)
     return bad("kernel.cluster", "unsupported or nonresident");
   g.grid = g.cluster * active->second;
+  auto count = g.grid * g.actRings();
+  if (g.workers < 0)
+    g.workers = count;
+  if (!g.workers || g.workers > count)
+    return bad("static.workers", "expected 1..worker count");
+  if (g.placement != "explicit" && !g.owners.empty())
+    return bad("static.explicit", "requires explicit placement");
+  auto invalidWorker = [&](auto w) { return w < 0 || w >= count; };
+  if (llvm::any_of(g.owners, invalidWorker))
+    return bad("static.explicit", "invalid worker");
+  if (!g.prefixOwners.empty() && (g.prefixOwners.size() != integer(layer.getDims(), schema::E) ||
+                                  llvm::any_of(g.prefixOwners, invalidWorker)))
+    return bad("prefix.assignment", "expected one valid worker per expert");
   // Unit page prices are the equal-pages ablation. M5 replaces the rule values.
   if (g.prices.empty()) {
     if (g.costRule)
@@ -305,6 +326,8 @@ struct RuleChooser {
       return llvm::createStringError("insufficient accumulator registers");
     g.fit = p.fit;
     g.countDesc = false; // M5 replaces the rule default.
+    g.placement = "round_robin";
+    g.workers = -1;
     g.channels = 7;
     g.costRule = false;
     if (!p.widths.empty()) {

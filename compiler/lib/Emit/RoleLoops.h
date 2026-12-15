@@ -28,6 +28,7 @@ struct Context {
     l.globalSnap=(r[RtChannels]&4)?r[RtGlobal]:65536;
     l.temporal=r[RtTemporal];
     l.fit=r[RtFit];
+    l.owners=seedMap();
     return l;
   }
   JQ_DEVICE uint32_t *tails() const {return sm<uint32_t>(sh_tails);}
@@ -148,7 +149,7 @@ JQ_DEVICE void control(Context &c){
       planner.compact(upLine);
       for(int i=0;i<Assignments;++i){
         int e=seedExperts[c.rank*Assignments+i];
-        if(e>=0 && planner.offsets[e]==planner.offsets[e+1])for(int j=0;j<Pair;++j)push(Pair==1?i%Groups:j,planner.seed(upLine,e));
+        if(e>=0 && planner.offsets[e]==planner.offsets[e+1])for(int j=0;j<Pair;++j)push(Pair==1?(seedMap()?seedMap()[e]%Groups:i%Groups):j,planner.seed(upLine,e));
       }
     }
     c.signal(1);
@@ -329,7 +330,7 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
   mma.zero();
   static_assert(Depth>Inflight && ActDepth>Inflight);
   bool seeded=Seeded && (cmd.flags&l1::Prefix);
-  PipeState<SeedDepth> sw{(int(cmd.expert/Grid)*Pair+wg%Pair)*PrefixPages};
+  PipeState<SeedDepth> sw{(seedSlot(cmd.expert)*Pair+wg%Pair)*PrefixPages};
   auto oldWeight=ws;
   auto oldAct=as;
   bool hold=c.cached(cmd.line);
@@ -382,7 +383,9 @@ inline constexpr llvm::StringLiteral merge = R"cuda(
               };
     bool down=cmd.line==Down;
     auto *bounds=c.sm<int>(sh_boundaries)+int(down)*(Grid*(Groups/Pair)+1);
-    if(!fix.merge({down?l2::ctrl::Line(downLine):l2::ctrl::Line(upLine),0,Grid,nullptr,0,bounds},down,cmd,mma.acc))return;
+    auto shape=down?l2::ctrl::Line(downLine):l2::ctrl::Line(upLine);
+    shape.owners=seedMap();
+    if(!fix.merge({shape,0,Grid,nullptr,0,bounds},down,cmd,mma.acc))return;
   }
 )cuda";
 inline constexpr llvm::StringLiteral finish = R"cuda(
@@ -491,7 +494,7 @@ inline constexpr llvm::StringLiteral drop = R"cuda(
   case Drop:{
     auto r=c.seeds();
     for(int i=0;i<PrefixPages;++i){
-      PipeState<SeedDepth> st{(int(cmd.expert/Grid)*Pair+wg%Pair)*PrefixPages+i};
+      PipeState<SeedDepth> st{(seedSlot(cmd.expert)*Pair+wg%Pair)*PrefixPages+i};
       r.get_enter(st);
       if(leader)r.get_exit(st);
     }

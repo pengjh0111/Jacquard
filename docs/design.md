@@ -1064,7 +1064,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Reserve a complete routed domain plus static work per stream in the workspace. Keep block-scope publication tails in shared memory. Use 32-bit fill indices and read the immutable queues directly for plan export.
   - Evidence: With one zero initial load and every other load above total work the first worker can receive every row. A per-worker average plus two cannot bound this case.
   - Impact: M5 may choose arbitrary valid initial loads without recompiling. Workspace and global queue traffic increase. Measure the latency impact in E1.
-  - Commit: this change
+  - Commit: 617ab5d
 
 - M4.6-D10 Integer water level and pricing
   - Where: WP17 §§10.2–10.5
@@ -1072,7 +1072,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use compact expert prefixes and first, body and tail row prices. Charge command at the first page and finish at the last. Use a group reduction for the minimum integer water level and clamp cumulative budgets to the domain. Resolve ties toward the later row boundary.
   - Evidence: The maximum row count scales with batch and hidden size. Three row prices suffice for uniform and fit under either traversal.
   - Impact: M5 replaces synthetic integer coefficients and explicit worker loads. The device consumes the same tables and returns predicted worker costs.
-  - Commit: this change
+  - Commit: 617ab5d
 
 - M4.6-D11 Producer state across planning
   - Where: WP17 §10.4
@@ -1080,4 +1080,20 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Save cursor and phase times depth plus index in two words per ring. Instantiate the same producer loop before and after the common planner.
   - Evidence: The first gate reported spills for Qwen3 B=128, synthetic B=300 and shared_ext B=16. Separating the two lifetimes eliminated the spills in isolated builds.
   - Impact: M5 can change the planner inputs independently of the saved producer state. Geometry and accumulator sizes are preserved.
+  - Commit: 617ab5d
+
+- M4.6-D12 Static unit numbering and placement
+  - Where: WP18 §11
+  - Options: Number commands or logical units
+  - Choice: Number logical units in key order. Partners share a worker and replicas use a fixed local WG. Store one assignment per distributed unit. Keep original per-contract round-robin owners and sort each stream by key after placement.
+  - Evidence: The two partners consume one shared activation. Replicated selection signals a local planner and every CTA needs its own copy.
+  - Impact: M5 provides placement, participating count and explicit owners. Unit charges and ready time require the WP22 production calibration.
+  - Commit: this change
+
+- M4.6-D13 Prefix indexing
+  - Where: WP18 §11.3
+  - Options: Derive the slot from expert ID or index dense per-CTA lists
+  - Choice: Use the maximum assigned count for seed storage and a reverse index for arbitrary expert assignments. Keep the modulo arithmetic for the modulo rule.
+  - Evidence: A concentrated table can place more than ceil(E/grid) experts in a CTA. The planner and partial receiver must agree on the same source.
+  - Impact: M5 supplies any in-range owner per expert subject to the shared-memory check.
   - Commit: this change
