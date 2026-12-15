@@ -63,6 +63,16 @@ Both activation registry entries require SWIZZLE_128B panels.
 | `runtime.claims.phi.w13` | number | [0,1) Q16 | claim | zero |
 | `runtime.claims.phi.w2` | number | [0,1) Q16 | claim | zero |
 | `runtime.claims.lookahead` | integer | 0 or 1 | claim | zero |
+| `runtime.cache.router.weight` | enum | normal, first, last, reuse | fill | first |
+| `runtime.cache.router.act` | enum | normal, first, last | fill | normal |
+| `runtime.cache.shared_w13.weight` | enum | normal, first, last, reuse | fill | first |
+| `runtime.cache.shared_w13.act` | enum | normal, first, last | fill | normal |
+| `runtime.cache.shared_w2.weight` | enum | normal, first, last, reuse | fill | first |
+| `runtime.cache.shared_w2.act` | enum | normal, first, last | fill | normal |
+| `runtime.cache.w13.weight` | enum | normal, first, last, reuse | fill | reuse |
+| `runtime.cache.w13.act` | enum | normal, first, last | fill | normal |
+| `runtime.cache.w2.weight` | enum | normal, first, last, reuse | fill | reuse |
+| `runtime.cache.w2.act` | enum | normal, first, last | fill | normal |
 | `runtime.order` | enum | phase or merged | plan | phase |
 | `runtime.expert_order` | enum | id or count_desc | plan | id preserves M4.5 order |
 | `runtime.blocks` | enum | uniform or fit | plan | runtime.blocks |

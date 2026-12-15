@@ -2,6 +2,7 @@
 #include "jq/common/types.cuh"
 #include "jq/l0/mbarrier.cuh"
 #include "jq/l0/tma.cuh"
+#include "jq/l0/tma_ext.cuh"
 #include "jq/l1/swizzle.cuh"
 #include "jq/registry/traits.h"
 
@@ -24,15 +25,19 @@ template <class T, int N, int PageK> struct TmaRows {
   // A descriptor covers only the live span. Reading through the end of that
   // span would race the next expert's independently published hidden rows.
   __device__ __forceinline__ static void issue(uint8_t *slot, const CUtensorMap *map, uint64_t *bar,
-                                               int row, int col, int len) {
+                                               int row, int col, int len, uint64_t policy = 0) {
     constexpr int span = swizzleSpanBytes / sizeof(T);
     static_assert(PageK % span == 0);
     const int lane = threadIdx.x % warpSize;
 #pragma unroll
     for (int k = 0; k < PageK; k += span) {
       auto *dst = slot + k * N * sizeof(T);
-      if (lane == 0)
-        l0::tma_load_2d(dst, map, bar, col + k, row);
+      if (lane == 0) {
+        if (policy)
+          l0::tma_hint(dst, map, bar, col + k, row, policy);
+        else
+          l0::tma_load_2d(dst, map, bar, col + k, row);
+      }
       constexpr int chunks = swizzleSpanBytes / sizeof(uint4);
       for (int i = len * chunks + lane; i < N * chunks; i += warpSize)
         reinterpret_cast<uint4 *>(dst)[i] = {};

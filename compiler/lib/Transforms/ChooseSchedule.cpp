@@ -19,6 +19,7 @@ DictionaryAttr Schedule::attr(Builder &b) const {
       b.getNamedAttr("owners", b.getDenseI64ArrayAttr(owners)),
       b.getNamedAttr("prefixOwners", b.getDenseI64ArrayAttr(prefixOwners)),
       b.getNamedAttr("receive", b.getBoolAttr(receive)),
+      b.getNamedAttr("cache", b.getDenseI64ArrayAttr(cache)),
       b.getNamedAttr("claims", b.getBoolAttr(claims)),
       b.getNamedAttr("phiUp", b.getI64IntegerAttr(phiUp)),
       b.getNamedAttr("phiDown", b.getI64IntegerAttr(phiDown)),
@@ -125,6 +126,7 @@ Schedule Schedule::read(DictionaryAttr d) {
       integer(d, "phiUp"),
       integer(d, "phiDown"),
       integer(d, "lookahead"),
+      d.getAs<DenseI64ArrayAttr>("cache").asArrayRef().vec(),
       integer(d, "channels"),
       d.getAs<DenseI64ArrayAttr>("prices").asArrayRef().vec(),
       d.getAs<DenseI64ArrayAttr>("loads").asArrayRef().vec(),
@@ -343,7 +345,8 @@ struct RuleChooser {
     g.channels = 7;
     g.costRule = false;
     g.merged = false;
-    g.claims = false; // M5 replaces the disabled pool default.
+    g.cache = {1, 0, 1, 0, 1, 0, 3, 0, 3, 0}; // M5 replaces the eviction hints.
+    g.claims = false;                         // M5 replaces the disabled pool default.
     if (!p.widths.empty()) {
       int64_t prev = 0;
       for (auto n : p.widths) {

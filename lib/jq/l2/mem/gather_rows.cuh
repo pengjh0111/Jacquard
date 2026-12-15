@@ -23,7 +23,8 @@ template <class T, int N, int BK> struct GatherRows {
 
   template <int Panels, class Rows>
   __device__ __forceinline__ static void issue(uint8_t *slot, const T *base, int ld, Rows rows,
-                                               int len, int page, uint64_t *barrier) {
+                                               int len, int page, uint64_t *barrier,
+                                               uint64_t policy = 0) {
     static_assert(BK * sizeof(T) == swizzleSpanBytes);
     constexpr int chunks = BK * sizeof(T) / copyChunkBytes;
     int lane = threadIdx.x % warpSize;
@@ -41,7 +42,7 @@ template <class T, int N, int BK> struct GatherRows {
           src +=
               static_cast<int64_t>(rows.row(n)) * ld + kb * BK + chunk * copyChunkBytes / sizeof(T);
         l0::cp_async_16_zfill(slot + panel * N * swizzleSpanBytes + sw128_offset(n, chunk), src,
-                              valid ? copyChunkBytes : 0);
+                              valid ? copyChunkBytes : 0, policy);
       }
     }
     l0::cp_async_arrive(barrier);

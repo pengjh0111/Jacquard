@@ -20,7 +20,20 @@ llvm::Error invalid(const llvm::Twine &path, const llvm::Twine &reason) {
 struct Field {
   StringRef path, type, domain, reader;
 };
+constexpr StringRef projections[] = {"router", "shared_w13", "shared_w2", "w13", "w2"};
+constexpr StringRef hints[] = {"normal", "first", "last", "reuse"};
 constexpr Field fields[] = {
+    {"runtime.cache.router.weight", "enum", "normal|first|last|reuse", "fill"},
+    {"runtime.cache.router.act", "enum", "normal|first|last", "fill"},
+    {"runtime.cache.shared_w13.weight", "enum", "normal|first|last|reuse", "fill"},
+    {"runtime.cache.shared_w13.act", "enum", "normal|first|last", "fill"},
+    {"runtime.cache.shared_w2.weight", "enum", "normal|first|last|reuse", "fill"},
+    {"runtime.cache.shared_w2.act", "enum", "normal|first|last", "fill"},
+    {"runtime.cache.w13.weight", "enum", "normal|first|last|reuse", "fill"},
+    {"runtime.cache.w13.act", "enum", "normal|first|last", "fill"},
+    {"runtime.cache.w2.weight", "enum", "normal|first|last|reuse", "fill"},
+    {"runtime.cache.w2.act", "enum", "normal|first|last", "fill"},
+
     {"compile.kernel.cluster", "integer", "resident cluster size", "launch"},
     {"compile.kernel.groups", "integer", "2 or 3", "roles"},
     {"compile.kernel.states", "integer", "1 or 2", "step"},
@@ -117,7 +130,11 @@ Object encode(const Schedule &g) {
   Object channels{{"cta", bool(g.channels & 1)},
                   {"cluster", bool(g.channels & 2)},
                   {"global", bool(g.channels & 4)}};
+  Object cache;
+  for (auto [i, line] : llvm::enumerate(projections))
+    cache[line] = Object{{"weight", hints[g.cache[2 * i]]}, {"act", hints[g.cache[2 * i + 1]]}};
   Object runtime{
+      {"cache", std::move(cache)},
       {"claims", Object{{"phi", Object{{"w13", g.phiUp / 65536.0}, {"w2", g.phiDown / 65536.0}}},
                         {"lookahead", g.lookahead}}},
       {"partition", std::move(partition)},
@@ -312,6 +329,12 @@ llvm::Error ScheduleFile::apply(Schedule &g) const {
   if (slots > 1)
     return invalid("buckets." + id + ".compile.cuts.receive_slots", "expected 0 or 1");
   g.receive = slots;
+  int hint = 0;
+  for (auto line : projections)
+    for (auto operand : {"weight", "act"}) {
+      auto v = r.getObject("cache")->getObject(line)->getString(operand);
+      g.cache[hint++] = llvm::find(hints, *v) - hints;
+    }
   g.claims = *c.getObject("claims")->getBoolean("enabled");
   auto *claims = r.getObject("claims");
   auto *fraction = claims->getObject("phi");
@@ -365,6 +388,10 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
                    {"order", 4 * Schedule::Merged},
                    {"expert_order", 4 * Schedule::CountDesc},
                    {"blocks", 4 * Schedule::Fit}};
+    for (auto [i, line] : llvm::enumerate(projections)) {
+      runtime[("cache." + line + ".weight").str()] = 4 * (Schedule::Cache + 2 * i);
+      runtime[("cache." + line + ".act").str()] = 4 * (Schedule::Cache + 2 * i + 1);
+    }
     byteOffset += g.runtimeBytes();
     Array limits;
     auto pairs = g.batch * integer(layer.getDims(), schema::K);
@@ -436,6 +463,16 @@ llvm::Expected<std::string> runtimeTable(StringRef schedule) {
     words[Schedule::GlobalSnap] = encodeFraction(*snap, "global");
     words[Schedule::PushLimit] = *cuts->getInteger("push_max_bytes");
     words[Schedule::Temporal] = r->getString("traversal") == "temporal";
+    auto *cache = r->getObject("cache");
+    int hint = 0;
+    for (auto line : projections)
+      for (auto operand : {"weight", "act"}) {
+        auto *item = cache ? cache->getObject(line) : nullptr;
+        auto v = item ? item->getString(operand) : std::nullopt;
+        if (!v || !llvm::is_contained(hints, *v))
+          return invalid("runtime.cache." + line + "." + operand, "missing or unknown priority");
+        words[Schedule::Cache + hint++] = llvm::find(hints, *v) - hints;
+      }
     words[Schedule::Merged] = r->getString("order") == "merged";
     words[Schedule::CountDesc] = r->getString("expert_order") == "count_desc";
     words[Schedule::Fit] = r->getString("blocks") == "fit";

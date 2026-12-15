@@ -1152,7 +1152,7 @@ execution.
   - Choice: Append to the existing worst-case workspace slices. The CLAIM entry hands ownership to one leader. Keep static tail snapshots for export. Use the invocation counter reset by the last CTA.
   - Evidence: Any stream can own the entire domain under explicit initial loads. Removing whole experts from the static domain frees at least one slot per claimed row. Lookahead changes publication time only.
   - Impact: M5 selects phi and lookahead. Initial claim legality uses unpaired streaming rows without ring seeds to preserve single-writer handoff.
-  - Commit: this change
+  - Commit: 43bca98
 
 
 The claim pool contains complete rows. Its W2 suffix starts at or before
@@ -1169,3 +1169,11 @@ domain plus static work, waits, CLAIM and END. Pooled rows are removed
 before static division. Each ticket generates one row with no separate
 wait command. Even if one worker claims every pooled row, its complete
 queue fits. Lookahead issues an entry earlier and uses the same capacity.
+
+- M4.6-D16 Runtime eviction priorities
+  - Where: WP21 §9.3
+  - Options: One global hint or two hints for each projection
+  - Choice: Use separate weight and activation hints on router, both shared projections and both routed projections. Reuse-sensitive weight priority is an explicit menu value.
+  - Evidence: The publication path already has a reuse flag. Weight TMA accepts policy operands and the same feature supports activation TMA and gather.
+  - Impact: M5 can choose eviction priorities independently per operand. PTX treats the priorities as hints. Physical retention is unconfirmed.
+  - Commit: this change

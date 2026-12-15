@@ -21,6 +21,11 @@ struct Context {
     return offset<0?nullptr:reinterpret_cast<V*>(p.workspace+offset);
   }
   JQ_DEVICE int *runtime() const { return sm<int>(sh_runtime); }
+  JQ_DEVICE int hint(int line,bool activation,bool reuse=false) const {
+    int index=line==Router?0:line==SharedUp?1:line==SharedDown?2:line==Up?3:4;
+    int value=runtime()[RtCache+2*index+activation];
+    return value==3?(reuse?2:1):value;
+  }
   JQ_DEVICE l2::ctrl::Line line(l2::ctrl::Line l) const {
     auto *r=runtime();
     l.ctaSnap=(r[RtChannels]&1)?r[RtCta]:65536;
@@ -124,12 +129,11 @@ struct Publish {
     auto index=c.queue(wg).append(cmd,live,participants);
     if constexpr(Pool>=0)if(__any_sync(participants,live&&cmd.opcode==Claim))return;
     bool fill=live && (cmd.opcode==Step || cmd.opcode==End);
-    // M5 replaces the fixed eviction rules.
     bool keep=(cmd.flags&l1::Reuse)||(PrefixPages && cmd.line==Up && !cmd.row);
-    c.fills<false>(wg).append({index,uint8_t(wg),uint8_t(keep)},
+    c.fills<false>(wg).append({index,uint8_t(wg),uint8_t(c.hint(cmd.line,false,keep))},
                               fill && !(cmd.flags&l1::Prefix),participants);
     if(!(wg%Pair))
-      c.fills<true>(wg/Pair).append({index,uint8_t(wg/Pair),0},
+      c.fills<true>(wg/Pair).append({index,uint8_t(wg/Pair),uint8_t(c.hint(cmd.line,true))},
                                    fill && !(cmd.flags&l1::ActReuse),participants);
   }
   JQ_DEVICE void operator()(int wg,l1::Command cmd){batch(wg,cmd,true,1u);}
@@ -225,15 +229,15 @@ inline constexpr llvm::StringLiteral select = R"cuda(
 
 inline constexpr llvm::StringLiteral producer = R"cuda(
 template<int N>
-JQ_DEVICE void gather(Context &c,l1::Command cmd,uint8_t *slot,int page,uint64_t *barrier){
+JQ_DEVICE void gather(Context &c,l1::Command cmd,uint8_t *slot,int page,uint64_t *barrier,uint64_t policy){
   CsrPairs pairs{int(cmd.offset),c.sm<uint32_t>(sh_plan_pairs),K};
   if(cmd.line==Down || (Shared && cmd.line==SharedDown)){
     const auto *map=c.p.tmaps+(cmd.line==Down?0:MapHeights)+cmd.len-1;
-    TmaRows<N>::issue(slot,map,barrier,cmd.offset,page*PageK,cmd.len);
+    TmaRows<N>::issue(slot,map,barrier,cmd.offset,page*PageK,cmd.len,policy);
   }else if(cmd.line==Up)
-    Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,CsrTokens{pairs},cmd.len,page,barrier);
+    Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,CsrTokens{pairs},cmd.len,page,barrier,policy);
   else
-    Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,Dense{int(cmd.offset)},cmd.len,page,barrier);
+    Gather<N>::template issue<PageK/BK>(slot,static_cast<const T*>(c.p.x),H,Dense{int(cmd.offset)},cmd.len,page,barrier,policy);
 }
 template<bool A,bool pass>
 JQ_DEVICE void producer(Context &c){
@@ -308,7 +312,7 @@ inline constexpr llvm::StringLiteral afterGather = R"cuda(
         if(cmd.line==Up)row+=cmd.expert*2*I;
         if(cmd.line==Down)row+=cmd.expert*H;
         WeightPage::issue<M>(pipe.slot(state),map,pipe.full+state.index,row,page*PageK,
-                              item.policy?l0::evict_last():l0::evict_first());
+                              l0::priority(item.policy));
         pipe.put_exit_tx(state,WeightBytes);
 #ifdef JQ_KERNEL_TRACE
         if(!sawWeight || (!sawDown && cmd.line==Down)){
@@ -566,13 +570,13 @@ inline constexpr llvm::StringLiteral seed = R"cuda(
       if constexpr(Seeded){
         if(!c.lane)for(int partner=0;partner<Pair;++partner)for(int j=0;j<PrefixPages;++j){
           PipeState<SeedDepth> st{(i*Pair+partner)*PrefixPages+j};
-          WeightPage::issue<M>(r.slot(st),p.tmaps+WeightBase+index,r.full+st.index,e*2*I+partner*Rows,j*PageK,l0::evict_last());
+          WeightPage::issue<M>(r.slot(st),p.tmaps+WeightBase+index,r.full+st.index,e*2*I+partner*Rows,j*PageK,l0::priority(c.hint(Up,false,true)));
           r.put_exit_tx(st,WeightBytes);
         }
       }else{
         for(int row=c.lane;row<Rows;row+=warpSize)
           l0::prefetch_l2_hint(static_cast<const T*>(p.weights[index])+(size_t(e)*2*I+row)*H,
-                               PrefixPages*PageK*sizeof(T),l0::evict_last());
+                               PrefixPages*PageK*sizeof(T),l0::priority(c.hint(Up,false,true)));
       }
     }
   }

@@ -13,5 +13,8 @@ __device__ __forceinline__ uint64_t evict_last() {
   asm volatile("createpolicy.fractional.L2::evict_last.b64 %0,1.0;" : "=l"(p));
   return p;
 }
+__device__ __forceinline__ uint64_t priority(int hint) {
+  return hint == 1 ? evict_first() : hint == 2 ? evict_last() : 0;
+}
 #endif
 } // namespace jq::l0

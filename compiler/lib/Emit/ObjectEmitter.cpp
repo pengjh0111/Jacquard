@@ -197,6 +197,7 @@ struct Generator {
     constant("RtLookahead", Schedule::Lookahead);
     if (!g.claims)
       constant("Claim", -1);
+    constant("RtCache", Schedule::Cache);
     constant("RtCost", Schedule::CostRule);
     constant("RtChannels", Schedule::Channels);
     constant("RtCut", Schedule::CutCosts);
@@ -450,7 +451,8 @@ struct Generator {
     out << "};\n" << emit::context;
     out << emit::producer;
     for (auto n : widths)
-      out << "case " << (n / 8) << ": gather<" << n << ">(c,cmd,dst,page,bar); break;\n";
+      out << "case " << (n / 8) << ": gather<" << n
+          << ">(c,cmd,dst,page,bar,l0::priority(item.policy)); break;\n";
     out << emit::afterGather << emit::compute;
     if (g.cuts)
       out << emit::merge;

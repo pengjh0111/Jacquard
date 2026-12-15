@@ -219,7 +219,16 @@ def test_tail_width(device):
             out = engine.forward_routed(0, x, ids, weights, valid)
 
         def replay(rule):
-            engine.set_runtime_schedule(64, {"blocks": rule})
+            engine.set_runtime_schedule(
+                64,
+                {
+                    "blocks": rule,
+                    "cache": {
+                        "w13": {"weight": "normal", "act": "last"},
+                        "w2": {"weight": "last", "act": "first"},
+                    },
+                },
+            )
             assert engine.runtime_schedule(64)["blocks"] == rule
             graph.replay()
             rows = engine.read_trace()
@@ -240,6 +249,17 @@ def test_tail_width(device):
                 for cmd in queue
                 if cmd["opcode"] == step
             } == ({5} if rule == "uniform" else {1, 5})
+            lines = {item["id"]: item["finish"] for item in plan["kernel"]["lines"]}
+            for cta in plan["ctas"]:
+                for operand in ("weight_fills", "act_fills"):
+                    for wg, queue in enumerate(cta[operand]):
+                        for fill in queue[:-1]:
+                            c = cta["commands"][wg][fill["command"]]
+                            up = lines[c["line"]] == "swiglu"
+                            expected = (
+                                (0 if up else 2) if operand == "weight_fills" else (2 if up else 1)
+                            )
+                            assert fill["policy"] == expected
             return out.clone()
 
         reference = replay("uniform")

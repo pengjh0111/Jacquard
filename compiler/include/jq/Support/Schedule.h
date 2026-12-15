@@ -17,7 +17,8 @@ struct Schedule {
     Temporal,
     Fit,
     CountDesc,
-    PhiUp,
+    Cache,
+    PhiUp = Cache + 10,
     PhiDown,
     Lookahead,
     Merged,
@@ -47,6 +48,7 @@ struct Schedule {
   int64_t smemAlign, workspaceAlign, recordsPerWarp, timeoutMs;
   bool costRule, merged, claims;
   int64_t phiUp, phiDown, lookahead;
+  std::vector<int64_t> cache;
   int64_t channels;
   std::vector<int64_t> prices, loads;
   std::string placement;

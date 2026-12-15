@@ -5,12 +5,19 @@
 
 namespace jq::l0 {
 #ifdef JQ_CAP_CP_ASYNC
-__device__ __forceinline__ void cp_async_16_zfill(void *dst, const void *src, uint32_t srcBytes) {
+__device__ __forceinline__ void cp_async_16_zfill(void *dst, const void *src, uint32_t srcBytes,
+                                                  uint64_t policy = 0) {
   auto address = static_cast<uint32_t>(__cvta_generic_to_shared(dst));
-  asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;"
-               :
-               : "r"(address), "l"(src), "r"(srcBytes)
-               : "memory");
+  if (policy)
+    asm volatile("cp.async.cg.shared.global.L2::cache_hint [%0], [%1], 16, %2, %3;"
+                 :
+                 : "r"(address), "l"(src), "r"(srcBytes), "l"(policy)
+                 : "memory");
+  else
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;"
+                 :
+                 : "r"(address), "l"(src), "r"(srcBytes)
+                 : "memory");
 }
 
 __device__ __forceinline__ void cp_async_arrive(uint64_t *barrier) {
