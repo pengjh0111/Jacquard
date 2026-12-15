@@ -167,7 +167,7 @@ struct Lowering {
                select("jq_warp.reduce.partial"), {named("partial", b.getUnitAttr())});
         if (g.receive)
           opcode("local", RoleKind::compute, Action::move, Scope::cta, select("jq_warp.move.cta"));
-        if (g.receive && g.cluster > 1 && g.pushMax) {
+        if (g.receive && g.cluster > 1) {
           for (auto c : layer.getOps<tile::Contract>())
             if (c.getExperts() == tile::Experts::routed &&
                 (!c.getChannelsAttr() ||

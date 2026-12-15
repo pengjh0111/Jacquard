@@ -219,7 +219,7 @@ llvm::Error validate(tile::Layer layer, Schedule &g, const TargetSpec &t, const 
     return bad("prefix.pages", "exceeds available pages");
   if (!g.receive && (g.snapCta < 32768 || (g.cluster > 1 && g.snapCluster < 32768 && g.pushMax)))
     return bad("cuts.receive_slots", "local transfers require one slot");
-  g.cuts = g.seed || g.receive || g.snapGlobal < 32768 || (g.cluster > 1 && g.snapCluster < 32768);
+  g.cuts = true;
   auto active = d.maxActiveClusters.find(g.cluster);
   if (!t.has({"cluster.max_portable"}) ||
       (g.cluster > t.clusterPortable && !t.has({"cluster.max_nonportable"})) ||
@@ -309,8 +309,8 @@ struct RuleChooser {
     if (local && !g.receive)
       return llvm::createStringError(
           "cuts.receive_slots: local or cluster transfers require one receive slot per group");
-    g.cuts =
-        g.seed || g.receive || g.snapGlobal < 32768 || (g.cluster > 1 && g.snapCluster < 32768);
+    // Global cuts can be enabled by a runtime update on any bucket.
+    g.cuts = true;
     g.widths = p.widths;
     if (g.widths.empty())
       for (int64_t n = 8; n <= g.width; n *= 2)
@@ -360,7 +360,7 @@ struct RuleChooser {
         g.actDepth = act;
         // Choose the base rings without reserving optional mechanisms.
         auto base = g;
-        base.seed = base.cuts = false;
+        base.seed = base.receive = false;
         if (g.seed)
           base.capacity -= llvm::divideCeil(dim(schema::E), g.grid);
         auto left = limit - base.shared(layer.getDims(), p.align.smem, [](auto...) {});

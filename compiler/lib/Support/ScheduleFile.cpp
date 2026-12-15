@@ -1,6 +1,7 @@
 #include "jq/Support/ScheduleFile.h"
 #include "jq/Dialect/Sched/Sched.h"
 #include "jq/Dialect/Warp/Warp.h"
+#include "jq/Emit/CudaEmitter.h"
 #include "jq/Support/DeviceInfo.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -88,6 +89,10 @@ Object encode(const Schedule &g) {
   return Object{{"compile", std::move(compile)}, {"runtime", std::move(runtime)}};
 }
 
+int32_t encodeFraction(const Object &snap, StringRef channel) {
+  return std::llround(*snap.getNumber(channel) * 65536);
+}
+
 llvm::Error merge(Object &dst, const Object &src, StringRef prefix, StringRef scope) {
   for (const auto &[key, v] : src) {
     auto path = (prefix + "." + StringRef(key)).str();
@@ -126,7 +131,10 @@ llvm::Error merge(Object &dst, const Object &src, StringRef prefix, StringRef sc
       valid = v.getAsBoolean().has_value();
     if (!valid)
       return invalid(path, "expected " + f->type + " (" + f->domain + ")");
-    *slot = v;
+    if (f->type == "number") {
+      *slot = encodeFraction(src, key) / 65536.0;
+    } else
+      *slot = v;
   }
   return llvm::Error::success();
 }
@@ -250,9 +258,9 @@ llvm::Error ScheduleFile::apply(Schedule &g) const {
   g.receive = slots;
   g.temporal = r.getString("traversal") == "temporal";
   g.fit = r.getString("blocks") == "fit";
-  g.snapCta = std::llround(*snap.getNumber("cta") * 65536);
-  g.snapCluster = std::llround(*snap.getNumber("cluster") * 65536);
-  g.snapGlobal = std::llround(*snap.getNumber("global") * 65536);
+  g.snapCta = encodeFraction(snap, "cta");
+  g.snapCluster = encodeFraction(snap, "cluster");
+  g.snapGlobal = encodeFraction(snap, "global");
   g.pushMax = *r.getObject("cuts")->getInteger("push_max_bytes");
   return llvm::Error::success();
 }
@@ -266,7 +274,17 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
     Array widths;
     for (int n = 1; n <= g.width; ++n)
       widths.push_back(*std::lower_bound(g.widths.begin(), g.widths.end(), n));
-    Object derived{{"grid", g.grid},
+    auto index = std::distance(layer.getBuckets().begin(), llvm::find(layer.getBuckets(), g.batch));
+    Object runtime{{"offset", index * Schedule::runtimeBytes},
+                   {"bytes", Schedule::runtimeBytes},
+                   {"snap.cta", 4 * Schedule::CtaSnap},
+                   {"snap.cluster", 4 * Schedule::ClusterSnap},
+                   {"snap.global", 4 * Schedule::GlobalSnap},
+                   {"cuts.push_max_bytes", 4 * Schedule::PushLimit},
+                   {"traversal", 4 * Schedule::Temporal},
+                   {"blocks", 4 * Schedule::Fit}};
+    Object derived{{"runtime", std::move(runtime)},
+                   {"grid", g.grid},
                    {"capacity", g.capacity},
                    {"smem_bytes", kernel.getSmemBytes()},
                    {"smem", ranges((*kernel.getOps<sched::Smem>().begin()).getRanges())},
@@ -284,5 +302,111 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
                                                {"spec", spec},
                                                {"buckets", std::move(buckets)}}))
       .str();
+}
+llvm::Expected<std::string> runtimeTable(StringRef schedule) {
+  auto data = json::parse(schedule);
+  if (!data)
+    return data.takeError();
+  auto *root = data->getAsObject();
+  auto *buckets = root ? root->getObject("buckets") : nullptr;
+  if (!buckets)
+    return invalid("buckets", "missing resolved schedule");
+  std::string bytes(buckets->size() * Schedule::runtimeBytes, 0);
+  for (auto &[id, item] : *buckets) {
+    auto *entry = item.getAsObject();
+    auto *derived = entry ? entry->getObject("derived") : nullptr;
+    auto *layout = derived ? derived->getObject("runtime") : nullptr;
+    auto offset = layout ? layout->getInteger("offset") : std::nullopt;
+    if (!offset || *offset < 0 || uint64_t(*offset) > bytes.size() - Schedule::runtimeBytes ||
+        *offset % Schedule::runtimeBytes)
+      return invalid("buckets." + StringRef(id) + ".derived.runtime", "invalid offset");
+    auto *r = entry->getObject("runtime");
+    auto *snap = r ? r->getObject("snap") : nullptr;
+    auto *cuts = r ? r->getObject("cuts") : nullptr;
+    if (!cuts || !snap || !snap->getNumber("cta") || !snap->getNumber("cluster") ||
+        !snap->getNumber("global") || !cuts->getInteger("push_max_bytes") ||
+        !r->getString("traversal") || !r->getString("blocks"))
+      return invalid("runtime", "incomplete table");
+    int32_t words[Schedule::WordCount]{};
+    words[Schedule::CtaSnap] = encodeFraction(*snap, "cta");
+    words[Schedule::ClusterSnap] = encodeFraction(*snap, "cluster");
+    words[Schedule::GlobalSnap] = encodeFraction(*snap, "global");
+    words[Schedule::PushLimit] = *cuts->getInteger("push_max_bytes");
+    words[Schedule::Temporal] = r->getString("traversal") == "temporal";
+    words[Schedule::Fit] = r->getString("blocks") == "fit";
+    auto *c = entry->getObject("compile");
+    if (!c || !c->getObject("cuts") || !c->getObject("kernel"))
+      return invalid("compile", "missing geometry");
+    if (!c->getObject("cuts")->getInteger("receive_slots").value_or(0) &&
+        (words[Schedule::CtaSnap] < 32768 ||
+         (c->getObject("kernel")->getInteger("cluster").value_or(0) > 1 &&
+          words[Schedule::ClusterSnap] < 32768 && words[Schedule::PushLimit])))
+      return invalid("buckets." + StringRef(id) + ".compile.cuts.receive_slots",
+                     "local transfers require one slot");
+    std::memcpy(bytes.data() + *offset, words, sizeof(words));
+  }
+  return bytes;
+}
+
+llvm::Error updateRuntime(StringRef directory, StringRef overrides) {
+  auto read = [](StringRef name) -> llvm::Expected<Object> {
+    auto file = llvm::MemoryBuffer::getFile(name);
+    if (!file)
+      return llvm::createFileError(name, file.getError());
+    auto parsed = json::parse((*file)->getBuffer());
+    if (!parsed)
+      return parsed.takeError();
+    if (!parsed->getAsObject())
+      return invalid(name, "expected object");
+    return std::move(*parsed->getAsObject());
+  };
+  auto base = read((directory + "/schedule.json").str());
+  if (!base)
+    return base.takeError();
+  auto change = read(overrides);
+  if (!change)
+    return change.takeError();
+  auto *buckets = base->getObject("buckets");
+  if (!buckets)
+    return invalid("buckets", "missing compiled buckets");
+  for (auto &[key, v] : *change) {
+    auto name = StringRef(key);
+    if (name == "all" || name == "buckets") {
+      if (!v.getAsObject())
+        return invalid(name, "expected object");
+      if (name == "buckets")
+        for (auto &[k, row] : *v.getAsObject())
+          if (!buckets->get(k) || !row.getAsObject())
+            return invalid("buckets." + StringRef(k), "unknown or malformed bucket");
+    } else if ((name != "device" && name != "spec" && name != "schema") || !base->get(key) ||
+               *base->get(key) != v)
+      return invalid(name, "unknown or mismatched field");
+  }
+  for (auto &[id, value] : *buckets) {
+    auto path = ("buckets." + StringRef(id)).str();
+    auto *entry = value.getAsObject();
+    if (!entry || !entry->getObject("compile"))
+      return invalid(path, "missing compile fields");
+    Object original = *entry->getObject("compile");
+    if (auto *all = change->getObject("all"))
+      if (auto err = merge(*entry, *all, "all", {}))
+        return err;
+    if (auto *updates = change->getObject("buckets"))
+      if (auto *patch = updates->getObject(id)) {
+        if (auto *v = patch->get("derived");
+            v && (!entry->get("derived") || *entry->get("derived") != *v))
+          return invalid(path + ".derived", "stale layout");
+        if (auto err = merge(*entry, *patch, path, {}))
+          return err;
+      }
+    if (*entry->getObject("compile") != original)
+      return invalid(path + ".compile", "differs from compiled artifact");
+  }
+  auto text = llvm::formatv("{0:2}\n", Value(std::move(*base))).str();
+  auto bytes = runtimeTable(text);
+  if (!bytes)
+    return bytes.takeError();
+  return writeArtifacts(directory,
+                        {{"schedule.json", std::move(text)}, {"runtime.bin", std::move(*bytes)}});
 }
 } // namespace jq

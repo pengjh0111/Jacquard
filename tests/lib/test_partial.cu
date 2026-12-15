@@ -10,6 +10,11 @@ __global__ void sum(float *slots, uint32_t *done, float *out) {
   l0::fence_mbar_init();
   __syncthreads();
   l2::ctrl::Division d{{0, 1, 3, 8, 8, 3, 1, 0, 0, 0, 0, 1, 0}, 1, 1};
+  __shared__ int bounds[4];
+  if (threadIdx.x < 4)
+    bounds[threadIdx.x] = threadIdx.x;
+  __syncthreads();
+  d.boundaries = bounds;
   l1::Command cmd{};
   cmd.flags = wg == 0 ? l1::First : wg == 2 ? l1::Last : 0;
   cmd.page = wg;

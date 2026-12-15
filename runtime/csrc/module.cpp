@@ -40,10 +40,16 @@ PYBIND11_MODULE(_C, module) {
                                  std::vector<int64_t> buckets, int64_t bytes,
                                  std::vector<std::array<int64_t, 5>> maps, int weights, int hidden,
                                  int k, at::ScalarType dtype, bool external, bool debug, int layers,
-                                 int device, std::array<int, 2> capability) {
-    return addEngine(std::make_shared<Engine>(
+                                 int device, std::array<int, 2> capability,
+                                 const at::Tensor &schedule) {
+    auto engine = std::make_shared<Engine>(
         std::string(cubin), std::move(specs), sms, std::move(buckets), bytes, std::move(maps),
-        weights, hidden, k, dtype, external, debug, layers, device, capability));
+        weights, hidden, k, dtype, external, debug, layers, device, capability);
+    TORCH_CHECK(schedule.is_cuda() && schedule.get_device() == device && schedule.is_contiguous() &&
+                    schedule.scalar_type() == at::kByte,
+                "invalid schedule tensor");
+    engine->schedule = schedule;
+    return addEngine(std::move(engine));
   });
   module.def("set_layer_weight",
              [](int64_t handle, int layer, int index, const at::Tensor &tensor, int bk, int bm) {

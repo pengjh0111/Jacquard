@@ -24,5 +24,6 @@ struct KernelParams {
   int32_t layer;
   int32_t bucket;
   const void *const *weights = nullptr;
+  const int32_t *schedule = nullptr;
 };
 } // namespace jq

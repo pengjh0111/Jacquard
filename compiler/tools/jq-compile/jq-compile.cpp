@@ -23,6 +23,8 @@ cl::opt<std::string> calibration("calibration", cl::Required, cl::desc("Device c
 cl::opt<std::string> policy("policy", cl::Required, cl::desc("Policy YAML file"));
 cl::opt<std::string> ops("ops", cl::Required, cl::desc("Operation registry JSON file"));
 cl::opt<std::string> output("out-dir", cl::Required, cl::desc("Output directory"));
+cl::opt<bool> runtimeOnly("runtime-only",
+                          cl::desc("Update runtime fields of an existing artifact"));
 cl::opt<bool> trace("trace", cl::desc("Allocate and emit trace records"));
 cl::opt<std::string> schedule("schedule", cl::desc("Schedule overrides"));
 cl::opt<std::string> chooser("chooser", cl::init("rule"));
@@ -35,12 +37,23 @@ int main(int argc, char **argv) {
     llvm::outs() << jq::scheduleSchema();
     return 0;
   }
+  if (llvm::is_contained(llvm::ArrayRef(argv + 1, argc - 1), StringRef("--runtime-only"))) {
+    for (auto *arg : {&source, &target, &device, &calibration, &policy, &ops})
+      arg->setNumOccurrencesFlag(cl::Optional);
+  }
   cl::getRegisteredOptions().erase("debug");
   cl::opt<bool> debug("debug", cl::desc("Emit the debug configuration"));
   cl::ParseCommandLineOptions(argc, argv, "Jacquard MoE compiler\n");
   if (chooser != "rule") {
     llvm::errs() << "unknown chooser " << chooser << "\n";
     return 1;
+  }
+  if (runtimeOnly) {
+    if (auto err = jq::updateRuntime(output, schedule)) {
+      llvm::errs() << "jq-compile: " << llvm::toString(std::move(err)) << "\n";
+      return 1;
+    }
+    return 0;
   }
   DialectRegistry registry;
   registry.insert<func::FuncDialect, jq::graph::JqGraphDialect, jq::tile::JqTileDialect,

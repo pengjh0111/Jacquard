@@ -1,7 +1,11 @@
 """Load, bind, and launch a compiled Jacquard kernel."""
 
+import json
+import tempfile
 from bisect import bisect_left
 from collections.abc import Sequence
+from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -9,7 +13,7 @@ import torch
 from torch import Tensor
 
 from . import _C
-from .driver import Artifact
+from .driver import Artifact, _run, package_dir
 from .frontend import JqMoEBlock
 from .packer import pack
 from .reference import TORCH_DTYPES
@@ -44,6 +48,11 @@ class Engine:
         self.num_layers = num_layers
         manifest = artifact.manifest
         layer = manifest["layer"]
+        self._schedule = artifact.schedule
+        data = bytearray((artifact.dir / "runtime.bin").read_bytes())
+        if len(data) != sum(k["runtime"]["bytes"] for k in manifest["kernels"]):
+            raise SpecError("runtime.bin size differs from manifest")
+        self._table = torch.frombuffer(data, dtype=torch.uint8).to(self.device)
         self._handle = _C.create_engine(
             (artifact.dir / manifest["cubin"]).read_bytes(),
             [
@@ -71,7 +80,41 @@ class Engine:
             num_layers,
             device,
             manifest["device"]["compute_capability"],
+            self._table,
         )
+
+    def runtime_schedule(self, bucket: int) -> dict[str, Any]:
+        if str(bucket) not in self._schedule["buckets"]:
+            raise SpecError(f"unknown schedule bucket {bucket}")
+        return deepcopy(self._schedule["buckets"][str(bucket)]["runtime"])
+
+    def set_runtime_schedule(self, bucket: int, runtime: dict[str, Any]) -> None:
+        """Validate and update one bucket on the caller's current CUDA stream."""
+        with tempfile.TemporaryDirectory(prefix="jq-runtime-") as name:
+            directory = Path(name)
+            path = directory / "schedule.json"
+            path.write_text(json.dumps(self._schedule))
+            update = directory / "update.json"
+            update.write_text(
+                json.dumps({"buckets": {str(bucket): {"runtime": runtime}}}, allow_nan=False)
+            )
+            _run(
+                [
+                    str(package_dir() / "bin" / "jq-compile"),
+                    "--runtime-only",
+                    "--out-dir",
+                    name,
+                    "--schedule",
+                    str(update),
+                ]
+            )
+            resolved = json.loads(path.read_text())
+            layout = resolved["buckets"][str(bucket)]["derived"]["runtime"]
+            offset, size = layout["offset"], layout["bytes"]
+            data = bytearray((directory / "runtime.bin").read_bytes())
+            src = torch.frombuffer(data, dtype=torch.uint8, offset=offset, count=size).pin_memory()
+            self._table.narrow(0, offset, size).copy_(src, non_blocking=True)
+            self._schedule = resolved
 
     def __del__(self):
         handle = getattr(self, "_handle", None)

@@ -9,6 +9,7 @@
 #include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/ToolOutputFile.h"
@@ -84,8 +85,23 @@ struct EmitCuda : impl::EmitCudaBase<EmitCuda> {
       module.emitError() << llvm::toString(schedule.takeError());
       return signalPassFailure();
     }
+    auto bytes = runtimeTable(*schedule);
+    if (!bytes) {
+      module.emitError() << llvm::toString(bytes.takeError());
+      return signalPassFailure();
+    }
+    auto manifest = llvm::cantFail(llvm::json::parse(artifacts->manifest));
+    auto schedules = llvm::cantFail(llvm::json::parse(*schedule));
+    auto *buckets = schedules.getAsObject()->getObject("buckets");
+    for (auto &k : *manifest.getAsObject()->getArray("kernels")) {
+      auto *obj = k.getAsObject();
+      auto *bucket = buckets->getObject(std::to_string(*obj->getInteger("bucket")));
+      (*obj)["runtime"] = *bucket->getObject("derived")->get("runtime");
+    }
+    artifacts->manifest = llvm::formatv("{0:2}\n", manifest).str();
     if (auto error = writeArtifacts(outDir.getValue(),
-                                    {{"schedule.json", std::move(*schedule)},
+                                    {{"runtime.bin", std::move(*bytes)},
+                                     {"schedule.json", std::move(*schedule)},
                                      {"kernel.cu", std::move(artifacts->source)},
                                      {"manifest.json", std::move(artifacts->manifest)}})) {
       getOperation().emitError() << "jq-emit-cuda: " << llvm::toString(std::move(error));

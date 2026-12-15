@@ -43,11 +43,14 @@ def compile_case(case: str, data: dict | None = None, error: str | None = None) 
 
 base = compile_case("base")
 assert base == compile_case("roundtrip", base)
-for file in ("kernel.cu", "manifest.json", "schedule.json"):
+for file in ("kernel.cu", "manifest.json", "schedule.json", "runtime.bin"):
     assert (root / "base" / file).read_bytes() == (root / "roundtrip" / file).read_bytes()
 edit = compile_case(
     "override",
-    {"all": {"runtime": {"blocks": "fit"}}, "buckets": {"1": {"runtime": {"blocks": "uniform"}}}},
+    {
+        "all": {"runtime": {"blocks": "fit", "snap": {"global": 0.3}}},
+        "buckets": {"1": {"runtime": {"blocks": "uniform"}}},
+    },
 )
 assert edit["buckets"]["1"]["runtime"]["blocks"] == "uniform"
 assert edit["buckets"]["256"]["runtime"]["blocks"] == "fit"
@@ -94,3 +97,10 @@ docs = (Path(__file__).resolve().parents[3] / "docs/schedule.md").read_text()
 assert {field["name"] for field in schema["fields"]} == {
     line.split("`")[1] for line in docs.splitlines() if line.startswith("| `")
 }
+
+cmd = ["jq-compile", "--runtime-only", "--out-dir", str(root / "base"), "--schedule"]
+subprocess.run([*cmd, str(root / "override.json")], check=True)
+for name in ("runtime.bin", "kernel.cu", "schedule.json"):
+    assert (root / "base" / name).read_bytes() == (root / "override" / name).read_bytes(), name
+mismatch = subprocess.run([*cmd, str(root / "depth.json")], capture_output=True, text=True)
+assert mismatch.returncode == 1 and "buckets.1.compile" in mismatch.stderr

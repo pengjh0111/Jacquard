@@ -101,8 +101,8 @@ struct Partial {
     int phase = 0;
     int pair = d.line.pair, partner = worker % pair, logical = worker / pair;
     auto map = d.workers();
-    int head = (cmd.flags & l1::Head) ? cmd.expert : -1;
-    if (cmd.flags & l1::Prefix) {
+    int head = d.line.prefix && (cmd.flags & l1::Head) ? cmd.expert : -1;
+    if (d.line.prefix && (cmd.flags & l1::Prefix)) {
       exchange<true>(worker, cmd.target, 2 + cmd.expert * pair + partner, d, acc, phase);
       return false;
     }

@@ -30,6 +30,8 @@ template <class T, int N, int BK> struct GatherRows {
 #pragma unroll
     for (int panel = 0; panel < Panels; ++panel) {
       int kb = page * Panels + panel;
+      // Bound live source addresses even for the widest single-panel page.
+#pragma unroll 4
       for (int flat = lane; flat < N * chunks; flat += warpSize) {
         int n = flat / chunks;
         int chunk = flat % chunks;

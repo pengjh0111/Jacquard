@@ -89,7 +89,8 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
                       debugDevice,
                       static_cast<int>(layer),
                       static_cast<int>(bucket - buckets.begin()),
-                      reinterpret_cast<const void *const *>(addresses.data_ptr())};
+                      reinterpret_cast<const void *const *>(addresses.data_ptr()),
+                      reinterpret_cast<const int32_t *>(schedule.data_ptr())};
   const auto &launch = launches[params.bucket];
   void *args[]{&params};
   CUlaunchAttribute attrs[3]{};

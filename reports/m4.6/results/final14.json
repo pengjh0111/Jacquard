@@ -1,0 +1,67 @@
+{
+  "stamp": {
+    "command": "python reports/m4.6/experiments/migration/compare.py /tmp/jq45/final14.json --before /tmp/jq45/before14.json",
+    "commit": "8f692575e5dcfb9cdf42bbfbbe1389330b0f6c5c",
+    "dirty": false,
+    "gpu": {
+      "index": "0",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-15T08:37:33.788670+00:00"
+  },
+  "rows": {
+    "qwen3_30b_a3b": {
+      "buckets": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "kernel.cu": "77ab0404bf786927de108578c54f0dcbe923458ecf520ac679a125c838f6d099",
+      "manifest.json": "0ece880173b83042d6658e3596abea86aed69b484071ae3692ef60560fa1223a"
+    },
+    "shared_ext": {
+      "buckets": [
+        1,
+        16,
+        128
+      ],
+      "kernel.cu": "814eb5a8ff19bdc2f625d6ff82f335c47b7392f25d0130a412b2aff96b8569f0",
+      "manifest.json": "6c80919a74ab86fbdd8aaf6bcddd277931ae459d02f378df061b992925f00738"
+    },
+    "small_f16": {
+      "buckets": [
+        1,
+        8,
+        64
+      ],
+      "kernel.cu": "c3448b37a6abfe5df99b0833116df8bfee3c9b3aca486aa62df4c3a93089a1f9",
+      "manifest.json": "110df336392900246fe8b31784717871bc3b34d657816980b000d175e00893aa"
+    },
+    "synthetic": {
+      "buckets": [
+        1,
+        3,
+        17,
+        64,
+        300
+      ],
+      "kernel.cu": "9b698ed699f6b6696cda847ef29c75b57edf4e9fea1951f4e219a513363d98cc",
+      "manifest.json": "26aa27e5df9e35cd697bbb1e31a370512969a6957163ac80807f56e696e6e658"
+    }
+  }
+}

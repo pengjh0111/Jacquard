@@ -1016,4 +1016,28 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Treat SWIZZLE_128B as a layout requirement of both activation implementations. Defer combine blocking and register allocation to schedule selection. Enumerate tile choices using target dimensions and register capacity.
   - Evidence: Both registry entries accept only a 128-byte panel. The layer has one combine op but schedules can request distinct combine sizes per bucket.
   - Impact: M5 sets combine.tokens and per-bucket registers directly. Panel alignment is a physical constraint.
+  - Commit: 8f69257
+
+- M4.6-D04 Runtime schedule storage
+  - Where: WP15 §§9.6 and 10.1
+  - Options: Per-call allocation or a persistent tensor owned by each engine
+  - Choice: Keep one byte tensor per engine. Use an ordered copy of the encoded bucket slice on the current stream. Reserve global partial storage for all runtime thresholds.
+  - Evidence: A captured graph retains the original parameter pointer. The WP15 graph test changes the last block width after capture.
+  - Impact: M5 can change runtime data without rebuilding the cubin. Later tables extend the shared layout.
+  - Commit: this change
+
+- M4.6-D05 Materialize partition boundaries
+  - Where: WP15 §10.1
+  - Options: Compute boundaries at each use or share a table across producers and consumers
+  - Choice: Planning threads compute both lines in parallel over workers and publish aligned shared arrays before emitting routed queues. Test the compiled prefix length before processing prefix flags in Partial.
+  - Evidence: The zero-spill gate exposed repeated boundary calculation in PlanLines and Partial. The B=256 handler also retained seed exchange code with a zero prefix. Both paths use the same worker endpoints.
+  - Impact: M5 changes boundary inputs. Partial ownership reads the resulting endpoints without evaluating the cost model. Arrays cost two words per worker plus two sentinels.
+  - Commit: this change
+
+- M4.6-D06 Limit gather loop expansion
+  - Where: WP15 register pressure
+  - Options: Increase producer register allocation or bound inner-loop expansion
+  - Choice: Unroll the gather chunk loop by four. Preserve the panel count, width, states and activation ring.
+  - Evidence: The default build spill gate failed at the two widest single-panel entries. Changing only the gather loop eliminated spills in both isolated entry builds. Register redistribution alone did not.
+  - Impact: M5 can vary width and PageK independently. The unroll factor is internal to the gather implementation.
   - Commit: this change

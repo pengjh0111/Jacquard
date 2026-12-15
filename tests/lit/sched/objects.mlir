@@ -11,7 +11,7 @@
 // CHECK: jq_sched.planning variants 1 router 128 shared 0 select [0]
 // CHECK: jq_sched.kernel @jq_moe_b256
 // CHECK: jq_sched.events {{.*}}ready_merge = array<i64: 130, 512>
-// CHECK: jq_sched.workspace {{.*}}events = array<i64: 0, 2572>
+// CHECK: jq_sched.workspace {{.*}}events = array<i64: 0, 4684>
 // CHECK: jq_sched.smem {{.*}}plan_pairs = array<i64: {{[0-9]+}}, 8192>
 // CHECK: jq_sched.planning variants 2147516555 router 16 shared 0 select [0, 1, 2, 3
 // INVALID: invalid static command offsets

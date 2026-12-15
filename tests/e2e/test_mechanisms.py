@@ -102,21 +102,33 @@ def test_tail_width(device):
     ids = torch.arange(k, dtype=torch.int32, device=device).repeat(64, 1)
     weights = torch.full_like(ids, 1 / k, dtype=torch.float32)
 
-    def run(rule):
-        artifact = jq.compile(
-            spec,
-            device=device.index,
-            policy_overrides={"kernel.widths": [8, 24, 40], "runtime.blocks": rule},
-            trace=True,
-        )
-        engine = jq.Engine(artifact, device=device.index)
-        engine.set_layer(0, weights_from_block(block, artifact.manifest))
-        out = engine.forward_routed(0, x, ids, weights, valid)
-        rows = engine.read_trace()
-        step = next(
-            o["id"] for o in artifact.manifest["kernels"][0]["opcodes"] if o["action"] == "step"
-        )
-        assert set(rows["variant"][rows["kind"] == step]) == ({5} if rule == "uniform" else {1, 5})
-        return out
+    artifact = jq.compile(
+        spec,
+        device=device.index,
+        schedule={"all": {"compile": {"kernel": {"widths": [8, 24, 40]}}}},
+        trace=True,
+    )
+    engine = jq.Engine(artifact, device=device.index)
+    engine.set_layer(0, weights_from_block(block, artifact.manifest))
+    stream = torch.cuda.Stream(device=device)
+    stream.wait_stream(torch.cuda.current_stream(device))
+    with torch.cuda.stream(stream):
+        engine.forward_routed(0, x, ids, weights, valid)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=stream):
+            out = engine.forward_routed(0, x, ids, weights, valid)
 
-    assert torch.equal(run("uniform").view(torch.uint8), run("fit").view(torch.uint8))
+        def replay(rule):
+            engine.set_runtime_schedule(64, {"blocks": rule})
+            assert engine.runtime_schedule(64)["blocks"] == rule
+            graph.replay()
+            rows = engine.read_trace()
+            step = next(
+                o["id"] for o in artifact.manifest["kernels"][0]["opcodes"] if o["action"] == "step"
+            )
+            assert set(rows["variant"][rows["kind"] == step]) == (
+                {5} if rule == "uniform" else {1, 5}
+            )
+            return out.clone()
+
+        assert torch.equal(replay("uniform").view(torch.uint8), replay("fit").view(torch.uint8))

@@ -9,6 +9,8 @@ namespace jq {
 // This is the resource contract between selection and scheduling. Coordinates
 // count elements. All region sizes and offsets count bytes.
 struct Schedule {
+  enum RuntimeIndex { CtaSnap, ClusterSnap, GlobalSnap, PushLimit, Temporal, Fit, WordCount };
+  static constexpr int64_t runtimeBytes = WordCount * sizeof(uint32_t);
   int64_t batch, groups, grid, cluster, m, states, width, pair, pageK, depth, actDepth, inflight,
       capacity;
   int64_t splits, selectTokens, combineTokens, panel, elementBytes;
@@ -59,13 +61,14 @@ struct Schedule {
     take(schema::plan_counts, 4 * (4 * experts + 6));
     take(schema::plan_offsets, 4 * (experts + 1));
     take(schema::plan_pairs, llvm::alignTo(4 * batch * k, 16));
+    take("runtime", runtimeBytes);
     take("targets", 4 * llvm::divideCeil(batch, combineTokens));
     if (cuts) {
       if (receive) {
         take("partial_slots", groups * rows() * width * 4);
         take("signals", (2 * groups + (seed ? pair * experts : 0)) * 3 * 8);
       }
-      take("blocks", 8);
+      take("boundaries", 8 * (grid * (groups / pair) + 1));
     }
     if (replica) {
       take("replica_ids", 4 * batch * k);

@@ -59,3 +59,15 @@ The aligned sum of the rings, queues, optional resident, replica, receive
 and seed areas must fit both device and target. Local cuts require a
 receive slot. A ring prefix leaves at least one ordinary page. GEMV uses
 one split. External routes use one split and no replica.
+
+Use `jq-compile --runtime-only --out-dir DIR --schedule changes.json`
+to patch an artifact. It validates compile fields against schedule.json and
+writes schedule.json and runtime.bin. The manifest and derived.runtime
+give the byte offset and length of each bucket and relative field offsets.
+The control warp copies the selected bucket into shared memory.
+
+`engine.set_runtime_schedule(bucket, changes)` accepts a partial runtime
+object and updates that engine on the current stream. Replay graphs on
+that stream or establish stream ordering before replay. The device buffer
+address stays fixed. `engine.runtime_schedule(bucket)` returns a copy.
+Separate engines can use different values for the same compiled artifact.

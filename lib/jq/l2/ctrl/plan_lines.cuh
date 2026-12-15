@@ -25,6 +25,8 @@ struct Division {
   int blocks, grid;
   const int *ends = nullptr;
   int active = 0;
+  const int *boundaries = nullptr;
+  __device__ __forceinline__ int split(int w) const { return boundaries[w]; }
   __device__ __forceinline__ int prefixWorker(int e) const {
     return (e % grid) * line.groups + (e / grid) % line.groups;
   }
@@ -86,7 +88,7 @@ struct Division {
     // boundaries when adjacent ranks use different thresholds.
     return max(boundary, edge(rank - (rank == last), line.clusterSnap));
   }
-  __device__ __forceinline__ int split(int w) const {
+  __device__ __forceinline__ int boundary(int w) const {
     int rank = w / line.groups, wg = w % line.groups;
     int a = cta(rank);
     if (!wg)
@@ -261,13 +263,19 @@ struct PlanLines {
     sync();
   }
 
+  // Materialize once for queue publication and all partial transfers.
+  __device__ __forceinline__ void partition(Line l, int grid, int *out) const {
+    auto d = Division{l, blocks, grid, ends, active}.workers();
+    for (int w = threadIdx.x; w <= grid * d.line.groups; w += threadsPerGroup)
+      out[w] = d.boundary(w);
+  }
   // One warp owns each stream. First intersect expert ranges, then publish
   // consecutive runs in lane order. Queue scans also skip absent fills.
   template <class Publish>
   __device__ __forceinline__ void segment(Line l, int priorRows, int rank, int grid, int wg,
-                                          Publish &publish) const {
+                                          const int *boundaries, Publish &publish) const {
     int pair = l.pair, partner = wg % pair;
-    Division d = Division{l, blocks, grid, ends, active}.workers();
+    Division d = Division{l, blocks, grid, ends, active, boundaries}.workers();
     l = d.line;
     int worker = rank * l.groups + wg / pair;
     int begin = d.split(worker), end = d.split(worker + 1);
@@ -355,12 +363,16 @@ struct PlanLines {
     }
   }
   template <class Publish>
-  __device__ __forceinline__ void emit(Line up, Line down, int rank, int grid,
+  __device__ __forceinline__ void emit(Line up, Line down, int rank, int grid, int *boundaries,
                                        Publish &publish) const {
+    auto *second = boundaries + grid * (up.groups / up.pair) + 1;
+    partition(up, grid, boundaries);
+    partition(down, grid, second);
+    sync();
     int wg = threadIdx.x / warpSize;
     if (wg < up.groups) {
-      segment(up, 0, rank, grid, wg, publish);
-      segment(down, up.rows, rank, grid, wg, publish);
+      segment(up, 0, rank, grid, wg, boundaries, publish);
+      segment(down, up.rows, rank, grid, wg, second, publish);
       l1::Command end{};
       end.opcode = up.finish;
       publish.batch(wg, end, threadIdx.x % warpSize == 0);

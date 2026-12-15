@@ -41,7 +41,7 @@ struct Engine {
   bool external;
   at::ScalarType dtype;
   std::vector<int64_t> buckets;
-  at::Tensor workspace, descriptors, addresses;
+  at::Tensor workspace, descriptors, addresses, schedule;
   std::vector<at::Tensor> owners;
 };
 

@@ -4,6 +4,8 @@
 namespace jq {
 struct DeviceInfo;
 std::string scheduleSchema();
+llvm::Expected<std::string> runtimeTable(llvm::StringRef schedule);
+llvm::Error updateRuntime(llvm::StringRef directory, llvm::StringRef overrides);
 struct ScheduleFile {
   llvm::json::Object input;
   std::string device, spec;

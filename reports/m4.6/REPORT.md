@@ -28,12 +28,36 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Treat SWIZZLE_128B as a layout requirement of both activation implementations. Defer combine blocking and register allocation to schedule selection. Enumerate tile choices using target dimensions and register capacity.
   - Evidence: Both registry entries accept only a 128-byte panel. The layer has one combine op but schedules can request distinct combine sizes per bucket.
   - Impact: M5 sets combine.tokens and per-bucket registers directly. Panel alignment is a physical constraint.
+  - Commit: 8f69257
+
+- M4.6-D04 Runtime schedule storage
+  - Where: WP15 §§9.6 and 10.1
+  - Options: Per-call allocation or a persistent tensor owned by each engine
+  - Choice: Keep one byte tensor per engine. Use an ordered copy of the encoded bucket slice on the current stream. Reserve global partial storage for all runtime thresholds.
+  - Evidence: A captured graph retains the original parameter pointer. The WP15 graph test changes the last block width after capture.
+  - Impact: M5 can change runtime data without rebuilding the cubin. Later tables extend the shared layout.
+  - Commit: this change
+
+- M4.6-D05 Materialize partition boundaries
+  - Where: WP15 §10.1
+  - Options: Compute boundaries at each use or share a table across producers and consumers
+  - Choice: Planning threads compute both lines in parallel over workers and publish aligned shared arrays before emitting routed queues. Test the compiled prefix length before processing prefix flags in Partial.
+  - Evidence: The zero-spill gate exposed repeated boundary calculation in PlanLines and Partial. The B=256 handler also retained seed exchange code with a zero prefix. Both paths use the same worker endpoints.
+  - Impact: M5 changes boundary inputs. Partial ownership reads the resulting endpoints without evaluating the cost model. Arrays cost two words per worker plus two sentinels.
+  - Commit: this change
+
+- M4.6-D06 Limit gather loop expansion
+  - Where: WP15 register pressure
+  - Options: Increase producer register allocation or bound inner-loop expansion
+  - Choice: Unroll the gather chunk loop by four. Preserve the panel count, width, states and activation ring.
+  - Evidence: The default build spill gate failed at the two widest single-panel entries. Changing only the gather loop eliminated spills in both isolated entry builds. Register redistribution alone did not.
+  - Impact: M5 can vary width and PageK independently. The unroll factor is internal to the gather implementation.
   - Commit: this change
 
 ## Deviations
 
 WP14 introduces file fields alongside the mechanisms that consume them.
-The current runtime choices still require code generation until WP15.
+WP15 moves snap, push limit, traversal and blocks to a persistent runtime table.
 Static placement, claims, cache and cost fields remain open.
 
 ## Process
@@ -42,8 +66,26 @@ WP13 at 8c08bf0 passed scripts/check.sh in 448 seconds and was pushed before WP1
 WP14's selection refactor at be53319 passed scripts/check.sh in 392 seconds.
 
 WP14 schedule files at f5d1f46 passed scripts/check.sh in 410 seconds.
+WP14 policy isolation at 8f69257 passed in 382 seconds. All three WP14
+commits were pushed together.
 
 ## Test results
+
+The third WP15 gate failed in 399 seconds with spill assertions for
+synthetic B=300 and Qwen3 B=1024. D06 addresses both failures.
+
+The first WP15 gate failed after 489 seconds. The zero-spill checks failed
+for small_f16 B=64, synthetic B=17 and Qwen3 B=256. The optional checkpoint
+was absent. D05 addresses planner and handoff register pressure without
+changing the width or register budget. The gate still requires zero spills.
+
+A second gate stopped at the C++ build because encodeFraction followed its first caller. Moved the definition before merge.
+
+WP15 initially failed CUDA compilation because the conditional selection
+of a constexpr line referenced host storage. Constructing the selected line
+by value corrected it. Two lit assertions needed the new global partial
+event region and handlers. The graph replay test changes a 40-column
+tail to 8 columns through the runtime buffer and checks identical output.
 
 Two negative lit tests initially failed after policy parsing moved to
 jq-choose-schedule. The sigma case ended before selection and the type
@@ -63,6 +105,8 @@ registry entry before cluster selection. All 26 lit tests then passed.
 The clean builds at 3c2223f and be53319 produced identical SHA-256 digests
 for kernel.cu and manifest.json for each of the four specs covering 22 buckets.
 See [before](results/before14.json) and [after](results/after14.json).
+The [final WP14 rerun](results/final14.json) also matches both digests
+for every spec.
 Run the same driver in each checkout with that revision's installed package.
 
 ```sh

@@ -20,6 +20,16 @@ struct Context {
   template<class V> JQ_DEVICE V *ws(int offset) const {
     return offset<0?nullptr:reinterpret_cast<V*>(p.workspace+offset);
   }
+  JQ_DEVICE int *runtime() const { return sm<int>(sh_runtime); }
+  JQ_DEVICE l2::ctrl::Line line(l2::ctrl::Line l) const {
+    auto *r=runtime();
+    l.ctaSnap=r[RtCta];
+    l.clusterSnap=r[RtCluster];
+    l.globalSnap=r[RtGlobal];
+    l.temporal=r[RtTemporal];
+    l.fit=r[RtFit];
+    return l;
+  }
   JQ_DEVICE uint32_t *tails() const {return sm<uint32_t>(sh_tails);}
   JQ_DEVICE int32_t *ids() const {
     return Replica?sm<int32_t>(ReplicaIds):p.topk_ids;
@@ -133,10 +143,6 @@ JQ_DEVICE void control(Context &c){
   planner.build<Replica>(c.ids(),E,K,B,c.valid,Width,CombineTokens,Shared);
   if constexpr(Seeded)planner.ends=c.sm<int>(Ends);
   if(!threadIdx.x){
-    if constexpr(Cuts){
-      c.sm<int>(BlockCount)[0]=planner.blocks;
-      c.sm<int>(BlockCount)[1]=planner.active;
-    }
     if constexpr(Seeded){
       planner.compact(upLine);
       for(int i=0;i<Assignments;++i){
@@ -147,7 +153,7 @@ JQ_DEVICE void control(Context &c){
     c.signal(1);
   }
   Planner::sync();
-  planner.emit(upLine,downLine,c.rank,Grid,push);
+  planner.emit(c.line(upLine),c.line(downLine),c.rank,Grid,c.sm<int>(sh_boundaries),push);
   Planner::sync();
   if(c.warp!=ControlWarp)return;
   c.finish(Plan,0,0);
@@ -334,13 +340,14 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
 inline constexpr llvm::StringLiteral merge = R"cuda(
   if((cmd.line==Up || cmd.line==Down) && (cmd.flags & (l1::First|l1::Last))!=(l1::First|l1::Last)){
     Fixup fix{c.ws<float>(PartialBytes),ReceiveSlots?c.sm<float>(ReceiveData):nullptr,
-              ReceiveSlots?c.sm<l1::Signals>(ReceiveSignals):nullptr,c.events,PartialReady,Rows*Width,PushMax,c.rank*Groups+wg
+              ReceiveSlots?c.sm<l1::Signals>(ReceiveSignals):nullptr,c.events,PartialReady,Rows*Width,c.runtime()[RtPush],c.rank*Groups+wg
 #ifdef JQ_KERNEL_TRACE
               ,c.trace,MoveLocal,MoveRemote,MoveGlobal,c.p.bucket
 #endif
               };
     bool down=cmd.line==Down;
-    if(!fix.merge({down?l2::ctrl::Line(downLine):l2::ctrl::Line(upLine),*c.sm<int>(BlockCount),Grid,Seeded?c.sm<int>(Ends):nullptr,c.sm<int>(BlockCount)[1]},down,cmd,mma.acc))return;
+    auto *bounds=c.sm<int>(sh_boundaries)+int(down)*(Grid*(Groups/Pair)+1);
+    if(!fix.merge({down?l2::ctrl::Line(downLine):l2::ctrl::Line(upLine),0,Grid,nullptr,0,bounds},down,cmd,mma.acc))return;
   }
 )cuda";
 inline constexpr llvm::StringLiteral finish = R"cuda(
@@ -428,6 +435,9 @@ JQ_DEVICE void run(KernelParams p,uint8_t *storage){
   c.events.waitCycles=&c.trace.waitEvent;
   if(c.warp==ControlWarp)c.mark(10);
 #endif
+  if(c.warp==ControlWarp)
+    for(int i=c.lane;i<RuntimeWords;i+=warpSize)
+      c.runtime()[i]=p.schedule[p.bucket*RuntimeWords+i];
   if(threadIdx.x==0){
     for(int i=0;i<Groups;++i)c.ring<false>(i).init(1);
     for(int i=0;i<ActRings;++i){

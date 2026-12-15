@@ -181,6 +181,13 @@ struct Generator {
     constant("Events", offset(workspace, schema::events));
     constant("Trace", offset(workspace, schema::trace));
     constant("Cuts", g.cuts);
+    constant("RuntimeWords", Schedule::WordCount);
+    constant("RtCta", Schedule::CtaSnap);
+    constant("RtCluster", Schedule::ClusterSnap);
+    constant("RtGlobal", Schedule::GlobalSnap);
+    constant("RtPush", Schedule::PushLimit);
+    constant("RtTemporal", Schedule::Temporal);
+    constant("RtFit", Schedule::Fit);
     constant("PrefixPages", g.prefix);
     constant("Seeded", g.seed);
     constant("Ends", offset(smem, "ends"));
@@ -193,19 +200,18 @@ struct Generator {
       integers("seedExperts", table.getPrefixTableAttr().asArrayRef());
     else
       out << "extern __device__ const int seedExperts[];\n";
-    constant("BlockCount", offset(smem, "blocks"));
     if (g.cuts) {
       for (auto buf : layer.getOps<tile::Buffer>())
         if (buf.getKind() == tile::BufferKind::partials)
           constant("PartialBytes", offset(workspace, buf.getSymName()));
       constant("PartialReady", offset(events, schema::partials));
-      constant("PushMax", g.pushMax);
+
       constant("ReceiveSlots", g.receive);
       constant("ReceiveData", offset(smem, "partial_slots"));
       constant("ReceiveSignals", offset(smem, "signals"));
       if (!g.receive)
         constant("MoveLocal", -1);
-      if (!g.receive || g.cluster == 1 || !g.pushMax)
+      if (!g.receive || g.cluster == 1)
         constant("MoveRemote", -1);
     }
     constant("Done", offset(events, schema::cta_done));
@@ -383,12 +389,11 @@ struct Generator {
           << (c.getEpilogue() == tile::Finish::swiglu ? "upLine" : "downLine") << "{" << id(c)
           << "," << llvm::divideCeil(c.getRows(), line.getRows()) << "," << line.getPages()
           << ",Width," << planning.getVariants() << "u,Groups,Pair,Step,Wait,End,"
-          << event(tile::Goal::expert_rows) << ",ClusterSize," << g.snapCta << "," << g.snapCluster
-          << "," << g.snapGlobal << ","
+          << event(tile::Goal::expert_rows) << ",ClusterSize,0,0,0,"
           << (g.seed && c.getEpilogue() == tile::Finish::swiglu ? g.prefix : 0)
-          << (g.seed ? ",Drop," : ",0,") << int(g.temporal) << ","
+          << (g.seed ? ",Drop,false," : ",0,false,")
           << (c.getEpilogue() == tile::Finish::swiglu ? g.residentUp : g.residentDown) << ","
-          << int(g.fit) << "};\n";
+          << "false};\n";
     }
     integers("offsets", table.getOffsets());
     out << "__device__ const Entry table[] = {\n";
@@ -480,12 +485,12 @@ struct Generator {
         {"lines", std::move(lines)},
         {"opcodes", std::move(codes)},
         {"variants", array(widths)},
-        {"blocks", g.fit ? "fit" : "uniform"},
+
         {"page_cuts", g.cuts},
         {"receive_slots", int(g.receive)},
         {"prefix_pages", g.prefix},
         {"prefix_ring", g.seed},
-        {"temporal", g.temporal},
+
         {"states", g.states},
         {"groups", g.groups},
         {"act_group", g.pair},

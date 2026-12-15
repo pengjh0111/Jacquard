@@ -38,6 +38,7 @@ struct Writer {
 __global__ void plan(const int *ids, int b, int experts, int pair, Record *records) {
   __shared__ __align__(16) uint32_t scratch[4 * 128 + 6], offsets[129], pairs[1024 * k],
       targets[1024 / tb];
+  __shared__ int edges[2 * (groups * grid + 1)];
   PlanLines planner{scratch, offsets, pairs, targets};
   planner.build(ids, experts, k, b, b, maxN, tb, false);
   Record *out = records + blockIdx.x;
@@ -57,20 +58,22 @@ __global__ void plan(const int *ids, int b, int experts, int pair, Record *recor
           emit(0, planner.seed(up, e));
     }
     PlanLines::sync();
+    planner.partition(up, grid, edges);
+    PlanLines::sync();
     int wg = threadIdx.x / jq::warpSize;
     if (wg < groups)
-      planner.segment(up, 0, blockIdx.x, grid, wg, emit);
+      planner.segment(up, 0, blockIdx.x, grid, wg, edges, emit);
     return;
   }
   if (pair == 0) {
     planner.emit({0, 10, 11, maxN, variants, groups, 1, run, wait, stop, 12, 1, 0, 0, 0},
                  {1, 16, 5, maxN, variants, groups, 1, run, wait, stop, 12, 1, 0, 0, 0}, blockIdx.x,
-                 grid, emit);
+                 grid, edges, emit);
     return;
   }
   planner.emit({0, 10, 11, maxN, variants, groups, pair, run, wait, stop, 12},
                {1, 16, 5, maxN, variants, groups, pair, run, wait, stop, 12}, blockIdx.x, grid,
-               emit);
+               edges, emit);
 }
 
 bool test(int *ids, Record *records, int b, int experts, int dist) {
