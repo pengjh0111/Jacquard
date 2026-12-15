@@ -156,7 +156,7 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Share a sorted set per kernel. Tag commands with N/8 and encode membership in a 32-bit mask. Keep the final short block and use its own width for fit. M5 replaces the initial power-of-two set and uniform default.
   - Evidence: test_tail_width runs widths 8, 24 and 40 and checks identical output on 47 tokens. A common set keeps both lines and their paired readers aligned.
   - Impact: M5 chooses widths and blocks without changing CSR order or the event target.
-  - Commit: this change
+  - Commit: 2d66a7e
 
 - M4.5-D19 Dispatch measurement
   - Where: §13.1, jqcalibrate.dispatch and trace.cuh
@@ -164,6 +164,14 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Measure cycles from command start to the selected RUN handler, with the same active width on a fixed all-same distribution. Include trace entry instrumentation, exclude queue acquisition. Measure code bytes from cuobjdump.
   - Evidence: The old independent handler estimates missed actual inlined code. E5 measures the new interval with one through six compiled widths.
   - Impact: M5 can use the measured entry penalty. The grid does not isolate the effect of occupancy or instruction fetch.
+  - Commit: 2d66a7e
+
+- M4.5-D20 Production calibration boundary
+  - Where: §§3 and 13, calibration and docs/calibration.md
+  - Options: Reuse the old schema number or require a new version
+  - Choice: Use schema 2 for the new step and dispatch fields. Preserve the other seven groups pending WP27. The dispatch observation fixes the maximum and active width to avoid changing the work in each sample.
+  - Evidence: E5 and tests/lit/specs/calibration.mlir check the change to the step and dispatch grids and schema rejection.
+  - Impact: M5 will consume per-width and command costs. There is no extrapolated handler budget.
   - Commit: this change
 
 ## Deviations

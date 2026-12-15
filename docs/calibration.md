@@ -9,7 +9,7 @@ The command for an uncalibrated device is printed by the compiler.
 PYTHONPATH=bench python -m jqcalibrate --device 0 --groups stream,sync,step,dispatch --out "calibration/$key.json"
 ```
 
-Schema 1 stores the device snapshot, a command and revision stamp, and a groups object.
+Schema 2 stores the device snapshot, a command and revision stamp, and a groups object.
 A scalar holds a median. A grid holds increasing axes and flattened median values with
 the last coordinate varying fastest. The raw report stores percentiles. Replacing selected
 groups leaves all other group values intact. Only the cost model interprets the groups.
@@ -20,8 +20,8 @@ An incompatible key, absent group or out-of-range query is an error.
 | stream | rate | Page bytes (8, 16, 32 KiB), in-flight bytes per SM (32–192 KiB), active fraction (0.25, 0.5, 1). Result in bytes/ns per active SM. | P2 private TMA, touch |
 | stream | first_hbm, first_l2 | ns | Single cold and warm page, timed to completion |
 | sync | gpu, cluster, barrier, claim, contended | ns | P6 tight global flag and remote arrival half round trips, cluster barrier, relaxed claims on one CTA and the full grid |
-| step | ss, fixed, ss_k2, fixed_k2 | States 1 and 2, widths 8 through 256 by powers of two. Nanoseconds per resident SW128 page and per command, K of one and two. | P10 issues one group per page and drains once per command. The time difference of 64 and 8 pages divided by 56 estimates the slope. The intercept includes timer overhead and may be negative. |
-| dispatch | cycles, budget_bytes | Cycles per command and bytes of active inline handlers | P11 grouped runs of 1, 4, 16 commands and 1, 2, 4, 8, 16 handlers |
+| step | ss, fixed, ss_k2, fixed_k2 | States 1 or 2 and widths from 8 to 256 by powers of two. Slopes in ns per page and intercepts in ns per command | P10, one commit per page with one or two groups in flight |
+| dispatch | cycles, sass, entry | Single-width entry cycles, code bytes and median entry cycles by width count | Production external kernel with one through six widths |
 
 The collector runs 5 warmups and 30 samples per point. P2 uses all six multiples
 of 32 KiB through 192 KiB. It divides delivered bytes by event duration and the
@@ -30,12 +30,13 @@ active CTA at depth one, with a flush before each sample for HBM and repeated
 access for L2. The warm label describes the access pattern, not a cache counter.
 P6 uses the lowest and highest visible SM identifiers for its global exchange.
 
-P11 reports the median of the three run-length medians of paired cycle differences.
-The first measured count exceeding 1.2 times the one-handler cost sets the budget.
-Without a crossing, the largest tested size is a lower bound. The budget includes
-the common kernel body. The per-handler estimate is the slope of queued SASS size
-between the first and last count. cuobjdump provides the instruction offsets.
-Raw probe arguments, p10, median and p90 are in the milestone results.
+The dispatch workload uses an all-same route with 256 tokens. The maximum
+width remains 256, so each build executes the same active handler. The clock
+interval starts after command dequeue and ends on entry to the selected step.
+It includes the switch and trace bookkeeping. The binary size comes from
+cuobjdump on the same instrumented kernel. A new profile needs the stream,
+sync and step probes before production compilation. To update an existing
+profile, run the collector with the installed calibration for this device.
 
 ## Cross-SM measurements
 

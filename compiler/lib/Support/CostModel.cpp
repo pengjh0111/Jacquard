@@ -31,8 +31,8 @@ Expected<std::string> loadCalibration(StringRef path, const DeviceInfo &device,
     return createStringError("calibration %s: %s", path.str().c_str(),
                              toString(doc.takeError()).c_str());
   auto *object = doc->getAsObject();
-  if (!object || object->getInteger("schema") != 1)
-    return createStringError("calibration %s: expected schema 1", path.str().c_str());
+  if (!object || object->getInteger("schema") != 2)
+    return createStringError("calibration %s: expected schema 2", path.str().c_str());
   auto *info = object->getObject("device");
   if (!info || !info->getString("key"))
     return createStringError("calibration %s: missing device.key", path.str().c_str());

@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "device": {"key":"synthetic-cc90-sm132-mem1000", "name":"Synthetic",
     "compute_capability":[9,0], "num_sms":132, "sm_clock_khz":2000000,
     "mem_clock_khz":1000000, "driver_version":"synthetic"},
