@@ -186,7 +186,7 @@ struct Generator {
     constant("SeedBase", offset(smem, "seeds"));
     constant("SeedBars", offset(smem, "seed_bars"));
     auto assignments = llvm::divideCeil(dim(schema::E), g.grid);
-    constant("SeedDepth", g.seed ? assignments * g.prefix : 1);
+    constant("SeedDepth", g.seed ? assignments * g.pair * g.prefix : 1);
     constant("Assignments", assignments);
     if (g.prefix)
       integers("seedExperts", table.getPrefixTableAttr().asArrayRef());
@@ -199,7 +199,12 @@ struct Generator {
           constant("PartialBytes", offset(workspace, buf.getSymName()));
       constant("PartialReady", offset(events, schema::partials));
       constant("PushMax", g.pushMax);
-      if (g.cluster == 1 || !g.pushMax)
+      constant("ReceiveSlots", g.receive);
+      constant("ReceiveData", offset(smem, "partial_slots"));
+      constant("ReceiveSignals", offset(smem, "signals"));
+      if (!g.receive)
+        constant("MoveLocal", -1);
+      if (!g.receive || g.cluster == 1 || !g.pushMax)
         constant("MoveRemote", -1);
     }
     constant("Done", offset(events, schema::cta_done));
@@ -420,8 +425,9 @@ struct Generator {
     out << emit::afterDispatch;
     if (g.seed)
       out << "c.seeds().init(1);\n";
-    if (g.cuts)
-      out << "for(int i=0;i<2*Groups+(Seeded?E:0);++i)c.sm<l1::Signals>(sh_signals)[i].init();\n";
+    if (g.receive)
+      out << "for(int "
+             "i=0;i<2*Groups+(Seeded?E*Pair:0);++i)c.sm<l1::Signals>(sh_signals)[i].init();\n";
     out << emit::initialized;
     if (g.cuts && g.cluster > 1)
       out << "l0::cluster_arrive();l0::cluster_wait();\n";
@@ -475,6 +481,7 @@ struct Generator {
         {"variants", array(widths)},
         {"blocks", g.fit ? "fit" : "uniform"},
         {"page_cuts", g.cuts},
+        {"receive_slots", int(g.receive)},
         {"prefix_pages", g.prefix},
         {"prefix_ring", g.seed},
         {"temporal", g.temporal},

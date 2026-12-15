@@ -10,6 +10,7 @@ using namespace mlir;
 namespace jq {
 DictionaryAttr Geometry::attr(Builder &b) const {
   return b.getDictionaryAttr({
+      b.getNamedAttr("receive", b.getBoolAttr(receive)),
       b.getNamedAttr("fit", b.getBoolAttr(fit)),
       b.getNamedAttr("widths", b.getDenseI64ArrayAttr(widths)),
       b.getNamedAttr("batch", b.getI64IntegerAttr(batch)),
@@ -81,6 +82,7 @@ Geometry Geometry::read(DictionaryAttr d) {
       integer(d, "sigma_global"),
       integer(d, "push_max"),
       d.getAs<BoolAttr>("fit").getValue(),
+      d.getAs<BoolAttr>("receive").getValue(),
       d.getAs<DenseI64ArrayAttr>("widths").asArrayRef().vec(),
   };
 }
@@ -181,23 +183,18 @@ struct Lowering {
       return llvm::createStringError("prefix.ring needs positive prefix.pages");
     if (!target.has({"copy.cache_hint"}))
       return llvm::createStringError("copy.cache_hint unavailable or unverified");
-    g.cuts = g.seed || g.snapCta <= 32768 || (g.cluster > 1 && g.snapCluster <= 32768) ||
-             g.snapGlobal <= 32768;
-    if (g.cuts) {
-      // Reserve at most half of CTA storage for receiving accumulator fragments.
-      int64_t perGroup = std::min(target.smemPerCtaMax, device.smemPerBlockOptin) / (2 * g.groups);
-      while (g.width * g.rows() * 4 > perGroup)
-        g.width /= 2;
-      if (g.width < 8)
-        return llvm::createStringError("no width fits partial slots");
-    }
-    if (!p.widths.empty() && p.widths.back() != g.width)
-      return llvm::createStringError("kernel.widths exceed available partial storage");
+    g.receive = p.receiveSlots;
+    bool local = g.snapCta < 32768 || (g.cluster > 1 && g.snapCluster < 32768 && g.pushMax);
+    if (local && !g.receive)
+      return llvm::createStringError(
+          "cuts.receive_slots: local or cluster transfers require one receive slot per group");
+    g.cuts =
+        g.seed || g.receive || g.snapGlobal < 32768 || (g.cluster > 1 && g.snapCluster < 32768);
     g.widths = p.widths;
     if (g.widths.empty())
       for (int64_t n = 8; n <= g.width; n *= 2)
         g.widths.push_back(n);
-    g.pair = p.pair ? p.pair : (!g.cuts && g.width >= p.pairMin ? 2 : 1);
+    g.pair = p.pair ? p.pair : (g.width >= p.pairMin ? 2 : 1);
     g.elementBytes = layer.getDtype().getIntOrFloatBitWidth() / 8;
     g.panel = p.tile.bkBytes / g.elementBytes;
     if ((dim(schema::I) * g.elementBytes) % 16)
@@ -279,15 +276,19 @@ struct Lowering {
       if (k % g.panel || !llvm::all_of(layer.getOps<tile::Contract>(),
                                        [&](auto c) { return c.getDepth() % k == 0; }))
         continue;
-      if (g.prefix && (g.prefix + g.seed) > dim(schema::H) / k)
-        continue;
+
       g.pageK = k;
       g.depth = 0;
       for (auto act : p.ring.actDepth) {
         if (act <= g.inflight)
           continue;
         g.actDepth = act;
-        auto left = limit - g.shared(layer.getDims(), p.align.smem, [](auto...) {});
+        // Choose the base rings without reserving optional mechanisms.
+        auto base = g;
+        base.seed = base.cuts = false;
+        if (g.seed)
+          base.capacity -= llvm::divideCeil(dim(schema::E), g.grid);
+        auto left = limit - base.shared(layer.getDims(), p.align.smem, [](auto...) {});
         int64_t depth = left / (g.groups * (g.weightBytes() + 16));
         if (p.depth)
           depth = std::min(depth, p.depth);
@@ -300,6 +301,8 @@ struct Lowering {
       return ring.takeError();
     g.pageK = ring->pageK;
     g.depth = ring->depth;
+    if (g.prefix && g.prefix + g.seed > dim(schema::H) / g.pageK)
+      return llvm::createStringError("prefix.pages exceeds the selected page range");
     if (internal && !g.gemv) {
       int64_t pages = dim(schema::H) / g.pageK;
       if (p.router.splits && pages % g.splits)
@@ -317,8 +320,11 @@ struct Lowering {
     auto total = g.shared(layer.getDims(), p.align.smem, [](auto...) {});
     if (total > limit)
       return llvm::createStringError(
-          "kernel.act.mode: resident storage requires %lld bytes, budget %lld", (long long)total,
-          (long long)limit);
+          "%s: combined optional storage requires %lld bytes, budget %lld",
+          g.seed      ? "prefix.form"
+          : g.receive ? "cuts.receive_slots"
+                      : "kernel.act.mode",
+          (long long)total, (long long)limit);
     return g;
   }
 
@@ -450,16 +456,19 @@ struct Lowering {
       opcode("reduce", RoleKind::compute, Action::reduce, Scope::gpu,
              select("jq_warp.reduce.combine", {text("T", dtype)}));
       if (g.cuts) {
-        maxPartial = std::max(maxPartial, (2 * g.groups * g.grid + (g.seed ? dim(schema::E) : 0)) *
-                                              g.width * g.rows());
+        maxPartial =
+            std::max(maxPartial, (2 * g.groups * g.grid + (g.seed ? g.pair * dim(schema::E) : 0)) *
+                                     g.width * g.rows());
         if (g.seed)
           opcode("drop", RoleKind::compute, Action::drop, Scope::wg,
                  select("jq_warp.ring",
-                        {number("Stages", g.prefix * llvm::divideCeil(dim(schema::E), g.grid))}));
+                        {number("Stages",
+                                g.pair * g.prefix * llvm::divideCeil(dim(schema::E), g.grid))}));
         opcode("merge", RoleKind::compute, Action::reduce, Scope::gpu,
                select("jq_warp.reduce.partial"), {named("partial", b.getUnitAttr())});
-        opcode("local", RoleKind::compute, Action::move, Scope::cta, select("jq_warp.move.cta"));
-        if (g.cluster > 1 && g.pushMax) {
+        if (g.receive)
+          opcode("local", RoleKind::compute, Action::move, Scope::cta, select("jq_warp.move.cta"));
+        if (g.receive && g.cluster > 1 && g.pushMax) {
           for (auto c : layer.getOps<tile::Contract>())
             if (c.getExperts() == tile::Experts::routed &&
                 (!c.getChannelsAttr() ||

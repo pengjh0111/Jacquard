@@ -356,6 +356,9 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   policy.snapCta = fixup.threshold("sigma_cta");
   policy.snapCluster = fixup.threshold("sigma_cluster");
   policy.snapGlobal = fixup.threshold("sigma_global");
+  auto cuts = root.child("cuts");
+  policy.receiveSlots = cuts.number("receive_slots", 0);
+  cuts.check(policy.receiveSlots <= 1, "receive_slots", "expected zero or one per group");
   policy.pushMax = fixup.number("push_max_bytes", 0);
   fixup.check(policy.pushMax <= INT32_MAX, "push_max_bytes", "exceeds signed byte count");
   policy.temporal = root.child("sharing").choices("order", true);

@@ -17,7 +17,7 @@ struct Geometry {
   int64_t prefix;
   int64_t snapCta, snapCluster, snapGlobal, pushMax;
 
-  bool fit;
+  bool fit, receive;
   std::vector<int64_t> widths;
   int64_t rows() const { return m * states; }
   int64_t weightBytes() const { return rows() * pageK * elementBytes; }
@@ -41,7 +41,7 @@ struct Geometry {
     if (residentDown)
       resident("resident_down", integer(dims, schema::I));
     if (seed) {
-      int64_t slots = prefix * llvm::divideCeil(experts, grid);
+      int64_t slots = pair * prefix * llvm::divideCeil(experts, grid);
       take("seeds", slots * weightBytes(), alignment);
       take("seed_bars", slots * 16);
       take("ends", 4 * (experts + 1));
@@ -56,8 +56,10 @@ struct Geometry {
     take(schema::plan_pairs, llvm::alignTo(4 * batch * k, 16));
     take("targets", 4 * llvm::divideCeil(batch, combineTokens));
     if (cuts) {
-      take("partial_slots", groups * rows() * width * 4);
-      take("signals", (2 * groups + (seed ? experts : 0)) * 3 * 8);
+      if (receive) {
+        take("partial_slots", groups * rows() * width * 4);
+        take("signals", (2 * groups + (seed ? pair * experts : 0)) * 3 * 8);
+      }
       take("blocks", 8);
     }
     if (replica) {

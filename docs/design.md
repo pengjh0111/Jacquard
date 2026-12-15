@@ -976,4 +976,20 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: The rule reserves 128 registers per producer thread. Round the initial allocation down to a whole register quantum per thread before redistributing it, giving 184 compute registers with two groups. Keep all widths and both state counts. Parse each entry's assembler report into the manifest and check all unmodified builds.
   - Evidence: E4 register sweep and test_internal, test_external. With the four-warp planner each producer executes both queue management and planning. An initial 128/192 test stalled despite zero spills. It requested 512 registers across three threads with an initial allocation of 168 each. The corrected 128/184 split retains the full accumulator and a reserve of 56.
   - Impact: M5 sets both register budgets. It can check spills without relying on a source-level estimate.
+  - Commit: d3ba38b
+
+- M4.5-D22 Shared storage after geometry selection
+  - Where: §8, ObjectLowering.cpp and Geometry.h
+  - Options: Reserve before ring selection or charge optional objects to the residual budget
+  - Choice: Keep the selected geometry. Charge resident activations, seeds and receivers together. Default to no reservation. A local or remote transfer needs one receive slot per group. Other cuts can send directly through the global workspace.
+  - Evidence: The cuts lit test rejects a missing slot and an overcommitted ring prefix. The paired external test exercises global exchange without a receiver allocation.
+  - Impact: M5 assigns available bytes among these three uses. It must request storage for local delivery explicitly.
+  - Commit: this change
+
+- M4.5-D23 Paired cut coordinates
+  - Where: §8, plan_lines.cuh and partial.cuh
+  - Options: Make each row a separate partition or move a pair together across each boundary
+  - Choice: Partition the common activation page interval once. Both partners use the same K slice and distinct weight rows, seed slots and transfer indices. One logical worker owns both rows.
+  - Evidence: test_forced_external and test_forced_internal cover paired ring prefixes and drops. They retain the configured widths and depth.
+  - Impact: M5 can use the same worker coordinate for cost partitioning. The paired seed charges both rows.
   - Commit: this change

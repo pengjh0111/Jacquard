@@ -141,7 +141,7 @@ JQ_DEVICE void control(Context &c){
       planner.compact(upLine);
       for(int i=0;i<Assignments;++i){
         int e=seedExperts[c.rank*Assignments+i];
-        if(e>=0 && planner.offsets[e]==planner.offsets[e+1])push(i%Groups,planner.seed(upLine,e));
+        if(e>=0 && planner.offsets[e]==planner.offsets[e+1])for(int j=0;j<Pair;++j)push(Pair==1?i%Groups:j,planner.seed(upLine,e));
       }
     }
     c.signal(1);
@@ -288,7 +288,7 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
   mma.zero();
   static_assert(Depth>Inflight && ActDepth>Inflight);
   bool seeded=Seeded && (cmd.flags&l1::Prefix);
-  PipeState<SeedDepth> sw{int(cmd.expert/Grid)*PrefixPages};
+  PipeState<SeedDepth> sw{(int(cmd.expert/Grid)*Pair+wg%Pair)*PrefixPages};
   auto oldWeight=ws;
   auto oldAct=as;
   bool hold=c.cached(cmd.line);
@@ -333,8 +333,8 @@ JQ_DEVICE void execute(Context &c,int wg,l1::Command cmd,PipeState<Depth> &ws,
 )cuda";
 inline constexpr llvm::StringLiteral merge = R"cuda(
   if((cmd.line==Up || cmd.line==Down) && (cmd.flags & (l1::First|l1::Last))!=(l1::First|l1::Last)){
-    Fixup fix{c.ws<float>(PartialBytes),c.sm<float>(sh_partial_slots),
-              c.sm<l1::Signals>(sh_signals),c.events,PartialReady,Rows*Width,PushMax,c.rank*Groups+wg
+    Fixup fix{c.ws<float>(PartialBytes),ReceiveSlots?c.sm<float>(ReceiveData):nullptr,
+              ReceiveSlots?c.sm<l1::Signals>(ReceiveSignals):nullptr,c.events,PartialReady,Rows*Width,PushMax,c.rank*Groups+wg
 #ifdef JQ_KERNEL_TRACE
               ,c.trace,MoveLocal,MoveRemote,MoveGlobal,c.p.bucket
 #endif
@@ -446,7 +446,7 @@ inline constexpr llvm::StringLiteral drop = R"cuda(
   case Drop:{
     auto r=c.seeds();
     for(int i=0;i<PrefixPages;++i){
-      PipeState<SeedDepth> st{int(cmd.expert/Grid)*PrefixPages+i};
+      PipeState<SeedDepth> st{(int(cmd.expert/Grid)*Pair+wg%Pair)*PrefixPages+i};
       r.get_enter(st);
       if(leader)r.get_exit(st);
     }
@@ -461,9 +461,9 @@ inline constexpr llvm::StringLiteral seed = R"cuda(
       if(e<0)continue;
       int index=p.layer*NumWeights+weightIndex(Up);
       if constexpr(Seeded){
-        if(!c.lane)for(int j=0;j<PrefixPages;++j){
-          PipeState<SeedDepth> st{i*PrefixPages+j};
-          WeightPage::issue<M>(r.slot(st),p.tmaps+WeightBase+index,r.full+st.index,e*2*I,j*PageK,l0::evict_last());
+        if(!c.lane)for(int partner=0;partner<Pair;++partner)for(int j=0;j<PrefixPages;++j){
+          PipeState<SeedDepth> st{(i*Pair+partner)*PrefixPages+j};
+          WeightPage::issue<M>(r.slot(st),p.tmaps+WeightBase+index,r.full+st.index,e*2*I+partner*Rows,j*PageK,l0::evict_last());
           r.put_exit_tx(st,WeightBytes);
         }
       }else{

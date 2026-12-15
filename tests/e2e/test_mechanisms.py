@@ -9,12 +9,31 @@ from jqbench.engines import routed
 from jqbench.routing import make_ids
 from test_moe_layer import check_experts, check_internal, inputs
 
+# Local receivers use an explicitly fixed geometry. The default maximum
+# accumulator can be larger than the remaining shared-memory budget.
+RECEIVER = {
+    "kernel.widths": (8, 16, 32, 64),
+    "kernel.pair": 1,
+    "ring.page_k": (64,),
+    "kernel.depth": 2,
+    "cuts.receive_slots": 1,
+}
 CASES = {
-    "local": {"cluster.size": 1, "fixup.sigma_cta": 0},
-    "remote": {"fixup.sigma_cluster": 0, "fixup.push_max_bytes": 65536},
+    "local": {**RECEIVER, "cluster.size": 1, "fixup.sigma_cta": 0},
+    "remote": {**RECEIVER, "fixup.sigma_cluster": 0, "fixup.push_max_bytes": 65536},
     "global": {"cluster.size": 1, "fixup.sigma_global": 0},
+    "paired": {
+        "kernel.pair": 2,
+        "fixup.sigma_global": 0,
+        "prefix.pages": 1,
+        "prefix.ring": True,
+        "ring.page_k": (64,),
+        "kernel.depth": 2,
+        "kernel.widths": (8, 24, 64),
+    },
     "prefetch": {"prefix.pages": 1},
     "drop": {
+        **RECEIVER,
         "prefix.pages": 1,
         "prefix.ring": True,
         "sharing.order": "temporal",
@@ -60,7 +79,7 @@ def test_forced_external(mechanism, device, valid, routing):
     if valid == 1 and routing == "all-same" and name != "prefetch":
         records = engine.read_trace()
         codes = engine.artifact.manifest["kernels"][0]["opcodes"]
-        code = next(o["id"] for o in codes if o["name"] == name)
+        code = next(o["id"] for o in codes if o["name"] == ("drop" if name == "paired" else name))
         assert (records["kind"] == code).any()
 
 

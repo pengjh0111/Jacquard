@@ -41,7 +41,16 @@ struct Division {
   }
   __device__ __forceinline__ static int snap(int point, int stride, int sigma) {
     int near = (point + stride / 2) / stride * stride;
-    return int64_t(abs(near - point)) * 65536 < int64_t(sigma) * stride ? near : point;
+    return int64_t(abs(near - point)) * 65536 <= int64_t(sigma) * stride ? near : point;
+  }
+  // A paired worker advances one K range on both rows. All positions for
+  // ownership and snapping are measured in these shared activation pages.
+  __device__ __forceinline__ Division workers() const {
+    auto d = *this;
+    d.line.rows /= line.pair;
+    d.line.groups /= line.pair;
+    d.line.pair = 1;
+    return d;
   }
   // Prefix pages have already been assigned. Only the shortened first
   // tile of each active expert changes the grid of legal row boundaries.
@@ -60,7 +69,7 @@ struct Division {
     int rel = point - begin;
     if (rel < first) {
       int near = 2 * rel < first ? 0 : first;
-      return int64_t(abs(near - rel)) * 65536 < int64_t(sigma) * line.pages ? begin + near : point;
+      return int64_t(abs(near - rel)) * 65536 <= int64_t(sigma) * line.pages ? begin + near : point;
     }
     return begin + first + snap(rel - first, line.pages, sigma);
   }
@@ -104,7 +113,7 @@ struct PlanLines {
     for (int i = 0; i < active; ++i) {
       int e = scratch[i];
       int n = (offsets[e + 1] - offsets[e] + up.maxN - 1) / up.maxN;
-      ends[i + 1] = ends[i] + n * up.rows * up.pages - up.prefix;
+      ends[i + 1] = ends[i] + n * (up.rows / up.pair) * up.pages - up.prefix;
     }
   }
   __device__ __forceinline__ static int variant(Line l, int count) {
@@ -257,10 +266,11 @@ struct PlanLines {
   template <class Publish>
   __device__ __forceinline__ void segment(Line l, int priorRows, int rank, int grid, int wg,
                                           Publish &publish) const {
-    Division d{l, blocks, grid, ends, active};
-    int worker = rank * l.groups + wg;
-    int begin = l.pair == 1 ? d.split(worker) : d.cta(rank) + wg * l.pages;
-    int end = l.pair == 1 ? d.split(worker + 1) : d.cta(rank + 1);
+    int pair = l.pair, partner = wg % pair;
+    Division d = Division{l, blocks, grid, ends, active}.workers();
+    l = d.line;
+    int worker = rank * l.groups + wg / pair;
+    int begin = d.split(worker), end = d.split(worker + 1);
     int lane = threadIdx.x % warpSize;
     bool phase = false;
     for (int first = 0; first < active && (l.prefix || begin < end); first += warpSize) {
@@ -281,10 +291,11 @@ struct PlanLines {
         int limit = __shfl_sync(fullWarpMask, to, src);
         int nb = __shfl_sync(fullWarpMask, stop - start, src);
         int count = offsets[e + 1] - offsets[e];
-        int low = max(begin, base + (l.pair > 1 ? wg * l.pages : 0)), high = min(end, limit);
+        int low = max(begin, base), high = min(end, limit);
         if (l.prefix && d.prefixWorker(e) == worker) {
           auto cmd = seed(l, e);
-          cmd.target = d.owner(base + l.pages - l.prefix);
+          cmd.target = d.owner(base + l.pages - l.prefix) * pair + partner;
+          cmd.row = partner;
           if (l.resident) {
             cmd.flags |= l1::ActRelease | (phase ? l1::ActPhase : 0);
             phase = !phase;
@@ -321,6 +332,7 @@ struct PlanLines {
                       (l.prefix && !i ? l1::Head : 0) | (nb > 1 ? l1::Reuse : 0);
           cmd.notify = !priorRows && (cmd.flags & l1::Last) ? event : kNoEvent;
           cmd.row = l.temporal ? i / l.pair / nb * l.pair + i % l.pair : i % l.rows;
+          cmd.row = cmd.row * pair + partner;
           cmd.block = block(i);
           int offset = cmd.block * l.maxN;
           cmd.offset = offsets[e] + offset;

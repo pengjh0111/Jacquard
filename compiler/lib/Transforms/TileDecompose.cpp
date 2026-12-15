@@ -107,7 +107,7 @@ class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
                 : routed ? Form::line
                          : Form::static_,
                 states, width, group);
-            if (routed && group == 1)
+            if (routed)
               menu.push_back(
                   OptionAttr::get(&getContext(), Form::line, states, width, group, Cut::page));
           }

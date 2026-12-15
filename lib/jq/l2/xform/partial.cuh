@@ -23,6 +23,8 @@ struct Partial {
   using Scope = l1::Channel;
   __device__ __forceinline__ Scope channel(int from, int to, int bytes, ctrl::Division d, int plane,
                                            int head) const {
+    if (!shared)
+      return Scope::global;
     int g = d.line.groups, cs = d.line.cluster;
     if (from / g == to / g)
       return Scope::cta;
@@ -33,11 +35,14 @@ struct Partial {
     // A seed takes priority. Otherwise choose the last nonempty remote
     // interval even when there are empty workers before the owner.
     if (head >= 0) {
-      int source = d.prefixWorker(head) / g;
+      int source = d.workers().prefixWorker(head) * d.line.pair / g;
       if (source != to / g && source / cs == to / g / cs)
         return Scope::global;
     }
-    return d.split(from + 1) == d.split(to / g * g) ? Scope::cluster : Scope::global;
+    return d.workers().split(from / d.line.pair + 1) ==
+                   d.workers().split(to / g * (g / d.line.pair))
+               ? Scope::cluster
+               : Scope::global;
   }
   template <Scope C, bool Send, int S, int F>
   __device__ __forceinline__ void transfer(int from, int to, int plane, ctrl::Division d,
@@ -47,8 +52,8 @@ struct Partial {
     int i = prefix ? 2 * d.grid * g + plane - 2 : plane * d.grid * g + from;
     int signal = prefix ? 2 * g + plane - 2 : plane * g;
     l1::Transfer t{C == Scope::global ? global + i * stride : shared + (to % g) * stride,
-                   signals + signal + (prefix ? 0 : from % g),
-                   signals + signal + (prefix ? 0 : to % g),
+                   C == Scope::global ? nullptr : signals + signal + (prefix ? 0 : from % g),
+                   C == Scope::global ? nullptr : signals + signal + (prefix ? 0 : to % g),
                    counters,
                    uint32_t(eventBase + i),
                    (Send ? to : from) / g % d.line.cluster,
@@ -94,29 +99,32 @@ struct Partial {
   __device__ __forceinline__ bool merge(ctrl::Division d, int plane, l1::Command cmd,
                                         float (&acc)[S][F]) const {
     int phase = 0;
+    int pair = d.line.pair, partner = worker % pair, logical = worker / pair;
+    auto map = d.workers();
     int head = (cmd.flags & l1::Head) ? cmd.expert : -1;
     if (cmd.flags & l1::Prefix) {
-      exchange<true>(worker, cmd.target, 2 + cmd.expert, d, acc, phase);
+      exchange<true>(worker, cmd.target, 2 + cmd.expert * pair + partner, d, acc, phase);
       return false;
     }
     if (head >= 0 && (cmd.flags & l1::Last))
-      exchange<false>(d.prefixWorker(head), worker, 2 + head, d, acc, phase);
+      exchange<false>(map.prefixWorker(head) * pair + partner, worker, 2 + head * pair + partner, d,
+                      acc, phase);
     if (!(cmd.flags & l1::Last)) {
-      int end = d.split(worker + 1) + d.line.pages - cmd.page - cmd.pages;
-      int owner = d.owner(end);
+      int end = map.split(logical + 1) + d.line.pages - cmd.page - cmd.pages;
+      int owner = map.owner(end) * pair + partner;
       exchange<true>(worker, owner, plane, d, acc, phase, head);
       return false;
     }
     int firstPage = cmd.flags & l1::Head ? d.line.prefix : 0;
     if (cmd.page > firstPage) {
-      int start = d.split(worker) - cmd.page + firstPage;
-      int first = worker - 1;
-      while (first > 0 && d.split(first) > start)
+      int start = map.split(logical) - cmd.page + firstPage;
+      int first = logical - 1;
+      while (first > 0 && map.split(first) > start)
         --first;
       // The owner's own registers are first, then increasing K.
-      for (int i = first; i < worker; ++i)
-        if (d.split(i + 1) > d.split(i))
-          exchange<false>(i, worker, plane, d, acc, phase, head);
+      for (int i = first; i < logical; ++i)
+        if (map.split(i + 1) > map.split(i))
+          exchange<false>(i * pair + partner, worker, plane, d, acc, phase, head);
     }
     return true;
   }

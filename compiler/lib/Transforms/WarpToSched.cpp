@@ -87,11 +87,11 @@ public:
       }
       int64_t partials = 2 * g.groups * g.grid;
       if (g.cuts)
-        events.add(schema::partials, partials + (g.seed ? integer(dims, schema::E) : 0));
+        events.add(schema::partials, partials + (g.seed ? g.pair * integer(dims, schema::E) : 0));
       else if (policy.prefixPages && llvm::is_contained(policy.prefixRing, true))
         unused += partials;
-      if (!g.seed && llvm::is_contained(policy.prefixRing, true))
-        unused += integer(dims, schema::E);
+      if (llvm::is_contained(policy.prefixRing, true))
+        unused += (2 - (g.seed ? g.pair : 0)) * integer(dims, schema::E);
       events.add(schema::cta_done, 1);
       workspace.add(schema::events, (events.bytes() + unused) * 4);
       for (auto buf : layer.getOps<tile::Buffer>()) {
