@@ -8,11 +8,11 @@
 // CHECK: jq_warp.config @cfg1
 // CHECK-SAME: gemv = true
 // CHECK-SAME: replica = true
-// CHECK: jq_warp.role @control control warps(0, 1) regs(40)
-// CHECK: jq_warp.role @weight weight warps(1, 2) regs(40)
-// CHECK: jq_warp.role @act act warps(2, 3) regs(40)
-// CHECK: jq_warp.role @aux aux warps(3, 4) regs(40)
-// CHECK: jq_warp.role @compute compute warps(4, 12) regs(232)
+// CHECK: jq_warp.role @control control warps(0, 1) regs(128)
+// CHECK: jq_warp.role @weight weight warps(1, 2) regs(128)
+// CHECK: jq_warp.role @act act warps(2, 3) regs(128)
+// CHECK: jq_warp.role @aux aux warps(3, 4) regs(128)
+// CHECK: jq_warp.role @compute compute warps(4, 12) regs(184)
 // CHECK: jq_warp.opcode @dot {{.*}} router scope wg impl @router_rows
 // CHECK: jq_warp.line @down_line contract @down rows 64 pages 3 page_k 256
 // CHECK: jq_warp.config @cfg256

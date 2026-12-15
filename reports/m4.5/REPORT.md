@@ -172,6 +172,14 @@ pipeline, routing, planning, widths, spills and resource isolation.
   - Choice: Use schema 2 for the new step and dispatch fields. Preserve the other seven groups pending WP27. The dispatch observation fixes the maximum and active width to avoid changing the work in each sample.
   - Evidence: E5 and tests/lit/specs/calibration.mlir check the change to the step and dispatch grids and schema rejection.
   - Impact: M5 will consume per-width and command costs. There is no extrapolated handler budget.
+  - Commit: b802b69
+
+- M4.5-D21 Producer register budget
+  - Where: §7.3, policy.yaml, driver.py
+  - Options: Restructure the command path at 40 producer registers or shift the warpgroup register boundary while preserving the accumulator limit
+  - Choice: The rule reserves 128 registers per producer thread. Round the initial allocation down to a whole register quantum per thread before redistributing it, giving 184 compute registers with two groups. Keep all widths and both state counts. Parse each entry's assembler report into the manifest and check all unmodified builds.
+  - Evidence: E4 register sweep and test_internal, test_external. With the four-warp planner each producer executes both queue management and planning. An initial 128/192 test stalled despite zero spills. It requested 512 registers across three threads with an initial allocation of 168 each. The corrected 128/184 split retains the full accumulator and a reserve of 56.
+  - Impact: M5 sets both register budgets. It can check spills without relying on a source-level estimate.
   - Commit: this change
 
 ## Deviations
@@ -210,6 +218,8 @@ pipeline, routing, planning, widths, spills and resource isolation.
   §18. The split ceiling uses the explicit option in §5.3 pending E3.
 
 - §6. The two passes use an expert overlap ballot and per-batch publication prefixes instead of materializing a count per expert. Static router fills finish before planning. Shared work follows the rendezvous to avoid waiting for a combine target that the planner has not published. The two-warp alternative and its pause time were not measured. See M4.5-D16 and M4.5-D17.
+
+- WP11. The initial gate stopped during pytest. The 128/192 smoke launch timed out. The corrected allocation is recorded in the producer budget decision.
 
 ## Process
 

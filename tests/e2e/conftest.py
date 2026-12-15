@@ -55,6 +55,14 @@ def build_engine(device):
                 trace=trace,
                 **options,
             )
+            if not (overrides or debug or trace or buckets):
+                for kernel in builds[artifact_key].manifest["kernels"]:
+                    usage = kernel["resources"]
+                    assert usage["spill_store_bytes"] == usage["spill_load_bytes"] == 0, (
+                        name,
+                        kernel["bucket"],
+                        usage,
+                    )
         engine = jq.Engine(builds[artifact_key], device=device.index)
         engine.set_layer(0, weights_from_block(block, engine.artifact.manifest))
         builds[key] = engine, block

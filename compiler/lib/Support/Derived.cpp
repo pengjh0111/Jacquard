@@ -39,9 +39,11 @@ llvm::Expected<RegisterBudget> RegisterBudget::get(const TargetSpec &target, con
     d.producerRegs = policy.warps.producerRegs;
     const auto &realloc = *target.regs.realloc;
     step = realloc.step;
-    d.computeRegs =
-        std::min(realloc.max, (target.regs.filePerSm / threadsPerGroup - d.producerRegs) /
-                                  policy.warps.computeWgs);
+    // setmaxnreg redistributes the allocation of whole register quanta
+    // shared equally at launch. A remainder cannot fund an increase.
+    auto initial = target.regs.filePerSm / d.threads / step * step;
+    auto available = initial * (1 + policy.warps.computeWgs) - d.producerRegs;
+    d.computeRegs = std::min(realloc.max, available / policy.warps.computeWgs);
   } else {
     d.computeRegs = std::min(target.regs.maxPerThread, target.regs.filePerSm / d.threads);
     d.producerRegs = d.computeRegs / step * step;

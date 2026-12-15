@@ -2,7 +2,7 @@ tile: {bk_bytes: 128}
 # WP14 migration. M5 replaces the automatic split ceiling and form threshold.
 router: {max_splits: 8, gemv_max_tokens: 4}
 prologue: {router: {form: auto, splits: 0}}
-warps: {compute_wgs: 2, producer_regs: 40, compute_reserve_regs: 64}
+warps: {compute_wgs: 2, producer_regs: 128, compute_reserve_regs: 56}
 align: {smem: 1024, workspace: 256}
 debug: {timeout_ms: 2000}
 trace: {records_per_warp: 4096}

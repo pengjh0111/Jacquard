@@ -52,6 +52,24 @@ def _run(command: list[str]) -> str:
     return process.stdout + process.stderr
 
 
+def _resources(manifest: dict[str, Any], diagnostics: str) -> None:
+    """Attach the assembler usage of each entry, keeping diagnostic builds measurable."""
+    pattern = re.compile(
+        r"Function properties for (\w+)\s+(\d+) bytes stack frame, (\d+) bytes spill stores, "
+        r"(\d+) bytes spill loads\s+ptxas info\s+: Used (\d+) registers"
+    )
+    keys = ("stack_bytes", "spill_store_bytes", "spill_load_bytes", "registers")
+    rows = {
+        name: dict(zip(keys, map(int, values), strict=True))
+        for name, *values in pattern.findall(diagnostics)
+    }
+    for kernel in manifest["kernels"]:
+        name = kernel["name"]
+        if name not in rows:
+            raise CompileError(f"jacquard compile missing ptxas resource record for {name}")
+        kernel["resources"] = rows[name]
+
+
 def compile(
     block: JqMoEBlock | MoESpec | ExportedProgram,
     *,
@@ -153,4 +171,6 @@ def compile(
     if re.search(r"\bC75(?:09|10)\b", diagnostics):
         raise CompileError(f"jacquard compile unsafe WGMMA code generation\n{diagnostics}")
     (directory / "ptxas.log").write_text(diagnostics)
+    _resources(manifest, diagnostics)
+    (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return Artifact(directory, manifest, temporary)

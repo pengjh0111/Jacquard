@@ -14,8 +14,8 @@
 // INT: l0::launch_dependents();
 // INT: l0::prefetch_l2
 // INT: l0::wait_dependency();
-// INT: l0::regs_dec<40>
-// INT: l0::regs_inc<232>
+// INT: l0::regs_dec<128>
+// INT: l0::regs_inc<184>
 // INT: __launch_bounds__(384, 1) void jq_moe_b1(
 // INT: namespace b256
 // INT: case 32: execute<256>
