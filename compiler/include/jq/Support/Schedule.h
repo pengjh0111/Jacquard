@@ -17,6 +17,7 @@ struct Schedule {
     Temporal,
     Fit,
     CountDesc,
+    Merged,
     CostRule,
     Channels,
     CutCosts,
@@ -41,7 +42,7 @@ struct Schedule {
   int64_t producerRegs, computeRegs, threads;
   bool realloc;
   int64_t smemAlign, workspaceAlign, recordsPerWarp, timeoutMs;
-  bool costRule;
+  bool costRule, merged;
   int64_t channels;
   std::vector<int64_t> prices, loads;
   std::string placement;

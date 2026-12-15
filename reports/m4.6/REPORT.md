@@ -100,7 +100,7 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Number logical units in key order. Partners share a worker and replicas use a fixed local WG. Store one assignment per distributed unit. Keep original per-contract round-robin owners and sort each stream by key after placement.
   - Evidence: The two partners consume one shared activation. Replicated selection signals a local planner and every CTA needs its own copy.
   - Impact: M5 provides placement, participating count and explicit owners. Unit charges and ready time require the WP22 production calibration.
-  - Commit: this change
+  - Commit: 8b465bd
 
 - M4.6-D13 Prefix indexing
   - Where: WP18 §11.3
@@ -108,9 +108,22 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Use the maximum assigned count for seed storage and a reverse index for arbitrary expert assignments. Keep the modulo arithmetic for the modulo rule.
   - Evidence: A concentrated table can place more than ceil(E/grid) experts in a CTA. The planner and partial receiver must agree on the same source.
   - Impact: M5 supplies any in-range owner per expert subject to the shared-memory check.
+  - Commit: 8b465bd
+
+- M4.6-D14 Project merged boundaries
+  - Where: WP19 §§12.1–12.3
+  - Options: Rebuild ownership in the partial handler or project a single expert-major boundary onto two line coordinates
+  - Choice: Find one expert-major boundary. Project the two consumed page counts to the existing line arrays. Emit in expert-major order and carry both resident phases across experts.
+  - Evidence: Each projection is monotone. Partial owners use the same line-local coordinates for both orders. No per-page or host data structure is needed.
+  - Impact: M5 sets runtime.order. One water level is exported for merged.
   - Commit: this change
 
 ## Deviations
+
+WP19 models a credit rendezvous within one logical row. The current
+local sender can wait for a receiver at a later page in that row, so the
+strict per-command version of I1 remains open. The simulator conservatively
+treats eligible same-cluster sends as rendezvous. Pool semantics await WP20.
 
 WP18 uses provisional unit sizes in pages for static placement pending
 the production costs from WP22. Calibrated ready time and derived static
@@ -133,6 +146,8 @@ commits were pushed together.
 WP15 at ceb630a passed scripts/check.sh in 381 seconds and was pushed.
 WP16 at e444b7d passed scripts/check.sh in 417 seconds and was pushed.
 WP17a at fbdf89b passed scripts/check.sh in 387 seconds. WP17b at 617ab5d passed in 381 seconds and pushed both commits.
+
+WP18 at 8b465bd passed scripts/check.sh in 404 seconds and was pushed.
 
 ## Test results
 

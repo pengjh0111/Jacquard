@@ -78,7 +78,14 @@ def test_forced_external(mechanism, device, valid, routing):
     second = engine.forward_routed(0, x, ids, weights, count)
     assert torch.equal(first.view(torch.uint8), second.view(torch.uint8))
     if valid == 500 and routing == "missing":
-        engine.set_runtime_schedule(len(x), {"expert_order": "count_desc"})
+        engine.set_runtime_schedule(
+            len(x),
+            {
+                "expert_order": "count_desc",
+                "order": "merged",
+                "partition": {"rule": "cost" if name != "prefetch" else "equal_pages"},
+            },
+        )
         plan = engine.dump_plan(
             len(x), dict(hidden=x, valid_tokens=count, topk_ids=ids, topk_weights=weights)
         )
@@ -87,7 +94,9 @@ def test_forced_external(mechanism, device, valid, routing):
             assert torch.equal(first.view(torch.uint8), plan["output"].view(torch.uint8))
         else:
             check_experts(plan["output"], x, ids, weights, block, valid)
-        engine.set_runtime_schedule(len(x), {"expert_order": "id"})
+        engine.set_runtime_schedule(
+            len(x), {"expert_order": "id", "order": "phase", "partition": {"rule": "equal_pages"}}
+        )
     if valid == 1 and routing == "all-same" and name != "prefetch":
         records = engine.read_trace()
         codes = engine.artifact.manifest["kernels"][0]["opcodes"]
@@ -201,11 +210,12 @@ def test_tail_width(device):
         engine.set_runtime_schedule(
             64,
             {
+                "order": "merged",
                 "partition": {
                     "rule": "cost",
                     "costs": [1, 2, 3, 4, 5] + [2, 3, 1] * 6,
                     "static_load": [0] + [1000000] * (n - 1),
-                }
+                },
             },
         )
         graph.replay()

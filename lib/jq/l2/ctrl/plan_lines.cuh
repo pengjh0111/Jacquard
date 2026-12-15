@@ -305,9 +305,11 @@ struct PlanLines {
   // Locate the expert by cumulative cost, then the row by closed-form
   // prefix sums. The seed's page charge belongs to its assigned worker.
   __device__ __forceinline__ Boundary locate(Line l, Prices p, const unsigned *prefix,
-                                             unsigned target, unsigned sigma) const {
+                                             unsigned target, unsigned sigma, Line other,
+                                             Prices peer, bool merged) const {
     if (target == prefix[active])
-      return {blocks * l.rows * l.pages - active * l.prefix, target, false};
+      return {blocks * l.rows * l.pages - active * l.prefix, target, false,
+              merged ? blocks * other.rows * other.pages : 0};
     int lo = 0, hi = active;
     while (lo < hi) {
       int mid = (lo + hi) / 2;
@@ -320,7 +322,23 @@ struct PlanLines {
     auto r = prices(l, p, a);
     unsigned skip =
         l.prefix * p.page(variant(l, offsets[scratch[a] + 1] - offsets[scratch[a]]), true);
-    unsigned rel = target - prefix[a] + skip;
+    unsigned origin = prefix[a];
+    int second = 0;
+    bool swap = false;
+    if (merged) {
+      auto extent = r.before(r.blocks * r.rows) - skip;
+      swap = target - origin >= extent;
+      if (swap) {
+        second = (start + r.blocks) * l.rows * l.pages - (a + 1) * l.prefix;
+        origin += extent;
+        skip = 0;
+        l = other;
+        p = peer;
+        r = prices(l, p, a);
+      } else
+        second = start * other.rows * other.pages;
+    }
+    unsigned rel = target - origin + skip;
     lo = 0;
     hi = r.blocks * l.rows;
     while (lo < hi) {
@@ -344,55 +362,74 @@ struct PlanLines {
     unsigned actual = pos == first     ? left
                       : pos == l.pages ? right
                                        : r.before(i) + p.command + page * pos;
-    return {(start * l.rows + i) * l.pages - (a + 1) * l.prefix + pos, prefix[a] + actual - skip,
-            pos > first && pos < l.pages};
+    int consumed = (start * l.rows + i) * l.pages - (a + 1) * l.prefix + pos;
+    return {swap ? second : consumed, origin + actual - skip, pos > first && pos < l.pages,
+            swap ? consumed : second};
   }
 
   __device__ __forceinline__ void balance(Line line, int grid, int *out, Prices price, Waterfill f,
-                                          int phase) const {
+                                          int phase, Line other, Prices peer, int *second) const {
     auto d = Division{line, blocks, grid, ends, active}.workers();
     auto l = d.line;
+    other.rows /= other.pair;
+    bool merged = second != nullptr;
+    if (!f.load) {
+      price = {};
+      peer = {};
+    }
     int n = grid * l.groups;
     unsigned *base = f.workers + phase * 2 * n, *finish = base + n;
     if (!threadIdx.x)
       f.prefix[0] = 0;
     for (int w = threadIdx.x; w < n; w += threadsPerGroup)
-      base[w] = phase ? max(f.load[w], f.workers[n + w]) : f.load[w];
+      base[w] = !f.load ? 0 : phase ? max(f.load[w], f.workers[n + w]) : f.load[w];
     sync();
     for (int a = threadIdx.x; a < active; a += threadsPerGroup) {
       auto r = prices(l, price, a);
       int e = scratch[a];
       unsigned seed = l.prefix * price.page(variant(l, offsets[e + 1] - offsets[e]), true);
       f.prefix[a + 1] = r.before(r.blocks * l.rows) - seed;
-      if (l.prefix)
+      if (merged) {
+        auto q = prices(other, peer, a);
+        f.prefix[a + 1] += q.before(q.blocks * q.rows);
+      }
+      if (l.prefix && f.load)
         atomicAdd(base + d.prefixWorker(e), seed + price.command);
     }
     sync();
     f.scan<false>(f.prefix + 1, active, UINT32_MAX);
-    unsigned total = f.prefix[active], level = f.level(base, n, total);
+    unsigned total = f.prefix[active], level = f.load ? f.level(base, n, total) : 0;
     if (!threadIdx.x) {
       f.summary[2 * phase] = level;
       f.summary[2 * phase + 1] = total;
       f.position[0] = 0;
       out[0] = 0;
+      if (merged)
+        second[0] = 0;
     }
     for (int w = threadIdx.x; w < n; w += threadsPerGroup)
-      f.position[w + 1] = level - min(level, base[w]);
+      f.position[w + 1] = f.load ? level - min(level, base[w]) : uint64_t(total) * (w + 1) / n;
     sync();
-    f.scan<false>(f.position + 1, n, total);
+    if (f.load)
+      f.scan<false>(f.position + 1, n, total);
     for (int w = threadIdx.x + 1; w <= n; w += threadsPerGroup) {
       int ch = w % l.groups ? 0 : w % (l.groups * l.cluster) ? 1 : 2;
       unsigned sigma = ch == 0 ? l.ctaSnap : ch == 1 ? l.clusterSnap : l.globalSnap;
-      auto b = locate(l, price, f.prefix, f.position[w], sigma);
+      auto b = locate(l, price, f.prefix, f.position[w], sigma, other, peer, merged);
+      if (merged)
+        second[w] = b.other;
       out[w] = b.page;
       f.position[w] = b.cost;
-      finish[w - 1] = b.cut ? f.cut[ch] : 0;
+      finish[w - 1] = f.load && b.cut ? f.cut[ch] : 0;
     }
     sync();
     f.scan<true>(reinterpret_cast<unsigned *>(out) + 1, n, UINT32_MAX);
+    if (merged)
+      f.scan<true>(reinterpret_cast<unsigned *>(second) + 1, n, UINT32_MAX);
     f.scan<true>(f.position + 1, n, UINT32_MAX);
     for (int w = threadIdx.x; w < n; w += threadsPerGroup) {
-      unsigned extra = out[w + 1] > out[w] ? finish[w] : 0;
+      unsigned extra =
+          (out[w + 1] > out[w] || (merged && second[w + 1] > second[w])) ? finish[w] : 0;
       finish[w] = base[w] + (f.position[w + 1] - f.position[w]) + extra;
     }
     sync();
@@ -408,15 +445,17 @@ struct PlanLines {
   // consecutive runs in lane order. Queue scans also skip absent fills.
   template <class Publish>
   __device__ __forceinline__ void segment(Line l, int priorRows, int rank, int grid, int wg,
-                                          const int *boundaries, Publish &publish) const {
+                                          const int *boundaries, Publish &publish, int only = -1,
+                                          bool *carry = nullptr) const {
     int pair = l.pair, partner = wg % pair;
     Division d = Division{l, blocks, grid, ends, active, boundaries}.workers();
     l = d.line;
     int worker = rank * l.groups + wg / pair;
     int begin = d.split(worker), end = d.split(worker + 1);
     int lane = threadIdx.x % warpSize;
-    bool phase = false;
-    for (int first = 0; first < active && (l.prefix || begin < end); first += warpSize) {
+    bool phase = carry && *carry;
+    int stopAt = only < 0 ? active : only + 1;
+    for (int first = max(only, 0); first < stopAt && (l.prefix || begin < end); first += warpSize) {
       int a = first + lane;
       int id = a < active ? scratch[a] : 0;
       int start = a && a < active ? blockEnds[a - 1] : 0;
@@ -425,7 +464,7 @@ struct PlanLines {
           to = stop * l.rows * l.pages - (a + 1) * l.prefix;
       bool seedHere = l.prefix && d.prefixWorker(id) == worker;
       unsigned overlap = __ballot_sync(
-          fullWarpMask, a < active && (seedHere || (begin < to && end > from && begin < end)));
+          fullWarpMask, a < stopAt && (seedHere || (begin < to && end > from && begin < end)));
       while (overlap) {
         int src = __ffs(overlap) - 1;
         overlap &= overlap - 1;
@@ -496,15 +535,18 @@ struct PlanLines {
         }
       }
     }
+    if (carry)
+      *carry = phase;
   }
   template <class Publish>
   __device__ __forceinline__ void emit(Line up, Line down, int rank, int grid, int *boundaries,
                                        Publish &publish, Waterfill f = {}, Prices a = {},
-                                       Prices b = {}) const {
+                                       Prices b = {}, bool merged = false) const {
     auto *second = boundaries + grid * (up.groups / up.pair) + 1;
-    if (f.load) {
-      balance(up, grid, boundaries, a, f, 0);
-      balance(down, grid, second, b, f, 1);
+    if (f.load || merged) {
+      balance(up, grid, boundaries, a, f, 0, down, b, merged ? second : nullptr);
+      if (!merged)
+        balance(down, grid, second, b, f, 1, up, a, nullptr);
     } else {
       partition(up, grid, boundaries);
       partition(down, grid, second);
@@ -512,8 +554,11 @@ struct PlanLines {
     sync();
     int wg = threadIdx.x / warpSize;
     if (wg < up.groups) {
-      segment(up, 0, rank, grid, wg, boundaries, publish);
-      segment(down, up.rows, rank, grid, wg, second, publish);
+      bool upPhase = false, downPhase = false;
+      for (int i = 0; i < (merged ? active : 1); ++i) {
+        segment(up, 0, rank, grid, wg, boundaries, publish, merged ? i : -1, &upPhase);
+        segment(down, up.rows, rank, grid, wg, second, publish, merged ? i : -1, &downPhase);
+      }
       l1::Command end{};
       end.opcode = up.finish;
       publish.batch(wg, end, threadIdx.x % warpSize == 0);

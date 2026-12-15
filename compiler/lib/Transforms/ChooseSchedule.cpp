@@ -19,6 +19,7 @@ DictionaryAttr Schedule::attr(Builder &b) const {
       b.getNamedAttr("owners", b.getDenseI64ArrayAttr(owners)),
       b.getNamedAttr("prefixOwners", b.getDenseI64ArrayAttr(prefixOwners)),
       b.getNamedAttr("receive", b.getBoolAttr(receive)),
+      b.getNamedAttr("merged", b.getBoolAttr(merged)),
       b.getNamedAttr("costRule", b.getBoolAttr(costRule)),
       b.getNamedAttr("channels", b.getI64IntegerAttr(channels)),
       b.getNamedAttr("prices", b.getDenseI64ArrayAttr(prices)),
@@ -115,6 +116,7 @@ Schedule Schedule::read(DictionaryAttr d) {
       integer(d, "recordsPerWarp"),
       integer(d, "timeoutMs"),
       d.getAs<BoolAttr>("costRule").getValue(),
+      d.getAs<BoolAttr>("merged").getValue(),
       integer(d, "channels"),
       d.getAs<DenseI64ArrayAttr>("prices").asArrayRef().vec(),
       d.getAs<DenseI64ArrayAttr>("loads").asArrayRef().vec(),
@@ -330,6 +332,7 @@ struct RuleChooser {
     g.workers = -1;
     g.channels = 7;
     g.costRule = false;
+    g.merged = false;
     if (!p.widths.empty()) {
       int64_t prev = 0;
       for (auto n : p.widths) {

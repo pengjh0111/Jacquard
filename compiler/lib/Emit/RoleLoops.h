@@ -160,7 +160,7 @@ JQ_DEVICE void control(Context &c){
   planner.emit(c.line(upLine),c.line(downLine),c.rank,Grid,c.sm<int>(sh_boundaries),push,
     {rt[RtCost]?rt+RtLoad:nullptr,rt+RtCut,c.sm<unsigned>(sh_cost_prefix),
      forecast+4,c.sm<unsigned>(sh_positions),forecast,c.sm<unsigned long long>(sh_reduction)},
-    {rt+RtUp,rt[RtCommands]},{rt+RtDown,rt[RtCommands+1]});
+    {rt+RtUp,rt[RtCommands]},{rt+RtDown,rt[RtCommands+1]},rt[RtMerged]);
   Planner::sync();
 #if defined(JQ_KERNEL_DEBUG) || defined(JQ_KERNEL_TRACE)
   if(c.p.plan){

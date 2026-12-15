@@ -189,6 +189,7 @@ struct Generator {
     constant("RuntimeWords", g.runtimeBytes() / 4);
     constant("RuntimeStart", runtimeStart);
     runtimeStart += g.runtimeBytes() / 4;
+    constant("RtMerged", Schedule::Merged);
     constant("RtCost", Schedule::CostRule);
     constant("RtChannels", Schedule::Channels);
     constant("RtCut", Schedule::CutCosts);

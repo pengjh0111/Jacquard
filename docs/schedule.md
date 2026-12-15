@@ -59,6 +59,7 @@ Both activation registry entries require SWIZZLE_128B panels.
 | `runtime.snap.global` | number | [0,1] | division | fixup.sigma_global |
 | `runtime.cuts.push_max_bytes` | integer | nonnegative | handoff | fixup.push_max_bytes |
 | `runtime.traversal` | enum | spatial or temporal | plan | sharing.order |
+| `runtime.order` | enum | phase or merged | plan | phase |
 | `runtime.expert_order` | enum | id or count_desc | plan | id preserves M4.5 order |
 | `runtime.blocks` | enum | uniform or fit | plan | runtime.blocks |
 

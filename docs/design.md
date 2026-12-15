@@ -1088,7 +1088,7 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Number logical units in key order. Partners share a worker and replicas use a fixed local WG. Store one assignment per distributed unit. Keep original per-contract round-robin owners and sort each stream by key after placement.
   - Evidence: The two partners consume one shared activation. Replicated selection signals a local planner and every CTA needs its own copy.
   - Impact: M5 provides placement, participating count and explicit owners. Unit charges and ready time require the WP22 production calibration.
-  - Commit: this change
+  - Commit: 8b465bd
 
 - M4.6-D13 Prefix indexing
   - Where: WP18 §11.3
@@ -1096,4 +1096,52 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Use the maximum assigned count for seed storage and a reverse index for arbitrary expert assignments. Keep the modulo arithmetic for the modulo rule.
   - Evidence: A concentrated table can place more than ceil(E/grid) experts in a CTA. The planner and partial receiver must agree on the same source.
   - Impact: M5 supplies any in-range owner per expert subject to the shared-memory check.
+  - Commit: 8b465bd
+
+- M4.6-D14 Project merged boundaries
+  - Where: WP19 §§12.1–12.3
+  - Options: Rebuild ownership in the partial handler or project a single expert-major boundary onto two line coordinates
+  - Choice: Find one expert-major boundary. Project the two consumed page counts to the existing line arrays. Emit in expert-major order and carry both resident phases across experts.
+  - Evidence: Each projection is monotone. Partial owners use the same line-local coordinates for both orders. No per-page or host data structure is needed.
+  - Impact: M5 sets runtime.order. One water level is exported for merged.
   - Commit: this change
+
+### Progress of the static streams
+
+The static table orders router work by split, row and block, then SELECT
+by token offset and shared projections by line, row, block and page.
+A replica has one local issuing group. Its final SELECT publishes local
+visibility. Distributed selection counts only units intersecting valid
+tokens. All router work on every group precedes that group's first
+selection. Thus producer entry into planning never needs a fill which
+it would issue only after planning.
+
+For routed commands, compare the expert ranks by count and then ID when
+requested. Phase places the line before rank and merged places rank
+before the line. Spatial visits block before row. Temporal reverses these
+two components. Increasing page completes the key. Both worker
+projections of a merged interval are monotone. The owner of the last
+page receives earlier fragments in page order. Seed pages come first.
+A W2 wait and its activation fill wait only for W13 notifications of
+the same expert. Shared W2 waits only for shared W13.
+
+Consider the earliest unfinished logical row. All its event producers
+can finish by induction. A ring position waits only for earlier uses in
+the same FIFO, including both partners for paired activation. The polling
+producer advances all ready rings. Once earlier uses drain, the consumer
+can issue the next page because ring depth exceeds the in-flight count.
+A seed has independent storage and DROP only waits for its own issued
+transfer. Global partials have separate locations. Local handoff is a
+rendezvous within this row. The last fragment can reach the receiver
+without waiting for a sender on its own stream. A same-worker seed is
+already deposited and needs no remote credit. Each other sender can
+reach the corresponding exchange. The receiver grants one credit at
+a time in page order, adds the fragment and releases the sender before
+advancing. Under fair execution of resident CTAs this drains the row.
+
+The argument uses row-level rendezvous. At command granularity the
+sender's wait for credit points to a later page. This limits the strict
+command-key form of I1. The checker models credit separately from data
+publication. It uses the exported queue coordinates, event targets,
+ring depths and releases to test two random orders and largest-key-first
+execution.

@@ -48,6 +48,7 @@ def decode(images: np.ndarray, kernel: dict, schedule: dict, streams: dict) -> d
                     "finish": end.tolist(),
                 }
                 for i, (base, end) in enumerate(workers)
+                if i == 0 or schedule["runtime"]["order"] == "phase"
             ]
         ctas.append(
             {
@@ -149,3 +150,173 @@ def check(plan: dict[str, Any]) -> None:
                         raise ValueError(f"incomplete work at {key} page {end}")
     if coverage:
         raise ValueError(f"extra work at {next(iter(coverage))}")
+    _progress(plan, counts)
+
+
+def _progress(plan: dict[str, Any], counts: Counter) -> None:
+    """Explore event and bounded FIFO dependencies of the exported streams."""
+    import heapq
+    import random
+
+    kernel = plan["kernel"]
+    runtime = plan["schedule"]["runtime"]
+    merged = runtime["order"] == "merged"
+    temporal = runtime["traversal"] == "temporal"
+    pair = kernel["act_group"]
+    actions = {o["id"]: o["action"] for o in kernel["opcodes"]}
+    lines = {o["id"]: o for o in kernel["lines"]}
+    keys, successors, indegree = [], [], []
+    notifications = defaultdict(list)
+    waits = []
+    pieces = defaultdict(list)
+    none = (1 << 32) - 1
+
+    def node(key):
+        keys.append(key)
+        successors.append([])
+        indegree.append(0)
+        return len(keys) - 1
+
+    def edge(a, b):
+        successors[a].append(b)
+        indegree[b] += 1
+
+    def command_key(c):
+        action = actions[c["opcode"]]
+        if action == "select":
+            return (0, 1, c["offset"])
+        shape = lines[c["line"]]
+        if shape["finish"] == "logits":
+            return (0, 0, c["expert"], c["row"], c["block"], c["offset"])
+        if shape["experts"] != "routed":
+            return (1, c["line"], c["row"], c["block"], c["page"])
+        e = c["expert"]
+        rank = (-counts[e] if runtime["expert_order"] == "count_desc" else 0, e)
+        line = int(shape["finish"] == "weighted_slot")
+        order = (*rank, line) if merged else (line, *rank)
+        traversal = (c["row"], c["block"]) if temporal else (c["block"], c["row"])
+        return (2, *order, *traversal, c["page"])
+
+    locations = {}
+    for rank, cta in enumerate(plan["ctas"]):
+        queues = []
+        for group, stream in enumerate(cta["commands"]):
+            previous = None
+            active = []
+            for c in stream:
+                action = actions[c["opcode"]]
+                if action not in ("step", "router", "select"):
+                    continue
+                key = command_key(c)
+                if previous is not None and keys[previous] >= key:
+                    raise ValueError(f"out-of-order command {key} after {keys[previous]}")
+                start = node(key)
+                if previous is not None:
+                    edge(previous, start)
+                done = node(key)
+                edge(start, done)
+                previous = done
+                if c["notify"] != none:
+                    notifications[c["notify"]].append(done)
+                if c["wait"] != none:
+                    waits.append((c, start))
+                active.append((c, start, done))
+                if key[0] == 2:
+                    locations[start] = (rank, group, c)
+                    pieces[key[:-1]].append((c["page"], start, done))
+            queues.append(active)
+        # Chunk consecutive pages of a command. A producer can fill the next
+        # page once the oldest consumer of that ring position has released.
+        for activation in (False, True):
+            depth = kernel["act_depth" if activation else "depth"]
+            for wg, items in enumerate(queues):
+                if activation and wg % pair:
+                    continue
+                pending = []
+                prior = None
+                paired = activation and pair > 1
+                partner = (
+                    iter(p for p in queues[wg + 1] if actions[p[0]["opcode"]] == "step")
+                    if paired
+                    else None
+                )
+                for c, start, _ in items:
+                    if actions[c["opcode"]] != "step":
+                        continue
+                    peer = next(partner) if paired else None
+                    if c["flags"] & (32 if activation else 4):
+                        continue
+                    fill = node(keys[start])
+                    if prior is not None:
+                        edge(prior, fill)
+                    prior = fill
+                    if activation and c["wait"] != none:
+                        waits.append((c, fill))
+                    users = [start]
+                    if peer:
+                        users.append(peer[1])
+                    for user in users:
+                        edge(fill, user)
+                    occupied = min(depth, c["pages"])
+                    for released in pending[: max(0, len(pending) + occupied - depth)]:
+                        for user in released:
+                            edge(user, fill)
+                    pending = (pending + [users] * occupied)[-depth:]
+
+    for c, wait in waits:
+        sources = notifications[c["wait"]]
+        if len(sources) != c["target"]:
+            raise ValueError(f"event count mismatch for {c}")
+        for src in sources:
+            if keys[src] >= keys[wait]:
+                raise ValueError("event waits for a later command")
+            edge(src, wait)
+    for fragments in pieces.values():
+        if len(fragments) < 2:
+            continue
+        fragments.sort()
+        _, owner, finish = fragments[-1]
+        # Each receive follows the previous release. A global publication
+        # can run ahead of its receiver. Local transfers rendezvous.
+        credit = owner
+        for _, source, done in fragments[:-1]:
+            if keys[source] >= keys[owner]:
+                raise ValueError("partial source follows owner")
+            receive = node(keys[owner])
+            edge(credit, receive)
+            edge(source, receive)
+            src, wg, cmd = locations[source]
+            dst, group, _ = locations[owner]
+            same_cluster = src // kernel["cluster"] == dst // kernel["cluster"]
+            local = src == dst or (
+                same_cluster
+                and cmd["variant"] * 8 * kernel["states"] * 64 * 4
+                <= runtime["cuts"]["push_max_bytes"]
+            )
+            if kernel["receive_slots"] and local and (src, wg) != (dst, group):
+                edge(receive, done)
+            edge(receive, finish)
+            credit = receive
+
+    for seed in (0, 1, None):
+        rng = random.Random(seed)
+        remaining = indegree.copy()
+        ready = []
+
+        def enqueue(i, seed=seed, rng=rng, ready=ready):
+            priority = tuple(-v for v in keys[i]) if seed is None else rng.random()
+            heapq.heappush(ready, (priority, i))
+
+        for i, n in enumerate(remaining):
+            if not n:
+                enqueue(i)
+        complete = 0
+        while ready:
+            _, i = heapq.heappop(ready)
+            complete += 1
+            for j in successors[i]:
+                remaining[j] -= 1
+                if not remaining[j]:
+                    enqueue(j)
+        if complete != len(keys):
+            raise ValueError(f"blocked plan with seed {seed}")

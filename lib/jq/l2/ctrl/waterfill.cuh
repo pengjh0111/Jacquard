@@ -9,10 +9,10 @@ struct Prices {
   const unsigned *rows;
   unsigned command;
   __device__ __forceinline__ unsigned page(int variant, bool first) const {
-    return rows[3 * (variant - 1) + int(first)];
+    return rows ? rows[3 * (variant - 1) + int(first)] : 1;
   }
   __device__ __forceinline__ unsigned finish(int variant) const {
-    return rows[3 * (variant - 1) + 2];
+    return rows ? rows[3 * (variant - 1) + 2] : 0;
   }
 };
 
@@ -40,6 +40,7 @@ struct Boundary {
   int page;
   unsigned cost;
   bool cut;
+  int other = 0;
 };
 
 struct Waterfill {

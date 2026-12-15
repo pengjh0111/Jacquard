@@ -59,6 +59,7 @@ constexpr Field fields[] = {
     {"runtime.snap.global", "number", "[0,1]", "division"},
     {"runtime.cuts.push_max_bytes", "integer", "nonnegative", "handoff"},
     {"runtime.traversal", "enum", "spatial|temporal", "plan"},
+    {"runtime.order", "enum", "phase|merged", "plan"},
     {"runtime.expert_order", "enum", "id|count_desc", "plan"},
     {"runtime.blocks", "enum", "uniform|fit", "plan"},
 };
@@ -117,6 +118,7 @@ Object encode(const Schedule &g) {
                                  {"global", g.snapGlobal / 65536.0}}},
                  {"cuts", Object{{"channels", std::move(channels)}, {"push_max_bytes", g.pushMax}}},
                  {"traversal", g.temporal ? "temporal" : "spatial"},
+                 {"order", g.merged ? "merged" : "phase"},
                  {"expert_order", g.countDesc ? "count_desc" : "id"},
                  {"blocks", g.fit ? "fit" : "uniform"}};
   return Object{{"compile", std::move(compile)}, {"runtime", std::move(runtime)}};
@@ -312,6 +314,7 @@ llvm::Error ScheduleFile::apply(Schedule &g) const {
   g.channels = *channels.getBoolean("cta") + 2 * *channels.getBoolean("cluster") +
                4 * *channels.getBoolean("global");
   g.temporal = r.getString("traversal") == "temporal";
+  g.merged = r.getString("order") == "merged";
   g.countDesc = r.getString("expert_order") == "count_desc";
   g.fit = r.getString("blocks") == "fit";
   g.snapCta = encodeFraction(snap, "cta");
@@ -342,6 +345,7 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
                    {"snap.global", 4 * Schedule::GlobalSnap},
                    {"cuts.push_max_bytes", 4 * Schedule::PushLimit},
                    {"traversal", 4 * Schedule::Temporal},
+                   {"order", 4 * Schedule::Merged},
                    {"expert_order", 4 * Schedule::CountDesc},
                    {"blocks", 4 * Schedule::Fit}};
     byteOffset += g.runtimeBytes();
@@ -415,6 +419,7 @@ llvm::Expected<std::string> runtimeTable(StringRef schedule) {
     words[Schedule::GlobalSnap] = encodeFraction(*snap, "global");
     words[Schedule::PushLimit] = *cuts->getInteger("push_max_bytes");
     words[Schedule::Temporal] = r->getString("traversal") == "temporal";
+    words[Schedule::Merged] = r->getString("order") == "merged";
     words[Schedule::CountDesc] = r->getString("expert_order") == "count_desc";
     words[Schedule::Fit] = r->getString("blocks") == "fit";
     auto *c = entry->getObject("compile");
