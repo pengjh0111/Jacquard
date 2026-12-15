@@ -9,7 +9,16 @@ namespace jq {
 // This is the resource contract between selection and scheduling. Coordinates
 // count elements. All region sizes and offsets count bytes.
 struct Schedule {
-  enum RuntimeIndex { CtaSnap, ClusterSnap, GlobalSnap, PushLimit, Temporal, Fit, WordCount };
+  enum RuntimeIndex {
+    CtaSnap,
+    ClusterSnap,
+    GlobalSnap,
+    PushLimit,
+    Temporal,
+    Fit,
+    CountDesc,
+    WordCount
+  };
   static constexpr int64_t runtimeBytes = WordCount * sizeof(uint32_t);
   int64_t batch, groups, grid, cluster, m, states, width, pair, pageK, depth, actDepth, inflight,
       capacity;
@@ -20,7 +29,7 @@ struct Schedule {
   int64_t prefix;
   int64_t snapCta, snapCluster, snapGlobal, pushMax;
 
-  bool fit, receive;
+  bool fit, receive, countDesc;
   std::vector<int64_t> widths;
   int64_t producerRegs, computeRegs, threads;
   bool realloc;

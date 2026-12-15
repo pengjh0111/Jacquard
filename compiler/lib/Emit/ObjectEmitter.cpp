@@ -189,6 +189,7 @@ struct Generator {
     constant("RtPush", Schedule::PushLimit);
     constant("RtTemporal", Schedule::Temporal);
     constant("RtFit", Schedule::Fit);
+    constant("RtCountDesc", Schedule::CountDesc);
     constant("PrefixPages", g.prefix);
     constant("Seeded", g.seed);
     constant("Ends", offset(smem, "ends"));

@@ -1048,4 +1048,12 @@ Decisions for previous releases remain in their milestone reports.
   - Choice: Complete the launch and snapshot command and fill storage at the planner publication barrier. Use the compiled shared layout as the debug image layout. The optional launch pointer selects export.
   - Evidence: The forced internal and external tests compare output bits and inspect device-produced queues, including cut and prefix cases. The graph test observes a new width through the same engine.
   - Impact: M5 can inspect plans without a host partition algorithm. Cost water levels and pool descriptors will extend the image as they become available.
+  - Commit: e444b7d
+
+- M4.6-D08 Order active experts in histogram storage
+  - Where: WP17 §10.3
+  - Options: Pad a sorting network or rank active experts directly
+  - Choice: Rank by count descending then ID ascending across the planning threads. Use the last two planes of the retired warp histograms for the reordered IDs and cumulative block counts.
+  - Evidence: The forced external cases exercise holes in the ID table and the exported queue checker compares the ordered keys. The rank computation requires no scratch expansion and works for non-power-of-two counts.
+  - Impact: M5 can change expert_order at runtime. The rank computation has quadratic total work in active expert count, to be measured in E1.
   - Commit: this change

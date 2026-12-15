@@ -141,6 +141,7 @@ JQ_DEVICE void control(Context &c){
   }
 #endif
   planner.build<Replica>(c.ids(),E,K,B,c.valid,Width,CombineTokens,Shared);
+  if(c.runtime()[RtCountDesc])planner.sortExperts(E,Width);
   if constexpr(Seeded)planner.ends=c.sm<int>(Ends);
   if(!threadIdx.x){
     if constexpr(Seeded){

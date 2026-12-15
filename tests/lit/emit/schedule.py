@@ -89,6 +89,7 @@ for name, value, path in [
         "buckets.1.compile.combine.tokens",
     ),
     ("snap", {"all": {"runtime": {"snap": {"cta": 2}}}}, "all.runtime.snap.cta"),
+    ("rank", {"all": {"runtime": {"expert_order": "unstable"}}}, "all.runtime.expert_order"),
 ]:
     compile_case(name, value, path)
 

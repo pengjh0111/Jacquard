@@ -60,6 +60,14 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Complete the launch and snapshot command and fill storage at the planner publication barrier. Use the compiled shared layout as the debug image layout. The optional launch pointer selects export.
   - Evidence: The forced internal and external tests compare output bits and inspect device-produced queues, including cut and prefix cases. The graph test observes a new width through the same engine.
   - Impact: M5 can inspect plans without a host partition algorithm. Cost water levels and pool descriptors will extend the image as they become available.
+  - Commit: e444b7d
+
+- M4.6-D08 Order active experts in histogram storage
+  - Where: WP17 §10.3
+  - Options: Pad a sorting network or rank active experts directly
+  - Choice: Rank by count descending then ID ascending across the planning threads. Use the last two planes of the retired warp histograms for the reordered IDs and cumulative block counts.
+  - Evidence: The forced external cases exercise holes in the ID table and the exported queue checker compares the ordered keys. The rank computation requires no scratch expansion and works for non-power-of-two counts.
+  - Impact: M5 can change expert_order at runtime. The rank computation has quadratic total work in active expert count, to be measured in E1.
   - Commit: this change
 
 ## Deviations
@@ -78,8 +86,14 @@ WP14 policy isolation at 8f69257 passed in 382 seconds. All three WP14
 commits were pushed together.
 
 WP15 at ceb630a passed scripts/check.sh in 381 seconds and was pushed.
+WP16 at e444b7d passed scripts/check.sh in 417 seconds and was pushed.
 
 ## Test results
+
+WP17a's first gate failed after 426 seconds. The checker concatenated
+paired queues as consecutive worker intervals. Global, paired and prefetch
+external cases and the paired internal case exposed the duplicate walk.
+Check monotonicity across workers independently for each partner index.
 
 The second WP16 gate failed in 414 seconds. Moving the snapshot to the
 planner still caused spills on Qwen3 B=32, synthetic B=300 and shared_ext

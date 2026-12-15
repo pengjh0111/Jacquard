@@ -263,6 +263,31 @@ struct PlanLines {
     sync();
   }
 
+  // Rank the compact list using the two unused histogram planes. No atomics
+  // or padded sentinels are needed for non-power-of-two expert counts.
+  __device__ __forceinline__ void sortExperts(int experts, int width) {
+    auto *ordered = scratch + 2 * experts;
+    auto *endsByRank = ordered + experts;
+    for (int i = threadIdx.x; i < active; i += threadsPerGroup) {
+      int e = scratch[i];
+      int n = offsets[e + 1] - offsets[e];
+      int rank = 0, end = (n + width - 1) / width;
+#pragma unroll 1
+      for (int j = 0; j < active; ++j) {
+        int other = scratch[j];
+        int m = offsets[other + 1] - offsets[other];
+        if (m > n || (m == n && other < e)) {
+          ++rank;
+          end += (m + width - 1) / width;
+        }
+      }
+      ordered[rank] = e;
+      endsByRank[rank] = end;
+    }
+    sync();
+    scratch = ordered;
+    blockEnds = endsByRank;
+  }
   // Materialize once for queue publication and all partial transfers.
   __device__ __forceinline__ void partition(Line l, int grid, int *out) const {
     auto d = Division{l, blocks, grid, ends, active}.workers();

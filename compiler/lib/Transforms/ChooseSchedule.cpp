@@ -15,6 +15,7 @@ namespace jq {
 DictionaryAttr Schedule::attr(Builder &b) const {
   return b.getDictionaryAttr({
       b.getNamedAttr("receive", b.getBoolAttr(receive)),
+      b.getNamedAttr("countDesc", b.getBoolAttr(countDesc)),
       b.getNamedAttr("fit", b.getBoolAttr(fit)),
       b.getNamedAttr("widths", b.getDenseI64ArrayAttr(widths)),
       b.getNamedAttr("batch", b.getI64IntegerAttr(batch)),
@@ -95,6 +96,7 @@ Schedule Schedule::read(DictionaryAttr d) {
       integer(d, "push_max"),
       d.getAs<BoolAttr>("fit").getValue(),
       d.getAs<BoolAttr>("receive").getValue(),
+      d.getAs<BoolAttr>("countDesc").getValue(),
       d.getAs<DenseI64ArrayAttr>("widths").asArrayRef().vec(),
       integer(d, "producerRegs"),
       integer(d, "computeRegs"),
@@ -282,6 +284,7 @@ struct RuleChooser {
     if (g.width < 8)
       return llvm::createStringError("insufficient accumulator registers");
     g.fit = p.fit;
+    g.countDesc = false; // M5 replaces the rule default.
     if (!p.widths.empty()) {
       int64_t prev = 0;
       for (auto n : p.widths) {

@@ -53,6 +53,8 @@ def check(plan: dict[str, Any]) -> None:
     actions = {o["id"]: o["action"] for o in kernel["opcodes"]}
     lines = {entry["id"]: entry for entry in kernel["lines"] if entry["experts"] == "routed"}
     counts = Counter(e for row in plan["ids"] for e in row if e >= 0)
+    descending = plan["schedule"]["runtime"]["expert_order"] == "count_desc"
+    previous = {}
     width = max(kernel["variants"])
     coverage = defaultdict(list)
     bounds = plan["ctas"][0]["boundaries"]
@@ -88,6 +90,14 @@ def check(plan: dict[str, Any]) -> None:
                 if line not in lines or actions[c["opcode"]] != "step":
                     continue
                 e = c["expert"]
+                # Prefix fragments are placed independently of the main interval.
+                if not c["flags"] & 4:
+                    key = (-counts[e] if descending else 0, e)
+                    # Partners traverse the same interval on different rows.
+                    stream = line, wg % pair
+                    if key < previous.get(stream, key):
+                        raise ValueError(f"expert order at CTA {rank} WG {wg}")
+                    previous[stream] = key
                 start = c["block"] * width
                 if (
                     c["offset"] != offsets[e] + start

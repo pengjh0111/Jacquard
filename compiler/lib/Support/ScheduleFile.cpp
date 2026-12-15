@@ -49,6 +49,7 @@ constexpr Field fields[] = {
     {"runtime.snap.global", "number", "[0,1]", "division"},
     {"runtime.cuts.push_max_bytes", "integer", "nonnegative", "handoff"},
     {"runtime.traversal", "enum", "spatial|temporal", "plan"},
+    {"runtime.expert_order", "enum", "id|count_desc", "plan"},
     {"runtime.blocks", "enum", "uniform|fit", "plan"},
 };
 Object encode(const Schedule &g) {
@@ -85,6 +86,7 @@ Object encode(const Schedule &g) {
                                  {"global", g.snapGlobal / 65536.0}}},
                  {"cuts", Object{{"push_max_bytes", g.pushMax}}},
                  {"traversal", g.temporal ? "temporal" : "spatial"},
+                 {"expert_order", g.countDesc ? "count_desc" : "id"},
                  {"blocks", g.fit ? "fit" : "uniform"}};
   return Object{{"compile", std::move(compile)}, {"runtime", std::move(runtime)}};
 }
@@ -257,6 +259,7 @@ llvm::Error ScheduleFile::apply(Schedule &g) const {
     return invalid("buckets." + id + ".compile.cuts.receive_slots", "expected 0 or 1");
   g.receive = slots;
   g.temporal = r.getString("traversal") == "temporal";
+  g.countDesc = r.getString("expert_order") == "count_desc";
   g.fit = r.getString("blocks") == "fit";
   g.snapCta = encodeFraction(snap, "cta");
   g.snapCluster = encodeFraction(snap, "cluster");
@@ -282,6 +285,7 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
                    {"snap.global", 4 * Schedule::GlobalSnap},
                    {"cuts.push_max_bytes", 4 * Schedule::PushLimit},
                    {"traversal", 4 * Schedule::Temporal},
+                   {"expert_order", 4 * Schedule::CountDesc},
                    {"blocks", 4 * Schedule::Fit}};
     Object derived{{"runtime", std::move(runtime)},
                    {"grid", g.grid},
@@ -325,7 +329,7 @@ llvm::Expected<std::string> runtimeTable(StringRef schedule) {
     auto *cuts = r ? r->getObject("cuts") : nullptr;
     if (!cuts || !snap || !snap->getNumber("cta") || !snap->getNumber("cluster") ||
         !snap->getNumber("global") || !cuts->getInteger("push_max_bytes") ||
-        !r->getString("traversal") || !r->getString("blocks"))
+        !r->getString("traversal") || !r->getString("blocks") || !r->getString("expert_order"))
       return invalid("runtime", "incomplete table");
     int32_t words[Schedule::WordCount]{};
     words[Schedule::CtaSnap] = encodeFraction(*snap, "cta");
@@ -333,6 +337,7 @@ llvm::Expected<std::string> runtimeTable(StringRef schedule) {
     words[Schedule::GlobalSnap] = encodeFraction(*snap, "global");
     words[Schedule::PushLimit] = *cuts->getInteger("push_max_bytes");
     words[Schedule::Temporal] = r->getString("traversal") == "temporal";
+    words[Schedule::CountDesc] = r->getString("expert_order") == "count_desc";
     words[Schedule::Fit] = r->getString("blocks") == "fit";
     auto *c = entry->getObject("compile");
     if (!c || !c->getObject("cuts") || !c->getObject("kernel"))
