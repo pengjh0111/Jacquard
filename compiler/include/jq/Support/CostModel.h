@@ -40,6 +40,7 @@ public:
   llvm::Expected<double> firstPage(llvm::StringRef level) const;
   llvm::Expected<double> stepTime(llvm::StringRef projection, double states, double n,
                                   llvm::StringRef source) const;
+  llvm::Expected<UnitShape> sample(UnitShape requested) const;
   llvm::Expected<double> unitCost(UnitShape shape) const;
   llvm::Expected<double> commandOverhead(UnitShape shape) const;
   llvm::Expected<double> finishCost(UnitShape shape) const;

@@ -2,6 +2,7 @@
 #include "jq/Support/CostModel.h"
 #include "jq/Support/Derived.h"
 #include "jq/Support/OpRegistry.h"
+#include "jq/Support/RuntimeTables.h"
 #include "jq/Support/ScheduleFile.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/FormatVariadic.h"
@@ -28,6 +29,8 @@ DictionaryAttr Schedule::attr(Builder &b) const {
       b.getNamedAttr("costRule", b.getBoolAttr(costRule)),
       b.getNamedAttr("channels", b.getI64IntegerAttr(channels)),
       b.getNamedAttr("prices", b.getDenseI64ArrayAttr(prices)),
+      b.getNamedAttr("chargesNs", b.getDenseI64ArrayAttr(chargesNs)),
+      b.getNamedAttr("readyNs", b.getDenseI64ArrayAttr(readyNs)),
       b.getNamedAttr("loads", b.getDenseI64ArrayAttr(loads)),
       b.getNamedAttr("countDesc", b.getBoolAttr(countDesc)),
       b.getNamedAttr("fit", b.getBoolAttr(fit)),
@@ -134,6 +137,8 @@ Schedule Schedule::read(DictionaryAttr d) {
       integer(d, "workers"),
       d.getAs<DenseI64ArrayAttr>("owners").asArrayRef().vec(),
       d.getAs<DenseI64ArrayAttr>("prefixOwners").asArrayRef().vec(),
+      d.getAs<DenseI64ArrayAttr>("chargesNs").asArrayRef().vec(),
+      d.getAs<DenseI64ArrayAttr>("readyNs").asArrayRef().vec(),
   };
 }
 
@@ -272,17 +277,6 @@ llvm::Error validate(tile::Layer layer, Schedule &g, const TargetSpec &t, const 
   if (!g.prefixOwners.empty() && (g.prefixOwners.size() != integer(layer.getDims(), schema::E) ||
                                   llvm::any_of(g.prefixOwners, invalidWorker)))
     return bad("prefix.assignment", "expected one valid worker per expert");
-  // Unit page prices are the equal-pages ablation. M5 replaces the rule values.
-  if (g.prices.empty()) {
-    if (g.costRule)
-      return llvm::createStringError(
-          "runtime.partition.costs: supply explicit costs for cost partition");
-    g.prices.resize(5);
-    for (size_t i = 0; i < 2 * g.widths.size(); ++i)
-      g.prices.insert(g.prices.end(), {1, 1, 0});
-  }
-  if (g.loads.empty())
-    g.loads.resize(g.grid * g.actRings());
   g.threads = threadsPerGroup * (1 + g.groups);
   if (g.threads > t.threadsPerCtaMax)
     return bad("kernel.groups", "thread budget exceeded");
@@ -495,6 +489,9 @@ struct RuleChooser {
         return err;
       if (auto err = validate(layer, *result, target, device))
         return llvm::createStringError("buckets.%lld.%s", (long long)batch,
+                                       llvm::toString(std::move(err)).c_str());
+      if (auto err = estimateCosts(*result, layer, cost))
+        return llvm::createStringError("buckets.%lld.runtime.partition: %s", (long long)batch,
                                        llvm::toString(std::move(err)).c_str());
       buckets.append(std::to_string(batch), result->attr(b));
     }

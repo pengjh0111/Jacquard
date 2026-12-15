@@ -264,7 +264,7 @@ def test_tail_width(device):
 
         reference = replay("uniform")
         assert torch.equal(reference.view(torch.uint8), replay("fit").view(torch.uint8))
-        config = engine.runtime_schedule(64)["partition"]
+        config = artifact.schedule["buckets"]["64"]["derived"]
         n = len(config["static_load"])
         engine.set_runtime_schedule(
             64,

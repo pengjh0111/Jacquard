@@ -3,6 +3,7 @@
 #include "jq/Dialect/Warp/Warp.h"
 #include "jq/Emit/CudaEmitter.h"
 #include "jq/Support/DeviceInfo.h"
+#include "jq/Support/RuntimeTables.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MemoryBuffer.h"
 using namespace mlir;
@@ -62,8 +63,8 @@ constexpr Field fields[] = {
     {"compile.prefix.pages", "integer", "nonnegative", "prefix"},
     {"compile.cuts.receive_slots", "integer", "0 or 1", "handoff"},
     {"runtime.partition.rule", "enum", "equal_pages|cost", "plan"},
-    {"runtime.partition.costs", "array", "3 cuts, 2 commands, triples per line and width", "plan"},
-    {"runtime.partition.static_load", "array", "one initial load per worker", "plan"},
+    {"runtime.partition.costs", "costs", "3 cuts, 2 commands, triples per line and width", "plan"},
+    {"runtime.partition.static_load", "costs", "one initial load per worker", "plan"},
     {"runtime.cuts.channels.cta", "boolean", "enabled", "division"},
     {"runtime.cuts.channels.cluster", "boolean", "enabled", "division"},
     {"runtime.cuts.channels.global", "boolean", "enabled", "division"},
@@ -125,8 +126,8 @@ Object encode(const Schedule &g) {
   for (auto x : g.loads)
     loads.push_back(x);
   Object partition{{"rule", g.costRule ? "cost" : "equal_pages"},
-                   {"costs", std::move(prices)},
-                   {"static_load", std::move(loads)}};
+                   {"costs", prices.empty() ? Value("derived") : Value(std::move(prices))},
+                   {"static_load", loads.empty() ? Value("derived") : Value(std::move(loads))}};
   Object channels{{"cta", bool(g.channels & 1)},
                   {"cluster", bool(g.channels & 2)},
                   {"global", bool(g.channels & 4)}};
@@ -188,7 +189,9 @@ llvm::Error merge(Object &dst, const Object &src, StringRef prefix, StringRef sc
       valid = v.getAsString() == "modulo" || (a && !a->empty() && llvm::all_of(*a, [](auto &x) {
                                                 return x.getAsInteger().has_value();
                                               }));
-    } else if (f->type == "array") {
+    } else if (f->type == "costs" && v.getAsString() == "derived") {
+      valid = true;
+    } else if (f->type == "array" || f->type == "costs") {
       auto a = v.getAsArray();
       valid = a && (!a->empty() || name == "compile.static.explicit") &&
               llvm::all_of(*a, [](auto &n) { return n.getAsInteger().has_value(); });
@@ -343,10 +346,12 @@ llvm::Error ScheduleFile::apply(Schedule &g) const {
   g.lookahead = *claims->getInteger("lookahead");
   auto &partition = *r.getObject("partition");
   g.costRule = partition.getString("rule") == "cost";
-  for (auto &v : *partition.getArray("costs"))
-    g.prices.push_back(*v.getAsInteger());
-  for (auto &v : *partition.getArray("static_load"))
-    g.loads.push_back(*v.getAsInteger());
+  if (auto *a = partition.getArray("costs"))
+    for (auto &v : *a)
+      g.prices.push_back(*v.getAsInteger());
+  if (auto *a = partition.getArray("static_load"))
+    for (auto &v : *a)
+      g.loads.push_back(*v.getAsInteger());
   auto &channels = *r.getObject("cuts")->getObject("channels");
   g.channels = *channels.getBoolean("cta") + 2 * *channels.getBoolean("cluster") +
                4 * *channels.getBoolean("global");
@@ -408,7 +413,14 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
       assigned.push_back(w);
     for (auto w : table->getAttrOfType<DenseI64ArrayAttr>("work").asArrayRef())
       work.push_back(w);
-    Object derived{{"static_owners", std::move(assigned)},
+    Array charges, ready;
+    for (auto v : g.chargesNs)
+      charges.push_back(v);
+    for (auto v : g.readyNs)
+      ready.push_back(v);
+    Object derived{{"charges_ns", std::move(charges)},
+                   {"ready_ns", std::move(ready)},
+                   {"static_owners", std::move(assigned)},
                    {"static_work", std::move(work)},
                    {"runtime", std::move(runtime)},
                    {"domain_bounds", std::move(limits)},
@@ -418,11 +430,14 @@ llvm::Expected<std::string> ScheduleFile::dump(tile::Layer layer) const {
                    {"smem", ranges((*kernel.getOps<sched::Smem>().begin()).getRanges())},
                    {"workspace", ranges((*kernel.getOps<sched::Workspace>().begin()).getRanges())},
                    {"width_lookup", std::move(widths)}};
+    entry["derived"] = std::move(derived);
+    if (auto err = resolveCosts(entry))
+      return err;
     if (auto *b = input.getObject("buckets"))
       if (auto *o = b->getObject(id))
-        if (auto *v = o->get("derived"); v && (!v->getAsObject() || *v->getAsObject() != derived))
+        if (auto *v = o->get("derived");
+            v && (!v->getAsObject() || *v->getAsObject() != *entry.getObject("derived")))
           return invalid("buckets." + id + ".derived", "stale layout");
-    entry["derived"] = std::move(derived);
     buckets[id] = std::move(entry);
   }
   return llvm::formatv("{0:2}\n", Value(Object{{"schema", 1},
@@ -509,8 +524,8 @@ llvm::Expected<std::string> runtimeTable(StringRef schedule) {
         words[Schedule::Channels] |= bit;
       bit *= 2;
     }
-    auto *prices = part->getArray("costs");
-    auto *loads = part->getArray("static_load");
+    auto *prices = derived->getArray("costs");
+    auto *loads = derived->getArray("static_load");
     auto valid = [](const Array *a, size_t count) {
       return a && a->size() == count && llvm::all_of(*a, [](const Value &v) {
                auto x = v.getAsInteger();
@@ -622,6 +637,8 @@ llvm::Error updateRuntime(StringRef directory, StringRef overrides) {
       }
     if (*entry->getObject("compile") != original)
       return invalid(path + ".compile", "differs from compiled artifact");
+    if (auto err = resolveCosts(*entry))
+      return err;
   }
   auto text = llvm::formatv("{0:2}\n", Value(std::move(*base))).str();
   auto bytes = runtimeTable(text);

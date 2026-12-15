@@ -1192,7 +1192,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Sweep depth by changing the input and intermediate dimensions at fixed tile geometry. Fit the measured finish interval separately then use nonnegative least squares for page and command terms. Use medians by page count for the fit and retain residual quantiles.
   - Evidence: A complete row has a constant finish indicator. Fitting both the intercept and that indicator from duration alone is rank deficient. Different layer dimensions provide distinct page counts.
   - Impact: M5 can consume coefficients and inspect fit diagnostics. Unmeasured combinations must be visible in the report.
-  - Commit: this change
+  - Commit: c522cff
 
 - M4.6-D19 Interpolating production measurements
   - Where: WP22 §13.2
@@ -1200,7 +1200,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Interpolate planner latency by batch and by the fraction of reachable experts above the concentrated case. For a fixed width count scale cycles by requested SASS bytes divided by measured bytes.
   - Evidence: The reach of B tokens is bounded by B times top-k. The dispatch grid has one measured code size per width count, so it cannot independently identify a code size slope.
   - Impact: M5 can query the production coefficients. The proportional dispatch estimate needs validation off the measured curve.
-  - Commit: this change
+  - Commit: c522cff
 
 - M4.6-D20 GPU lifetime in the gate
   - Where: WP22, tests/e2e/conftest.py
@@ -1208,4 +1208,12 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Hold the most recent layer and reuse compiled artifacts across all cases.
   - Evidence: The session fixture retains multiple full Qwen3 weight sets. All available GPUs had less than one tenth of memory free during the first calibration trials.
   - Impact: M5 can run the same test matrix on a shared device. No cases or assertions change.
+  - Commit: c522cff
+
+- M4.6-D21 Runtime table inputs
+  - Where: WP22 §§10.2, 11.4, 13.3
+  - Options: Reopen the calibration file or retain estimates with the artifact
+  - Choice: Retain per-bucket nanosecond estimates in derived, including the four planner cases. Encode the runtime table from the selected case with an integer scale that leaves room for rounding. Equal pages uses normalized prices. Cost mode uses measured estimates unless an explicit table overrides them.
+  - Evidence: A captured graph update has only the compiled schedule and a fixed-size buffer. Static placement precedes runtime overrides.
+  - Impact: M5 replaces the width and first-block estimates, tie choices and active-count estimate. The encoder is shared by both entry points.
   - Commit: this change

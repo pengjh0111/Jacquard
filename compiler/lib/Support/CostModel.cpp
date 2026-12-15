@@ -31,8 +31,8 @@ Expected<std::string> loadCalibration(StringRef path, const DeviceInfo &device,
     return createStringError("calibration %s: %s", path.str().c_str(),
                              toString(doc.takeError()).c_str());
   auto *object = doc->getAsObject();
-  if (!object || object->getInteger("schema") != 2)
-    return createStringError("calibration %s: expected schema 2", path.str().c_str());
+  if (!object || object->getInteger("schema") != 3)
+    return createStringError("calibration %s: expected schema 3", path.str().c_str());
   auto *info = object->getObject("device");
   if (!info || !info->getString("key"))
     return createStringError("calibration %s: missing device.key", path.str().c_str());
@@ -156,6 +156,38 @@ static std::string unitKey(UnitShape s, StringRef field) {
                  s.pair, int(s.first), field)
       .str();
 }
+// M5 replaces nearest-sample selection. Never mix the two projections or first flags.
+Expected<UnitShape> CostModel::sample(UnitShape s) const {
+  if (tables.contains(unitKey(s, "command")))
+    return s;
+  double best = std::numeric_limits<double>::infinity();
+  UnitShape result{};
+  auto prefix = ("unit." + s.line + "_").str();
+  for (const auto &[name, t] : tables) {
+    StringRef key(name);
+    if (!key.consume_front(prefix) || !key.consume_back(s.first ? "_1_command" : "_0_command"))
+      continue;
+    SmallVector<StringRef> fields;
+    key.split(fields, '_');
+    UnitShape v = s;
+    if (fields.size() != 5 || fields[0].getAsInteger(10, v.width) ||
+        fields[1].getAsInteger(10, v.states) || fields[2].getAsInteger(10, v.pageK) ||
+        fields[4].getAsInteger(10, v.pair) || v.width <= 0 || v.pageK <= 0)
+      continue;
+    v.mode = fields[3];
+    double distance = std::abs(std::log2(double(v.width) / s.width)) +
+                      std::abs(std::log2(double(v.pageK) / s.pageK)) + (s.states != v.states) +
+                      (s.mode != v.mode) + (s.pair != v.pair);
+    if (distance < best) {
+      best = distance;
+      result = v;
+    }
+  }
+  if (!std::isfinite(best))
+    return createStringError("cost model: missing %s", unitKey(s, "command").c_str());
+  return result;
+}
+
 Expected<double> CostModel::unitCost(UnitShape s) const { return query(unitKey(s, "page")); }
 Expected<double> CostModel::commandOverhead(UnitShape s) const {
   return query(unitKey(s, "command"));

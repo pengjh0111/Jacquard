@@ -1,5 +1,5 @@
 {
-  "schema": 2,
+  "schema": 3,
   "device": {"key":"synthetic-cc90-sm132-mem1000", "name":"Synthetic",
     "compute_capability":[9,0], "num_sms":132, "sm_clock_khz":2000000,
     "mem_clock_khz":1000000, "driver_version":"synthetic"},
@@ -16,9 +16,44 @@
     "share":{"cluster":{"axes":[[2,8],[0,2000]],"values":[1,2,2,3]}},
     "retention":{"default":{"axes":[[1024,2048],[0,2000]],"values":[1,0,1,0]}},
     "launch":{"gap":2000,"pdl":-100},
-    "unit":{"w13_32_1_64_stream_1_1_page":137,"w13_32_1_64_stream_1_1_command":41,"w13_32_1_64_stream_1_1_finish":31},
-    "prologue":{"internal_mma_8_distributed_ids_visible":{"axes":[[2,6]],"values":[1200,1600]}},
-    "plan":{"top_k":2,"experts":16,"cost_merged_1":{"axes":[[2,6],[0,1]],"values":[100,200,300,400]}},
+    "unit":{
+      "w13_32_1_64_stream_1_1_page":137,
+      "w13_32_1_64_stream_1_1_command":41,
+      "w13_32_1_64_stream_1_1_finish":31,
+      "w13_32_1_64_stream_1_0_page":137,
+      "w13_32_1_64_stream_1_0_command":41,
+      "w13_32_1_64_stream_1_0_finish":31,
+      "w2_32_1_64_stream_1_0_page":137,
+      "w2_32_1_64_stream_1_0_command":41,
+      "w2_32_1_64_stream_1_0_finish":31,
+      "w2_32_1_64_stream_1_1_page":137,
+      "w2_32_1_64_stream_1_1_command":41,
+      "w2_32_1_64_stream_1_1_finish":31
+    },
+    "prologue":{
+      "internal_mma_8_distributed_ids_visible":{"axes":[[1,1024]],"values":[1100,103400]},
+      "external_mma_1_distributed_ids_visible":{"axes":[[1,1024]],"values":[1100,103400]},
+      "internal_gemv_1_replicated_ids_visible":{"axes":[[1,1024]],"values":[1100,103400]},
+      "internal_mma_1_distributed_ids_visible":{"axes":[[1,1024]],"values":[1100,103400]},
+      "internal_mma_2_distributed_ids_visible":{"axes":[[1,1024]],"values":[1100,103400]},
+      "internal_mma_3_distributed_ids_visible":{"axes":[[1,1024]],"values":[1100,103400]},
+      "internal_mma_4_distributed_ids_visible":{"axes":[[1,1024]],"values":[1100,103400]},
+      "internal_mma_5_distributed_ids_visible":{"axes":[[1,1024]],"values":[1100,103400]},
+      "internal_mma_6_distributed_ids_visible":{"axes":[[1,1024]],"values":[1100,103400]},
+      "internal_mma_7_distributed_ids_visible":{"axes":[[1,1024]],"values":[1100,103400]}
+    },
+    "plan":{
+      "top_k":2,
+      "experts":16,
+      "cost_merged_1":{"axes":[[1,1024],[0,1]],"values":[50,150,51200,51300]},
+      "equal_pages_phase_0":{"axes":[[1,1024],[0,1]],"values":[50,150,51200,51300]},
+      "equal_pages_phase_1":{"axes":[[1,1024],[0,1]],"values":[50,150,51200,51300]},
+      "equal_pages_merged_0":{"axes":[[1,1024],[0,1]],"values":[50,150,51200,51300]},
+      "equal_pages_merged_1":{"axes":[[1,1024],[0,1]],"values":[50,150,51200,51300]},
+      "cost_phase_0":{"axes":[[1,1024],[0,1]],"values":[50,150,51200,51300]},
+      "cost_phase_1":{"axes":[[1,1024],[0,1]],"values":[50,150,51200,51300]},
+      "cost_merged_0":{"axes":[[1,1024],[0,1]],"values":[50,150,51200,51300]}
+    },
     "dispatch":{"entry":{"axes":[[1,2]],"values":[80,100]},"sass":{"axes":[[1,2]],"values":[100,200]}}
   }
 }

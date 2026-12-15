@@ -146,3 +146,33 @@ for name in ("runtime.bin", "kernel.cu", "schedule.json"):
     assert (root / "base" / name).read_bytes() == (root / "override" / name).read_bytes(), name
 mismatch = subprocess.run([*cmd, str(root / "depth.json")], capture_output=True, text=True)
 assert mismatch.returncode == 1 and "buckets.1.compile" in mismatch.stderr
+
+partition = {"rule": "cost", "static_load": "derived"}
+patch = {"all": {"runtime": {"order": "merged", "partition": partition}}}
+cost = compile_case("cost", patch)
+for entry in cost["buckets"].values():
+    layout = entry["derived"]
+    scale = layout["cost_unit_ns"]
+    assert scale >= 1
+    assert layout["static_load"] == [
+        (max(work, layout["ready_ns"][3]) + scale - 1) // scale for work in layout["static_work"]
+    ]
+    assert layout["costs"] == [(ns + scale - 1) // scale for ns in layout["charges_ns"]]
+zero = [0] * len(cost["buckets"]["1"]["derived"]["static_load"])
+forced = compile_case(
+    "zeros", {"buckets": {"1": {"runtime": {"partition": {"static_load": zero}}}}}
+)
+assert forced["buckets"]["1"]["derived"]["static_load"] == zero
+subprocess.run(
+    [
+        "jq-compile",
+        "--runtime-only",
+        "--out-dir",
+        str(root / "zeros"),
+        "--schedule",
+        str(root / "cost.json"),
+    ],
+    check=True,
+)
+for name in ("runtime.bin", "schedule.json"):
+    assert (root / "cost" / name).read_bytes() == (root / "zeros" / name).read_bytes()

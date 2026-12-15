@@ -49,8 +49,8 @@ Both activation registry entries require SWIZZLE_128B panels.
 | `compile.prefix.pages` | integer | nonnegative | prefix | prefix.pages |
 | `compile.cuts.receive_slots` | integer | 0 or 1 | handoff | cuts.receive_slots |
 | `runtime.partition.rule` | enum | equal_pages or cost | plan | equal_pages |
-| `runtime.partition.costs` | array | unsigned charges | plan | unit pages |
-| `runtime.partition.static_load` | array | unsigned worker loads | plan | zeros |
+| `runtime.partition.costs` | costs | derived or unsigned charges | plan | derived |
+| `runtime.partition.static_load` | costs | derived or unsigned worker loads | plan | derived |
 | `runtime.cuts.channels.cta` | boolean | enabled | division | true |
 | `runtime.cuts.channels.cluster` | boolean | enabled | division | true |
 | `runtime.cuts.channels.global` | boolean | enabled | division | true |
@@ -97,6 +97,14 @@ object and updates that engine on the current stream. Replay graphs on
 that stream or establish stream ordering before replay. The device buffer
 address stays fixed. `engine.runtime_schedule(bucket)` returns a copy.
 Separate engines can use different values for the same compiled artifact.
+
+The `derived` setting resolves to integer arrays in `derived.costs` and
+`derived.static_load`. The cost rule uses calibrated prices. Equal pages
+uses unit page prices and ignores initial loads. The compiler stores
+`charges_ns`, `static_work` and four ready times in nanoseconds. The
+`ready_ns` order is equal pages then cost, each with phase then merged.
+The load is the larger of static work and ready time. Conversion rounds
+up to multiples of `cost_unit_ns`. Explicit arrays use those units.
 
 The cost rule consumes integer charges in a flat array. The first five
 words are CTA, cluster and global transfer costs, then W13 and W2 command

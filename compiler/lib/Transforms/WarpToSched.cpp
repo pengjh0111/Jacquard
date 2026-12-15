@@ -193,6 +193,12 @@ public:
         units.push_back({owner, charge, {}});
         return units.back().data;
       };
+      // Use the largest compiled width for static commands. M5 replaces
+      // the GEMV and SELECT proxies with task-specific predictions.
+      auto charge = [&](bool down, int64_t pages, bool first) {
+        auto i = 5 + 3 * ((1 + int(down)) * g.widths.size() - 1);
+        return g.chargesNs[3 + int(down)] + pages * g.chargesNs[i + first] + g.chargesNs[i + 2];
+      };
       // Each row starts with the destination WG, then the 14 command fields.
       // A zero-length partner drains a paired activation without storing a row.
       auto programs = llvm::to_vector(config.getOps<warp::StaticProgram>());
@@ -210,7 +216,8 @@ public:
           for (int64_t t = 0; t < g.batch; t += g.selectTokens) {
             int64_t len = std::min(g.batch - t, g.selectTokens);
             // A negative owner denotes one selection on every CTA.
-            add(g.replica ? -1 : (t / g.selectTokens % g.grid) * g.actRings(), len * g.splits)
+            add(g.replica ? -1 : (t / g.selectTokens % g.grid) * g.actRings(),
+                charge(false, len * g.splits, true))
                 .append({0, choose, 0, 0, 0, 0, 0, 0, 0, 0, len, t, event(tile::Goal::router_units),
                          routerUnits, UINT32_MAX});
           }
@@ -237,7 +244,7 @@ public:
           for (int rank = 0; rank < routerUnits; ++rank) {
             int64_t begin = c.getRows() * rank / routerUnits,
                     end = c.getRows() * (rank + 1) / routerUnits;
-            add(rank * g.actRings(), (end - begin) * c.getDepth() / g.pageK)
+            add(rank * g.actRings(), charge(false, (end - begin) * c.getDepth() / g.pageK, true))
                 .append(
                     {0, dot, 3, line, 0, 0, 0, 0, 0, 0, end - begin, begin, UINT32_MAX, 0, signal});
           }
@@ -252,7 +259,8 @@ public:
               auto unit = ((first / g.width) * (pages / span) + page / span) *
                               llvm::divideCeil(rows, g.pair) +
                           row / g.pair;
-              auto &data = add(unit % g.grid * g.actRings() + unit / g.grid % g.actRings(), span);
+              auto &data = add(unit % g.grid * g.actRings() + unit / g.grid % g.actRings(),
+                               charge(down, span, first == 0));
               for (int64_t partner = 0; partner < g.pair; ++partner) {
                 bool live = row + partner < rows;
                 int64_t len = live ? std::min(g.width, g.batch - first) : 0;
@@ -265,7 +273,6 @@ public:
               }
             }
       }
-      // M5 replaces the provisional work counts with calibrated unit charges.
       SmallVector<Unit *> distributed;
       int64_t total = 0;
       for (auto &u : units)

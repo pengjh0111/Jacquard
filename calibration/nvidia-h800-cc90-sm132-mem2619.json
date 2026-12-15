@@ -1,5 +1,5 @@
 {
-  "schema": 2,
+  "schema": 3,
   "device": {
     "sm_clock_khz": 1980000,
     "mem_clock_khz": 2619000,
@@ -23,23 +23,223 @@
     "regs_per_sm": 65536,
     "key": "nvidia-h800-cc90-sm132-mem2619"
   },
-  "stamp": {
-    "command": "python -m jqcalibrate --device 1 --groups dispatch --out /tmp/jq45/recalibrated.json --results /tmp/jq45/results",
-    "commit": "2d66a7e900bfbcac43855aced1bcbcea0abc9d9d",
-    "dirty": false,
-    "gpu": {
-      "index": "1",
-      "name": "NVIDIA H800",
-      "driver_version": "580.173.02",
-      "clocks.max.sm": "1980",
-      "clocks.max.memory": "2619",
-      "power.limit": "700.00",
-      "other_processes": []
+  "stamps": {
+    "stream": {
+      "command": "python -m jqcalibrate --device 0 --groups stream,sync,step,dispatch --out calibration/nvidia-h800-cc90-sm132-mem2619.json",
+      "commit": "7b667b26ef980104278a5b0ebaf8bb0006849268",
+      "dirty": false,
+      "gpu": {
+        "index": "0",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-14T04:25:08.285187+00:00",
+      "utc": "2026-12-14T04:25:08.285278+00:00"
     },
-    "torch": "2.8.0+cu128",
-    "cuda": "12.8",
-    "time": "2026-12-15T03:45:18.077451+00:00",
-    "utc": "2026-12-15T03:45:18.077545+00:00"
+    "sync": {
+      "command": "python -m jqcalibrate --device 0 --groups stream,sync,step,dispatch --out calibration/nvidia-h800-cc90-sm132-mem2619.json",
+      "commit": "7b667b26ef980104278a5b0ebaf8bb0006849268",
+      "dirty": false,
+      "gpu": {
+        "index": "0",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-14T04:25:08.285187+00:00",
+      "utc": "2026-12-14T04:25:08.285278+00:00"
+    },
+    "step": {
+      "command": "python -m jqcalibrate --device 1 --groups step --out /tmp/jq45/recalibrated.json --results /tmp/jq45/results",
+      "commit": "37fb679a2e96da8dfdf4e920311ac9b77e9aa5dd",
+      "dirty": false,
+      "gpu": {
+        "index": "1",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-14T09:08:02.591805+00:00",
+      "utc": "2026-12-14T09:08:02.591865+00:00"
+    },
+    "dispatch": {
+      "command": "python -m jqcalibrate --device 1 --groups dispatch --out /tmp/jq45/recalibrated.json --results /tmp/jq45/results",
+      "commit": "2d66a7e900bfbcac43855aced1bcbcea0abc9d9d",
+      "dirty": false,
+      "gpu": {
+        "index": "1",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-15T03:45:18.077451+00:00",
+      "utc": "2026-12-15T03:45:18.077545+00:00"
+    },
+    "share": {
+      "command": "python -m jqcalibrate --device 2 --groups share,retention,move,reduce,launch --out calibration/nvidia-h800-cc90-sm132-mem2619.json",
+      "commit": "f1badd7677e1296734aa3d5fa822dbbabde187e5",
+      "dirty": false,
+      "gpu": {
+        "index": "2",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-14T05:55:24.916184+00:00",
+      "utc": "2026-12-14T05:55:24.916265+00:00"
+    },
+    "retention": {
+      "command": "python -m jqcalibrate --device 2 --groups share,retention,move,reduce,launch --out calibration/nvidia-h800-cc90-sm132-mem2619.json",
+      "commit": "f1badd7677e1296734aa3d5fa822dbbabde187e5",
+      "dirty": false,
+      "gpu": {
+        "index": "2",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-14T05:55:24.916184+00:00",
+      "utc": "2026-12-14T05:55:24.916265+00:00"
+    },
+    "move": {
+      "command": "python -m jqcalibrate --device 2 --groups share,retention,move,reduce,launch --out calibration/nvidia-h800-cc90-sm132-mem2619.json",
+      "commit": "f1badd7677e1296734aa3d5fa822dbbabde187e5",
+      "dirty": false,
+      "gpu": {
+        "index": "2",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-14T05:55:24.916184+00:00",
+      "utc": "2026-12-14T05:55:24.916265+00:00"
+    },
+    "reduce": {
+      "command": "python -m jqcalibrate --device 2 --groups share,retention,move,reduce,launch --out calibration/nvidia-h800-cc90-sm132-mem2619.json",
+      "commit": "f1badd7677e1296734aa3d5fa822dbbabde187e5",
+      "dirty": false,
+      "gpu": {
+        "index": "2",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-14T05:55:24.916184+00:00",
+      "utc": "2026-12-14T05:55:24.916265+00:00"
+    },
+    "launch": {
+      "command": "python -m jqcalibrate --device 2 --groups share,retention,move,reduce,launch --out calibration/nvidia-h800-cc90-sm132-mem2619.json",
+      "commit": "f1badd7677e1296734aa3d5fa822dbbabde187e5",
+      "dirty": false,
+      "gpu": {
+        "index": "2",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-14T05:55:24.916184+00:00",
+      "utc": "2026-12-14T05:55:24.916265+00:00"
+    },
+    "unit": {
+      "command": "python -m jqcalibrate --device 1 --groups prologue,plan,unit --out /tmp/jq45/production22.json --results /tmp/jq45/production22",
+      "commit": "c522cffaaa815141fc1f90060f8d5c11e923798e",
+      "dirty": false,
+      "gpu": {
+        "index": "1",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-15T18:39:32.838119+00:00",
+      "utc": "2026-12-15T18:39:32.838203+00:00"
+    },
+    "prologue": {
+      "command": "python -m jqcalibrate --device 1 --groups prologue,plan,unit --out /tmp/jq45/production22.json --results /tmp/jq45/production22",
+      "commit": "c522cffaaa815141fc1f90060f8d5c11e923798e",
+      "dirty": false,
+      "gpu": {
+        "index": "1",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-15T18:39:32.838119+00:00",
+      "utc": "2026-12-15T18:39:32.838203+00:00"
+    },
+    "plan": {
+      "command": "python -m jqcalibrate --device 1 --groups prologue,plan,unit --out /tmp/jq45/production22.json --results /tmp/jq45/production22",
+      "commit": "c522cffaaa815141fc1f90060f8d5c11e923798e",
+      "dirty": false,
+      "gpu": {
+        "index": "1",
+        "name": "NVIDIA H800",
+        "driver_version": "580.173.02",
+        "clocks.max.sm": "1980",
+        "clocks.max.memory": "2619",
+        "power.limit": "700.00",
+        "other_processes": []
+      },
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "time": "2026-12-15T18:39:32.838119+00:00",
+      "utc": "2026-12-15T18:39:32.838203+00:00"
+    }
   },
   "groups": {
     "stream": {
@@ -633,6 +833,974 @@
     "launch": {
       "gap": 2432,
       "pdl": 2048
+    },
+    "unit": {
+      "w13_8_1_64_stream_1_0_command": 0.0,
+      "w13_8_1_64_stream_1_0_page": 1810.6944549525392,
+      "w13_8_1_64_stream_1_0_finish": 1200.4344556781816,
+      "w13_8_1_64_stream_1_1_command": 0.0,
+      "w13_8_1_64_stream_1_1_page": 1800.013465092233,
+      "w13_8_1_64_stream_1_1_finish": 1215.8234877915697,
+      "w2_8_1_64_stream_1_0_command": 0.0,
+      "w2_8_1_64_stream_1_0_page": 1928.6455757755389,
+      "w2_8_1_64_stream_1_0_finish": 2246.662529369812,
+      "w2_8_1_64_stream_1_1_command": 0.0,
+      "w2_8_1_64_stream_1_1_page": 1900.4986680394013,
+      "w2_8_1_64_stream_1_1_finish": 2227.700930400011,
+      "w13_16_1_64_stream_1_0_command": 0.0,
+      "w13_16_1_64_stream_1_0_page": 1927.763143502857,
+      "w13_16_1_64_stream_1_0_finish": 1355.5942981323406,
+      "w13_16_1_64_stream_1_1_command": 0.0,
+      "w13_16_1_64_stream_1_1_page": 1918.7261435259015,
+      "w13_16_1_64_stream_1_1_finish": 1369.7172301207293,
+      "w2_16_1_64_stream_1_0_command": 0.0,
+      "w2_16_1_64_stream_1_0_page": 1935.4877427341728,
+      "w2_16_1_64_stream_1_0_finish": 3257.8508525891984,
+      "w2_16_1_64_stream_1_1_command": 0.0,
+      "w2_16_1_64_stream_1_1_page": 1930.0018985657164,
+      "w2_16_1_64_stream_1_1_finish": 3233.243589939181,
+      "w13_32_1_64_stream_1_0_command": 0.0,
+      "w13_32_1_64_stream_1_0_page": 2407.7090030732265,
+      "w13_32_1_64_stream_1_0_finish": 1715.9342476891338,
+      "w13_32_1_64_stream_1_1_command": 0.0,
+      "w13_32_1_64_stream_1_1_page": 2414.9520910642345,
+      "w13_32_1_64_stream_1_1_finish": 1688.234307931281,
+      "w2_32_1_64_stream_1_0_command": 0.0,
+      "w2_32_1_64_stream_1_0_page": 1958.008087870516,
+      "w2_32_1_64_stream_1_0_finish": 6090.722711137902,
+      "w2_32_1_64_stream_1_1_command": 0.0,
+      "w2_32_1_64_stream_1_1_page": 1950.8367487792975,
+      "w2_32_1_64_stream_1_1_finish": 5911.012505432171,
+      "w13_64_1_64_stream_1_0_command": 0.0,
+      "w13_64_1_64_stream_1_0_page": 3253.356801796196,
+      "w13_64_1_64_stream_1_0_finish": 2602.4687199449245,
+      "w13_64_1_64_stream_1_1_command": 0.0,
+      "w13_64_1_64_stream_1_1_page": 3252.090268745038,
+      "w13_64_1_64_stream_1_1_finish": 2528.2026494551683,
+      "w2_64_1_64_stream_1_0_command": 0.0,
+      "w2_64_1_64_stream_1_0_page": 1948.0850204585392,
+      "w2_64_1_64_stream_1_0_finish": 11119.69000674289,
+      "w2_64_1_64_stream_1_1_command": 0.0,
+      "w2_64_1_64_stream_1_1_page": 1950.7331168716794,
+      "w2_64_1_64_stream_1_1_finish": 11126.907502725197,
+      "w13_128_1_64_stream_1_0_command": 0.0,
+      "w13_128_1_64_stream_1_0_page": 4704.949334763948,
+      "w13_128_1_64_stream_1_0_finish": 4176.724502252984,
+      "w13_128_1_64_stream_1_1_command": 0.0,
+      "w13_128_1_64_stream_1_1_page": 4710.51837428082,
+      "w13_128_1_64_stream_1_1_finish": 4138.8369965224665,
+      "w2_128_1_64_stream_1_0_command": 0.0,
+      "w2_128_1_64_stream_1_0_page": 1942.5499600275912,
+      "w2_128_1_64_stream_1_0_finish": 21521.077404415315,
+      "w2_128_1_64_stream_1_1_command": 0.0,
+      "w2_128_1_64_stream_1_1_page": 1925.2373744511292,
+      "w2_128_1_64_stream_1_1_finish": 21132.05590942255,
+      "w13_256_1_64_stream_1_0_command": 0.0,
+      "w13_256_1_64_stream_1_0_page": 7588.63704777822,
+      "w13_256_1_64_stream_1_0_finish": 7428.308477146382,
+      "w13_256_1_64_stream_1_1_command": 0.0,
+      "w13_256_1_64_stream_1_1_page": 7620.256369724849,
+      "w13_256_1_64_stream_1_1_finish": 7464.248956467009,
+      "w2_256_1_64_stream_1_0_command": 0.0,
+      "w2_256_1_64_stream_1_0_page": 1912.9264201367907,
+      "w2_256_1_64_stream_1_0_finish": 47007.60122171037,
+      "w2_256_1_64_stream_1_1_command": 0.0,
+      "w2_256_1_64_stream_1_1_page": 1894.2706349160992,
+      "w2_256_1_64_stream_1_1_finish": 46166.493177586046,
+      "w13_8_1_64_stream_2_0_command": 590.7013829006161,
+      "w13_8_1_64_stream_2_0_page": 1699.0367121370014,
+      "w13_8_1_64_stream_2_0_finish": 1206.2889330877283,
+      "w13_8_1_64_stream_2_1_command": 608.0004158435531,
+      "w13_8_1_64_stream_2_1_page": 1701.9190845699563,
+      "w13_8_1_64_stream_2_1_finish": 1206.226890819862,
+      "w2_8_1_64_stream_2_0_command": 0.0,
+      "w2_8_1_64_stream_2_0_page": 1804.0817625482027,
+      "w2_8_1_64_stream_2_0_finish": 2272.8939529728955,
+      "w2_8_1_64_stream_2_1_command": 0.0,
+      "w2_8_1_64_stream_2_1_page": 1800.5935693732397,
+      "w2_8_1_64_stream_2_1_finish": 2224.376236592866,
+      "w13_16_1_64_stream_2_0_command": 701.5424098059008,
+      "w13_16_1_64_stream_2_0_page": 1707.0545655037224,
+      "w13_16_1_64_stream_2_0_finish": 1413.355015568798,
+      "w13_16_1_64_stream_2_1_command": 783.6430469528029,
+      "w13_16_1_64_stream_2_1_page": 1692.283583699324,
+      "w13_16_1_64_stream_2_1_finish": 1421.4973229040102,
+      "w2_16_1_64_stream_2_0_command": 0.0,
+      "w2_16_1_64_stream_2_0_page": 1790.758305891813,
+      "w2_16_1_64_stream_2_0_finish": 3302.292014504138,
+      "w2_16_1_64_stream_2_1_command": 0.0,
+      "w2_16_1_64_stream_2_1_page": 1792.1776738320068,
+      "w2_16_1_64_stream_2_1_finish": 3265.436594162813,
+      "w13_32_1_64_stream_2_0_command": 721.6790512219925,
+      "w13_32_1_64_stream_2_0_page": 1726.622554457043,
+      "w13_32_1_64_stream_2_0_finish": 1771.8320309160272,
+      "w13_32_1_64_stream_2_1_command": 564.1072352971987,
+      "w13_32_1_64_stream_2_1_page": 1745.488717610958,
+      "w13_32_1_64_stream_2_1_finish": 1770.561317228748,
+      "w2_32_1_64_stream_2_0_command": 0.0,
+      "w2_32_1_64_stream_2_0_page": 1762.1996247783743,
+      "w2_32_1_64_stream_2_0_finish": 6137.8903846065805,
+      "w2_32_1_64_stream_2_1_command": 0.0,
+      "w2_32_1_64_stream_2_1_page": 1769.9021387806092,
+      "w2_32_1_64_stream_2_1_finish": 6011.515205015553,
+      "w13_64_1_64_stream_2_0_command": 48.29796718445147,
+      "w13_64_1_64_stream_2_0_page": 1931.4670476246101,
+      "w13_64_1_64_stream_2_0_finish": 2510.040012383978,
+      "w13_64_1_64_stream_2_1_command": 0.0,
+      "w13_64_1_64_stream_2_1_page": 1940.3660915068037,
+      "w13_64_1_64_stream_2_1_finish": 2513.1381263510643,
+      "w2_64_1_64_stream_2_0_command": 0.0,
+      "w2_64_1_64_stream_2_0_page": 1735.4811986942043,
+      "w2_64_1_64_stream_2_0_finish": 11414.22058561461,
+      "w2_64_1_64_stream_2_1_command": 0.0,
+      "w2_64_1_64_stream_2_1_page": 1738.6548858468332,
+      "w2_64_1_64_stream_2_1_finish": 11382.654183174396,
+      "w13_128_1_64_stream_2_0_command": 216.02618355532653,
+      "w13_128_1_64_stream_2_0_page": 2638.7253475546004,
+      "w13_128_1_64_stream_2_0_finish": 4103.00259515039,
+      "w13_128_1_64_stream_2_1_command": 286.9984489610806,
+      "w13_128_1_64_stream_2_1_page": 2634.8120994855535,
+      "w13_128_1_64_stream_2_1_finish": 4109.884496098708,
+      "w2_128_1_64_stream_2_0_command": 0.0,
+      "w2_128_1_64_stream_2_0_page": 1715.711113325274,
+      "w2_128_1_64_stream_2_0_finish": 22913.89220164799,
+      "w2_128_1_64_stream_2_1_command": 0.0,
+      "w2_128_1_64_stream_2_1_page": 1701.7123081936693,
+      "w2_128_1_64_stream_2_1_finish": 22664.74523160389,
+      "w13_256_1_64_stream_2_0_command": 0.0,
+      "w13_256_1_64_stream_2_0_page": 4358.680076376684,
+      "w13_256_1_64_stream_2_0_finish": 8745.322661505928,
+      "w13_256_1_64_stream_2_1_command": 0.0,
+      "w13_256_1_64_stream_2_1_page": 4361.23252797696,
+      "w13_256_1_64_stream_2_1_finish": 8713.158043974405,
+      "w2_256_1_64_stream_2_0_command": 0.0,
+      "w2_256_1_64_stream_2_0_page": 1744.9736698332729,
+      "w2_256_1_64_stream_2_0_finish": 49118.51663860367,
+      "w2_256_1_64_stream_2_1_command": 0.0,
+      "w2_256_1_64_stream_2_1_page": 1733.857012367181,
+      "w2_256_1_64_stream_2_1_finish": 48142.40728103013,
+      "w13_8_1_128_stream_1_0_command": 0.0,
+      "w13_8_1_128_stream_1_0_page": 2328.6776025401377,
+      "w13_8_1_128_stream_1_0_finish": 1216.4538063967238,
+      "w13_8_1_128_stream_1_1_command": 0.0,
+      "w13_8_1_128_stream_1_1_page": 2321.2855646058756,
+      "w13_8_1_128_stream_1_1_finish": 1221.4577847932774,
+      "w2_8_1_128_stream_1_0_command": 0.0,
+      "w2_8_1_128_stream_1_0_page": 1998.9431658834237,
+      "w2_8_1_128_stream_1_0_finish": 2225.915340817526,
+      "w2_8_1_128_stream_1_1_command": 0.0,
+      "w2_8_1_128_stream_1_1_page": 1989.2077336343289,
+      "w2_8_1_128_stream_1_1_finish": 2193.2105386220255,
+      "w13_16_1_128_stream_1_0_command": 0.0,
+      "w13_16_1_128_stream_1_0_page": 2708.549156184907,
+      "w13_16_1_128_stream_1_0_finish": 1374.7861146975802,
+      "w13_16_1_128_stream_1_1_command": 0.0,
+      "w13_16_1_128_stream_1_1_page": 2717.77083649869,
+      "w13_16_1_128_stream_1_1_finish": 1366.5803968042653,
+      "w2_16_1_128_stream_1_0_command": 0.0,
+      "w2_16_1_128_stream_1_0_page": 2005.2004551553473,
+      "w2_16_1_128_stream_1_0_finish": 3272.734101648336,
+      "w2_16_1_128_stream_1_1_command": 0.0,
+      "w2_16_1_128_stream_1_1_page": 1990.4978591198258,
+      "w2_16_1_128_stream_1_1_finish": 3239.112506548965,
+      "w13_32_1_128_stream_1_0_command": 0.0,
+      "w13_32_1_128_stream_1_0_page": 3516.743232790877,
+      "w13_32_1_128_stream_1_0_finish": 1798.122262742236,
+      "w13_32_1_128_stream_1_1_command": 0.0,
+      "w13_32_1_128_stream_1_1_page": 3515.9045086782717,
+      "w13_32_1_128_stream_1_1_finish": 1778.4017466876608,
+      "w2_32_1_128_stream_1_0_command": 0.0,
+      "w2_32_1_128_stream_1_0_page": 2000.4626170910442,
+      "w2_32_1_128_stream_1_0_finish": 6128.157833179976,
+      "w2_32_1_128_stream_1_1_command": 0.0,
+      "w2_32_1_128_stream_1_1_page": 1994.4383167171386,
+      "w2_32_1_128_stream_1_1_finish": 5959.63236451527,
+      "w13_64_1_128_stream_1_0_command": 0.0,
+      "w13_64_1_128_stream_1_0_page": 4738.33816396884,
+      "w13_64_1_128_stream_1_0_finish": 2593.068739252984,
+      "w13_64_1_128_stream_1_1_command": 0.0,
+      "w13_64_1_128_stream_1_1_page": 4754.156947989625,
+      "w13_64_1_128_stream_1_1_finish": 2576.933276362037,
+      "w2_64_1_128_stream_1_0_command": 0.0,
+      "w2_64_1_128_stream_1_0_page": 2013.5571531001272,
+      "w2_64_1_128_stream_1_0_finish": 11094.240981156532,
+      "w2_64_1_128_stream_1_1_command": 0.0,
+      "w2_64_1_128_stream_1_1_page": 2018.791046416778,
+      "w2_64_1_128_stream_1_1_finish": 11135.738209711704,
+      "w13_128_1_128_stream_1_0_command": 0.0,
+      "w13_128_1_128_stream_1_0_page": 7597.520149872033,
+      "w13_128_1_128_stream_1_0_finish": 4639.26776943352,
+      "w13_128_1_128_stream_1_1_command": 0.0,
+      "w13_128_1_128_stream_1_1_page": 7672.480231597705,
+      "w13_128_1_128_stream_1_1_finish": 4638.495117288809,
+      "w2_128_1_128_stream_1_0_command": 0.0,
+      "w2_128_1_128_stream_1_0_page": 2006.0496830180073,
+      "w2_128_1_128_stream_1_0_finish": 21920.795674394132,
+      "w2_128_1_128_stream_1_1_command": 0.0,
+      "w2_128_1_128_stream_1_1_page": 2001.7430906265067,
+      "w2_128_1_128_stream_1_1_finish": 21647.860573787253,
+      "w13_8_1_128_stream_2_0_command": 478.5922064915352,
+      "w13_8_1_128_stream_2_0_page": 2114.90714715195,
+      "w13_8_1_128_stream_2_0_finish": 1230.7841231713012,
+      "w13_8_1_128_stream_2_1_command": 459.71340136439244,
+      "w13_8_1_128_stream_2_1_page": 2113.142674895548,
+      "w13_8_1_128_stream_2_1_finish": 1230.1336692048576,
+      "w2_8_1_128_stream_2_0_command": 0.0,
+      "w2_8_1_128_stream_2_0_page": 1677.2776324782858,
+      "w2_8_1_128_stream_2_0_finish": 2316.8899515858116,
+      "w2_8_1_128_stream_2_1_command": 0.0,
+      "w2_8_1_128_stream_2_1_page": 1671.114456508427,
+      "w2_8_1_128_stream_2_1_finish": 2283.5722253622557,
+      "w13_16_1_128_stream_2_0_command": 408.54636636990836,
+      "w13_16_1_128_stream_2_0_page": 2170.8719719482087,
+      "w13_16_1_128_stream_2_0_finish": 1446.5178618716754,
+      "w13_16_1_128_stream_2_1_command": 339.63022945938997,
+      "w13_16_1_128_stream_2_1_page": 2178.8538841729987,
+      "w13_16_1_128_stream_2_1_finish": 1441.707267983722,
+      "w2_16_1_128_stream_2_0_command": 0.0,
+      "w2_16_1_128_stream_2_0_page": 1664.936986657105,
+      "w2_16_1_128_stream_2_0_finish": 3393.0283222354483,
+      "w2_16_1_128_stream_2_1_command": 0.0,
+      "w2_16_1_128_stream_2_1_page": 1661.7924387347275,
+      "w2_16_1_128_stream_2_1_finish": 3367.042014086718,
+      "w13_32_1_128_stream_2_0_command": 357.44711272216273,
+      "w13_32_1_128_stream_2_0_page": 2307.5434932977732,
+      "w13_32_1_128_stream_2_0_finish": 1839.3486754881972,
+      "w13_32_1_128_stream_2_1_command": 204.15936401497405,
+      "w13_32_1_128_stream_2_1_page": 2334.312704719957,
+      "w13_32_1_128_stream_2_1_finish": 1838.50238174983,
+      "w2_32_1_128_stream_2_0_command": 0.0,
+      "w2_32_1_128_stream_2_0_page": 1629.7246283701456,
+      "w2_32_1_128_stream_2_0_finish": 6169.661678838214,
+      "w2_32_1_128_stream_2_1_command": 0.0,
+      "w2_32_1_128_stream_2_1_page": 1645.0185520087543,
+      "w2_32_1_128_stream_2_1_finish": 6138.88994672338,
+      "w13_64_1_128_stream_2_0_command": 297.9852408000388,
+      "w13_64_1_128_stream_2_0_page": 2834.505188823089,
+      "w13_64_1_128_stream_2_0_finish": 2545.6240179893884,
+      "w13_64_1_128_stream_2_1_command": 222.34666539335268,
+      "w13_64_1_128_stream_2_1_page": 2864.6179798447365,
+      "w13_64_1_128_stream_2_1_finish": 2553.359792869622,
+      "w2_64_1_128_stream_2_0_command": 0.0,
+      "w2_64_1_128_stream_2_0_page": 1624.732723626072,
+      "w2_64_1_128_stream_2_0_finish": 11489.881139819436,
+      "w2_64_1_128_stream_2_1_command": 0.0,
+      "w2_64_1_128_stream_2_1_page": 1619.8238637399447,
+      "w2_64_1_128_stream_2_1_finish": 11461.99085291529,
+      "w13_128_1_128_stream_2_0_command": 818.9036893385393,
+      "w13_128_1_128_stream_2_0_page": 4162.680335402235,
+      "w13_128_1_128_stream_2_0_finish": 4051.310405512535,
+      "w13_128_1_128_stream_2_1_command": 835.7034614991824,
+      "w13_128_1_128_stream_2_1_page": 4152.494910010947,
+      "w13_128_1_128_stream_2_1_finish": 4096.6435322168345,
+      "w2_128_1_128_stream_2_0_command": 0.0,
+      "w2_128_1_128_stream_2_0_page": 1663.925382623541,
+      "w2_128_1_128_stream_2_0_finish": 23000.398969159258,
+      "w2_128_1_128_stream_2_1_command": 0.0,
+      "w2_128_1_128_stream_2_1_page": 1629.4392280376996,
+      "w2_128_1_128_stream_2_1_finish": 23177.968652072188,
+      "w13_256_1_128_stream_2_0_command": 243.38507469514332,
+      "w13_256_1_128_stream_2_0_page": 7900.264822731266,
+      "w13_256_1_128_stream_2_0_finish": 9855.372161718593,
+      "w13_256_1_128_stream_2_1_command": 264.78015204263374,
+      "w13_256_1_128_stream_2_1_page": 7883.870263510341,
+      "w13_256_1_128_stream_2_1_finish": 9983.58103010603,
+      "w2_256_1_128_stream_2_0_command": 0.0,
+      "w2_256_1_128_stream_2_0_page": 1979.999893731312,
+      "w2_256_1_128_stream_2_0_finish": 48478.392986415434,
+      "w2_256_1_128_stream_2_1_command": 0.0,
+      "w2_256_1_128_stream_2_1_page": 1972.624920435351,
+      "w2_256_1_128_stream_2_1_finish": 48293.06127809838,
+      "w13_8_1_256_stream_1_0_command": 0.0,
+      "w13_8_1_256_stream_1_0_page": 3564.9347332842644,
+      "w13_8_1_256_stream_1_0_finish": 1223.4894985117608,
+      "w13_8_1_256_stream_1_1_command": 0.0,
+      "w13_8_1_256_stream_1_1_page": 3576.7494993316222,
+      "w13_8_1_256_stream_1_1_finish": 1219.8499260530107,
+      "w2_8_1_256_stream_1_0_command": 0.0,
+      "w2_8_1_256_stream_1_0_page": 2051.83048469314,
+      "w2_8_1_256_stream_1_0_finish": 2265.873604836085,
+      "w2_8_1_256_stream_1_1_command": 0.0,
+      "w2_8_1_256_stream_1_1_page": 1988.2958876299804,
+      "w2_8_1_256_stream_1_1_finish": 2262.3353780313037,
+      "w13_16_1_256_stream_1_0_command": 0.0,
+      "w13_16_1_256_stream_1_0_page": 4519.392248515935,
+      "w13_16_1_256_stream_1_0_finish": 1722.994494513271,
+      "w13_16_1_256_stream_1_1_command": 0.0,
+      "w13_16_1_256_stream_1_1_page": 4550.600690971862,
+      "w13_16_1_256_stream_1_1_finish": 1734.2174198265957,
+      "w2_16_1_256_stream_1_0_command": 0.0,
+      "w2_16_1_256_stream_1_0_page": 2150.989384786862,
+      "w2_16_1_256_stream_1_0_finish": 3517.4477039192343,
+      "w2_16_1_256_stream_1_1_command": 0.0,
+      "w2_16_1_256_stream_1_1_page": 2083.806652135132,
+      "w2_16_1_256_stream_1_1_finish": 3521.497832701708,
+      "w13_32_1_256_stream_1_0_command": 0.0,
+      "w13_32_1_256_stream_1_0_page": 6042.905058262806,
+      "w13_32_1_256_stream_1_0_finish": 2427.6889622549347,
+      "w13_32_1_256_stream_1_1_command": 0.0,
+      "w13_32_1_256_stream_1_1_page": 6119.652453616444,
+      "w13_32_1_256_stream_1_1_finish": 2417.6734735717528,
+      "w2_32_1_256_stream_1_0_command": 0.0,
+      "w2_32_1_256_stream_1_0_page": 2258.3793875156857,
+      "w2_32_1_256_stream_1_0_finish": 6459.718690664015,
+      "w2_32_1_256_stream_1_1_command": 0.0,
+      "w2_32_1_256_stream_1_1_page": 2201.077526366771,
+      "w2_32_1_256_stream_1_1_finish": 6338.997255347612,
+      "w13_8_1_256_stream_2_0_command": 691.0563682270199,
+      "w13_8_1_256_stream_2_0_page": 2893.620097998823,
+      "w13_8_1_256_stream_2_0_finish": 1242.1685118969965,
+      "w13_8_1_256_stream_2_1_command": 443.6947766731263,
+      "w13_8_1_256_stream_2_1_page": 3010.856587014846,
+      "w13_8_1_256_stream_2_1_finish": 1232.3274824802274,
+      "w2_8_1_256_stream_2_0_command": 0.0,
+      "w2_8_1_256_stream_2_0_page": 1631.5006273278673,
+      "w2_8_1_256_stream_2_0_finish": 2341.7238339101773,
+      "w2_8_1_256_stream_2_1_command": 0.0,
+      "w2_8_1_256_stream_2_1_page": 1576.1804275612437,
+      "w2_8_1_256_stream_2_1_finish": 2276.080586218131,
+      "w13_16_1_256_stream_2_0_command": 800.301196792565,
+      "w13_16_1_256_stream_2_0_page": 2928.302175306208,
+      "w13_16_1_256_stream_2_0_finish": 1438.5862920315117,
+      "w13_16_1_256_stream_2_1_command": 525.6229170357224,
+      "w13_16_1_256_stream_2_1_page": 3107.9298718354703,
+      "w13_16_1_256_stream_2_1_finish": 1430.8470594985681,
+      "w2_16_1_256_stream_2_0_command": 0.0,
+      "w2_16_1_256_stream_2_0_page": 1571.8495385164629,
+      "w2_16_1_256_stream_2_0_finish": 3403.6413704905635,
+      "w2_16_1_256_stream_2_1_command": 0.0,
+      "w2_16_1_256_stream_2_1_page": 1543.3605523015872,
+      "w2_16_1_256_stream_2_1_finish": 3384.017064628457,
+      "w13_32_1_256_stream_2_0_command": 802.2973709998274,
+      "w13_32_1_256_stream_2_0_page": 3369.676289491225,
+      "w13_32_1_256_stream_2_0_finish": 2039.2385413985994,
+      "w13_32_1_256_stream_2_1_command": 772.1711764818294,
+      "w13_32_1_256_stream_2_1_page": 3408.563795747227,
+      "w13_32_1_256_stream_2_1_finish": 2045.66118608631,
+      "w2_32_1_256_stream_2_0_command": 0.0,
+      "w2_32_1_256_stream_2_0_page": 1561.0035757250091,
+      "w2_32_1_256_stream_2_0_finish": 6645.077180799904,
+      "w2_32_1_256_stream_2_1_command": 0.0,
+      "w2_32_1_256_stream_2_1_page": 1554.248854657878,
+      "w2_32_1_256_stream_2_1_finish": 6487.369973025338,
+      "w13_64_1_256_stream_2_0_command": 1342.8293813451867,
+      "w13_64_1_256_stream_2_0_page": 4645.63527061581,
+      "w13_64_1_256_stream_2_0_finish": 3195.147559833439,
+      "w13_64_1_256_stream_2_1_command": 1234.0678150775295,
+      "w13_64_1_256_stream_2_1_page": 4684.490105149507,
+      "w13_64_1_256_stream_2_1_finish": 3202.6850456614548,
+      "w2_64_1_256_stream_2_0_command": 0.0,
+      "w2_64_1_256_stream_2_0_page": 1812.7541294919185,
+      "w2_64_1_256_stream_2_0_finish": 12177.46477821872,
+      "w2_64_1_256_stream_2_1_command": 0.0,
+      "w2_64_1_256_stream_2_1_page": 1836.5038178058464,
+      "w2_64_1_256_stream_2_1_finish": 12112.397475190122,
+      "w13_32_2_64_stream_1_0_command": 0.0,
+      "w13_32_2_64_stream_1_0_page": 2044.135880994915,
+      "w13_32_2_64_stream_1_0_finish": 2361.228677917381,
+      "w13_32_2_64_stream_1_1_command": 0.0,
+      "w13_32_2_64_stream_1_1_page": 2041.980826958135,
+      "w13_32_2_64_stream_1_1_finish": 2329.55713755563,
+      "w2_32_2_64_stream_1_0_command": 0.0,
+      "w2_32_2_64_stream_1_0_page": 1214.5799612264268,
+      "w2_32_2_64_stream_1_0_finish": 6222.260118474789,
+      "w2_32_2_64_stream_1_1_command": 0.0,
+      "w2_32_2_64_stream_1_1_page": 1210.777514219848,
+      "w2_32_2_64_stream_1_1_finish": 6225.4002109336325,
+      "w13_8_1_64_resident_1_0_command": 0.0,
+      "w13_8_1_64_resident_1_0_page": 3522.815969252379,
+      "w13_8_1_64_resident_1_0_finish": 1096.3804330407156,
+      "w13_8_1_64_resident_1_1_command": 0.0,
+      "w13_8_1_64_resident_1_1_page": 3542.38512775417,
+      "w13_8_1_64_resident_1_1_finish": 1091.5657167656518,
+      "w2_8_1_64_resident_1_0_command": 0.0,
+      "w2_8_1_64_resident_1_0_page": 2955.6046242021102,
+      "w2_8_1_64_resident_1_0_finish": 2088.528768490174,
+      "w2_8_1_64_resident_1_1_command": 0.0,
+      "w2_8_1_64_resident_1_1_page": 2952.5608826626526,
+      "w2_8_1_64_resident_1_1_finish": 2051.50948827965
+    },
+    "prologue": {
+      "external_mma_1_distributed_ids_visible": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          4736,
+          4512,
+          4928,
+          6048,
+          5728
+        ]
+      },
+      "external_mma_1_distributed_x_ready": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          4480,
+          4256,
+          4672,
+          5792,
+          5472
+        ]
+      },
+      "internal_gemv_1_replicated_ids_visible": {
+        "axes": [
+          [
+            1,
+            8
+          ]
+        ],
+        "values": [
+          15648,
+          22688
+        ]
+      },
+      "internal_gemv_1_replicated_logits_done": {
+        "axes": [
+          [
+            1,
+            8
+          ]
+        ],
+        "values": [
+          11808,
+          15200
+        ]
+      },
+      "internal_gemv_1_replicated_x_ready": {
+        "axes": [
+          [
+            1,
+            8
+          ]
+        ],
+        "values": [
+          4192,
+          4224
+        ]
+      },
+      "internal_gemv_1_distributed_ids_visible": {
+        "axes": [
+          [
+            1,
+            8
+          ]
+        ],
+        "values": [
+          18240,
+          25760
+        ]
+      },
+      "internal_gemv_1_distributed_logits_done": {
+        "axes": [
+          [
+            1,
+            8
+          ]
+        ],
+        "values": [
+          12608,
+          15552
+        ]
+      },
+      "internal_gemv_1_distributed_x_ready": {
+        "axes": [
+          [
+            1,
+            8
+          ]
+        ],
+        "values": [
+          4288,
+          4288
+        ]
+      },
+      "internal_mma_1_distributed_ids_visible": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          30944,
+          34144,
+          69696,
+          120800,
+          158720
+        ]
+      },
+      "internal_mma_1_distributed_logits_done": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          25344,
+          24128,
+          49824,
+          99392,
+          134400
+        ]
+      },
+      "internal_mma_1_distributed_x_ready": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          4416,
+          4224,
+          6144,
+          5824,
+          5824
+        ]
+      },
+      "internal_mma_2_distributed_ids_visible": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          24160,
+          28032,
+          51552,
+          80928,
+          98944
+        ]
+      },
+      "internal_mma_2_distributed_logits_done": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          18720,
+          17984,
+          31264,
+          58624,
+          73728
+        ]
+      },
+      "internal_mma_2_distributed_x_ready": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          4384,
+          4512,
+          4896,
+          5664,
+          5856
+        ]
+      },
+      "internal_mma_4_distributed_ids_visible": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          19904,
+          24096,
+          40800,
+          61696,
+          72704
+        ]
+      },
+      "internal_mma_4_distributed_logits_done": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          14336,
+          14048,
+          20832,
+          39200,
+          45664
+        ]
+      },
+      "internal_mma_4_distributed_x_ready": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          4352,
+          4384,
+          5024,
+          5984,
+          6016
+        ]
+      },
+      "internal_mma_8_distributed_ids_visible": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          18464,
+          22368,
+          36704,
+          51424,
+          57952
+        ]
+      },
+      "internal_mma_8_distributed_logits_done": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          12896,
+          12064,
+          15840,
+          28864,
+          30080
+        ]
+      },
+      "internal_mma_8_distributed_x_ready": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ]
+        ],
+        "values": [
+          4480,
+          4352,
+          4576,
+          5664,
+          5664
+        ]
+      },
+      "internal_mma_8_replicated_ids_visible": {
+        "axes": [
+          [
+            1,
+            8
+          ]
+        ],
+        "values": [
+          15712,
+          18848
+        ]
+      },
+      "internal_mma_8_replicated_logits_done": {
+        "axes": [
+          [
+            1,
+            8
+          ]
+        ],
+        "values": [
+          11744,
+          11232
+        ]
+      },
+      "internal_mma_8_replicated_x_ready": {
+        "axes": [
+          [
+            1,
+            8
+          ]
+        ],
+        "values": [
+          4384,
+          4384
+        ]
+      }
+    },
+    "plan": {
+      "top_k": 8,
+      "experts": 128,
+      "equal_pages_phase_0": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "values": [
+          7328,
+          7328,
+          7328,
+          8160,
+          8672,
+          12128,
+          17024,
+          22592,
+          35328,
+          53280
+        ]
+      },
+      "equal_pages_merged_0": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "values": [
+          13248,
+          13248,
+          13856,
+          25216,
+          15200,
+          48224,
+          25664,
+          57952,
+          44320,
+          88256
+        ]
+      },
+      "cost_phase_0": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "values": [
+          25760,
+          25792,
+          29344,
+          37856,
+          30336,
+          48032,
+          49184,
+          57152,
+          71264,
+          89504
+        ]
+      },
+      "cost_merged_0": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "values": [
+          18304,
+          18368,
+          19424,
+          31648,
+          20256,
+          56512,
+          32992,
+          66720,
+          51968,
+          97440
+        ]
+      },
+      "equal_pages_phase_1": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "values": [
+          8832,
+          8736,
+          8928,
+          9792,
+          10336,
+          14208,
+          22016,
+          24832,
+          40576,
+          58752
+        ]
+      },
+      "equal_pages_merged_1": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "values": [
+          14720,
+          14848,
+          14944,
+          25088,
+          16064,
+          50016,
+          30144,
+          58688,
+          49408,
+          92288
+        ]
+      },
+      "cost_phase_1": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "values": [
+          27232,
+          27200,
+          27264,
+          35552,
+          28288,
+          51008,
+          52896,
+          59456,
+          73792,
+          92416
+        ]
+      },
+      "cost_merged_1": {
+        "axes": [
+          [
+            1,
+            8,
+            64,
+            256,
+            1024
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "values": [
+          19488,
+          19488,
+          19648,
+          30560,
+          20864,
+          56544,
+          37184,
+          66368,
+          56800,
+          99232
+        ]
+      }
     }
   }
 }

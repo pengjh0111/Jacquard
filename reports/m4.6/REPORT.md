@@ -148,7 +148,7 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Sweep depth by changing the input and intermediate dimensions at fixed tile geometry. Fit the measured finish interval separately then use nonnegative least squares for page and command terms. Use medians by page count for the fit and retain residual quantiles.
   - Evidence: A complete row has a constant finish indicator. Fitting both the intercept and that indicator from duration alone is rank deficient. Different layer dimensions provide distinct page counts.
   - Impact: M5 can consume coefficients and inspect fit diagnostics. Unmeasured combinations must be visible in the report.
-  - Commit: this change
+  - Commit: c522cff
 
 - M4.6-D19 Interpolating production measurements
   - Where: WP22 §13.2
@@ -156,7 +156,7 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Interpolate planner latency by batch and by the fraction of reachable experts above the concentrated case. For a fixed width count scale cycles by requested SASS bytes divided by measured bytes.
   - Evidence: The reach of B tokens is bounded by B times top-k. The dispatch grid has one measured code size per width count, so it cannot independently identify a code size slope.
   - Impact: M5 can query the production coefficients. The proportional dispatch estimate needs validation off the measured curve.
-  - Commit: this change
+  - Commit: c522cff
 
 - M4.6-D20 GPU lifetime in the gate
   - Where: WP22, tests/e2e/conftest.py
@@ -164,9 +164,28 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Hold the most recent layer and reuse compiled artifacts across all cases.
   - Evidence: The session fixture retains multiple full Qwen3 weight sets. All available GPUs had less than one tenth of memory free during the first calibration trials.
   - Impact: M5 can run the same test matrix on a shared device. No cases or assertions change.
+  - Commit: c522cff
+
+- M4.6-D21 Runtime table inputs
+  - Where: WP22 §§10.2, 11.4, 13.3
+  - Options: Reopen the calibration file or retain estimates with the artifact
+  - Choice: Retain per-bucket nanosecond estimates in derived, including the four planner cases. Encode the runtime table from the selected case with an integer scale that leaves room for rounding. Equal pages uses normalized prices. Cost mode uses measured estimates unless an explicit table overrides them.
+  - Evidence: A captured graph update has only the compiled schedule and a fixed-size buffer. Static placement precedes runtime overrides.
+  - Impact: M5 replaces the width and first-block estimates, tie choices and active-count estimate. The encoder is shared by both entry points.
   - Commit: this change
 
 ## Deviations
+
+WP22 uses the closest sampled tile for shapes off the measured unit
+grid, scaling the page cost by states and page depth and scaling the
+finish by accumulator size. The static GEMV and SELECT estimates use the
+first projection as a proxy. Cut estimates use the three sync probes.
+These estimates are provisional and M5 replaces them. The width rule
+still exposes the full power-of-two set. Dispatch penalty has a query
+test but has yet to inform the width rule. The initial schema 3 file
+joins the matching clean M3, M4 and M4.5 group results with the WP22
+production measurements. WP27 still needs a full collection.
+
 
 WP22 samples three traces after three warmups for each point. The
 stream grid covers the two-stage power-of-two widths for one state.
@@ -216,6 +235,8 @@ WP20 at 43bca98 passed scripts/check.sh in 427 seconds and was pushed.
 WP21 at 2b45938 passed scripts/check.sh in 431 seconds and was pushed.
 
 WP22a at 08835cc passed scripts/check.sh in 419 seconds.
+
+WP22b at c522cff passed scripts/check.sh in 426 seconds.
 
 ## Test results
 
@@ -294,6 +315,18 @@ masked by cluster selection. Split the assertion and resolve the step
 registry entry before cluster selection. All 26 lit tests then passed.
 
 ## Experiments
+
+### Production measurements for WP22
+
+From c522cff on GPU 1, run the command in the stamp of
+[unit](results/calibration_unit.json), [prologue](results/calibration_prologue.json)
+and [plan](results/calibration_plan.json). Unit took 662.57 seconds.
+Of 128 fits, 48 had R² below 0.9. See [residual diagnostics](results/unit_fits.md).
+Each point is a median across issued commands in one of three traces.
+The measured interval includes stalls. A concurrent development trial ran
+on GPU 0. CPU contention during compilation and unlocked clocks limit
+timing comparisons. No poor fits were removed.
+
 
 ### Selection migration
 

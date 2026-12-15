@@ -61,7 +61,8 @@ private:
     auto module = getOperation();
     {
       auto data = loadCalibration(calibration.getValue(), *deviceInfo,
-                                  {"stream", "sync", "step", "dispatch"});
+                                  {"stream", "sync", "step", "dispatch", "share", "retention",
+                                   "move", "reduce", "launch", "unit", "prologue", "plan"});
       if (!data)
         return data.takeError();
       module->setAttr("jq.calibration", StringAttr::get(context, *data));

@@ -315,10 +315,12 @@ def main() -> None:
     s = Session(args.device)
     out = args.out
     previous = json.loads(out.read_text()) if out.exists() else None
-    if previous and (previous["schema"] != 2 or previous["device"]["key"] != s.device["key"]):
+    if previous and (previous["schema"] != 3 or previous["device"]["key"] != s.device["key"]):
         parser.error(f"incompatible calibration {out} for {s.device['key']}")
     groups = previous["groups"] if previous else {}
+    stamps = previous["stamps"] if previous else {}
     for name in names:
+        stamps[name] = meta
         s.rows.clear()
         s.probes.clear()
         start = time.monotonic()
@@ -335,4 +337,4 @@ def main() -> None:
                 "group": groups[name],
             },
         )
-    write(out, {"schema": 2, "device": s.device, "stamp": meta, "groups": groups})
+    write(out, {"schema": 3, "device": s.device, "stamps": stamps, "groups": groups})

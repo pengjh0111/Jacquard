@@ -54,6 +54,7 @@ struct Schedule {
   std::string placement;
   int64_t workers;
   std::vector<int64_t> owners, prefixOwners;
+  std::vector<int64_t> chargesNs, readyNs;
   int64_t seedCount(int64_t experts) const {
     if (prefixOwners.empty())
       return llvm::divideCeil(experts, grid);
