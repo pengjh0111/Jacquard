@@ -15,6 +15,7 @@ APIS = {
     "vllm.model_executor.layers.fused_moe": ["fused_experts", "override_config"],
     "sglang.srt.layers.moe.fused_moe_triton.fused_moe": ["fused_experts"],
     "sglang.srt.layers.moe.utils": ["MoeRunnerBackend"],
+    "sglang.srt.layers.moe.fused_moe_triton.triton_kernels_moe": ["triton_kernel_fused_experts"],
     "tensorrt_llm._torch.modules.fused_moe": [
         "CutlassFusedMoE",
         "VanillaMoE",

@@ -16,7 +16,7 @@ from jqbench import bandwidth, env, routing, sol
 from jqbench.engines import routed
 
 from .inventory import inventory
-from .workloads import ROOT, SPECS
+from .workloads import ROOT, SPECS, transfer
 
 sys.path.insert(0, str(ROOT / "tests"))
 from checks import assert_close_to_reference
@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 LENGTHS = sorted([2**i for i in range(11)] + [3, 24, 200, 700])
 METHODS = {
     "vllm-triton": "vllm",
+    "sglang-triton-kernels": "sglang",
     "sglang-triton": "sglang",
     "trtllm-vanilla": "tensorrt_llm",
     "trtllm-cutlass": "tensorrt_llm",
@@ -256,7 +257,7 @@ def benchmark(args, key, workers, stamp):
                         file = ROOT / "bench" / "schedules" / key / f"b{b}_{route}.json"
                         if not file.exists() or "jq-default" not in good:
                             continue
-                        schedule = json.loads(file.read_text())
+                        schedule = transfer(json.loads(file.read_text()), dist)
                     elif m not in good:
                         continue
                     if dist == "natural" or schedule:

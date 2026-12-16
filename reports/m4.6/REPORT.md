@@ -196,7 +196,7 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Set the rule input for internal shared layers to 120 producer registers and derive the compute allocation from the target budget.
   - Evidence: The initial workload test failed for W5. Inline disassembly located local accesses around the shared tail and combine. A policy override removed spills without changing widths or states.
   - Impact: M5 replaces the rule with kernel.registers. The manifest exposes both spill counters.
-  - Commit: this change
+  - Commit: aecfd32
 
 - M4.6-D25 Shared benchmark inputs and admission
   - Where: WP25 §§16.1–16.7
@@ -204,7 +204,7 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Use one cached tensor set per case, one isolated process per installation and a private JSON response pipe. Admit experts with the e2e assertion and full layers with the routing oracle. Treat W4 hot:8 as uniform over all experts.
   - Evidence: W4 has exactly eight experts. Framework Python and Torch versions differ. An editable finder intercepted a legacy install during admission.
   - Impact: M5 can benchmark schedules using the same data and checks. No search result feeds the rule.
-  - Commit: this change
+  - Commit: aecfd32
 
 - M4.6-D26 Triton tuning
   - Where: WP25 §16.3
@@ -212,6 +212,22 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Check the versioned expert configuration first. Search the Cartesian grid in compare/tune.py for missing shapes, skipping Triton resource errors. Separate untuned and event results from graph rankings.
   - Evidence: Both installed frameworks accepted an override under graph replay and rejected an oversized candidate. Their source tuning scripts were absent.
   - Impact: M5 can reuse per-shape configurations. The grid is independent of the Jacquard chooser.
+  - Commit: aecfd32
+
+- M4.6-D27 SGLang bitmap routing and grouped compilation
+  - Where: WP25 §§16.3–16.5
+  - Options: Use native fused experts alone or include triton_kernels
+  - Choice: Use the installed bitmap constructor with the actual int32 indices and unchanged gate probabilities. Give the grouped closure the worker's total specialization budget.
+  - Evidence: The int16 trial produced invalid permutation entries. Int32 passed W1 through W4. There are more distinct static shapes than Dynamo's per-function default.
+  - Impact: M5 can compare against both SGLang operators independently when they pass admission.
+  - Commit: this change
+
+- M4.6-D28 Cross-mode schedule transfer
+  - Where: WP25 §§15.3 and 16.8
+  - Options: Omit cross-mode cases or normalize absent prologue fields
+  - Choice: Encode MMA, one split and distributed SELECT only when transferring to external routing. Preserve every other field.
+  - Evidence: The external schedule validator rejects GEMV, multiple splits and replicated selection because no router executes.
+  - Impact: M5 can replay natural schedules for expert-only measurements. Revalidation is required after transfer.
   - Commit: this change
 
 ## Deviations
@@ -306,7 +322,16 @@ WP22c at 747b9d0 passed scripts/check.sh in 436 seconds. The three WP22 commits 
 WP23 at bca3fcb passed scripts/check.sh in 448 seconds and was pushed.
 WP24 at 41925fd passed scripts/check.sh in 1271 seconds and was pushed.
 
+WP25a at aecfd32 passed scripts/check.sh in 1633 seconds. WP25 remains open through baseline preparation.
+
 ## Test results
+
+WP25b development checks found invalid permutation entries in an int16
+SGLang bitmap trial. The int32 version passed expert checks at B=8,64
+and full-layer B=8 for W1–W4. W5 fails compilation of tl.arange with
+N_EXPTS_ACT=6 in the installed triton_kernels. Keep the admission error
+for that backend. FlashInfer CUTLASS completed its initial JIT.
+
 
 The initial WP25 gate failed 11 lit cases when the rule dereferenced the
 optional shared width in hand-written IR. Guard its presence before reading it.

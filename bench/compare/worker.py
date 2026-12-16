@@ -101,6 +101,12 @@ def execute(job):
     data = torch.load(job["data"], map_location="cuda:0", weights_only=True)
     method = job["method"]
     meta = {"source": "native"}
+    if method == "torch-grouped":
+        # The same fullgraph closure specializes for both modes, all
+        # workloads and every static token count in this long-lived worker.
+        import torch._dynamo.config as dynamo
+
+        dynamo.recompile_limit = dynamo.accumulated_recompile_limit
     if method.startswith("jq-"):
         calls, inspect_output = jacquard(job, data, meta)
     else:

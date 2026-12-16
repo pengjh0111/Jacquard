@@ -89,6 +89,22 @@ def prepare(method, x, ids, weights, state, routing, meta):
         def experts(x, i, p, w13, w2):
             with override(config):
                 return op(x, i, p, w13, w2)
+    elif method == "sglang-triton-kernels":
+        from sglang.srt.layers.moe.fused_moe_triton.triton_kernels_moe import (
+            triton_kernel_fused_experts,
+        )
+        from triton_kernels.routing import routing_from_bitmatrix
+        from triton_kernels.topk import topk
+
+        w13, w2 = w13.transpose(1, 2).contiguous(), w2.transpose(1, 2).contiguous()
+
+        def experts(x, i, p, w13, w2):
+            # Generate the routing bitmap for the supplied int32 ids. Use the
+            # original gate probabilities to preserve the external inputs.
+            scratch = torch.zeros((len(x), len(w2)), device=x.device)
+            _, indices, bits = topk(scratch, k, apply_softmax=False, y_indx=i.int())
+            args = routing_from_bitmatrix(bits, p, indices, len(w2), k)
+            return triton_kernel_fused_experts(x, w13, w2, *args)
     elif method == "torch-eager":
         from .torch_eager import experts
     elif method == "torch-grouped":
