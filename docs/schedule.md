@@ -24,7 +24,7 @@ Both activation registry entries require SWIZZLE_128B panels.
 | `compile.kernel.cluster` | integer | resident cluster size | launch | cluster.size |
 | `compile.kernel.groups` | integer | 2 or 3 | roles | warps.compute_wgs |
 | `compile.kernel.states` | integer | 1 or 2 | step | states.per_wg |
-| `compile.kernel.registers.producer` | integer | setmaxnreg | roles | warps.producer_regs |
+| `compile.kernel.registers.producer` | integer | setmaxnreg | roles | warps.producer_regs or warps.shared_router_producer_regs |
 | `compile.kernel.registers.compute` | integer | setmaxnreg | roles | RegisterBudget and warps.compute_reserve_regs for width |
 | `compile.kernel.pair` | integer | 1 or 2 | activation | kernel.pair or act.pair_min_n |
 | `compile.kernel.page_k` | integer | panel multiple | ring | ring.page_k candidates |

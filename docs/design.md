@@ -1232,4 +1232,28 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Run natural input with internal routing and use the external entry for controlled distributions. Use the same compiled claims configuration for every runtime variation. Compare identical routes to the first uncut result. Use the seven nonzero linear forms on three bits for a pairwise array of eight compile and runtime configurations.
   - Evidence: Device snapshots include commands, fills and pool membership. Runtime updates preserve the compiled bucket geometry.
   - Impact: M5 can run a full property matrix without recalculating partitions on the host.
+  - Commit: 41925fd
+
+- M4.6-D24 Combined prologue and shared projection register budget
+  - Where: WP25 §§7.3, 16.1
+  - Options: Keep the original split or transfer one producer register quantum
+  - Choice: Set the rule input for internal shared layers to 120 producer registers and derive the compute allocation from the target budget.
+  - Evidence: The initial workload test failed for W5. Inline disassembly located local accesses around the shared tail and combine. A policy override removed spills without changing widths or states.
+  - Impact: M5 replaces the rule with kernel.registers. The manifest exposes both spill counters.
+  - Commit: this change
+
+- M4.6-D25 Shared benchmark inputs and admission
+  - Where: WP25 §§16.1–16.7
+  - Options: Regenerate in each process or share serialized tensors
+  - Choice: Use one cached tensor set per case, one isolated process per installation and a private JSON response pipe. Admit experts with the e2e assertion and full layers with the routing oracle. Treat W4 hot:8 as uniform over all experts.
+  - Evidence: W4 has exactly eight experts. Framework Python and Torch versions differ. An editable finder intercepted a legacy install during admission.
+  - Impact: M5 can benchmark schedules using the same data and checks. No search result feeds the rule.
+  - Commit: this change
+
+- M4.6-D26 Triton tuning
+  - Where: WP25 §16.3
+  - Options: Bundled configs or local tuning through the installed override APIs
+  - Choice: Check the versioned expert configuration first. Search the Cartesian grid in compare/tune.py for missing shapes, skipping Triton resource errors. Separate untuned and event results from graph rankings.
+  - Evidence: Both installed frameworks accepted an override under graph replay and rejected an oversized candidate. Their source tuning scripts were absent.
+  - Impact: M5 can reuse per-shape configurations. The grid is independent of the Jacquard chooser.
   - Commit: this change

@@ -474,7 +474,11 @@ struct RuleChooser {
       return llvm::createStringError("sharing.order and prefix.ring must be scalar or per bucket");
     if (p.states.size() != 1 && p.states.size() != layer.getBuckets().size())
       return llvm::createStringError("states.per_wg must be scalar or per bucket");
-    auto regs = RegisterBudget::get(target, p);
+    auto allocation = p;
+    if (layer.getDims().get(schema::Is) && dim(schema::Is) &&
+        layer.getMode() == graph::Mode::internal)
+      allocation.warps.producerRegs = p.warps.sharedRouterProducerRegs;
+    auto regs = RegisterBudget::get(target, allocation);
     if (!regs)
       return regs.takeError();
 

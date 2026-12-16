@@ -1,0 +1,155 @@
+"""One isolated process per framework environment. JSON lines on a private pipe."""
+
+import gc
+import json
+import os
+import sys
+from functools import lru_cache, partial
+from pathlib import Path
+
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if os.environ.get("JQ_BASELINE_PACKAGE"):
+    import importlib.util
+
+    directory = Path(os.environ["JQ_BASELINE_PACKAGE"]).resolve()
+    sys.path.insert(0, str(directory))
+    # The editable install's meta finder precedes PathFinder, even with -I.
+    sys.meta_path = [
+        finder for finder in sys.meta_path if type(finder).__module__ != "_jacquard_editable"
+    ]
+    assert Path(importlib.util.find_spec("jacquard").origin).parent == directory / "jacquard"
+
+from compare.baselines.frameworks import prepare
+from jqbench.timing import time_calls
+
+
+@lru_cache(maxsize=32)
+def compile_artifact(path, external, schedule):
+    from dataclasses import replace
+
+    import jacquard as jq
+    from jqbench.engines import routed
+
+    spec = jq.MoESpec.from_json(Path(path))
+    options = {}
+    if schedule:
+        b, cfg = json.loads(schedule)
+        spec = replace(spec, buckets=(b,))
+        options["schedule"] = {"all": cfg}
+    return jq.compile(routed(spec, "external" if external else "internal"), **options)
+
+
+def jacquard(job, data, meta):
+    import jacquard as jq
+
+    external = "ids" in data
+    b = job["bucket"]
+    schedule = job.get("schedule")
+    key = json.dumps([b, schedule], sort_keys=True) if schedule else None
+    artifact = compile_artifact(job["spec"], external, key)
+    engine = jq.Engine(artifact, num_layers=job["layers"])
+    meta["source"] = "manual" if schedule else "default"
+    if hasattr(artifact, "schedule"):
+        cfg = artifact.schedule["buckets"][str(b)]
+        meta["splits"] = cfg["compile"]["prologue"]["router"]["splits"]
+    elif not external:
+        kernel = next(k for k in artifact.manifest["kernels"] if k["bucket"] == b)
+        if "router_splits" in kernel:
+            meta["splits"] = kernel["router_splits"]
+    valid = torch.tensor(len(data["x"]), device="cuda", dtype=torch.int32)
+
+    def pad(t, fill):
+        return torch.nn.functional.pad(t, (0, 0, 0, b - len(t)), value=fill)
+
+    x = pad(data["x"], 0)
+    args = (x, pad(data["ids"], -1), pad(data["weights"], 0), valid) if external else (x, valid)
+    calls = []
+    for i in range(job["layers"]):
+        state = load_state(job, i)
+        engine.set_layer(i, {w["name"]: state[w["param"]] for w in artifact.manifest["weights"]})
+        calls.append(partial(engine.forward_routed if external else engine.forward, i, *args))
+        del state
+
+    def inspect_output():
+        result = calls[0]()
+        return (result, data["ids"], data["weights"]) if external else result
+
+    return calls, inspect_output
+
+
+def load_state(job, i):
+    return torch.load(job["states"][i], map_location="cuda:0", weights_only=True)
+
+
+def events(calls):
+    pairs = []
+    for i in range(55):
+        start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        start.record()
+        for call in calls:
+            call()
+        end.record()
+        if i >= 5:
+            pairs.append((start, end))
+    pairs[-1][1].synchronize()
+    return [a.elapsed_time(b) * 1000 / len(calls) for a, b in pairs]
+
+
+def execute(job):
+    data = torch.load(job["data"], map_location="cuda:0", weights_only=True)
+    method = job["method"]
+    meta = {"source": "native"}
+    if method.startswith("jq-"):
+        calls, inspect_output = jacquard(job, data, meta)
+    else:
+        calls = []
+        for i in range(job["layers"]):
+            call, inspect = prepare(
+                method,
+                data["x"],
+                data.get("ids"),
+                data.get("weights"),
+                load_state(job, i),
+                job["routing"],
+                meta,
+            )
+            if not i:
+                inspect_output = inspect
+            calls.append(call)
+    if "check" in job:
+        n = len(data["x"])
+        torch.save(tuple(t[:n].cpu() for t in inspect_output()), job["check"])
+    else:
+        calls = calls * 2
+        if method in ("trtllm-vanilla", "torch-eager"):
+            # torch.where(mask) has a data-dependent output size. Failed
+            # capture leaves Torch 2.7's CUDA allocator unusable.
+            meta.update(samples_us=events(calls), graph=False, capture_error="dynamic torch.where")
+        else:
+            try:
+                meta.update(time_calls(calls, raw=True), graph=True)
+            except RuntimeError as exc:
+                if "captur" not in str(exc).lower():
+                    raise
+                meta.update(samples_us=events(calls), graph=False, capture_error=str(exc)[:300])
+    return meta
+
+
+def main() -> None:
+    with os.fdopen(int(sys.argv[1]), "w", buffering=1) as pipe, torch.no_grad():
+        for line in sys.stdin:
+            try:
+                with torch.cuda.stream(torch.cuda.Stream()):
+                    result = execute(json.loads(line))
+                    torch.cuda.synchronize()
+            except Exception as exc:
+                result = {"error": f"{type(exc).__name__} {str(exc)[:1200]}"}
+            gc.collect()
+            torch.cuda.empty_cache()
+            print(json.dumps(result, allow_nan=False), file=pipe)
+
+
+if __name__ == "__main__":
+    main()

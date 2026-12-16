@@ -16,7 +16,7 @@ struct Policy {
     std::string form;
   } router;
   struct {
-    int64_t computeWgs, producerRegs, computeReserveRegs;
+    int64_t computeWgs, producerRegs, computeReserveRegs, sharedRouterProducerRegs;
   } warps;
   struct {
     int64_t smem, workspace;

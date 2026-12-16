@@ -368,7 +368,8 @@ llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source
   policy.pairMin = root.child("act").number("pair_min_n");
   auto warps = root.child("warps");
   policy.warps = {warps.number("compute_wgs"), warps.number("producer_regs"),
-                  warps.number("compute_reserve_regs", 0)};
+                  warps.number("compute_reserve_regs", 0),
+                  warps.number("shared_router_producer_regs")};
   auto align = root.child("align");
   policy.align = {align.number("smem"), align.number("workspace")};
   align.check(llvm::isPowerOf2_64(policy.align.smem), "smem", "expected power of two");
