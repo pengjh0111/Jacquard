@@ -24,12 +24,14 @@ struct TraceWriter {
   uint16_t dispatch = 0;
   uint32_t finishStart = 0;
   uint32_t prediction = 0, base = 0, level = 0, empty = 0, event = 0, ticket = 0;
+  const volatile unsigned *estimate = nullptr;
   uint64_t beginNs, beginCycle;
 
   __device__ __forceinline__ void reset() const { *reinterpret_cast<uint32_t *>(shard) = 0; }
 
   __device__ __forceinline__ void start() {
     waitWeight = waitAct = waitEvent = 0;
+    estimate = nullptr;
     dispatch = 0;
     finishStart = 0;
     prediction = base = level = empty = event = ticket = 0;
@@ -70,7 +72,7 @@ struct TraceWriter {
                            pages,
                            flags,
                            finishStart ? cycles - finishStart : level,
-                           prediction + ticket + empty,
+                           estimate ? *estimate : prediction + ticket + empty,
                            base + event};
       ++*count;
     }

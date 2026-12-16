@@ -13,6 +13,7 @@ import torch
 from compare.workloads import SPECS, transfer
 from jqbench import ablate, bandwidth, engines, env, latency
 
+TRACE_OPTIONS = {"trace.records_per_warp": 12288}
 ROUTES = ("natural", "uniform", "zipf:1.2", "hot:8")
 
 
@@ -106,7 +107,7 @@ class Trial:
             self.instances[trace] = engines.jacquard(
                 self.spec,
                 self.mode,
-                {},
+                TRACE_OPTIONS if trace else {},
                 1 if trace else self.layers,
                 trace,
                 schedule={"compile": self.compiled},
@@ -152,7 +153,7 @@ class Trial:
         if detail:
             result["prediction"] = diagnostics["prediction"]
             trace_engine, trace_stream = engines.jacquard(
-                self.spec, self.mode, {}, self.layers, True, schedule=cfg
+                self.spec, self.mode, TRACE_OPTIONS, self.layers, True, schedule=cfg
             )
             with torch.cuda.stream(trace_stream):
                 _, traced_row = latency._case(

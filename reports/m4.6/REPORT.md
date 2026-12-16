@@ -236,7 +236,7 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Apply the table in bench/schedules/README.md to each shape. Use separate independent workers, streaming activation and one receive slot for E1 contrasts.
   - Evidence: M4.5 E3 shows that pairing helps on large W1 batches and that forcing resident mode has a cost. The planner requires independent workers for claims.
   - Impact: M5 replaces template decisions and table values. Manual winners never change the rule chooser.
-  - Commit: this change
+  - Commit: dbef315
 
 - M4.6-D30 Search acceptance and termination
   - Where: WP26 §§15.2–15.3
@@ -244,9 +244,32 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Use two graph medians and normalize their difference by their mean. Require improvement above both twice the larger noise and one percent. Save each accepted schedule atomically and stop after two rounds or 1200 seconds.
   - Evidence: jqbench.timing returns median and quantiles. Repeating capture includes capture-to-capture variation. Interrupted candidate evaluation must preserve the incumbent.
   - Impact: M5 can reuse the measurements and transfer matrix independently of the rule chooser.
+  - Commit: dbef315
+
+- M4.6-D31 Exclude forecast reads from dispatch
+  - Where: WP27 §§13.1 and 14.1
+  - Options: Fetch the estimate while decoding the opcode or read it at trace publication after the end timestamp
+  - Choice: Pass the prediction address to TraceWriter and dereference it when writing the trace record. The estimate is indexed by immutable command sequence.
+  - Evidence: The clean 20cc83a dispatch sweep measured 973.75 cycles at one width, up from 53. The intervening estimate load from global workspace was inside the measured interval.
+  - Impact: M5 consumes the same predictions and can use the corrected dispatch interval. Refresh the trace calibration with the new boundary.
+  - Commit: this change
+
+- M4.6-D32 Search trace capacity
+  - Where: WP26 §15.2
+  - Options: Reduce the candidate space or increase the diagnostic buffer
+  - Choice: Reserve 12288 records per warp for traced trials only.
+  - Evidence: The first W2 B=64 natural page-size trial overflowed 4096 records. At 64 elements per page both projections issue many more fills.
+  - Impact: M5 can use the same search instrumentation. Ordinary timing and the chooser use the original settings.
   - Commit: this change
 
 ## Deviations
+
+The preliminary WP27 calibration on 20cc83a exposed a trace-only estimate
+read inside dispatch. See D31 and [six width counts](results/before_dispatch.json).
+The first M4.5 comparison launch used the current jqbench library with
+the old compiler and stopped on its unsupported schedule keyword. The
+successful rerun loads each release's own jqbench and Jacquard libraries.
+
 
 WP25 uses the prompt shapes and BF16 logits. No local checkpoint config
 was found. W4 hot:8 equals uniform. The installed vLLM and SGLang wheels
@@ -344,7 +367,16 @@ WP25b at 20cc83a passed scripts/check.sh in 1647 seconds. Pushed
 aecfd32 through 20cc83a. The complete tuning grid runs independently
 of the manual sweep. Both sets of outputs are inputs to E4.
 
+WP26a at dbef315 passed scripts/check.sh in 1589 seconds and was pushed. The sweep and mechanism runs use that revision.
+
 ## Test results
+
+The W2 B=64 natural sweep aborted in decode_records on trace overflow. Discard the incomplete point and repeat with D32. The first
+capacity change to 32768 would exceed the signed workspace byte limit.
+The 26b gate started with this value and cannot certify the corrected
+change. Restart the full gate. Discard the preliminary sweep and mechanism
+measurements because rebuilding the editable installation during the
+sweep could change the trace executable. Use an isolated package per run.
 
 WP25a and WP25b each passed 27 lit tests, 26 CUDA library tests and
 268 pytest cases. The optional checkpoint case was skipped.
@@ -464,6 +496,36 @@ masked by cluster selection. Split the assertion and resolve the step
 registry entry before cluster selection. All 26 lit tests then passed.
 
 ## Experiments
+
+### Default latency relative to M4.5
+
+Run `bash reports/m4.6/experiments/delta/run.sh` on GPU 2 with JQ_RESULTS
+outside the repository. JQ_M45_TREE is 3c2223f. Set JQ_M45_PACKAGE and
+JQ_M45_PYTHON to its isolated installation and interpreter. Run the other
+half at 20cc83a. The common E1 driver checks outputs and uses the same
+seeds in ABBA order. Pool the two sets of 50 graph samples per release.
+Rebuild the [44 comparisons and trace windows](results/delta/table.md)
+with `python reports/m4.6/experiments/delta/delta.py reports/m4.6/results/delta`.
+
+40 of 44 comparisons fall outside ±3%. Natural B=1 increased from
+54.24 to 62.66 µs and B=512 from 1526.12 to 1852.95 µs. The separate
+diagnostic runs show additional time to IDs and to plan completion at
+both sizes. At B=512 the weight and activation wait fractions changed
+by +0.7 and −1.0 percentage points. This does not explain the regression.
+At B=64 the increase of 13.6 points for activation coincides with a
+10.3 point reduction for weight. Widths, page size, states, pairing and
+depth did not change on natural inputs.
+
+Observations. The profile compares ten traced calls from M4.5 on GPU 1
+with ten on GPU 2 for M4.6. Both are H800. The ABBA latencies themselves
+all use GPU 2 without tracing. Trace growth, the estimate load and the
+use of earliest observed markers limit attribution. Marker windows can
+overlap and do not identify the critical path. Natural B=1024 had 8.35%
+maximum round drift. Clocks were unlocked and separate GPUs were busy
+with tuning, calibration and tests. A controlled per-commit comparison
+of runtime-table loads and instruction issue remains necessary to isolate
+the untraced costs. The per-point causal explanation is incomplete.
+
 
 ### W5 register allocation
 

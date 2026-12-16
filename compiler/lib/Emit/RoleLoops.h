@@ -542,9 +542,6 @@ JQ_DEVICE void compute(Context &c,int wg){
       }
     }
     c.start(cmd.opcode,seq);
-#ifdef JQ_KERNEL_TRACE
-    if(!c.lane && cmd.opcode==Step)c.trace.prediction=c.estimates(wg)[seq];
-#endif
     switch(cmd.opcode){
       case End:
         c.finish(End,0,seq);
@@ -575,6 +572,9 @@ inline constexpr llvm::StringLiteral afterDispatch = R"cuda(
     }
     l0::named_bar_sync(barrier,threadsPerGroup);
     if(leader && cmd.notify!=kNoEvent)c.events.notify(cmd.notify);
+#ifdef JQ_KERNEL_TRACE
+    if(!c.lane && cmd.opcode==Step)c.trace.estimate=c.estimates(wg)+seq;
+#endif
     c.finish(cmd.opcode,cmd.variant,seq,cmd.line,cmd.len,cmd);
   }
 }

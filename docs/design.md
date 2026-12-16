@@ -1280,7 +1280,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Apply the table in bench/schedules/README.md to each shape. Use separate independent workers, streaming activation and one receive slot for E1 contrasts.
   - Evidence: M4.5 E3 shows that pairing helps on large W1 batches and that forcing resident mode has a cost. The planner requires independent workers for claims.
   - Impact: M5 replaces template decisions and table values. Manual winners never change the rule chooser.
-  - Commit: this change
+  - Commit: dbef315
 
 - M4.6-D30 Search acceptance and termination
   - Where: WP26 §§15.2–15.3
@@ -1288,4 +1288,20 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Use two graph medians and normalize their difference by their mean. Require improvement above both twice the larger noise and one percent. Save each accepted schedule atomically and stop after two rounds or 1200 seconds.
   - Evidence: jqbench.timing returns median and quantiles. Repeating capture includes capture-to-capture variation. Interrupted candidate evaluation must preserve the incumbent.
   - Impact: M5 can reuse the measurements and transfer matrix independently of the rule chooser.
+  - Commit: dbef315
+
+- M4.6-D31 Exclude forecast reads from dispatch
+  - Where: WP27 §§13.1 and 14.1
+  - Options: Fetch the estimate while decoding the opcode or read it at trace publication after the end timestamp
+  - Choice: Pass the prediction address to TraceWriter and dereference it when writing the trace record. The estimate is indexed by immutable command sequence.
+  - Evidence: The clean 20cc83a dispatch sweep measured 973.75 cycles at one width, up from 53. The intervening estimate load from global workspace was inside the measured interval.
+  - Impact: M5 consumes the same predictions and can use the corrected dispatch interval. Refresh the trace calibration with the new boundary.
+  - Commit: this change
+
+- M4.6-D32 Search trace capacity
+  - Where: WP26 §15.2
+  - Options: Reduce the candidate space or increase the diagnostic buffer
+  - Choice: Reserve 12288 records per warp for traced trials only.
+  - Evidence: The first W2 B=64 natural page-size trial overflowed 4096 records. At 64 elements per page both projections issue many more fills.
+  - Impact: M5 can use the same search instrumentation. Ordinary timing and the chooser use the original settings.
   - Commit: this change
