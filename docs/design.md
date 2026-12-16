@@ -1224,4 +1224,12 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Use trace-only command slots in workspace. Publish the estimated charge before releasing each command. Emit completed worker bounds on the control warp and count failed polls per ring separately from issue duration.
   - Evidence: Producer cursors interleave several streams. One wall-clock interval would charge work on other rings as waiting.
   - Impact: M5 receives measured poll cycles, dispatch and finish intervals plus device estimates. The host only converts integer units.
+  - Commit: bca3fcb
+
+- M4.6-D23 Plan matrix inputs
+  - Where: WP24 §17.3
+  - Options: Compile each routing separately or capture natural routing once for replay
+  - Choice: Run natural input with internal routing and use the external entry for controlled distributions. Use the same compiled claims configuration for every runtime variation. Compare identical routes to the first uncut result. Use the seven nonzero linear forms on three bits for a pairwise array of eight compile and runtime configurations.
+  - Evidence: Device snapshots include commands, fills and pool membership. Runtime updates preserve the compiled bucket geometry.
+  - Impact: M5 can run a full property matrix without recalculating partitions on the host.
   - Commit: this change

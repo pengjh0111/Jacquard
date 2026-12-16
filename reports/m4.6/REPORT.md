@@ -180,9 +180,23 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Use trace-only command slots in workspace. Publish the estimated charge before releasing each command. Emit completed worker bounds on the control warp and count failed polls per ring separately from issue duration.
   - Evidence: Producer cursors interleave several streams. One wall-clock interval would charge work on other rings as waiting.
   - Impact: M5 receives measured poll cycles, dispatch and finish intervals plus device estimates. The host only converts integer units.
+  - Commit: bca3fcb
+
+- M4.6-D23 Plan matrix inputs
+  - Where: WP24 §17.3
+  - Options: Compile each routing separately or capture natural routing once for replay
+  - Choice: Run natural input with internal routing and use the external entry for controlled distributions. Use the same compiled claims configuration for every runtime variation. Compare identical routes to the first uncut result. Use the seven nonzero linear forms on three bits for a pairwise array of eight compile and runtime configurations.
+  - Evidence: Device snapshots include commands, fills and pool membership. Runtime updates preserve the compiled bucket geometry.
+  - Impact: M5 can run a full property matrix without recalculating partitions on the host.
   - Commit: this change
 
 ## Deviations
+
+WP24 pairwise coverage spans pair, inflight depth, producer count, PDL,
+packed versus LPT placement, traversal and partition rule. The full
+plan matrix uses global cuts. The individual tests for other fields
+do not establish all pairwise combinations of all schedule fields.
+
 
 WP23 emits worker forecasts for cost partitioning. Equal pages has no
 nanosecond forecast. Estimates cover routed RUN commands. Worker forecasts
@@ -217,16 +231,15 @@ which precludes a separately executed ring prefix.
 WP19 models a credit rendezvous within one logical row. The current
 local sender can wait for a receiver at a later page in that row, so the
 strict per-command version of I1 remains open. The simulator conservatively
-treats eligible same-cluster sends as rendezvous. Pool semantics await WP20.
+treats eligible same-cluster sends as rendezvous. WP20 checks the observed ticket order. Alternative claim assignments are not exhaustively simulated.
 
-WP18 uses provisional unit sizes in pages for static placement pending
-the production costs from WP22. Calibrated ready time and derived static
-loads remain outstanding. WP17 accepts explicit integer tables and uses
+WP18 initially used page counts for static placement. WP22 added
+calibrated ready time and derived loads. WP17 accepts explicit integer tables and uses
 unit pages with zero static loads for the equal-pages ablation.
 
 WP14 introduces file fields alongside the mechanisms that consume them.
 WP15 moves snap, push limit, traversal and blocks to a persistent runtime table.
-Static placement, claims, cache and cost fields remain open.
+WP17–22 added cost, placement, claims and cache fields.
 
 ## Process
 
@@ -255,7 +268,16 @@ WP22b at c522cff passed scripts/check.sh in 426 seconds.
 
 WP22c at 747b9d0 passed scripts/check.sh in 436 seconds. The three WP22 commits were pushed together.
 
+WP23 at bca3fcb passed scripts/check.sh in 448 seconds and was pushed.
+
 ## Test results
+
+WP24 targeted pytest runs of tests/e2e/test_plan_matrix.py passed all 50
+bucket and distribution cases, each checking 48 device plans. Both
+internal and external invariance tests passed with 61 valid tokens.
+These compare every output byte to the default after checking that
+default against the reference. The internal check includes ids and weights.
+
 
 A targeted rerun of the forecast comparison hit CUDA OOM on GPU 0.
 The workspace required 1.91 GiB while only 1.65 GiB remained. A rerun after the device cleared passed including the comparison with dump_plan.
