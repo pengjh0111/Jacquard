@@ -11,18 +11,28 @@ from statistics import median
 
 import jacquard as jq
 import torch
+from jacquard.tools.schedule_report import compare
 
 from . import bandwidth, engines, latency, routing, trace
 
 
 def cases(grid: dict) -> Iterator[tuple[str, dict]]:
     base = grid.get("base", {})
+    if isinstance(base, str):
+        base = jq.schedule.load(base)
+    if "all" in base:
+        base = base["all"]
+    if set(base) - {"runtime", "compile"}:
+        raise ValueError("expected compile and runtime in base schedule")
     yield "base", base
     for field, values in grid.get("changes", {}).items():
         for value in values:
-            yield f"{field}={json.dumps(value)}", base | {field: value}
+            yield (
+                f"{field}={json.dumps(value)}",
+                jq.schedule.override({"all": base}, {field: value})["all"],
+            )
     for name, changes in grid.get("configs", {}).items():
-        yield name, base | changes
+        yield name, jq.schedule.override({"all": base}, changes)["all"]
 
 
 def profile(engine: jq.Engine, spec: jq.MoESpec, b: int, dist: str, reps: int) -> dict:
@@ -61,7 +71,12 @@ def profile(engine: jq.Engine, spec: jq.MoESpec, b: int, dist: str, reps: int) -
                 **{f"{k}_ns": v for k, v in times.items()},
             }
         )
+    prediction = compare(records, manifest, engine.artifact.schedule)
+    prediction.pop("commands", None)
+    prediction.pop("workers", None)
+    prediction.pop("bounds", None)
     return {
+        "prediction": prediction,
         "samples": reps,
         "geometry": {
             k: kernel[k]
@@ -81,8 +96,8 @@ def measure(grid: dict, bw: float) -> Iterator[dict]:
             mode = "internal" if dist == "natural" else "external"
             config = dict(case=name, overrides=overrides, routing=dist)
             try:
-                result = latency.measure(spec, mode, buckets, dist, overrides, bw)
-                engine, stream = engines.jacquard(spec, mode, overrides, 1, trace=True)
+                result = latency.measure(spec, mode, buckets, dist, {}, bw, schedule=overrides)
+                engine, stream = engines.jacquard(spec, mode, {}, 1, trace=True, schedule=overrides)
             except (jq.CompileError, jq.SpecError) as exc:
                 for b in buckets:
                     yield dict(config, bucket=b, status="invalid", error=str(exc))

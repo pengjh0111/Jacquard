@@ -43,7 +43,9 @@ template <class Entry> struct Publication {
   // The prefix of participating lanes gives consecutive slots, including
   // when a command has only one fill or no fills. Publish only after all
   // entries are visible to the warp leader.
-  __device__ __forceinline__ uint32_t append(Entry value, bool live, unsigned participants) const {
+  __device__ __forceinline__ uint32_t append(Entry value, bool live, unsigned participants,
+                                             uint32_t *estimates = nullptr,
+                                             uint32_t cost = 0) const {
     int leader = __ffs(participants) - 1;
     int lane = threadIdx.x % warpSize;
     unsigned mask = __ballot_sync(participants, live);
@@ -51,6 +53,8 @@ template <class Entry> struct Publication {
     unsigned at = base + __popc(mask & ((1u << lane) - 1));
     if (live)
       entries[at] = value;
+    if (live && estimates)
+      estimates[at] = cost;
     __syncwarp(participants);
     if (mask && lane == leader)
       Tail(*tail).store(base + __popc(mask), cuda::memory_order_release);

@@ -6,6 +6,7 @@ import torch
 from conftest import SPECS
 from jacquard.runtime import weights_from_block
 from jacquard.tools.plancheck import check
+from jacquard.tools.schedule_report import compare
 from jqbench.engines import routed
 from jqbench.routing import make_ids
 from test_moe_layer import check_experts, check_internal, inputs
@@ -289,3 +290,9 @@ def test_tail_width(device):
         )
         check(plan)
         assert all(b[1] == b[-1] > 0 for b in plan["ctas"][0]["boundaries"])
+        report = compare(records, artifact.manifest, artifact.schedule)
+        assert report["summary"]["commands"]["count"] > 0
+        assert all(row["predicted_ns"] > 0 for row in report["commands"])
+        assert [row["finish"] for row in sorted(report["bounds"], key=lambda r: r["worker"])] == (
+            plan["ctas"][0]["prediction"][0]["finish"]
+        )

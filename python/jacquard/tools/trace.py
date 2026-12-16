@@ -30,6 +30,8 @@ RECORD = np.dtype(
         ("pages", "<u2"),
         ("flags", "<u2"),
         ("finish_cycles", "<u4"),
+        ("detail0", "<u4"),
+        ("detail1", "<u4"),
     ]
 )
 
@@ -58,6 +60,21 @@ def to_chrome(records: np.ndarray, manifest: dict[str, Any], path: str | Path) -
             name += f"_n{8 * units}"
         begin, end = int(record["t_begin"]), int(record["t_end"])
         ns_per_cycle = (end - begin) / int(record["cycles"])
+        if name == "worker_forecast":
+            extra = {"base": int(record["detail1"]), "level": int(record["finish_cycles"])}
+        elif name == "claim_ticket":
+            extra = {"ticket": int(record["detail0"])}
+        elif record["warp"] >= next(
+            r["warps"][0]
+            for r in manifest["kernels"][int(record["config"])]["roles"]
+            if r["kind"] == "compute"
+        ):
+            extra = {"prediction": int(record["detail0"])}
+        else:
+            extra = {
+                "empty_poll_cycles": int(record["detail0"]),
+                "event_poll_cycles": int(record["detail1"]),
+            }
         events.append(
             dict(
                 name=name,
@@ -72,7 +89,10 @@ def to_chrome(records: np.ndarray, manifest: dict[str, Any], path: str | Path) -
                         k: int(record[k])
                         for k in ("expert", "row", "block", "page", "pages", "flags")
                     },
-                    "finish_ns": int(record["finish_cycles"]) * ns_per_cycle,
+                    **extra,
+                    "finish_ns": 0
+                    if name == "worker_forecast"
+                    else int(record["finish_cycles"]) * ns_per_cycle,
                     "len": int(record["len"]),
                     "wait_weight_ns": int(record["wait_weight_cycles"]) * ns_per_cycle,
                     "wait_act_ns": int(record["wait_act_cycles"]) * ns_per_cycle,

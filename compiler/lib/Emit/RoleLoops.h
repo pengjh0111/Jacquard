@@ -21,6 +21,11 @@ struct Context {
     return offset<0?nullptr:reinterpret_cast<V*>(p.workspace+offset);
   }
   JQ_DEVICE int *runtime() const { return sm<int>(sh_runtime); }
+#ifdef JQ_KERNEL_TRACE
+  JQ_DEVICE unsigned *estimates(int wg) const {
+    return ws<unsigned>(Estimates)+(rank*Groups+wg)*Capacity;
+  }
+#endif
   JQ_DEVICE int hint(int line,bool activation,bool reuse=false) const {
     int index=line==Router?0:line==SharedUp?1:line==SharedDown?2:line==Up?3:4;
     int value=runtime()[RtCache+2*index+activation];
@@ -126,7 +131,19 @@ struct Publish {
         saved[2*Groups+wg]=c.fills<true>(wg).next();
       }
     }
-    auto index=c.queue(wg).append(cmd,live,participants);
+    unsigned cost=0;
+    unsigned *prices=nullptr;
+#ifdef JQ_KERNEL_TRACE
+    prices=c.estimates(wg);
+    if(live && cmd.opcode==Step && (cmd.line==Up || cmd.line==Down)){
+      bool down=cmd.line==Down;
+      auto *rt=c.sm<unsigned>(sh_runtime);
+      l2::ctrl::Prices p{rt+(down?RtDown:RtUp),rt[RtCommands+int(down)]};
+      cost=cmd.pages*p.page(cmd.variant,cmd.block==0)+p.command;
+      if(cmd.flags&l1::Last)cost+=p.finish(cmd.variant);
+    }
+#endif
+    auto index=c.queue(wg).append(cmd,live,participants,prices,cost);
     if constexpr(Pool>=0)if(__any_sync(participants,live&&cmd.opcode==Claim))return;
     bool fill=live && (cmd.opcode==Step || cmd.opcode==End);
     bool keep=(cmd.flags&l1::Reuse)||(PrefixPages && cmd.line==Up && !cmd.row);
@@ -204,6 +221,20 @@ JQ_DEVICE void control(Context &c){
   if(c.warp!=ControlWarp)return;
   c.finish(Plan,0,0);
   c.mark(3);
+#ifdef JQ_KERNEL_TRACE
+  if(!c.lane && rt[RtCost]){
+    constexpr int n=Grid*ActRings;
+    for(int i=0;i<(rt[RtMerged]?1:2);++i)for(int j=0;j<ActRings;++j){
+      int w=c.rank*ActRings+j;
+      auto m=c.trace;
+      m.start();
+      m.base=forecast[4+2*n*i+w];
+      m.prediction=forecast[4+2*n*i+n+w];
+      m.level=forecast[2*i];
+      m.emit(c.warp,Marker+14,0,c.p.bucket,w,i);
+    }
+  }
+#endif
   auto unit=c.combine();
   for(int tb=c.rank;tb*CombineTokens<B;tb+=Grid)
     if(!planner.targets[tb])
@@ -251,6 +282,7 @@ JQ_DEVICE void producer(Context &c){
     if(!A || r%ActWarps==c.warp-ActWarp)live|=1<<r;
 #ifdef JQ_KERNEL_TRACE
   bool sawWeight=false,sawDown=false;
+  unsigned emptyPoll[nr]{},eventPoll[nr]{};
 #endif
   // Router fills finish whole commands before planning. Only the next
   // command and the modulo-two ring position survive the handoff.
@@ -288,16 +320,29 @@ JQ_DEVICE void producer(Context &c){
       auto &state=states[r];
       bool hold=A && c.cached(cmd.line);
       PipeState<1> rs{0,uint32_t(bool(cmd.flags&l1::ActPhase))};
+#ifdef JQ_KERNEL_TRACE
+      unsigned poll=clock();
+#endif
       ready=!c.lane && (hold?(pos[r] || c.resident(cmd.line,r).try_put(rs)):pipe.try_put(state));
+#ifdef JQ_KERNEL_TRACE
+      bool slot=ready;
+#endif
       if constexpr (A){
         if(ready && cmd.wait!=kNoEvent)
           ready=l0::ld_acquire_gpu(c.events.base+cmd.wait)>=cmd.target;
       }
+#ifdef JQ_KERNEL_TRACE
+      if(!c.lane && !ready)(slot?eventPoll[r]:emptyPoll[r])+=clock()-poll;
+#endif
       if(!__shfl_sync(fullWarpMask,ready,0))continue;
       int page=(hold?0:cmd.page)+pos[r];
       int count=hold?(cmd.line==Up?H:I)/PageK:cmd.pages;
       int code=A?((cmd.line==Down || (Shared && cmd.line==SharedDown))?Contiguous:Act):Load;
       c.start(code,cursor[r]);
+#ifdef JQ_KERNEL_TRACE
+      c.trace.empty=emptyPoll[r];c.trace.event=eventPoll[r];
+      emptyPoll[r]=eventPoll[r]=0;
+#endif
       if constexpr (A){
         __syncwarp();
         auto *dst=hold?c.resident(cmd.line,r).data+pos[r]*ActBytes:pipe.slot(state);
@@ -324,6 +369,7 @@ inline constexpr llvm::StringLiteral afterGather = R"cuda(
         }
 #endif
       }
+      cmd.page=page;
       c.finish(code,cmd.variant,cursor[r],cmd.line,cmd.len,cmd);
       if(!hold)state.advance();
       if(++pos[r]==count){++cursor[r];pos[r]=0;}
@@ -463,6 +509,11 @@ JQ_DEVICE void compute(Context &c,int wg){
       auto ticket=l0::atom_add_acq_rel_gpu(c.events.base+ClaimCounter,1);
       auto next=Planner::claim(c.sm<unsigned>(Pool),E,c.sm<unsigned>(sh_plan_offsets),
         c.line(upLine),c.line(downLine),c.runtime()[RtMerged],ticket,End);
+#ifdef JQ_KERNEL_TRACE
+      if(next.opcode!=End){
+        auto m=c.trace;m.start();m.ticket=ticket;m.emit(c.warp,Marker+13,0,c.p.bucket,0,wg);
+      }
+#endif
 #if defined(JQ_KERNEL_DEBUG) || defined(JQ_KERNEL_TRACE)
       if(c.p.plan && next.opcode!=End){
         auto *dst=reinterpret_cast<unsigned*>(c.p.plan+c.rank*PlanStride+Pool);
@@ -491,6 +542,9 @@ JQ_DEVICE void compute(Context &c,int wg){
       }
     }
     c.start(cmd.opcode,seq);
+#ifdef JQ_KERNEL_TRACE
+    if(!c.lane && cmd.opcode==Step)c.trace.prediction=c.estimates(wg)[seq];
+#endif
     switch(cmd.opcode){
       case End:
         c.finish(End,0,seq);
@@ -505,6 +559,7 @@ JQ_DEVICE void compute(Context &c,int wg){
 )cuda";
 inline constexpr llvm::StringLiteral claim = R"cuda(
       case Claim:
+        if(leader)c.mark(12,0,wg);
         claiming=true;
         continue;
 )cuda";

@@ -1216,4 +1216,12 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Retain per-bucket nanosecond estimates in derived, including the four planner cases. Encode the runtime table from the selected case with an integer scale that leaves room for rounding. Equal pages uses normalized prices. Cost mode uses measured estimates unless an explicit table overrides them.
   - Evidence: A captured graph update has only the compiled schedule and a fixed-size buffer. Static placement precedes runtime overrides.
   - Impact: M5 replaces the width and first-block estimates, tie choices and active-count estimate. The encoder is shared by both entry points.
+  - Commit: 747b9d0
+
+- M4.6-D22 Trace predictions and producer accounting
+  - Where: WP23 §14
+  - Options: Infer work on the host or record planner estimates at publication
+  - Choice: Use trace-only command slots in workspace. Publish the estimated charge before releasing each command. Emit completed worker bounds on the control warp and count failed polls per ring separately from issue duration.
+  - Evidence: Producer cursors interleave several streams. One wall-clock interval would charge work on other rings as waiting.
+  - Impact: M5 receives measured poll cycles, dispatch and finish intervals plus device estimates. The host only converts integer units.
   - Commit: this change

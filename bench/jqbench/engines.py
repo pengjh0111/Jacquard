@@ -17,19 +17,39 @@ def routed(spec: jq.MoESpec, mode: str) -> jq.MoESpec:
 
 
 @cache
-def _compile(spec: jq.MoESpec, options: str, trace: bool, device: int) -> jq.Artifact:
-    return jq.compile(spec, device=device, policy_overrides=yaml.safe_load(options), trace=trace)
+def _compile(
+    spec: jq.MoESpec, options: str, trace: bool, device: int, schedule: str
+) -> jq.Artifact:
+    return jq.compile(
+        spec,
+        device=device,
+        policy_overrides=yaml.safe_load(options),
+        trace=trace,
+        schedule=yaml.safe_load(schedule),
+    )
 
 
 def jacquard(
-    spec: jq.MoESpec, mode: str, overrides: dict, layers: int, trace: bool = False
+    spec: jq.MoESpec,
+    mode: str,
+    overrides: dict,
+    layers: int,
+    trace: bool = False,
+    *,
+    schedule: dict | None = None,
 ) -> tuple[jq.Engine, torch.cuda.Stream]:
     spec = routed(spec, mode)
     device = torch.cuda.current_device()
-    artifact = _compile(spec, yaml.safe_dump(overrides), trace, device)
+    compile_fields = None if schedule is None else {"all": {"compile": schedule.get("compile", {})}}
+    artifact = _compile(
+        spec, yaml.safe_dump(overrides), trace, device, yaml.safe_dump(compile_fields)
+    )
     stream = torch.cuda.Stream()
     with torch.cuda.stream(stream):
         engine = jq.Engine(artifact, device=device, num_layers=layers)
+        if schedule and schedule.get("runtime"):
+            for bucket in spec.buckets:
+                engine.set_runtime_schedule(bucket, schedule["runtime"])
         for i in range(layers):
             block = jq.JqMoEBlock.random(spec, device="cuda", seed=i)
             engine.set_layer(i, weights_from_block(block, artifact.manifest))

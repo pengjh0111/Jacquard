@@ -127,7 +127,8 @@ def test_trace(build_engine, device, tmp_path):
     markers = {m["name"]: m["id"] for m in manifest["markers"]}
     kinds = {item["id"] for item in kernel["opcodes"]}
     assert set(records["kind"].tolist()) <= kinds | set(markers.values())
-    assert set(markers.values()) <= set(records["kind"])
+    conditional = {"claim_start", "claim_ticket", "worker_forecast"}
+    assert {v for k, v in markers.items() if k not in conditional} <= set(records["kind"])
     steps = {o["id"] for o in kernel["opcodes"] if o["action"] == "step"}
     assert {r["line"] for r in records if r["kind"] in steps} == {
         line["id"] for line in kernel["lines"]

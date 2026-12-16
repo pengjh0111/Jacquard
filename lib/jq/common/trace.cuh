@@ -13,8 +13,9 @@ struct TraceRecord {
   uint16_t len, dispatch;
   uint16_t expert, row, block, page, pages, flags;
   uint32_t finish;
+  uint32_t detail0, detail1;
 };
-static_assert(sizeof(TraceRecord) == 64);
+static_assert(sizeof(TraceRecord) == 72);
 
 struct TraceWriter {
   TraceRecord *shard;
@@ -22,6 +23,7 @@ struct TraceWriter {
   uint32_t waitWeight = 0, waitAct = 0, waitEvent = 0;
   uint16_t dispatch = 0;
   uint32_t finishStart = 0;
+  uint32_t prediction = 0, base = 0, level = 0, empty = 0, event = 0, ticket = 0;
   uint64_t beginNs, beginCycle;
 
   __device__ __forceinline__ void reset() const { *reinterpret_cast<uint32_t *>(shard) = 0; }
@@ -30,6 +32,7 @@ struct TraceWriter {
     waitWeight = waitAct = waitEvent = 0;
     dispatch = 0;
     finishStart = 0;
+    prediction = base = level = empty = event = ticket = 0;
     beginNs = l0::globaltimer_ns();
     beginCycle = clock64();
   }
@@ -66,7 +69,9 @@ struct TraceWriter {
                            page,
                            pages,
                            flags,
-                           finishStart ? cycles - finishStart : 0};
+                           finishStart ? cycles - finishStart : level,
+                           prediction + ticket + empty,
+                           base + event};
       ++*count;
     }
     waitWeight = waitAct = waitEvent = 0;

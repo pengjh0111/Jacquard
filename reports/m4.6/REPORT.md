@@ -172,9 +172,24 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Retain per-bucket nanosecond estimates in derived, including the four planner cases. Encode the runtime table from the selected case with an integer scale that leaves room for rounding. Equal pages uses normalized prices. Cost mode uses measured estimates unless an explicit table overrides them.
   - Evidence: A captured graph update has only the compiled schedule and a fixed-size buffer. Static placement precedes runtime overrides.
   - Impact: M5 replaces the width and first-block estimates, tie choices and active-count estimate. The encoder is shared by both entry points.
+  - Commit: 747b9d0
+
+- M4.6-D22 Trace predictions and producer accounting
+  - Where: WP23 §14
+  - Options: Infer work on the host or record planner estimates at publication
+  - Choice: Use trace-only command slots in workspace. Publish the estimated charge before releasing each command. Emit completed worker bounds on the control warp and count failed polls per ring separately from issue duration.
+  - Evidence: Producer cursors interleave several streams. One wall-clock interval would charge work on other rings as waiting.
+  - Impact: M5 receives measured poll cycles, dispatch and finish intervals plus device estimates. The host only converts integer units.
   - Commit: this change
 
 ## Deviations
+
+WP23 emits worker forecasts for cost partitioning. Equal pages has no
+nanosecond forecast. Estimates cover routed RUN commands. Worker forecasts
+cover the static segment of the routed domain and omit the dynamic pool.
+Producer waits count failed poll cycles on the respective ring. The report
+measures invocation span from the first entry to the last trace timestamp.
+
 
 WP22 uses the closest sampled tile for shapes off the measured unit
 grid, scaling the page cost by states and page depth and scaling the
@@ -238,7 +253,21 @@ WP22a at 08835cc passed scripts/check.sh in 419 seconds.
 
 WP22b at c522cff passed scripts/check.sh in 426 seconds.
 
+WP22c at 747b9d0 passed scripts/check.sh in 436 seconds. The three WP22 commits were pushed together.
+
 ## Test results
+
+A targeted rerun of the forecast comparison hit CUDA OOM on GPU 0.
+The workspace required 1.91 GiB while only 1.65 GiB remained. A rerun after the device cleared passed including the comparison with dump_plan.
+
+
+WP23 trace trials at 88 and 80 bytes both exceeded the signed workspace
+limit for the 16384-entry tail width case. The regular trace test passed.
+Use a 72-byte discriminated payload. Forecast markers use the finish word
+for the water level and the extra words for finish and base. RUN uses
+the first extra word for the estimate. Producers use both for empty and
+event polling. Claim markers carry a ticket in the first word.
+
 
 The initial unit trial requested both resident projections at N=32
 and exceeded the shared-memory limit at B=64. Use N=8 for the resident

@@ -13,8 +13,9 @@ namespace jq {
 namespace {
 using namespace warp;
 constexpr StringLiteral markers[] = {
-    "x_ready", "logits_done",     "ids_visible", "plan_done",    "first_weight", "last_w13",
-    "h_ready", "first_w2_weight", "last_w2",     "combine_done", "entry",        "plan_start"};
+    "x_ready",  "logits_done", "ids_visible",     "plan_done",    "first_weight",
+    "last_w13", "h_ready",     "first_w2_weight", "last_w2",      "combine_done",
+    "entry",    "plan_start",  "claim_start",     "claim_ticket", "worker_forecast"};
 StringRef typeName(Type t) {
   if (t.isBF16())
     return "cutlass::bfloat16_t";
@@ -192,6 +193,7 @@ struct Generator {
     constant("RtMerged", Schedule::Merged);
     constant("ClaimCounter", offset(events, "claim_counter"));
     constant("Tickets", offset(workspace, "tickets"));
+    constant("Estimates", offset(workspace, "estimates"));
     constant("Pool", offset(smem, "pool"));
     constant("RtPhi", Schedule::PhiUp);
     constant("RtLookahead", Schedule::Lookahead);

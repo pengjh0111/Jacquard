@@ -65,6 +65,7 @@ def measure(
     bandwidth_bps: float,
     trace: bool = False,
     fused: Callable | None = None,
+    schedule: dict | None = None,
 ) -> dict:
     spec = engines.routed(spec, mode)
     if (dist == "natural") != (mode == "internal"):
@@ -72,7 +73,7 @@ def measure(
 
     def make_engine(layers):
         if fused is None:
-            return engines.jacquard(spec, mode, overrides, layers, trace)
+            return engines.jacquard(spec, mode, overrides, layers, trace, schedule=schedule)
         stream = torch.cuda.Stream()
         with torch.cuda.stream(stream):
             return baselines.FusedExperts(fused, spec, layers), stream
