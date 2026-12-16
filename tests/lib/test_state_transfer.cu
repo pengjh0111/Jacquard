@@ -19,8 +19,7 @@ template <Channel C> __global__ void exchange(float *slot, float *result, unsign
   bool recv = rank == (C == Channel::cta ? 0 : 1) && wg == 1;
   if (send || recv) {
     using Move = StateTransfer<C>;
-    Transfer t{
-        C == Channel::global ? slot : shared, gates, gates + 1, {counter}, 0, 1 - rank, wg + 1};
+    Transfer t{C == Channel::global ? slot : shared, gates + 1, {counter}, 0, 1 - rank, wg + 1};
     float values[states][fragment]{};
     if (send) {
       for (int s = 0; s < states; ++s)
@@ -28,8 +27,7 @@ template <Channel C> __global__ void exchange(float *slot, float *result, unsign
           values[s][i] = float((s * fragment + i) * group + tid) - 301.25f;
       Move::send(t, values);
     } else {
-      Move::recv_add(t, values, 0);
-      Move::release(t);
+      Move::recv_add(t, values);
       for (int s = 0; s < states; ++s)
         for (int i = 0; i < fragment; ++i)
           result[(s * fragment + i) * group + tid] = values[s][i];

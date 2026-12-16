@@ -1125,26 +1125,36 @@ page receives earlier fragments in page order. Seed pages come first.
 A W2 wait and its activation fill wait only for W13 notifications of
 the same expert. Shared W2 waits only for shared W13.
 
-Consider the earliest unfinished logical row. All its event producers
-can finish by induction. A ring position waits only for earlier uses in
-the same FIFO, including both partners for paired activation. The polling
-producer advances all ready rings. Once earlier uses drain, the consumer
-can issue the next page because ring depth exceeds the in-flight count.
-A seed has independent storage and DROP only waits for its own issued
-transfer. Global partials have separate locations. Local handoff is a
-rendezvous within this row. The last fragment can reach the receiver
-without waiting for a sender on its own stream. A same-worker seed is
-already deposited and needs no remote credit. Each other sender can
-reach the corresponding exchange. The receiver grants one credit at
-a time in page order, adds the fragment and releases the sender before
-advancing. Under fair execution of resident CTAs this drains the row.
+Consider the smallest unfinished command key, breaking ties between
+independent workers arbitrarily. By I1 all event producers for this
+command have finished. Its fill waits only for those events and older
+FIFO positions, including both partners for paired activation. Producer
+polling (I3) advances every ready ring. Depth exceeds the number of
+in-flight groups, so the next page can issue after earlier uses drain.
+A prefix seed has dedicated storage and DROP drains only its own load.
+Ordered static queues (I2) ensure no larger static command can stand
+ahead of this command. Static work cannot wait for a claim (I4).
+Once static work drains, the least unissued ticket can be claimed.
+Issued tickets run in increasing order per worker and lookahead only
+publishes later fills. Under fair execution of resident CTAs, induction
+over the remaining keys establishes progress.
 
-The argument uses row-level rendezvous. At command granularity the
-sender's wait for credit points to a later page. This limits the strict
-command-key form of I1. The checker models credit separately from data
-publication. It uses the exported queue coordinates, event targets,
-ring depths and releases to test two random orders and largest-key-first
-execution.
+Each local receive slot has one invocation-long credit. The slot is
+indexed by line and sending group within the destination CTA. A
+contiguous worker interval can have only one incomplete trailing row
+per projection, including a projection of a merged interval. A local
+sender precedes the last logical worker, leaving that worker's slots
+for the sole nonempty interval ending exactly at the CTA's starting
+boundary. Empty intervals never send. Partners use distinct slots.
+Prefix fragments use independent global positions indexed by expert
+and partner, even for a same-CTA prefix. Ordinary global fragments
+use line and source worker. Thus no two writers can consume one credit.
+A sender publishes without waiting for the receiver. The last fragment
+waits only for publications with smaller page keys, in increasing order.
+Cluster stores complete against the owner's full barrier. The final
+cluster barrier preserves the storage lifetime. The plan checker verifies
+slot uniqueness and publication order on the exported queues and runs
+two randomized interleavings and a largest-key-first execution.
 
 - M4.6-D15 Claim publication and storage
   - Where: WP20 §12.4
@@ -1312,4 +1322,12 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Test both manual methods on uniform inputs at B=8 and 64. Use the external W1 uniform winner or W2–W5 hot:8 winner for manual, and the natural winner for manual-natural. Check each actual scheduled point again. Use reported router splits when available.
   - Evidence: W2–W5 have no uniform sweep. router_bounds uses H / splits + splits - 1 and one split bounds an unspecified tree.
   - Impact: M5 can use the same independent admission and split-aware error bound.
+  - Commit: 36dc60a
+
+- M4.6-D34 Single-use cut credits
+  - Where: WP27 and §12.2, StateTransfer, Partial, Schedule and plancheck
+  - Options: Grant a credit at receiver execution or reserve each credit before execution
+  - Choice: Give each projection its own slots. Index local sends by source group, reserve the final logical worker for the incoming cluster edge, and use the dedicated global positions for prefixes. Remove sender waits.
+  - Evidence: The old sender waited on a larger page key. test_partial exercises two preceding fragments and test_state_transfer exercises all three scopes. See the single-writer proof in docs/design.md.
+  - Impact: M5 sets receive_slots and channel costs. Local delivery consumes one tile per group per projection. Prefix publication requires global traffic.
   - Commit: this change

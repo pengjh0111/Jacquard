@@ -21,24 +21,16 @@ struct Partial {
   int localCode, remoteCode, globalCode, config;
 #endif
   using Scope = l1::Channel;
-  __device__ __forceinline__ Scope channel(int from, int to, int bytes, ctrl::Division d, int plane,
-                                           int head) const {
-    if (!shared)
+  __device__ __forceinline__ Scope channel(int from, int to, int bytes, ctrl::Division d,
+                                           int plane) const {
+    if (!shared || plane >= 2)
       return Scope::global;
     int g = d.line.groups, cs = d.line.cluster;
     if (from / g == to / g)
       return Scope::cta;
     if (from / (g * cs) != to / (g * cs) || bytes > pushMax)
       return Scope::global;
-    if (plane >= 2)
-      return Scope::cluster;
-    // A seed takes priority. Otherwise choose the last nonempty remote
-    // interval even when there are empty workers before the owner.
-    if (head >= 0) {
-      int source = d.workers().prefixWorker(head) * d.line.pair / g;
-      if (source != to / g && source / cs == to / g / cs)
-        return Scope::global;
-    }
+    // Only the final nonempty interval before the receiving CTA may push.
     return d.workers().split(from / d.line.pair + 1) ==
                    d.workers().split(to / g * (g / d.line.pair))
                ? Scope::cluster
@@ -46,19 +38,19 @@ struct Partial {
   }
   template <Scope C, bool Send, int S, int F>
   __device__ __forceinline__ void transfer(int from, int to, int plane, ctrl::Division d,
-                                           float (&acc)[S][F], int &phase) const {
+                                           float (&acc)[S][F]) const {
     int g = d.line.groups;
     bool prefix = plane >= 2;
     int i = prefix ? 2 * d.grid * g + plane - 2 : plane * d.grid * g + from;
-    int signal = prefix ? 2 * g + plane - 2 : plane * g;
-    l1::Transfer t{C == Scope::global ? global + i * stride : shared + (to % g) * stride,
-                   C == Scope::global ? nullptr : signals + signal + (prefix ? 0 : from % g),
-                   C == Scope::global ? nullptr : signals + signal + (prefix ? 0 : to % g),
+    // Every sender has at most one trailing interval per line. The final
+    // logical worker cannot send locally, leaving its slots for cluster pushes.
+    int slot = plane * g + (C == Scope::cluster ? g - d.line.pair + to % d.line.pair : from % g);
+    l1::Transfer t{C == Scope::global ? global + i * stride : shared + slot * stride,
+                   C == Scope::global ? nullptr : signals + slot,
                    counters,
                    uint32_t(eventBase + i),
                    (Send ? to : from) / g % d.line.cluster,
-                   worker % g + 1,
-                   from == to};
+                   worker % g + 1};
 #ifdef JQ_KERNEL_TRACE
     auto record = trace;
     if constexpr (Send)
@@ -73,46 +65,41 @@ struct Partial {
         record.emit(threadIdx.x / warpSize, code, 0, config, from, to);
 #endif
     } else {
-      Move::recv_add(t, acc, phase);
-      Move::release(t);
-      if constexpr (C != Scope::global)
-        if (!prefix)
-          phase ^= 1;
+      Move::recv_add(t, acc);
     }
   }
   template <bool Send, int S, int F>
   __device__ __forceinline__ void exchange(int from, int to, int plane, ctrl::Division d,
-                                           float (&acc)[S][F], int &phase, int head = -1) const {
-    switch (channel(from, to, sizeof(acc) * threadsPerGroup, d, plane, head)) {
+                                           float (&acc)[S][F]) const {
+    switch (channel(from, to, sizeof(acc) * threadsPerGroup, d, plane)) {
     case Scope::cta:
-      transfer<Scope::cta, Send>(from, to, plane, d, acc, phase);
+      transfer<Scope::cta, Send>(from, to, plane, d, acc);
       break;
     case Scope::cluster:
-      transfer<Scope::cluster, Send>(from, to, plane, d, acc, phase);
+      transfer<Scope::cluster, Send>(from, to, plane, d, acc);
       break;
     case Scope::global:
-      transfer<Scope::global, Send>(from, to, plane, d, acc, phase);
+      transfer<Scope::global, Send>(from, to, plane, d, acc);
       break;
     }
   }
   template <int S, int F>
   __device__ __forceinline__ bool merge(ctrl::Division d, int plane, l1::Command cmd,
                                         float (&acc)[S][F]) const {
-    int phase = 0;
     int pair = d.line.pair, partner = worker % pair, logical = worker / pair;
     auto map = d.workers();
     int head = d.line.prefix && (cmd.flags & l1::Head) ? cmd.expert : -1;
     if (d.line.prefix && (cmd.flags & l1::Prefix)) {
-      exchange<true>(worker, cmd.target, 2 + cmd.expert * pair + partner, d, acc, phase);
+      exchange<true>(worker, cmd.target, 2 + cmd.expert * pair + partner, d, acc);
       return false;
     }
     if (head >= 0 && (cmd.flags & l1::Last))
       exchange<false>(map.prefixWorker(head) * pair + partner, worker, 2 + head * pair + partner, d,
-                      acc, phase);
+                      acc);
     if (!(cmd.flags & l1::Last)) {
       int end = map.split(logical + 1) + d.line.pages - cmd.page - cmd.pages;
       int owner = map.owner(end) * pair + partner;
-      exchange<true>(worker, owner, plane, d, acc, phase, head);
+      exchange<true>(worker, owner, plane, d, acc);
       return false;
     }
     int firstPage = cmd.flags & l1::Head ? d.line.prefix : 0;
@@ -124,7 +111,7 @@ struct Partial {
       // The owner's own registers are first, then increasing K.
       for (int i = first; i < logical; ++i)
         if (map.split(i + 1) > map.split(i))
-          exchange<false>(i * pair + partner, worker, plane, d, acc, phase, head);
+          exchange<false>(i * pair + partner, worker, plane, d, acc);
     }
     return true;
   }

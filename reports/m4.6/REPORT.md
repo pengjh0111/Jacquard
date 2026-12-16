@@ -268,6 +268,14 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Test both manual methods on uniform inputs at B=8 and 64. Use the external W1 uniform winner or W2–W5 hot:8 winner for manual, and the natural winner for manual-natural. Check each actual scheduled point again. Use reported router splits when available.
   - Evidence: W2–W5 have no uniform sweep. router_bounds uses H / splits + splits - 1 and one split bounds an unspecified tree.
   - Impact: M5 can use the same independent admission and split-aware error bound.
+  - Commit: 36dc60a
+
+- M4.6-D34 Single-use cut credits
+  - Where: WP27 and §12.2, StateTransfer, Partial, Schedule and plancheck
+  - Options: Grant a credit at receiver execution or reserve each credit before execution
+  - Choice: Give each projection its own slots. Index local sends by source group, reserve the final logical worker for the incoming cluster edge, and use the dedicated global positions for prefixes. Remove sender waits.
+  - Evidence: The old sender waited on a larger page key. test_partial exercises two preceding fragments and test_state_transfer exercises all three scopes. See the single-writer proof in docs/design.md.
+  - Impact: M5 sets receive_slots and channel costs. Local delivery consumes one tile per group per projection. Prefix publication requires global traffic.
   - Commit: this change
 
 ## Deviations
@@ -326,10 +334,12 @@ ring seed. Paired workers require a shared claim handoff. Resident
 activation requires a phase handoff. A pooled row must include all pages,
 which precludes a separately executed ring prefix.
 
-WP19 models a credit rendezvous within one logical row. The current
-local sender can wait for a receiver at a later page in that row, so the
-strict per-command version of I1 remains open. The simulator conservatively
-treats eligible same-cluster sends as rendezvous. WP20 checks the observed ticket order. Alternative claim assignments are not exhaustively simulated.
+WP19 initially modeled row-level rendezvous. D34 removes the reverse
+credit wait and increases shared storage for local delivery. The E1
+measurements at ac65c9a predate this change. Prefix fragments now use
+their existing global slots for all topologies. The submission with
+two-sided handoff allowed local prefix delivery.
+WP20 checks the observed ticket order. Alternative claim assignments are not exhaustively simulated.
 
 WP18 initially used page counts for static placement. WP22 added
 calibrated ready time and derived loads. WP17 accepts explicit integer tables and uses
@@ -382,7 +392,14 @@ checkpoint skip. The intervening run passed its tests but its staged tree
 changed during execution and no commit used that result. Use ac65c9a
 and its private installation for the replacement sweep and mechanism runs.
 
+WP27a at 36dc60a passed scripts/check.sh in 1705 seconds and was pushed.
+
 ## Test results
+
+The independent WP27 transfer build initially omitted the CUTLASS
+include path. Recompiling with the repository include path fixed the
+build. Both test_partial and test_state_transfer passed on GPU 3.
+
 
 The W2 B=64 natural sweep aborted in decode_records on trace overflow. Discard the incomplete point and repeat with D32. The first
 capacity change to 32768 would exceed the signed workspace byte limit.
@@ -616,14 +633,14 @@ Run the same driver in each checkout with that revision's installed package.
 | 1 | Pass. `cmp AGENTS.md CLAUDE.md` exits 0. Both contain rules 13 and 14 and the per-commit gate requirement. |
 | 2 | Checked through ac65c9a. `git log 27c3cf2..ac65c9a --format='%an %ae'` has one identity, Junhui Peng. See Process for gates and pushes. |
 | 3 | `rg 'sm132|H800|2619|1980' compiler lib runtime python bench -g '!*.json'` found no device-specific values. Benchmark configurations use the framework's required device file names. |
-| 4 | Partial. RoleLoops.h drains with wait 0 after the page loop. The loop waits on Inflight. No matches for handler_bytes, budget_bytes, kblocks_per_task, AuxWarp or cp_async_wait in compiler, lib, tests and bench source. PlanLines owns device partitioning. Policy overrides still provide input to the rule chooser. See Deviations for missing width selection and credit ordering. |
+| 4 | Partial. RoleLoops.h drains with wait 0 after the page loop. The loop waits on Inflight. No matches for handler_bytes, budget_bytes, kblocks_per_task, AuxWarp or cp_async_wait in compiler, lib, tests and bench source. PlanLines owns device partitioning. Policy overrides still provide input to the rule chooser. See Deviations for missing width selection. |
 | 5 | Pass. `rg 'jq.policy' compiler/lib` finds AttachSpecs attaching the YAML attribute and ChooseSchedule reading it through Policy::read. |
 | 6 | Schema and artifact round trips pass in tests/lit/emit/schedule.py. RuntimeTables.cpp and RoleLoops.h supply runtime values. See the mapping below. |
 | 7 | Decision coverage follows below. Some requested comparisons remain unavailable as recorded in the M4.5 deviations. |
 | 8 | Deviations tracks known omissions. Review again after completing the experiments. |
 | 9 | Partial. The result files record their commands and tree state. The comparison and sweep matrices remain open. |
 | 10 | Partial. results/compare/env.json records interpreter and operator discovery. Admission, tuning provenance and final rankings remain open. |
-| 11 | Partial. The mapping below covers the mechanism interfaces. Strict I1 for local credits, cost-based width defaults and full matrix coverage remain open. |
+| 11 | Partial. The mapping below covers the mechanism interfaces. Cost-based width defaults and full matrix coverage remain open. |
 | 12 | Partial. M4.5 is published at 8c08bf0. The M4.6 report still requires final experiments and publication. |
 
 ### Decision index

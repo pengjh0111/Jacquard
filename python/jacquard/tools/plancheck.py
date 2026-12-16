@@ -317,32 +317,46 @@ def _progress(plan: dict[str, Any], counts: Counter) -> None:
             if keys[src] >= keys[wait]:
                 raise ValueError("event waits for a later command")
             edge(src, wait)
+    occupied = set()
     for fragments in pieces.values():
         if len(fragments) < 2:
             continue
         fragments.sort()
         _, owner, finish = fragments[-1]
-        # Each receive follows the previous release. A global publication
-        # can run ahead of its receiver. Local transfers rendezvous.
-        credit = owner
+        # A sender owns a one-use slot. Consumption depends on publication
+        # and follows page order, with no reverse edge to the sender.
+        previous = owner
+        dst, group, _ = locations[owner]
+        remote = False
+        for _, source, _done in reversed(fragments[:-1]):
+            src, wg, cmd = locations[source]
+            if not kernel["receive_slots"] or cmd["flags"] & 4:
+                continue
+            if src == dst:
+                slot = wg
+            elif not remote:
+                remote = True
+                if (
+                    src // kernel["cluster"] != dst // kernel["cluster"]
+                    or cmd["variant"] * 8 * kernel["states"] * 64 * 4
+                    > runtime["cuts"]["push_max_bytes"]
+                ):
+                    continue
+                slot = kernel["groups"] - pair + group % pair
+            else:
+                continue
+            address = (dst, cmd["line"], slot)
+            if address in occupied:
+                raise ValueError("partial receive slot has two writers")
+            occupied.add(address)
         for _, source, done in fragments[:-1]:
             if keys[source] >= keys[owner]:
                 raise ValueError("partial source follows owner")
             receive = node(keys[owner])
-            edge(credit, receive)
-            edge(source, receive)
-            src, wg, cmd = locations[source]
-            dst, group, _ = locations[owner]
-            same_cluster = src // kernel["cluster"] == dst // kernel["cluster"]
-            local = src == dst or (
-                same_cluster
-                and cmd["variant"] * 8 * kernel["states"] * 64 * 4
-                <= runtime["cuts"]["push_max_bytes"]
-            )
-            if kernel["receive_slots"] and local and (src, wg) != (dst, group):
-                edge(receive, done)
-            edge(receive, finish)
-            credit = receive
+            edge(previous, receive)
+            edge(done, receive)
+            previous = receive
+        edge(previous, finish)
 
     for seed in (0, 1, None):
         rng = random.Random(seed)

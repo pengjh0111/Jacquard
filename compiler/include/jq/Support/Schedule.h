@@ -107,8 +107,8 @@ struct Schedule {
     take("targets", 4 * llvm::divideCeil(batch, combineTokens));
     if (cuts) {
       if (receive) {
-        take("partial_slots", groups * rows() * width * 4);
-        take("signals", (2 * groups + (seed ? pair * experts : 0)) * 3 * 8);
+        take("partial_slots", 2 * groups * rows() * width * 4);
+        take("signals", 2 * groups * 8);
       }
       take("boundaries", 8 * (grid * (groups / pair) + 1));
     }

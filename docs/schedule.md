@@ -47,7 +47,7 @@ Both activation registry entries require SWIZZLE_128B panels.
 | `compile.prefix.assignment` | assignment | modulo or array by expert | prefix | modulo |
 | `compile.prefix.form` | enum | none or l2 or ring | prefix | prefix.ring and prefix.pages |
 | `compile.prefix.pages` | integer | nonnegative | prefix | prefix.pages |
-| `compile.cuts.receive_slots` | integer | 0 or 1 | handoff | cuts.receive_slots |
+| `compile.cuts.receive_slots` | integer | 0 or 1 per group per projection | handoff | cuts.receive_slots |
 | `runtime.partition.rule` | enum | equal_pages or cost | plan | equal_pages |
 | `runtime.partition.costs` | costs | derived or unsigned charges | plan | derived |
 | `runtime.partition.static_load` | costs | derived or unsigned worker loads | plan | derived |
