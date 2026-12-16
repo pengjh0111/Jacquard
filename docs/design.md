@@ -1330,4 +1330,12 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Give each projection its own slots. Index local sends by source group, reserve the final logical worker for the incoming cluster edge, and use the dedicated global positions for prefixes. Remove sender waits.
   - Evidence: The old sender waited on a larger page key. test_partial exercises two preceding fragments and test_state_transfer exercises all three scopes. See the single-writer proof in docs/design.md.
   - Impact: M5 sets receive_slots and channel costs. Local delivery consumes one tile per group per projection. Prefix publication requires global traffic.
+  - Commit: 00c4119
+
+- M4.6-D35 Price intermediate width specializations
+  - Where: WP27 and §§7.1, 13.2, RuleChooser
+  - Options: Retain every width or price incremental dispatch against avoidable padding
+  - Choice: Preserve both extremes. Visit intermediate powers of two from large to small. Give each candidate length equal weight and use the padded first-page unit costs on both lines to estimate the time spent on unused columns. Use the measured code footprint at each count to price the additional dispatch.
+  - Evidence: WP27 dispatch measured 60 to 132.5 cycles for one through six widths. tests/lit/emit/schedule.py increases the synthetic penalty to test the field response and explicit override.
+  - Impact: M5 replaces the equal-frequency prior and the proportional padding assumption. It can override the entire width list.
   - Commit: this change

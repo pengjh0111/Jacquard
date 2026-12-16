@@ -276,6 +276,14 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Give each projection its own slots. Index local sends by source group, reserve the final logical worker for the incoming cluster edge, and use the dedicated global positions for prefixes. Remove sender waits.
   - Evidence: The old sender waited on a larger page key. test_partial exercises two preceding fragments and test_state_transfer exercises all three scopes. See the single-writer proof in docs/design.md.
   - Impact: M5 sets receive_slots and channel costs. Local delivery consumes one tile per group per projection. Prefix publication requires global traffic.
+  - Commit: 00c4119
+
+- M4.6-D35 Price intermediate width specializations
+  - Where: WP27 and §§7.1, 13.2, RuleChooser
+  - Options: Retain every width or price incremental dispatch against avoidable padding
+  - Choice: Preserve both extremes. Visit intermediate powers of two from large to small. Give each candidate length equal weight and use the padded first-page unit costs on both lines to estimate the time spent on unused columns. Use the measured code footprint at each count to price the additional dispatch.
+  - Evidence: WP27 dispatch measured 60 to 132.5 cycles for one through six widths. tests/lit/emit/schedule.py increases the synthetic penalty to test the field response and explicit override.
+  - Impact: M5 replaces the equal-frequency prior and the proportional padding assumption. It can override the entire width list.
   - Commit: this change
 
 ## Deviations
@@ -315,9 +323,7 @@ WP22 uses the closest sampled tile for shapes off the measured unit
 grid, scaling the page cost by states and page depth and scaling the
 finish by accumulator size. The static GEMV and SELECT estimates use the
 first projection as a proxy. Cut estimates use the three sync probes.
-These estimates are provisional and M5 replaces them. The width rule
-still exposes the full power-of-two set. Dispatch penalty has a query
-test but has yet to inform the width rule. The initial schema 3 file
+These estimates are provisional and M5 replaces them. WP22 retained all power-of-two candidates. D35 now accounts for dispatch and padding. The initial schema 3 file
 joins the matching clean M3, M4 and M4.5 group results with the WP22
 production measurements. WP27 refreshed all groups at ac65c9a.
 
@@ -393,6 +399,8 @@ changed during execution and no commit used that result. Use ac65c9a
 and its private installation for the replacement sweep and mechanism runs.
 
 WP27a at 36dc60a passed scripts/check.sh in 1705 seconds and was pushed.
+
+WP27b at 00c4119 passed scripts/check.sh in 1743 seconds and was pushed.
 
 ## Test results
 
@@ -633,14 +641,14 @@ Run the same driver in each checkout with that revision's installed package.
 | 1 | Pass. `cmp AGENTS.md CLAUDE.md` exits 0. Both contain rules 13 and 14 and the per-commit gate requirement. |
 | 2 | Checked through ac65c9a. `git log 27c3cf2..ac65c9a --format='%an %ae'` has one identity, Junhui Peng. See Process for gates and pushes. |
 | 3 | `rg 'sm132|H800|2619|1980' compiler lib runtime python bench -g '!*.json'` found no device-specific values. Benchmark configurations use the framework's required device file names. |
-| 4 | Partial. RoleLoops.h drains with wait 0 after the page loop. The loop waits on Inflight. No matches for handler_bytes, budget_bytes, kblocks_per_task, AuxWarp or cp_async_wait in compiler, lib, tests and bench source. PlanLines owns device partitioning. Policy overrides still provide input to the rule chooser. See Deviations for missing width selection. |
+| 4 | Partial. RoleLoops.h drains with wait 0 after the page loop. The loop waits on Inflight. No matches for handler_bytes, budget_bytes, kblocks_per_task, AuxWarp or cp_async_wait in compiler, lib, tests and bench source. PlanLines owns device partitioning. Policy overrides still provide input to the rule chooser. D35 prices intermediate variants using production measurements. |
 | 5 | Pass. `rg 'jq.policy' compiler/lib` finds AttachSpecs attaching the YAML attribute and ChooseSchedule reading it through Policy::read. |
 | 6 | Schema and artifact round trips pass in tests/lit/emit/schedule.py. RuntimeTables.cpp and RoleLoops.h supply runtime values. See the mapping below. |
 | 7 | Decision coverage follows below. Some requested comparisons remain unavailable as recorded in the M4.5 deviations. |
 | 8 | Deviations tracks known omissions. Review again after completing the experiments. |
 | 9 | Partial. The result files record their commands and tree state. The comparison and sweep matrices remain open. |
 | 10 | Partial. results/compare/env.json records interpreter and operator discovery. Admission, tuning provenance and final rankings remain open. |
-| 11 | Partial. The mapping below covers the mechanism interfaces. Cost-based width defaults and full matrix coverage remain open. |
+| 11 | Partial. The mapping below covers the mechanism interfaces. Full matrix coverage remains open. |
 | 12 | Partial. M4.5 is published at 8c08bf0. The M4.6 report still requires final experiments and publication. |
 
 ### Decision index

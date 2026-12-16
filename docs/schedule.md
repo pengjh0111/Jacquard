@@ -29,7 +29,7 @@ Both activation registry entries require SWIZZLE_128B panels.
 | `compile.kernel.pair` | integer | 1 or 2 | activation | kernel.pair or act.pair_min_n |
 | `compile.kernel.page_k` | integer | panel multiple | ring | ring.page_k candidates |
 | `compile.kernel.depth` | integer | greater than mma_inflight | ring | kernel.depth or ring.min_depth and free bytes |
-| `compile.kernel.widths` | array | increasing multiples of 8 through 256 | dispatch | kernel.widths or powers of two within register budget |
+| `compile.kernel.widths` | array | increasing multiples of 8 through 256 | dispatch | kernel.widths or power-of-two candidates priced by unit and dispatch |
 | `compile.kernel.mma_inflight` | integer | 1 or 2 | step | kernel.mma_inflight |
 | `compile.kernel.act.mode.w13` | enum | stream or resident | activation | kernel.act.mode.w13 |
 | `compile.kernel.act.mode.w2` | enum | stream or resident | activation | kernel.act.mode.w2 |

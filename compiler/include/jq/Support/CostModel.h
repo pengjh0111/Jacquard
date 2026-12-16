@@ -48,6 +48,7 @@ public:
                                       int64_t splits, llvm::StringRef placement) const;
   llvm::Expected<double> planTime(double batch, double active, llvm::StringRef rule,
                                   llvm::StringRef order, bool claims) const;
+  llvm::Expected<double> dispatchBytes(double widthCount) const;
   llvm::Expected<double> dispatchPenalty(double widthCount, double codeBytes) const;
   llvm::Expected<double> hop(llvm::StringRef scope) const;
   llvm::Expected<double> claim(bool contended = false) const;

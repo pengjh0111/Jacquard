@@ -212,11 +212,14 @@ Expected<double> CostModel::planTime(double batch, double active, StringRef rule
   double fraction = span > 0 ? std::clamp((active - *k) / span, 0., 1.) : 0.;
   return query(formatv("plan.{0}_{1}_{2}", rule, order, int(claims)).str(), {batch, fraction});
 }
+Expected<double> CostModel::dispatchBytes(double count) const {
+  return query("dispatch.sass", {count});
+}
 Expected<double> CostModel::dispatchPenalty(double count, double codeBytes) const {
   auto cycles = query("dispatch.entry", {count});
   if (!cycles)
     return cycles.takeError();
-  auto bytes = query("dispatch.sass", {count});
+  auto bytes = dispatchBytes(count);
   if (!bytes)
     return bytes.takeError();
   if (!(*bytes > 0 && codeBytes > 0))

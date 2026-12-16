@@ -54,6 +54,6 @@
       "cost_phase_1":{"axes":[[1,1024],[0,1]],"values":[50,150,51200,51300]},
       "cost_merged_0":{"axes":[[1,1024],[0,1]],"values":[50,150,51200,51300]}
     },
-    "dispatch":{"entry":{"axes":[[1,2]],"values":[80,100]},"sass":{"axes":[[1,2]],"values":[100,200]}}
+    "dispatch":{"entry":{"axes":[[1,2,6]],"values":[80,100,180]},"sass":{"axes":[[1,2,6]],"values":[100,200,600]}}
   }
 }

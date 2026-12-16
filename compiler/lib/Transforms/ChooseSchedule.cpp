@@ -311,6 +311,50 @@ struct RuleChooser {
   const CostModel &cost;
   MLIRContext *ctx;
   int64_t dim(StringRef key) { return integer(layer.getDims(), key); }
+  // M5 replaces the equal frequency prior over power-of-two token lengths.
+  // Keep the extremes for decode and for full tiles. Compare each inner
+  // specialization with padding that length to the next retained width.
+  llvm::Error selectWidths(Schedule &g) {
+    if (!p.widths.empty() || g.widths.size() <= 2)
+      return llvm::Error::success();
+    if (device.smClockKHz <= 0)
+      return llvm::createStringError("device.sm_clock_khz must be positive for dispatch pricing");
+    auto dispatch = [&](size_t count) -> llvm::Expected<double> {
+      auto bytes = cost.dispatchBytes(count);
+      if (!bytes)
+        return bytes.takeError();
+      auto cycles = cost.dispatchPenalty(count, *bytes);
+      if (!cycles)
+        return cycles.takeError();
+      return *cycles * 1e6 / device.smClockKHz;
+    };
+    auto count = g.widths.size();
+    for (size_t i = count - 2; i > 0; --i) {
+      auto full = dispatch(g.widths.size());
+      if (!full)
+        return full.takeError();
+      auto reduced = dispatch(g.widths.size() - 1);
+      if (!reduced)
+        return reduced.takeError();
+      double saved = 0;
+      for (bool down : {false, true}) {
+        auto sample = cost.sample({down ? "w2" : "w13", g.widths[i + 1], g.states, g.pageK,
+                                   (down ? g.residentDown : g.residentUp) ? "resident" : "stream",
+                                   g.pair, true});
+        if (!sample)
+          return sample.takeError();
+        auto page = cost.unitCost(*sample);
+        if (!page)
+          return page.takeError();
+        // Optimistic estimate of avoidable work for the padded columns.
+        saved += *page * dim(down ? schema::I : schema::H) / sample->pageK *
+                 (g.widths[i + 1] - g.widths[i]) / g.widths[i + 1];
+      }
+      if (saved < 2 * count * (*full - *reduced))
+        g.widths.erase(g.widths.begin() + i);
+    }
+    return llvm::Error::success();
+  }
   llvm::Expected<Schedule> choose(int64_t index, RegisterBudget budget) {
     Schedule g{};
     g.batch = layer.getBuckets()[index];
@@ -449,6 +493,8 @@ struct RuleChooser {
     g.actWarps = p.actWarps;
     g.residentUp = p.residentUp;
     g.residentDown = p.residentDown;
+    if (auto error = selectWidths(g))
+      return error;
     auto total = g.shared(layer.getDims(), p.align.smem, [](auto...) {});
     if (total > limit)
       return llvm::createStringError(

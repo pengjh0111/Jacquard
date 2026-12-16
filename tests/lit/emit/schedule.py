@@ -45,6 +45,17 @@ base = compile_case("base")
 assert base == compile_case("roundtrip", base)
 for file in ("kernel.cu", "manifest.json", "schedule.json", "runtime.bin"):
     assert (root / "base" / file).read_bytes() == (root / "roundtrip" / file).read_bytes()
+# Only extreme dispatch overhead should outweigh the synthetic padding savings.
+original = calibration
+prices = json.loads(original.read_text())
+prices["groups"]["dispatch"]["entry"]["values"][-1] = 1000000
+calibration = root / "large-dispatch.json"
+calibration.write_text(json.dumps(prices))
+smaller = compile_case("trim")
+assert base["buckets"]["256"]["compile"]["kernel"]["widths"] == [8, 16, 32, 64, 128, 256]
+assert smaller["buckets"]["256"]["compile"]["kernel"]["widths"] == [8, 256]
+assert base == compile_case("forced", base)
+calibration = original
 edit = compile_case(
     "override",
     {
