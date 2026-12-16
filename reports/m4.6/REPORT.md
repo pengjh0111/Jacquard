@@ -220,7 +220,7 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Use the installed bitmap constructor with the actual int32 indices and unchanged gate probabilities. Give the grouped closure the worker's total specialization budget.
   - Evidence: The int16 trial produced invalid permutation entries. Int32 passed W1 through W4. There are more distinct static shapes than Dynamo's per-function default.
   - Impact: M5 can compare against both SGLang operators independently when they pass admission.
-  - Commit: this change
+  - Commit: 20cc83a
 
 - M4.6-D28 Cross-mode schedule transfer
   - Where: WP25 §§15.3 and 16.8
@@ -228,6 +228,22 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Encode MMA, one split and distributed SELECT only when transferring to external routing. Preserve every other field.
   - Evidence: The external schedule validator rejects GEMV, multiple splits and replicated selection because no router executes.
   - Impact: M5 can replay natural schedules for expert-only measurements. Revalidation is required after transfer.
+  - Commit: 20cc83a
+
+- M4.6-D29 Handwritten initial schedules and contrasts
+  - Where: WP26 §§15.1 and 19.2 E1
+  - Options: Fix all geometries or use the legal rule geometry as the search starting point
+  - Choice: Apply the table in bench/schedules/README.md to each shape. Use separate independent workers, streaming activation and one receive slot for E1 contrasts.
+  - Evidence: M4.5 E3 shows that pairing helps on large W1 batches and that forcing resident mode has a cost. The planner requires independent workers for claims.
+  - Impact: M5 replaces template decisions and table values. Manual winners never change the rule chooser.
+  - Commit: this change
+
+- M4.6-D30 Search acceptance and termination
+  - Where: WP26 §§15.2–15.3
+  - Options: Estimate noise within one graph or with repeated captures
+  - Choice: Use two graph medians and normalize their difference by their mean. Require improvement above both twice the larger noise and one percent. Save each accepted schedule atomically and stop after two rounds or 1200 seconds.
+  - Evidence: jqbench.timing returns median and quantiles. Repeating capture includes capture-to-capture variation. Interrupted candidate evaluation must preserve the incumbent.
+  - Impact: M5 can reuse the measurements and transfer matrix independently of the rule chooser.
   - Commit: this change
 
 ## Deviations
@@ -324,7 +340,15 @@ WP24 at 41925fd passed scripts/check.sh in 1271 seconds and was pushed.
 
 WP25a at aecfd32 passed scripts/check.sh in 1633 seconds. WP25 remains open through baseline preparation.
 
+WP25b at 20cc83a passed scripts/check.sh in 1647 seconds. Pushed
+aecfd32 through 20cc83a. The complete tuning grid runs independently
+of the manual sweep. Both sets of outputs are inputs to E4.
+
 ## Test results
+
+WP25a and WP25b each passed 27 lit tests, 26 CUDA library tests and
+268 pytest cases. The optional checkpoint case was skipped.
+
 
 WP25b development checks found invalid permutation entries in an int16
 SGLang bitmap trial. The int32 version passed expert checks at B=8,64
@@ -440,6 +464,18 @@ masked by cluster selection. Split the assertion and resolve the step
 registry entry before cluster selection. All 26 lit tests then passed.
 
 ## Experiments
+
+### W5 register allocation
+
+Run `bash reports/m4.6/experiments/compare/run.sh audit` with
+JQ_RESULTS outside the checkout. The [audit](results/registers.json)
+at 20cc83a on GPU 3 uses the internal prologue plus shared projections.
+For each of B=256, 512 and 1024 the producer/compute allocation 128/184
+gave 16 B stack, 12 B spill stores and 100 B spill loads. With 120/192
+all three counters were zero at each bucket. Both builds used S=1 and
+all six widths from 8 to 256. These are assembler diagnostics. No latency
+effect can be inferred from this experiment alone.
+
 
 ### Production measurements for WP22
 

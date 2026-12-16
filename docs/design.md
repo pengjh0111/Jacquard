@@ -1264,7 +1264,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Use the installed bitmap constructor with the actual int32 indices and unchanged gate probabilities. Give the grouped closure the worker's total specialization budget.
   - Evidence: The int16 trial produced invalid permutation entries. Int32 passed W1 through W4. There are more distinct static shapes than Dynamo's per-function default.
   - Impact: M5 can compare against both SGLang operators independently when they pass admission.
-  - Commit: this change
+  - Commit: 20cc83a
 
 - M4.6-D28 Cross-mode schedule transfer
   - Where: WP25 §§15.3 and 16.8
@@ -1272,4 +1272,20 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Encode MMA, one split and distributed SELECT only when transferring to external routing. Preserve every other field.
   - Evidence: The external schedule validator rejects GEMV, multiple splits and replicated selection because no router executes.
   - Impact: M5 can replay natural schedules for expert-only measurements. Revalidation is required after transfer.
+  - Commit: 20cc83a
+
+- M4.6-D29 Handwritten initial schedules and contrasts
+  - Where: WP26 §§15.1 and 19.2 E1
+  - Options: Fix all geometries or use the legal rule geometry as the search starting point
+  - Choice: Apply the table in bench/schedules/README.md to each shape. Use separate independent workers, streaming activation and one receive slot for E1 contrasts.
+  - Evidence: M4.5 E3 shows that pairing helps on large W1 batches and that forcing resident mode has a cost. The planner requires independent workers for claims.
+  - Impact: M5 replaces template decisions and table values. Manual winners never change the rule chooser.
+  - Commit: this change
+
+- M4.6-D30 Search acceptance and termination
+  - Where: WP26 §§15.2–15.3
+  - Options: Estimate noise within one graph or with repeated captures
+  - Choice: Use two graph medians and normalize their difference by their mean. Require improvement above both twice the larger noise and one percent. Save each accepted schedule atomically and stop after two rounds or 1200 seconds.
+  - Evidence: jqbench.timing returns median and quantiles. Repeating capture includes capture-to-capture variation. Interrupted candidate evaluation must preserve the incumbent.
+  - Impact: M5 can reuse the measurements and transfer matrix independently of the rule chooser.
   - Commit: this change

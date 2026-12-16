@@ -1,0 +1,153 @@
+{
+  "stamp": {
+    "command": "python reports/m4.6/experiments/compare/registers.py /tmp/jq45/formal25/registers.json",
+    "commit": "20cc83a4ea845a7a7b3137151d3feaff2d67dc2f",
+    "dirty": false,
+    "gpu": {
+      "index": "3",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-16T05:29:35.411129+00:00"
+  },
+  "allocations": [
+    {
+      "bucket": 256,
+      "registers": {
+        "compute": 184,
+        "producer": 128
+      },
+      "widths": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "states": 1,
+      "resources": {
+        "stack_bytes": 16,
+        "spill_store_bytes": 12,
+        "spill_load_bytes": 100,
+        "registers": 168
+      }
+    },
+    {
+      "bucket": 512,
+      "registers": {
+        "compute": 184,
+        "producer": 128
+      },
+      "widths": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "states": 1,
+      "resources": {
+        "stack_bytes": 16,
+        "spill_store_bytes": 12,
+        "spill_load_bytes": 100,
+        "registers": 168
+      }
+    },
+    {
+      "bucket": 1024,
+      "registers": {
+        "compute": 184,
+        "producer": 128
+      },
+      "widths": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "states": 1,
+      "resources": {
+        "stack_bytes": 16,
+        "spill_store_bytes": 12,
+        "spill_load_bytes": 100,
+        "registers": 168
+      }
+    },
+    {
+      "bucket": 256,
+      "registers": {
+        "compute": 192,
+        "producer": 120
+      },
+      "widths": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "states": 1,
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 168
+      }
+    },
+    {
+      "bucket": 512,
+      "registers": {
+        "compute": 192,
+        "producer": 120
+      },
+      "widths": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "states": 1,
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 168
+      }
+    },
+    {
+      "bucket": 1024,
+      "registers": {
+        "compute": 192,
+        "producer": 120
+      },
+      "widths": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "states": 1,
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 168
+      }
+    }
+  ]
+}
