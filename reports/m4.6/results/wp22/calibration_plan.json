@@ -1,0 +1,1067 @@
+{
+  "stamp": {
+    "command": "python -m jqcalibrate --device 1 --groups prologue,plan,unit --out /tmp/jq45/production22.json --results /tmp/jq45/production22",
+    "commit": "c522cffaaa815141fc1f90060f8d5c11e923798e",
+    "dirty": false,
+    "gpu": {
+      "index": "1",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-15T18:39:32.838119+00:00",
+    "utc": "2026-12-15T18:39:32.838203+00:00"
+  },
+  "device": {
+    "sm_clock_khz": 1980000,
+    "mem_clock_khz": 2619000,
+    "cooperative_launch": true,
+    "driver_version": "13000",
+    "name": "NVIDIA H800",
+    "max_active_clusters": {
+      "1": 132,
+      "2": 66,
+      "4": 30,
+      "8": 15,
+      "16": 7
+    },
+    "compute_capability": [
+      9,
+      0
+    ],
+    "num_sms": 132,
+    "smem_per_block_optin": 232448,
+    "l2_bytes": 52428800,
+    "regs_per_sm": 65536,
+    "key": "nvidia-h800-cc90-sm132-mem2619"
+  },
+  "probes": {},
+  "rows": [
+    {
+      "key": "equal_pages_phase_0",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        7296,
+        7360,
+        7328
+      ]
+    },
+    {
+      "key": "equal_pages_phase_0",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        7200,
+        7328,
+        7360
+      ]
+    },
+    {
+      "key": "equal_pages_phase_0",
+      "bucket": 8,
+      "active": 8,
+      "ns": [
+        7200,
+        7328,
+        7360
+      ]
+    },
+    {
+      "key": "equal_pages_phase_0",
+      "bucket": 8,
+      "active": 64,
+      "ns": [
+        8160,
+        8160,
+        7904
+      ]
+    },
+    {
+      "key": "equal_pages_phase_0",
+      "bucket": 64,
+      "active": 8,
+      "ns": [
+        8928,
+        8672,
+        8608
+      ]
+    },
+    {
+      "key": "equal_pages_phase_0",
+      "bucket": 64,
+      "active": 128,
+      "ns": [
+        12000,
+        12288,
+        12128
+      ]
+    },
+    {
+      "key": "equal_pages_phase_0",
+      "bucket": 256,
+      "active": 8,
+      "ns": [
+        17024,
+        18016,
+        16992
+      ]
+    },
+    {
+      "key": "equal_pages_phase_0",
+      "bucket": 256,
+      "active": 128,
+      "ns": [
+        22592,
+        22400,
+        22976
+      ]
+    },
+    {
+      "key": "equal_pages_phase_0",
+      "bucket": 1024,
+      "active": 8,
+      "ns": [
+        35136,
+        36000,
+        35328
+      ]
+    },
+    {
+      "key": "equal_pages_phase_0",
+      "bucket": 1024,
+      "active": 128,
+      "ns": [
+        53728,
+        53280,
+        53248
+      ]
+    },
+    {
+      "key": "equal_pages_merged_0",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        13184,
+        13632,
+        13248
+      ]
+    },
+    {
+      "key": "equal_pages_merged_0",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        13280,
+        13248,
+        13056
+      ]
+    },
+    {
+      "key": "equal_pages_merged_0",
+      "bucket": 8,
+      "active": 8,
+      "ns": [
+        13824,
+        13856,
+        13984
+      ]
+    },
+    {
+      "key": "equal_pages_merged_0",
+      "bucket": 8,
+      "active": 64,
+      "ns": [
+        25280,
+        24832,
+        25216
+      ]
+    },
+    {
+      "key": "equal_pages_merged_0",
+      "bucket": 64,
+      "active": 8,
+      "ns": [
+        15328,
+        14976,
+        15200
+      ]
+    },
+    {
+      "key": "equal_pages_merged_0",
+      "bucket": 64,
+      "active": 128,
+      "ns": [
+        49888,
+        47936,
+        48224
+      ]
+    },
+    {
+      "key": "equal_pages_merged_0",
+      "bucket": 256,
+      "active": 8,
+      "ns": [
+        26176,
+        25664,
+        25472
+      ]
+    },
+    {
+      "key": "equal_pages_merged_0",
+      "bucket": 256,
+      "active": 128,
+      "ns": [
+        57280,
+        57952,
+        58560
+      ]
+    },
+    {
+      "key": "equal_pages_merged_0",
+      "bucket": 1024,
+      "active": 8,
+      "ns": [
+        44128,
+        44864,
+        44320
+      ]
+    },
+    {
+      "key": "equal_pages_merged_0",
+      "bucket": 1024,
+      "active": 128,
+      "ns": [
+        86304,
+        89152,
+        88256
+      ]
+    },
+    {
+      "key": "cost_phase_0",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        25728,
+        25760,
+        25760
+      ]
+    },
+    {
+      "key": "cost_phase_0",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        25760,
+        25888,
+        25792
+      ]
+    },
+    {
+      "key": "cost_phase_0",
+      "bucket": 8,
+      "active": 8,
+      "ns": [
+        29344,
+        30304,
+        28672
+      ]
+    },
+    {
+      "key": "cost_phase_0",
+      "bucket": 8,
+      "active": 64,
+      "ns": [
+        37856,
+        36928,
+        38496
+      ]
+    },
+    {
+      "key": "cost_phase_0",
+      "bucket": 64,
+      "active": 8,
+      "ns": [
+        30720,
+        30208,
+        30336
+      ]
+    },
+    {
+      "key": "cost_phase_0",
+      "bucket": 64,
+      "active": 128,
+      "ns": [
+        49696,
+        48032,
+        47744
+      ]
+    },
+    {
+      "key": "cost_phase_0",
+      "bucket": 256,
+      "active": 8,
+      "ns": [
+        48768,
+        49184,
+        49824
+      ]
+    },
+    {
+      "key": "cost_phase_0",
+      "bucket": 256,
+      "active": 128,
+      "ns": [
+        57632,
+        56512,
+        57152
+      ]
+    },
+    {
+      "key": "cost_phase_0",
+      "bucket": 1024,
+      "active": 8,
+      "ns": [
+        71648,
+        71264,
+        70464
+      ]
+    },
+    {
+      "key": "cost_phase_0",
+      "bucket": 1024,
+      "active": 128,
+      "ns": [
+        89088,
+        89504,
+        89824
+      ]
+    },
+    {
+      "key": "cost_merged_0",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        18304,
+        18304,
+        18464
+      ]
+    },
+    {
+      "key": "cost_merged_0",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        18368,
+        18336,
+        18368
+      ]
+    },
+    {
+      "key": "cost_merged_0",
+      "bucket": 8,
+      "active": 8,
+      "ns": [
+        19680,
+        19424,
+        19136
+      ]
+    },
+    {
+      "key": "cost_merged_0",
+      "bucket": 8,
+      "active": 64,
+      "ns": [
+        31616,
+        32416,
+        31648
+      ]
+    },
+    {
+      "key": "cost_merged_0",
+      "bucket": 64,
+      "active": 8,
+      "ns": [
+        20064,
+        21376,
+        20256
+      ]
+    },
+    {
+      "key": "cost_merged_0",
+      "bucket": 64,
+      "active": 128,
+      "ns": [
+        56512,
+        56736,
+        56416
+      ]
+    },
+    {
+      "key": "cost_merged_0",
+      "bucket": 256,
+      "active": 8,
+      "ns": [
+        33376,
+        32800,
+        32992
+      ]
+    },
+    {
+      "key": "cost_merged_0",
+      "bucket": 256,
+      "active": 128,
+      "ns": [
+        65632,
+        66720,
+        67488
+      ]
+    },
+    {
+      "key": "cost_merged_0",
+      "bucket": 1024,
+      "active": 8,
+      "ns": [
+        51968,
+        51712,
+        52992
+      ]
+    },
+    {
+      "key": "cost_merged_0",
+      "bucket": 1024,
+      "active": 128,
+      "ns": [
+        95648,
+        97440,
+        97600
+      ]
+    },
+    {
+      "key": "equal_pages_phase_1",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        8832,
+        8928,
+        8800
+      ]
+    },
+    {
+      "key": "equal_pages_phase_1",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        8800,
+        8704,
+        8736
+      ]
+    },
+    {
+      "key": "equal_pages_phase_1",
+      "bucket": 8,
+      "active": 8,
+      "ns": [
+        8928,
+        9088,
+        8800
+      ]
+    },
+    {
+      "key": "equal_pages_phase_1",
+      "bucket": 8,
+      "active": 64,
+      "ns": [
+        9856,
+        9472,
+        9792
+      ]
+    },
+    {
+      "key": "equal_pages_phase_1",
+      "bucket": 64,
+      "active": 8,
+      "ns": [
+        10336,
+        10336,
+        10272
+      ]
+    },
+    {
+      "key": "equal_pages_phase_1",
+      "bucket": 64,
+      "active": 128,
+      "ns": [
+        14496,
+        14208,
+        14112
+      ]
+    },
+    {
+      "key": "equal_pages_phase_1",
+      "bucket": 256,
+      "active": 8,
+      "ns": [
+        22144,
+        22016,
+        22016
+      ]
+    },
+    {
+      "key": "equal_pages_phase_1",
+      "bucket": 256,
+      "active": 128,
+      "ns": [
+        24576,
+        25056,
+        24832
+      ]
+    },
+    {
+      "key": "equal_pages_phase_1",
+      "bucket": 1024,
+      "active": 8,
+      "ns": [
+        40576,
+        40352,
+        40992
+      ]
+    },
+    {
+      "key": "equal_pages_phase_1",
+      "bucket": 1024,
+      "active": 128,
+      "ns": [
+        58720,
+        59584,
+        58752
+      ]
+    },
+    {
+      "key": "equal_pages_merged_1",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        14656,
+        14720,
+        14816
+      ]
+    },
+    {
+      "key": "equal_pages_merged_1",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        14752,
+        14848,
+        14848
+      ]
+    },
+    {
+      "key": "equal_pages_merged_1",
+      "bucket": 8,
+      "active": 8,
+      "ns": [
+        14816,
+        14944,
+        14976
+      ]
+    },
+    {
+      "key": "equal_pages_merged_1",
+      "bucket": 8,
+      "active": 64,
+      "ns": [
+        25344,
+        24544,
+        25088
+      ]
+    },
+    {
+      "key": "equal_pages_merged_1",
+      "bucket": 64,
+      "active": 8,
+      "ns": [
+        15968,
+        16064,
+        16096
+      ]
+    },
+    {
+      "key": "equal_pages_merged_1",
+      "bucket": 64,
+      "active": 128,
+      "ns": [
+        48448,
+        50208,
+        50016
+      ]
+    },
+    {
+      "key": "equal_pages_merged_1",
+      "bucket": 256,
+      "active": 8,
+      "ns": [
+        30080,
+        30688,
+        30144
+      ]
+    },
+    {
+      "key": "equal_pages_merged_1",
+      "bucket": 256,
+      "active": 128,
+      "ns": [
+        57312,
+        58688,
+        58752
+      ]
+    },
+    {
+      "key": "equal_pages_merged_1",
+      "bucket": 1024,
+      "active": 8,
+      "ns": [
+        49472,
+        49056,
+        49408
+      ]
+    },
+    {
+      "key": "equal_pages_merged_1",
+      "bucket": 1024,
+      "active": 128,
+      "ns": [
+        90080,
+        92288,
+        92736
+      ]
+    },
+    {
+      "key": "cost_phase_1",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        27232,
+        27296,
+        27232
+      ]
+    },
+    {
+      "key": "cost_phase_1",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        27168,
+        27200,
+        27264
+      ]
+    },
+    {
+      "key": "cost_phase_1",
+      "bucket": 8,
+      "active": 8,
+      "ns": [
+        27264,
+        27264,
+        27296
+      ]
+    },
+    {
+      "key": "cost_phase_1",
+      "bucket": 8,
+      "active": 64,
+      "ns": [
+        35552,
+        35680,
+        35040
+      ]
+    },
+    {
+      "key": "cost_phase_1",
+      "bucket": 64,
+      "active": 8,
+      "ns": [
+        28288,
+        28256,
+        28448
+      ]
+    },
+    {
+      "key": "cost_phase_1",
+      "bucket": 64,
+      "active": 128,
+      "ns": [
+        50720,
+        51008,
+        51744
+      ]
+    },
+    {
+      "key": "cost_phase_1",
+      "bucket": 256,
+      "active": 8,
+      "ns": [
+        52896,
+        53024,
+        52800
+      ]
+    },
+    {
+      "key": "cost_phase_1",
+      "bucket": 256,
+      "active": 128,
+      "ns": [
+        59456,
+        59456,
+        58784
+      ]
+    },
+    {
+      "key": "cost_phase_1",
+      "bucket": 1024,
+      "active": 8,
+      "ns": [
+        73792,
+        74464,
+        73568
+      ]
+    },
+    {
+      "key": "cost_phase_1",
+      "bucket": 1024,
+      "active": 128,
+      "ns": [
+        92672,
+        91584,
+        92416
+      ]
+    },
+    {
+      "key": "cost_merged_1",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        19456,
+        19520,
+        19488
+      ]
+    },
+    {
+      "key": "cost_merged_1",
+      "bucket": 1,
+      "active": 8,
+      "ns": [
+        19488,
+        19520,
+        19488
+      ]
+    },
+    {
+      "key": "cost_merged_1",
+      "bucket": 8,
+      "active": 8,
+      "ns": [
+        19648,
+        19680,
+        19648
+      ]
+    },
+    {
+      "key": "cost_merged_1",
+      "bucket": 8,
+      "active": 64,
+      "ns": [
+        30496,
+        30560,
+        30784
+      ]
+    },
+    {
+      "key": "cost_merged_1",
+      "bucket": 64,
+      "active": 8,
+      "ns": [
+        20864,
+        20864,
+        20928
+      ]
+    },
+    {
+      "key": "cost_merged_1",
+      "bucket": 64,
+      "active": 128,
+      "ns": [
+        55936,
+        56544,
+        57088
+      ]
+    },
+    {
+      "key": "cost_merged_1",
+      "bucket": 256,
+      "active": 8,
+      "ns": [
+        36640,
+        37184,
+        37408
+      ]
+    },
+    {
+      "key": "cost_merged_1",
+      "bucket": 256,
+      "active": 128,
+      "ns": [
+        65440,
+        66368,
+        66400
+      ]
+    },
+    {
+      "key": "cost_merged_1",
+      "bucket": 1024,
+      "active": 8,
+      "ns": [
+        56352,
+        56800,
+        56800
+      ]
+    },
+    {
+      "key": "cost_merged_1",
+      "bucket": 1024,
+      "active": 128,
+      "ns": [
+        96960,
+        99296,
+        99232
+      ]
+    }
+  ],
+  "seconds": 120.60675798298325,
+  "group": {
+    "top_k": 8,
+    "experts": 128,
+    "equal_pages_phase_0": {
+      "axes": [
+        [
+          1,
+          8,
+          64,
+          256,
+          1024
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "values": [
+        7328,
+        7328,
+        7328,
+        8160,
+        8672,
+        12128,
+        17024,
+        22592,
+        35328,
+        53280
+      ]
+    },
+    "equal_pages_merged_0": {
+      "axes": [
+        [
+          1,
+          8,
+          64,
+          256,
+          1024
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "values": [
+        13248,
+        13248,
+        13856,
+        25216,
+        15200,
+        48224,
+        25664,
+        57952,
+        44320,
+        88256
+      ]
+    },
+    "cost_phase_0": {
+      "axes": [
+        [
+          1,
+          8,
+          64,
+          256,
+          1024
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "values": [
+        25760,
+        25792,
+        29344,
+        37856,
+        30336,
+        48032,
+        49184,
+        57152,
+        71264,
+        89504
+      ]
+    },
+    "cost_merged_0": {
+      "axes": [
+        [
+          1,
+          8,
+          64,
+          256,
+          1024
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "values": [
+        18304,
+        18368,
+        19424,
+        31648,
+        20256,
+        56512,
+        32992,
+        66720,
+        51968,
+        97440
+      ]
+    },
+    "equal_pages_phase_1": {
+      "axes": [
+        [
+          1,
+          8,
+          64,
+          256,
+          1024
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "values": [
+        8832,
+        8736,
+        8928,
+        9792,
+        10336,
+        14208,
+        22016,
+        24832,
+        40576,
+        58752
+      ]
+    },
+    "equal_pages_merged_1": {
+      "axes": [
+        [
+          1,
+          8,
+          64,
+          256,
+          1024
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "values": [
+        14720,
+        14848,
+        14944,
+        25088,
+        16064,
+        50016,
+        30144,
+        58688,
+        49408,
+        92288
+      ]
+    },
+    "cost_phase_1": {
+      "axes": [
+        [
+          1,
+          8,
+          64,
+          256,
+          1024
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "values": [
+        27232,
+        27200,
+        27264,
+        35552,
+        28288,
+        51008,
+        52896,
+        59456,
+        73792,
+        92416
+      ]
+    },
+    "cost_merged_1": {
+      "axes": [
+        [
+          1,
+          8,
+          64,
+          256,
+          1024
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "values": [
+        19488,
+        19488,
+        19648,
+        30560,
+        20864,
+        56544,
+        37184,
+        66368,
+        56800,
+        99232
+      ]
+    }
+  }
+}

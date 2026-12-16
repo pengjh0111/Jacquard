@@ -158,7 +158,13 @@ def admit(worker, method, ds, b, dist, schedule=None):
     if dist == "natural":
         routing = ds.spec.routing
         valid, scores = reference.router_validity(
-            ids, weights, x, state["jq_w_router"], routing.logits_dtype, routing.renorm
+            ids,
+            weights,
+            x,
+            state["jq_w_router"],
+            routing.logits_dtype,
+            routing.renorm,
+            splits=report.get("splits", 1),
         )
         report["legal"] = int(valid.sum())
         if report["legal"] < 0.999 * b or not scores[valid].all():
@@ -236,9 +242,24 @@ def benchmark(args, key, workers, stamp):
     for method, worker in workers.items():
         if method in ("jq-m1.5", "jq-m4") and key != "W1":
             continue
-        if method.startswith("jq-manual"):
-            continue
-        checks[method] = [admit(worker, method, ds, b, "uniform") for b in (8, 64)]
+        checks[method] = []
+        for b in (8, 64):
+            cfg = None
+            if method.startswith("jq-manual"):
+                source = (
+                    "natural"
+                    if method.endswith("-natural")
+                    else ("uniform" if key == "W1" else "hot:8")
+                )
+                path = ROOT / "bench" / "schedules" / key / f"b{b}_{source}.json"
+                if not path.exists():
+                    checks[method].append(dict(tokens=b, error=f"missing {path.name}"))
+                    continue
+                cfg = transfer(json.loads(path.read_text()), "uniform")
+            row = admit(worker, method, ds, b, "uniform", cfg)
+            if cfg:
+                row["schedule_source"] = source
+            checks[method].append(row)
     good = {m for m, rows in checks.items() if all("error" not in row for row in rows)}
     for mode, dists in [("experts", ["uniform", "zipf:1.2", "hot:8"]), ("full", ["natural"])]:
         rows = []
@@ -252,14 +273,14 @@ def benchmark(args, key, workers, stamp):
                     if m == "torch-eager" and b > 64:
                         continue
                     schedule = None
+                    if m not in good:
+                        continue
                     if m.startswith("jq-manual"):
                         route = "natural" if m.endswith("-natural") else dist
                         file = ROOT / "bench" / "schedules" / key / f"b{b}_{route}.json"
-                        if not file.exists() or "jq-default" not in good:
+                        if not file.exists():
                             continue
                         schedule = transfer(json.loads(file.read_text()), dist)
-                    elif m not in good:
-                        continue
                     if dist == "natural" or schedule:
                         validations[m] = admit(worker, m, ds, b, dist, schedule)
                         if "error" in validations[m]:

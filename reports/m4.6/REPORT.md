@@ -252,7 +252,7 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Pass the prediction address to TraceWriter and dereference it when writing the trace record. The estimate is indexed by immutable command sequence.
   - Evidence: The clean 20cc83a dispatch sweep measured 973.75 cycles at one width, up from 53. The intervening estimate load from global workspace was inside the measured interval.
   - Impact: M5 consumes the same predictions and can use the corrected dispatch interval. Refresh the trace calibration with the new boundary.
-  - Commit: this change
+  - Commit: ac65c9a
 
 - M4.6-D32 Search trace capacity
   - Where: WP26 §15.2
@@ -260,6 +260,14 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Reserve 12288 records per warp for traced trials only.
   - Evidence: The first W2 B=64 natural page-size trial overflowed 4096 records. At 64 elements per page both projections issue many more fills.
   - Impact: M5 can use the same search instrumentation. Ordinary timing and the chooser use the original settings.
+  - Commit: ac65c9a
+
+- M4.6-D33 Manual output admission
+  - Where: WP25 and WP26, §§15.3 and 16.7
+  - Options: Share default admission or admit each manual method separately
+  - Choice: Test both manual methods on uniform inputs at B=8 and 64. Use the external W1 uniform winner or W2–W5 hot:8 winner for manual, and the natural winner for manual-natural. Check each actual scheduled point again. Use reported router splits when available.
+  - Evidence: W2–W5 have no uniform sweep. router_bounds uses H / splits + splits - 1 and one split bounds an unspecified tree.
+  - Impact: M5 can use the same independent admission and split-aware error bound.
   - Commit: this change
 
 ## Deviations
@@ -303,7 +311,7 @@ These estimates are provisional and M5 replaces them. The width rule
 still exposes the full power-of-two set. Dispatch penalty has a query
 test but has yet to inform the width rule. The initial schema 3 file
 joins the matching clean M3, M4 and M4.5 group results with the WP22
-production measurements. WP27 still needs a full collection.
+production measurements. WP27 refreshed all groups at ac65c9a.
 
 
 WP22 samples three traces after three warmups for each point. The
@@ -367,7 +375,12 @@ WP25b at 20cc83a passed scripts/check.sh in 1647 seconds. Pushed
 aecfd32 through 20cc83a. The complete tuning grid runs independently
 of the manual sweep. Both sets of outputs are inputs to E4.
 
-WP26a at dbef315 passed scripts/check.sh in 1589 seconds and was pushed. The sweep and mechanism runs use that revision.
+WP26a at dbef315 passed scripts/check.sh in 1589 seconds and was pushed.
+WP26c at ac65c9a passed in 1553 seconds and was pushed. Both gates passed
+27 lit tests, 26 library tests and 268 pytest cases with one optional
+checkpoint skip. The intervening run passed its tests but its staged tree
+changed during execution and no commit used that result. Use ac65c9a
+and its private installation for the replacement sweep and mechanism runs.
 
 ## Test results
 
@@ -539,12 +552,43 @@ all six widths from 8 to 256. These are assembler diagnostics. No latency
 effect can be inferred from this experiment alone.
 
 
+### WP27 device calibration
+
+From ac65c9a with its isolated build on GPU 3, run the following with
+a fresh destination outside the checkout.
+
+```sh
+PYTHONPATH=bench python -m jqcalibrate --groups dispatch,unit,prologue,plan,share,retention,move,reduce,launch,stream,sync,step --out "$JQ_CALIBRATION" --results "$JQ_RESULTS"
+```
+
+The [12-group comparison](results/calibration.md) uses the common
+coordinates in ac65c9a and the refreshed schema 3 device file. Run
+`bash reports/m4.6/experiments/tables/run.sh calibration/*.json` and
+`bash reports/m4.6/experiments/unit/run.sh` to regenerate the tables.
+The comparison summarizes changes within each group, including SASS
+sizes in dispatch. Relative changes exclude zero denominators.
+
+The [corrected dispatch](results/calibration_dispatch.json) interval
+was 60, 78, 98, 116, 132.5 and 131.5 cycles at one through six widths.
+Before D31 the corresponding medians were 973.75, 954, 1009.5, 1010,
+1026.25 and 1053.75 cycles. Moving the prediction read out of the
+interval removed most of the apparent increase. The effect on the
+untraced kernel is unconfirmed. Both measurements used GPU 3.
+
+The [unit group](results/calibration_unit.json) took 576.49 seconds.
+48 of 128 fits had R² below 0.9. The [fit table](results/unit_fits.md)
+lists all residual distributions and reports the dominant residual term
+for each poor fit. The three command traces include stalls. Separate
+GPUs ran the sweep and tuning while these unlocked measurements ran.
+The sweep and E1 use the ac65c9a installation and hence its calibration.
+Refreshing costs can change the resolved schedule in a new build.
+
 ### Production measurements for WP22
 
 From c522cff on GPU 1, run the command in the stamp of
-[unit](results/calibration_unit.json), [prologue](results/calibration_prologue.json)
-and [plan](results/calibration_plan.json). Unit took 662.57 seconds.
-Of 128 fits, 48 had R² below 0.9. See [residual diagnostics](results/unit_fits.md).
+[unit](results/wp22/calibration_unit.json), [prologue](results/wp22/calibration_prologue.json)
+and [plan](results/wp22/calibration_plan.json). Unit took 662.57 seconds.
+Of 128 fits, 48 had R² below 0.9. See [residual diagnostics](results/wp22/unit_fits.md).
 Each point is a median across issued commands in one of three traces.
 The measured interval includes stalls. A concurrent development trial ran
 on GPU 0. CPU contention during compilation and unlocked clocks limit
@@ -564,3 +608,53 @@ Run the same driver in each checkout with that revision's installed package.
 "$drivers/migration/run.sh" "$JQ_RESULTS/before14.json"
 "$drivers/migration/run.sh" "$JQ_RESULTS/after14.json" --before "$JQ_RESULTS/before14.json"
 ```
+
+## Self-check (自检)
+
+| §20 | Status and evidence |
+|---|---|
+| 1 | Pass. `cmp AGENTS.md CLAUDE.md` exits 0. Both contain rules 13 and 14 and the per-commit gate requirement. |
+| 2 | Checked through ac65c9a. `git log 27c3cf2..ac65c9a --format='%an %ae'` has one identity, Junhui Peng. See Process for gates and pushes. |
+| 3 | `rg 'sm132|H800|2619|1980' compiler lib runtime python bench -g '!*.json'` found no device-specific values. Benchmark configurations use the framework's required device file names. |
+| 4 | Partial. RoleLoops.h drains with wait 0 after the page loop. The loop waits on Inflight. No matches for handler_bytes, budget_bytes, kblocks_per_task, AuxWarp or cp_async_wait in compiler, lib, tests and bench source. PlanLines owns device partitioning. Policy overrides still provide input to the rule chooser. See Deviations for missing width selection and credit ordering. |
+| 5 | Pass. `rg 'jq.policy' compiler/lib` finds AttachSpecs attaching the YAML attribute and ChooseSchedule reading it through Policy::read. |
+| 6 | Schema and artifact round trips pass in tests/lit/emit/schedule.py. RuntimeTables.cpp and RoleLoops.h supply runtime values. See the mapping below. |
+| 7 | Decision coverage follows below. Some requested comparisons remain unavailable as recorded in the M4.5 deviations. |
+| 8 | Deviations tracks known omissions. Review again after completing the experiments. |
+| 9 | Partial. The result files record their commands and tree state. The comparison and sweep matrices remain open. |
+| 10 | Partial. results/compare/env.json records interpreter and operator discovery. Admission, tuning provenance and final rankings remain open. |
+| 11 | Partial. The mapping below covers the mechanism interfaces. Strict I1 for local credits, cost-based width defaults and full matrix coverage remain open. |
+| 12 | Partial. M4.5 is published at 8c08bf0. The M4.6 report still requires final experiments and publication. |
+
+### Decision index
+
+| Prompt choice | Record |
+|---|---|
+| §3 in-flight groups | M4.5-D05 |
+| §§4.1 and 4.2 proxy fence and warp assignment | M4.5-D07 and D15 |
+| §5.2 dot bound and softmax intervals | M4.5-D12 |
+| §§5.3–5.4 router factor and select owners | M4.5-D13 and D14 |
+| §6 participants and parallel publication | M4.5-D16 and D17 |
+| §§7.1–7.2 width sharing and remainder | M4.5-D18 |
+| §12.4 claim storage | M4.6-D15 |
+| §13.1 repeated expert blocks | M4.6-D17 |
+| §14.3 execution after export | M4.6-D07 |
+
+### M5 inputs and execution
+
+M5 replaces the rule defaults in docs/schedule.md. The schedule schema
+contains the choices below. Calibration supplies the observed costs.
+M5 must also choose how to estimate unseen shapes and route priors.
+
+| M5 inputs | Execution | Evidence |
+|---|---|---|
+| cluster, groups, states, registers, PDL | ChooseSchedule validation and ObjectEmitter launch and role constants | tests/lit/emit/schedule.py and test_policy_variants.py |
+| page_k, depth, widths, pair, mma_inflight, activation modes, depth and warps | RoleLoops.h, rings and step dispatch | test_mma_step.cu, test_ring.cu and test_policy_variants.py |
+| router form and splits, SELECT placement and token count, combine tokens | WarpToSched static tasks and compute handlers | test_select.cu and test_mechanisms.py |
+| static placement, workers and explicit owners | Derived layout and static task emission | test_static_workers and schedule.py |
+| prefix form, pages and assignment, receive slots | PlanLines, prefix stores and Partial | test_mechanisms.py |
+| partition rule, unit prices, command and finish costs, static load L_s | RuntimeTables.cpp and device water filling | TestCostModel.cpp, schedule.py and test_plan_lines.cu |
+| snap fractions σ, cut channels and push limit | Division, Partial and StateTransfer | test_plan_lines.cu, test_state_transfer.cu and test_plan_matrix.py |
+| expert_order, order, traversal and blocks | PlanLines active list and queue construction | test_plan_matrix.py and test_tail_width |
+| claims enabled, per-line φ and lookahead | CLAIM ticket and publication loop | test_claims.cu and test_claims |
+| cache hints | runtime fill metadata and TMA policies | test_mechanisms.py and schedule.py |

@@ -1296,7 +1296,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Pass the prediction address to TraceWriter and dereference it when writing the trace record. The estimate is indexed by immutable command sequence.
   - Evidence: The clean 20cc83a dispatch sweep measured 973.75 cycles at one width, up from 53. The intervening estimate load from global workspace was inside the measured interval.
   - Impact: M5 consumes the same predictions and can use the corrected dispatch interval. Refresh the trace calibration with the new boundary.
-  - Commit: this change
+  - Commit: ac65c9a
 
 - M4.6-D32 Search trace capacity
   - Where: WP26 §15.2
@@ -1304,4 +1304,12 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Reserve 12288 records per warp for traced trials only.
   - Evidence: The first W2 B=64 natural page-size trial overflowed 4096 records. At 64 elements per page both projections issue many more fills.
   - Impact: M5 can use the same search instrumentation. Ordinary timing and the chooser use the original settings.
+  - Commit: ac65c9a
+
+- M4.6-D33 Manual output admission
+  - Where: WP25 and WP26, §§15.3 and 16.7
+  - Options: Share default admission or admit each manual method separately
+  - Choice: Test both manual methods on uniform inputs at B=8 and 64. Use the external W1 uniform winner or W2–W5 hot:8 winner for manual, and the natural winner for manual-natural. Check each actual scheduled point again. Use reported router splits when available.
+  - Evidence: W2–W5 have no uniform sweep. router_bounds uses H / splits + splits - 1 and one split bounds an unspecified tree.
+  - Impact: M5 can use the same independent admission and split-aware error bound.
   - Commit: this change
