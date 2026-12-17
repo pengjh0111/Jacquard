@@ -3,6 +3,7 @@
 import gc
 import json
 import os
+import re
 import sys
 from functools import lru_cache, partial
 from pathlib import Path
@@ -64,9 +65,16 @@ def jacquard(job, data, meta):
             raise ValueError(f"M1.5 partials size {size} is incompatible with stride {stride}")
         meta["splits"] = splits
     elif not external:
-        kernel = next(k for k in artifact.manifest["kernels"] if k["bucket"] == b)
-        if "router_splits" in kernel:
-            meta["splits"] = kernel["router_splits"]
+        # M4 exposes the split count in each generated bucket namespace.
+        source = (artifact.dir / "kernel.cu").read_text()
+        section = source.split(f"namespace b{b} {{", 1)
+        if len(section) != 2:
+            raise ValueError(f"M4 kernel lacks bucket {b}")
+        code = section[1].split("namespace b", 1)[0]
+        match = re.search(r"inline constexpr int Splits = (\d+);", code)
+        if not match:
+            raise ValueError(f"M4 kernel lacks Splits for bucket {b}")
+        meta["splits"] = int(match[1])
     valid = torch.tensor(len(data["x"]), device="cuda", dtype=torch.int32)
 
     def pad(t, fill):

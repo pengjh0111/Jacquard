@@ -321,6 +321,14 @@ covers all four routes. Formal comparison with other frameworks is ongoing.
   - Choice: Divide its byte count by the number of bytes in one complete logit plane. Repeat the entire W1 full mode with all eligible methods.
   - Evidence: M1.5 CudaEmitter emits one kernel and a workspace buffer table. GraphToTile sizes partials as splits times Bmax times experts. B=1,8,64 passed the internal oracle after the correction.
   - Impact: The benchmark reads the historical format without changing any M5 inputs.
+  - Commit: 3eb507b
+
+- M4.6-D38 Read per-bucket router splits for M4
+  - Where: §16.7 and bench/compare/worker.py
+  - Options: Use a fixed bound or read the actual emitted split count
+  - Choice: Read Splits from the exact M4 kernel.cu bucket namespace and fail if absent.
+  - Evidence: ObjectEmitter emits Splits per bucket. The installed M4 artifact reports one at B=1,2,4 and 32 at B=8 and above. All eleven powers of two passed the router and output checks.
+  - Impact: No change to the M5 contract. Current Jacquard reads its schedule directly.
   - Commit: this change
 
 ## Deviations
@@ -472,7 +480,14 @@ passed in 1689 seconds and was pushed.
 
 WP27f at 5a67223 passed scripts/check.sh in 1651 seconds and was pushed.
 
+WP27h at 3eb507b passed scripts/check.sh in 1756 seconds and was pushed.
+
 ## Test results
+
+The initial W1 full comparison used a one-split bound for M4 because
+its manifest omitted the router split count. D38 reads each compiled
+bucket. The rerun includes this correction and the M1.5 correction.
+
 
 The first W1 full-layer comparison at ec67cc1 incorrectly looked up
 kernels in the single-kernel M1.5 manifest and excluded that method.
