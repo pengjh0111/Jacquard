@@ -153,7 +153,7 @@ def admit(worker, method, ds, b, dist, schedule=None):
     if "error" in report:
         return report
     x = torch.load(job["data"], weights_only=True)["x"]
-    state = torch.load(job["states"][0], weights_only=True)
+    state = torch.load(job["states"][0], mmap=True, weights_only=True)
     out, ids, weights = torch.load(job["check"], weights_only=True, map_location="cuda")
     if dist == "natural":
         routing = ds.spec.routing

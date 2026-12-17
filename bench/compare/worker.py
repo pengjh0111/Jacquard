@@ -96,8 +96,18 @@ def jacquard(job, data, meta):
     return calls, inspect_output
 
 
+@lru_cache(maxsize=1)
+def mapped_layers(directory: Path) -> dict:
+    """Keep only the current workload mapped in this interpreter."""
+    return {}
+
+
 def load_state(job, i):
-    return torch.load(job["states"][i], map_location="cuda:0", weights_only=True)
+    path = Path(job["states"][i])
+    layers = mapped_layers(path.parent)
+    if path not in layers:
+        layers[path] = torch.load(path, map_location="cpu", mmap=True, weights_only=True)
+    return {name: t.cuda() for name, t in layers[path].items()}
 
 
 def events(calls):

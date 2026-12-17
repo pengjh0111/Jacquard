@@ -1362,4 +1362,12 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Read Splits from the exact M4 kernel.cu bucket namespace and fail if absent.
   - Evidence: ObjectEmitter emits Splits per bucket. The installed M4 artifact reports one at B=1,2,4 and 32 at B=8 and above. All eleven powers of two passed the router and output checks.
   - Impact: No change to the M5 contract. Current Jacquard reads its schedule directly.
+  - Commit: dd72a9f
+
+- M4.6-D39 Map the shared input files once per workload
+  - Where: §16.5 and bench/compare/worker.py
+  - Options: Deserialize each complete layer for each round or reuse a CPU mapping
+  - Choice: Map layers on demand. Drop the mappings when the workload directory changes. Each invocation still gets fresh GPU tensors before graph capture.
+  - Evidence: The W2 layer spans 4.6 GiB. Plain deserialization copied this input for every method and round. A byte comparison of all 17 first-layer tensors on W1 through W5 passed.
+  - Impact: The timing interval and M5 fields are unchanged.
   - Commit: this change

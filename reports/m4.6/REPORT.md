@@ -329,9 +329,24 @@ covers all four routes. Formal comparison with other frameworks is ongoing.
   - Choice: Read Splits from the exact M4 kernel.cu bucket namespace and fail if absent.
   - Evidence: ObjectEmitter emits Splits per bucket. The installed M4 artifact reports one at B=1,2,4 and 32 at B=8 and above. All eleven powers of two passed the router and output checks.
   - Impact: No change to the M5 contract. Current Jacquard reads its schedule directly.
+  - Commit: dd72a9f
+
+- M4.6-D39 Map the shared input files once per workload
+  - Where: §16.5 and bench/compare/worker.py
+  - Options: Deserialize each complete layer for each round or reuse a CPU mapping
+  - Choice: Map layers on demand. Drop the mappings when the workload directory changes. Each invocation still gets fresh GPU tensors before graph capture.
+  - Evidence: The W2 layer spans 4.6 GiB. Plain deserialization copied this input for every method and round. A byte comparison of all 17 first-layer tensors on W1 through W5 passed.
+  - Impact: The timing interval and M5 fields are unchanged.
   - Commit: this change
 
 ## Deviations
+
+WP27j exceeded the gate target by 178 seconds. Pytest used 1953.29 s,
+lit 0.61 s and CUDA library tests 12.85 s. The WP27c split below also
+applies to this run. Keep every case. The first comparison process
+spent considerable time deserializing W2 weights and used the incorrect
+historical routing metadata described in D37 and D38. Keep only its W1
+expert results. Repeat the other nine tables with D39 on the same GPU.
 
 The same-device delta study below identifies 41 changes outside ±3%.
 Individual instruction costs and hardware cache effects remain
@@ -481,6 +496,8 @@ passed in 1689 seconds and was pushed.
 WP27f at 5a67223 passed scripts/check.sh in 1651 seconds and was pushed.
 
 WP27h at 3eb507b passed scripts/check.sh in 1756 seconds and was pushed.
+
+WP27j at dd72a9f passed scripts/check.sh in 1978 seconds and was pushed.
 
 ## Test results
 
