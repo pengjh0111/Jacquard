@@ -2,7 +2,28 @@
 
 ## Summary
 
-Work in progress from M4.5 at 8c08bf0.
+The compiler exports a versioned schedule for each bucket. The runtime
+patches planning tables while preserving CUDA graph addresses. The
+device planner exports its decisions for coverage and progress checks.
+All 2,400 plans passed. The cost planner with claims missed both planning
+targets. W1 natural default latency increased by 17.15% at B=1 and 14.84%
+at B=1024 relative to M4.5 on the same card. The same-device repeat below
+covers all four routes. Formal comparison with other frameworks is ongoing.
+
+## Delivery against Prompt 3
+
+| Prompt | Implementation and check | Status |
+|---|---|---|
+| §§0–8 | [M4.5](../m4.5/REPORT.md) through 8c08bf0 | See its performance gaps and missing review documents |
+| §9 | WP14–15 schedule, CLI, Python API and round trips | Passed migration and schema checks |
+| §§10–11 | WP17–18 and WP22 integer water filling, placement and initial loads | Mechanisms tested, provisional costs |
+| §12 | WP16 and WP19–21, D34, D36 | Matrix passed for exported assignments, claims restricted as below |
+| §13 | WP22 and WP27a production measurements | Twelve groups refreshed, 48 low-quality fits |
+| §14 | WP16 and WP23 export and prediction tools | Equal-page forecasts and dynamic pool estimates absent |
+| §15 | WP26 and WP27d bounded sweep and transfers | 84 winners, one time limit |
+| §16 | WP25 and WP27 framework checks and measurement | Admission and comparison ongoing |
+| §17 | WP24 matrix and full gate | Partial pairwise coverage, optional checkpoint skipped |
+| §§18–20 | Process, experiments and self-check below | See open items |
 
 ## Decisions
 
@@ -292,9 +313,21 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Use one issue node per observed ticket. Order issues globally and gate both operand fills on publication. For lookahead one, the next issue precedes the current row and follows completion of the prior row.
   - Evidence: RoleLoops.h issues the first ticket after static work, then conditionally publishes the next fill before the current event wait. test_plan_matrix exercises both lookahead settings.
   - Impact: M5 can check observed placement and advance publication for both lookahead values with the same exported plan.
-  - Commit: this change
+  - Commit: 1756e13
 
 ## Deviations
+
+The same-device delta study below identifies 41 changes outside ±3%.
+Individual instruction costs and hardware cache effects remain
+unconfirmed. E4 uses separate diagnostic GPUs for traces. All ranked
+comparisons use one GPU. The first manual trace invocation at d857fac
+found no schedule files and produced only headers. The rerun uses the
+published schedules at ec67cc1. The staged scan initially omitted the
+registry build target. The next trial found the active installation's
+compiler through Python metadata, causing an illegal address during
+output checking. The new script checks that Python and the compiler
+resolve to the same per-revision package. Only successful clean runs
+are included.
 
 WP27c exceeded the 30 minute gate budget by 130 s. Pytest accounted for
 1894.65 s, lit 0.63 s and CUDA tests 15.67 s. The remainder covers build,
@@ -425,7 +458,19 @@ WP27b at 00c4119 passed scripts/check.sh in 1743 seconds and was pushed.
 
 WP27c at d857fac passed scripts/check.sh in 1930 seconds and was pushed.
 
+WP27d at ec67cc1 passed scripts/check.sh in 1662 seconds and was pushed.
+An independent clean build passed in 1608 seconds. WP27e at 1756e13
+passed in 1689 seconds and was pushed.
+
 ## Test results
+
+The independent clean build at 1756e13 passed in 1709 seconds. See [check.log](check.log).
+
+WP27e passed 27 lit tests, 26 CUDA library tests and 268 pytest cases.
+One optional checkpoint test was skipped. The first independent clean
+tree at ec67cc1 had an untracked install symlink. The driver stopped
+before building. Moving the LLVM symlink under the ignored install
+directory allowed the clean build to run.
 
 The independent WP27 transfer build initially omitted the CUTLASS
 include path. Recompiling with the repository include path fixed the
@@ -638,7 +683,20 @@ fractions describe stalls during execution. They cannot establish how
 much error comes from model extrapolation versus trace perturbation.
 Equal pages has no prediction in time units.
 
-### E5. Trace overhead
+### E5. Invariance, determinism and trace overhead
+
+Run pytest -q tests/e2e/test_plan_matrix.py. The two specifications,
+five token counts and five distributions give 50 cases. Each runs both
+orders and traversals, three pool fractions, both lookaheads and global
+cuts enabled and disabled. In each of the 2,400 exports, plancheck checks
+coverage, events and progression under two seeded interleavings and an
+adversarial ordering. D36 also orders claim publication before operand
+fills and imposes the selected lookahead limit. The 1,200 uncut outputs
+matched the per-case reference bytes. The 1,200 cut outputs matched a
+repeat with the same schedule. The separate invariance test checks
+61 valid tokens against the default in both modes and compares internal
+ids and weights. The mechanism tests cover additional field settings.
+
 
 The E1 traced and ordinary graph medians give per-case overhead in
 [the diagnostic table](results/mechanisms.md). Median overhead across
@@ -692,7 +750,7 @@ JQ_M45_PYTHON to its isolated installation and interpreter. Run the other
 half at 20cc83a. The common E1 driver checks outputs and uses the same
 seeds in ABBA order. Pool the two sets of 50 graph samples per release.
 Rebuild the [44 comparisons and trace windows](results/delta/table.md)
-with `python reports/m4.6/experiments/delta/delta.py reports/m4.6/results/delta`.
+with `python reports/m4.6/experiments/delta/delta.py reports/m4.6/results/delta --before-profile reports/m4.5/results/profile.jsonl`.
 
 40 of 44 comparisons fall outside ±3%. Natural B=1 increased from
 54.24 to 62.66 µs and B=512 from 1526.12 to 1852.95 µs. The separate
@@ -713,6 +771,72 @@ with tuning, calibration and tests. A controlled per-commit comparison
 of runtime-table loads and instruction issue remains necessary to isolate
 the untraced costs. The per-point causal explanation is incomplete.
 
+
+### Same-device default repeat and regression scan
+
+[ABBA repeat](results/final_delta/table.md) and [17 clean revisions](results/stages.md)
+use GPU 0 and the M4.5 E1 driver. Compare 3c2223f and d857fac with the
+same inputs. Both builds passed the pre-timing checks. Run the delta
+driver as above with the M4.6 package from d857fac, then copy its delta
+folder to final_delta. Use an empty absolute JQ_ROOT for temporary builds,
+a Python interpreter with the same Torch and no editable Jacquard install
+as JQ_INTERPRETER and absolute output paths outside the tree. Reproduce
+the additional measurements and regenerate the checked-in tables with
+
+```sh
+export CUDA_VISIBLE_DEVICES=0 CMAKE_BUILD_PARALLEL_LEVEL=12
+m=reports/m4.6
+JQ_RESULTS="$JQ_ROOT/stages" bash "$m/experiments/delta/stages.sh"
+JQ_RESULTS="$JQ_ROOT/confirm" bash "$m/experiments/delta/confirm.sh"
+python "$m/experiments/delta/delta.py" "$m/results/final_delta"
+python "$m/experiments/delta/stages.py" "$m/results/stages" "$m/results/final_delta" "$m/results/confirm"
+```
+
+Across the four routes, 40 cases slowed by over 3% and uniform B=32
+improved by 3.78%. The scan lists the largest step in the direction of
+each outlier. For 24 the step ends at WP21, for 16 at WP17 and for one
+at WP15. The WP15 case is hot:8 B=8. The uniform B=32 improvement at WP17
+repeats at −3.71% but is absent in the traced windows. All timing uses CUDA graph replays. The scan uses
+one capture per point, so the two most frequent intervals also have
+independent ABBA results with 100 samples per revision and point.
+
+| Natural B | M4.5 µs | Final µs | Change | WP17 ABBA change | WP21 ABBA change |
+|---|---:|---:|---:|---:|---:|
+| 1 | 53.77 | 63.00 | +17.15% | +16.42% | +2.09% |
+| 64 | 628.47 | 744.64 | +18.49% | +2.24% | +18.50% |
+| 1024 | 2366.51 | 2717.77 | +14.84% | +3.43% | +10.75% |
+
+WP17 adds active-expert ranking and cost partition support to the planner.
+The default still uses equal pages. The additional fixed cost appears
+even at B=1. WP21 moves eviction decisions into published fill metadata
+and threads policy through each gather and TMA issue. B=64 activation
+waiting rose 14.7 points between the endpoints while weight waiting fell
+10.3 points. At B=1024 those changes were +7.3 and −1.9 points. These
+measurements point to the producer path for the larger sizes. A follow-up
+would count issued instructions and L2 sectors per page for the same
+runtime hints across 43bca98 and 2b45938 to isolate cache effects.
+
+Observations. The clock was unlocked. WP17 B=1 and WP21 B=512 showed
+7.28% and 8.58% maximum round drift on natural inputs. The endpoints
+and both diagnostic profiles used GPU 0. Trace windows use the earliest
+marker with each name, including last_w13 and last_w2. The W2 to combine
+window can include concurrent expert work. It cannot isolate combine
+latency. The largest scan steps are leads for investigation. These
+experiments do not separately measure instruction scheduling or cache
+hit rates.
+
+### E4 diagnostic inputs
+
+Use the same JQ_CACHE as the formal comparison and a separate JQ_RESULTS.
+Run `bash reports/m4.6/experiments/compare/run.sh profile` on GPU 2 and
+repeat with `profile --manual` on GPU 3. The [diagnostic inputs](results/compare)
+use d857fac for the defaults and ec67cc1 for the published schedules.
+The executable kernel source is identical. All 300 default and 177
+manual combinations use layer zero and seed 919, with five warmups and
+the median of three traces. W1 has 77 distinct manual combinations.
+Each other workload has 25. The natural schedule on natural data serves
+both manual columns. The first record in each file identifies its tree.
+Separate traces include instrumentation overhead and do not enter rankings.
 
 ### W5 register allocation
 
@@ -788,17 +912,17 @@ Run the same driver in each checkout with that revision's installed package.
 | §20 | Status and evidence |
 |---|---|
 | 1 | Pass. `cmp AGENTS.md CLAUDE.md` exits 0. Both contain rules 13 and 14 and the per-commit gate requirement. |
-| 2 | Checked through ac65c9a. `git log 27c3cf2..ac65c9a --format='%an %ae'` has one identity, Junhui Peng. See Process for gates and pushes. |
+| 2 | Checked through 1756e13. `git log 27c3cf2..1756e13 --format='%an %ae'` has one identity, Junhui Peng. See Process for gates and pushes. |
 | 3 | `rg 'sm132|H800|2619|1980' compiler lib runtime python bench -g '!*.json'` found no device-specific values. Benchmark configurations use the framework's required device file names. |
 | 4 | Partial. RoleLoops.h drains with wait 0 after the page loop. The loop waits on Inflight. No matches for handler_bytes, budget_bytes, kblocks_per_task, AuxWarp or cp_async_wait in compiler, lib, tests and bench source. PlanLines owns device partitioning. Policy overrides still provide input to the rule chooser. D35 prices intermediate variants using production measurements. |
 | 5 | Pass. `rg 'jq.policy' compiler/lib` finds AttachSpecs attaching the YAML attribute and ChooseSchedule reading it through Policy::read. |
 | 6 | Schema and artifact round trips pass in tests/lit/emit/schedule.py. RuntimeTables.cpp and RoleLoops.h supply runtime values. See the mapping below. |
 | 7 | Decision coverage follows below. Some requested comparisons remain unavailable as recorded in the M4.5 deviations. |
-| 8 | Deviations tracks known omissions. Review again after completing the experiments. |
-| 9 | Partial. The result files record their commands and tree state. The comparison and sweep matrices remain open. |
-| 10 | Partial. results/compare/env.json records interpreter and operator discovery. Admission, tuning provenance and final rankings remain open. |
+| 8 | Deviations tracks known omissions. Open comparison and coverage limitations are identified above. |
+| 9 | Partial. The result files record their commands and tree state. The sweep, calibration, transfer and default scans are recorded. The formal comparison remains open. |
+| 10 | Partial. results/compare/env.json records interpreter and operator discovery. Tuning provenance is in the configuration stamps. Final admission and rankings remain open. |
 | 11 | Partial. The mapping below covers the mechanism interfaces. Full matrix coverage remains open. |
-| 12 | Partial. M4.5 is published at 8c08bf0. The M4.6 report still requires final experiments and publication. |
+| 12 | Partial. M4.5 is published at 8c08bf0. The M4.6 report is published incrementally. E4 remains open. |
 
 ### Decision index
 

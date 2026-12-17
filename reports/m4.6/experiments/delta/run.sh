@@ -13,4 +13,6 @@ do
   fi
 done
 JQ_RESULTS="$JQ_RESULTS/delta" bash reports/m4.5/experiments/e3_ablate/run.sh profile
+grid="$(pwd)/reports/m4.5/experiments/e3_ablate/profile.json"
+(cd "$JQ_M45_TREE" && PYTHONPATH="bench:$JQ_M45_PACKAGE" "$JQ_M45_PYTHON" -m jqbench.ablate --grid "$grid" --out "$JQ_RESULTS/delta/profile45.jsonl")
 python "$(dirname "$0")/delta.py" "$JQ_RESULTS/delta" > "$JQ_RESULTS/delta/table.md"

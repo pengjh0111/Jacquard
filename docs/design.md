@@ -1346,4 +1346,4 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Use one issue node per observed ticket. Order issues globally and gate both operand fills on publication. For lookahead one, the next issue precedes the current row and follows completion of the prior row.
   - Evidence: RoleLoops.h issues the first ticket after static work, then conditionally publishes the next fill before the current event wait. test_plan_matrix exercises both lookahead settings.
   - Impact: M5 can check observed placement and advance publication for both lookahead values with the same exported plan.
-  - Commit: this change
+  - Commit: 1756e13
