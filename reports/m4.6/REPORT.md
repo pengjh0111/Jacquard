@@ -8,7 +8,7 @@ device planner exports its decisions for coverage and progress checks.
 All 2,400 plans passed. The cost planner with claims missed both planning
 targets. W1 natural default latency increased by 17.15% at B=1 and 14.84%
 at B=1024 relative to M4.5 on the same card. The same-device repeat below
-covers all four routes. Formal comparison with other frameworks is ongoing.
+covers all four routes. E4 reports matched results across all five workloads.
 
 ## Delivery against Prompt 3
 
@@ -21,7 +21,7 @@ covers all four routes. Formal comparison with other frameworks is ongoing.
 | §13 | WP22 and WP27a production measurements | Twelve groups refreshed, 48 low-quality fits |
 | §14 | WP16 and WP23 export and prediction tools | Equal-page forecasts and dynamic pool estimates absent |
 | §15 | WP26 and WP27d bounded sweep and transfers | 84 winners, one time limit |
-| §16 | WP25 and WP27 framework checks and measurement | Admission and comparison ongoing |
+| §16 | WP25 and WP27 framework checks and measurement | See E4 for eligibility, drift and exclusions |
 | §17 | WP24 matrix and full gate | Partial pairwise coverage, optional checkpoint skipped |
 | §§18–20 | Process, experiments and self-check below | See open items |
 
@@ -341,6 +341,9 @@ covers all four routes. Formal comparison with other frameworks is ongoing.
 
 ## Deviations
 
+The E4 exclusions table records each rejected backend and case count.
+Event-only methods and persistent drift are identified in the E4 tables.
+
 WP27j exceeded the gate target by 178 seconds. Pytest used 1953.29 s,
 lit 0.61 s and CUDA library tests 12.85 s. The WP27c split below also
 applies to this run. Keep every case. The first comparison process
@@ -499,6 +502,10 @@ WP27h at 3eb507b passed scripts/check.sh in 1756 seconds and was pushed.
 
 WP27j at dd72a9f passed scripts/check.sh in 1978 seconds and was pushed.
 
+WP27k at 7796ef1 passed scripts/check.sh in 1758 seconds and was pushed.
+WP27i publishes the E4 tables after its own successful gate. Its commit
+body records the elapsed seconds. Use git log -1 --format=%B -- reports/m4.6/REPORT.md.
+
 ## Test results
 
 The initial W1 full comparison used a one-split bound for M4 because
@@ -514,7 +521,7 @@ Discard the original full W1 table and repeat all methods on GPU 1
 using measure --workloads W1 --modes full.
 
 
-The independent clean build at 1756e13 passed in 1709 seconds. See [check.log](check.log).
+The independent clean build at 1756e13 passed in 1709 seconds. The clean build at 7796ef1 passed in 1756 seconds. See [check.log](check.log).
 
 WP27e passed 27 lit tests, 26 CUDA library tests and 268 pytest cases.
 One optional checkpoint test was skipped. The first independent clean
@@ -775,6 +782,90 @@ over 31 changes, partition rule 12.45% over 54 and widths 9.80% over
 on the same measurements biases them upwards. The 31 transfer matrices
 contain 340 measurements, including the default. E4 uses separate seeds.
 
+### E4. Formal framework comparison
+
+[All 300 cases](results/comparison.md) give per-method medians, speedups,
+SoL and exclusions. [Slower cases](results/diagnostics.md) pair each gap
+with the corresponding schedule's first expert time, operand and event
+waits, fill and tail. See [raw results and environment](results/compare)
+for individual checks, p10, p90, measured clocks and configuration sources.
+Reproduce W1 experts on ec67cc1 and the remaining cases on the D39 commit on a single idle GPU with the isolated packages for
+422210a and 27c3cf2 in JQ_M15 and JQ_M4, absolute JQ_CACHE and JQ_RESULTS
+outside the repository and the published schedules and tuning files.
+
+```sh
+CUDA_VISIBLE_DEVICES=1 bash reports/m4.6/experiments/compare/run.sh measure
+python reports/m4.6/experiments/tables/comparison.py reports/m4.6/results/compare
+python reports/m4.6/experiments/tables/diagnostics.py reports/m4.6/results/compare
+```
+
+W1 full uses both legacy routing corrections on the same device. Only the completed W1 expert matrix from the original run is retained. The run used seed 919 and fresh inputs relative to the search. Results use
+the final ABBA attempt, five graph warmups and 50 replays per round.
+Only graph methods with eligible configurations enter the fastest baseline.
+The number of matched points varies by schedule, so the three columns of
+results cannot be compared as if their input sets were identical.
+
+
+Speedup is the geometric mean of fastest eligible baseline time divided by
+Jacquard time across matched cases. Counts give wins and total eligible points.
+
+| Shape | Schedule | Wins | Points | Speedup | Median SoL ratio |
+|---|---|---:|---:|---:|---:|
+| W1 | jq-default | 0 | 60 | 0.414 | 2.000 |
+| W1 | jq-manual | 0 | 44 | 0.602 | 1.763 |
+| W1 | jq-manual-natural | 0 | 44 | 0.567 | 1.906 |
+| W2 | jq-default | 0 | 60 | 0.492 | 1.391 |
+| W2 | jq-manual | 0 | 10 | 0.631 | 1.441 |
+| W2 | jq-manual-natural | 0 | 20 | 0.617 | 1.403 |
+| W3 | jq-default | 0 | 60 | 0.422 | 1.892 |
+| W3 | jq-manual | 0 | 10 | 0.505 | 1.910 |
+| W3 | jq-manual-natural | 0 | 20 | 0.487 | 1.910 |
+| W4 | jq-default | 0 | 60 | 0.551 | 1.451 |
+| W4 | jq-manual | 0 | 10 | 0.654 | 1.169 |
+| W4 | jq-manual-natural | 0 | 20 | 0.700 | 1.152 |
+| W5 | jq-default | 0 | 60 | 0.378 | 2.674 |
+| W5 | jq-manual | 0 | 10 | 0.494 | 2.282 |
+| W5 | jq-manual-natural | 0 | 20 | 0.461 | 2.484 |
+
+## Default trace medians over all 60 cases per workload
+
+| Shape | Operand wait | Fill | Peak / mean busy | Plan µs |
+|---|---:|---:|---:|---:|
+| W1 | 67.81% | 32.99% | 1.296 | 12.00 |
+| W2 | 76.67% | 32.99% | 1.160 | 14.46 |
+| W3 | 68.23% | 48.88% | 1.279 | 11.06 |
+| W4 | 81.04% | 66.67% | 1.138 | 13.78 |
+| W5 | 75.93% | 39.44% | 1.512 | 10.61 |
+
+
+Observations. The default spends more than half of busy compute cycles
+waiting for operands at the median on each workload. Small batches
+also leave columns unused. The slower-case table distinguishes those
+cases from high peak-to-mean busy ratios and long tails. These are
+Jacquard-side diagnostics. A matched baseline pipeline trace would be
+needed to allocate the latency gap quantitatively. Frequencies were
+unlocked. Persistent drift after the one required repeat remains visible
+in the per-case tables. W5 includes a serial torch shared MLP for the
+framework adapters. FlashInfer CUTLASS ran without autotuning.
+
+#### Coverage and exclusions
+
+| Metric | Count |
+| --- | --- |
+| cases | 300 |
+| default | 420 |
+| drift after repeat | 149 |
+| manual | 208 |
+| native | 1920 |
+| repeats | 196 |
+| tuned | 600 |
+
+#### Exclusions
+
+| Shape | Method | Stage | Count | First diagnostic |
+| --- | --- | --- | --- | --- |
+| W5 | sglang-triton-kernels | admission | 2 | CompilationError at 26:15: if pid * BLOCK_M >= n_rows: # early exit: return tl.static_assert(BLOCK_N % 32 == 0) tl.static_assert(N_EXPTS_PAD % BLOCK_N == 0) x_dtype: tl.constexpr = X.dtype.element_ty  |
+
 ### E4. Tuning inputs
 
 Both frameworks completed the full local override grid for five
@@ -962,17 +1053,17 @@ Run the same driver in each checkout with that revision's installed package.
 | §20 | Status and evidence |
 |---|---|
 | 1 | Pass. `cmp AGENTS.md CLAUDE.md` exits 0. Both contain rules 13 and 14 and the per-commit gate requirement. |
-| 2 | Checked through 1756e13. `git log 27c3cf2..1756e13 --format='%an %ae'` has one identity, Junhui Peng. See Process for gates and pushes. |
+| 2 | Checked through 7796ef1. `git log 27c3cf2..7796ef1 --format='%an %ae'` has one identity, Junhui Peng. See Process for gates and pushes. |
 | 3 | `rg 'sm132|H800|2619|1980' compiler lib runtime python bench -g '!*.json'` found no device-specific values. Benchmark configurations use the framework's required device file names. |
 | 4 | Partial. RoleLoops.h drains with wait 0 after the page loop. The loop waits on Inflight. No matches for handler_bytes, budget_bytes, kblocks_per_task, AuxWarp or cp_async_wait in compiler, lib, tests and bench source. PlanLines owns device partitioning. Policy overrides still provide input to the rule chooser. D35 prices intermediate variants using production measurements. |
 | 5 | Pass. `rg 'jq.policy' compiler/lib` finds AttachSpecs attaching the YAML attribute and ChooseSchedule reading it through Policy::read. |
 | 6 | Schema and artifact round trips pass in tests/lit/emit/schedule.py. RuntimeTables.cpp and RoleLoops.h supply runtime values. See the mapping below. |
 | 7 | Decision coverage follows below. Some requested comparisons remain unavailable as recorded in the M4.5 deviations. |
 | 8 | Deviations tracks known omissions. Open comparison and coverage limitations are identified above. |
-| 9 | Partial. The result files record their commands and tree state. The sweep, calibration, transfer and default scans are recorded. The formal comparison remains open. |
-| 10 | Partial. results/compare/env.json records interpreter and operator discovery. Tuning provenance is in the configuration stamps. Final admission and rankings remain open. |
+| 9 | Partial. The result files record their commands and tree state. The sweep, calibration, transfer and default scans are recorded. E4 includes graph and event results. |
+| 10 | See results/compare/env.json for the inventory. It records interpreter and operator discovery. Tuning provenance is in the configuration stamps. E4 records admission failures and rankings. |
 | 11 | Partial. The mapping below covers the mechanism interfaces. Full matrix coverage remains open. |
-| 12 | Partial. M4.5 is published at 8c08bf0. The M4.6 report is published incrementally. E4 remains open. |
+| 12 | M4.5 is published at 8c08bf0. E4 ships in the final report commit. Verify publication with git log origin/main -- reports/m4.6. |
 
 ### Decision index
 

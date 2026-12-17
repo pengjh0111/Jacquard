@@ -1,4 +1,4 @@
-1756e137cf3cd0f2c13af464d48e18073c66d95e
+7796ef164395ad184c38658117f8a14d48f20ba4
 Obtaining file:///tmp/jq45/verify27
   Checking if build backend supports build_editable: started
   Checking if build backend supports build_editable: finished with status 'done'
@@ -56,8 +56,8 @@ Building wheels for collected packages: jacquard
   Building editable for jacquard (pyproject.toml): started
   Building editable for jacquard (pyproject.toml): still running...
   Building editable for jacquard (pyproject.toml): finished with status 'done'
-  Created wheel for jacquard: filename=jacquard-0.1.0-cp310-cp310-linux_x86_64.whl size=9830756 sha256=ade24ae515383fe316a631d2462c796edb7c1f40adb3178019417fe3c26cc649
-  Stored in directory: /tmp/pip-ephem-wheel-cache-0mfqujx_/wheels/77/d1/8f/486ff07faa63fdebb78f2e28dcca134db7246af23c70d808b3
+  Created wheel for jacquard: filename=jacquard-0.1.0-cp310-cp310-linux_x86_64.whl size=9830756 sha256=34382b73cb17b569a1108dc24611a546ae313bd3cee3dbc25bb06e13c2812c5b
+  Stored in directory: /tmp/pip-ephem-wheel-cache-r8r87s0i/wheels/77/d1/8f/486ff07faa63fdebb78f2e28dcca134db7246af23c70d808b3
 Successfully built jacquard
 Installing collected packages: jacquard
   Attempting uninstall: jacquard
@@ -68,72 +68,72 @@ Successfully installed jacquard-0.1.0
 -- Testing: 27 tests, 27 workers --
 Testing:  0.. 10.. 20.. 30.. 40.. 50.. 60.. 70.. 80.. 90..
 
-Testing Time: 0.66s
+Testing Time: 0.67s
 
 Total Discovered Tests: 27
   Passed: 27 (100.00%)
 Internal ctest changing into directory: /tmp/jq45/verify27/build/tests/lib
 Test project /tmp/jq45/verify27/build/tests/lib
       Start  1: test_smoke
- 1/26 Test  #1: test_smoke .......................   Passed    0.42 sec
+ 1/26 Test  #1: test_smoke .......................   Passed    0.44 sec
       Start  2: test_counters
  2/26 Test  #2: test_counters ....................   Passed    0.37 sec
       Start  3: test_gather_rows
- 3/26 Test  #3: test_gather_rows .................   Passed    0.35 sec
+ 3/26 Test  #3: test_gather_rows .................   Passed    0.62 sec
       Start  4: test_epilogues
- 4/26 Test  #4: test_epilogues ...................   Passed    0.32 sec
+ 4/26 Test  #4: test_epilogues ...................   Passed    0.41 sec
       Start  5: test_topk_select
- 5/26 Test  #5: test_topk_select .................   Passed    0.38 sec
+ 5/26 Test  #5: test_topk_select .................   Passed    0.37 sec
       Start  6: test_cluster
- 6/26 Test  #6: test_cluster .....................   Passed    0.31 sec
+ 6/26 Test  #6: test_cluster .....................   Passed    0.34 sec
       Start  7: test_remote
- 7/26 Test  #7: test_remote ......................   Passed    0.33 sec
+ 7/26 Test  #7: test_remote ......................   Passed    0.39 sec
       Start  8: test_tma_ext
- 8/26 Test  #8: test_tma_ext .....................   Passed    0.33 sec
+ 8/26 Test  #8: test_tma_ext .....................   Passed    0.38 sec
       Start  9: test_bulk
- 9/26 Test  #9: test_bulk ........................   Passed    0.29 sec
+ 9/26 Test  #9: test_bulk ........................   Passed    0.48 sec
       Start 10: test_async
-10/26 Test #10: test_async .......................   Passed    0.32 sec
+10/26 Test #10: test_async .......................   Passed    0.41 sec
       Start 11: test_reduce
-11/26 Test #11: test_reduce ......................   Passed    0.31 sec
+11/26 Test #11: test_reduce ......................   Passed    0.41 sec
       Start 12: test_policy
-12/26 Test #12: test_policy ......................   Passed    0.32 sec
+12/26 Test #12: test_policy ......................   Passed    0.38 sec
       Start 13: test_control
-13/26 Test #13: test_control .....................   Passed    0.37 sec
+13/26 Test #13: test_control .....................   Passed    0.38 sec
       Start 14: test_rs
-14/26 Test #14: test_rs ..........................   Passed    0.36 sec
+14/26 Test #14: test_rs ..........................   Passed    0.40 sec
       Start 15: test_continuation
-15/26 Test #15: test_continuation ................   Passed    0.35 sec
+15/26 Test #15: test_continuation ................   Passed    0.41 sec
       Start 16: test_ring
-16/26 Test #16: test_ring ........................   Passed    0.32 sec
+16/26 Test #16: test_ring ........................   Passed    0.39 sec
       Start 17: test_commands
-17/26 Test #17: test_commands ....................   Passed    0.33 sec
+17/26 Test #17: test_commands ....................   Passed    0.42 sec
       Start 18: test_tma_rows
-18/26 Test #18: test_tma_rows ....................   Passed    0.32 sec
+18/26 Test #18: test_tma_rows ....................   Passed    0.38 sec
       Start 19: test_tma_page
-19/26 Test #19: test_tma_page ....................   Passed    0.30 sec
+19/26 Test #19: test_tma_page ....................   Passed    0.43 sec
       Start 20: test_mma_step
-20/26 Test #20: test_mma_step ....................   Passed    1.61 sec
+20/26 Test #20: test_mma_step ....................   Passed    2.43 sec
       Start 21: test_router_rows
-21/26 Test #21: test_router_rows .................   Passed    0.34 sec
+21/26 Test #21: test_router_rows .................   Passed    0.42 sec
       Start 22: test_plan_lines
-22/26 Test #22: test_plan_lines ..................   Passed    0.58 sec
+22/26 Test #22: test_plan_lines ..................   Passed    0.63 sec
       Start 23: test_claims
-23/26 Test #23: test_claims ......................   Passed    0.36 sec
+23/26 Test #23: test_claims ......................   Passed    0.41 sec
       Start 24: test_combine_unit
-24/26 Test #24: test_combine_unit ................   Passed    0.37 sec
+24/26 Test #24: test_combine_unit ................   Passed    0.40 sec
       Start 25: test_state_transfer
-25/26 Test #25: test_state_transfer ..............   Passed    0.38 sec
+25/26 Test #25: test_state_transfer ..............   Passed    0.43 sec
       Start 26: test_partial
-26/26 Test #26: test_partial .....................   Passed    0.33 sec
+26/26 Test #26: test_partial .....................   Passed    0.37 sec
 
 100% tests passed, 0 tests failed out of 26
 
-Total Test time (real) =  10.39 sec
+Total Test time (real) =  12.92 sec
 ........................................................................ [ 26%]
 ........................................................................ [ 53%]
 ........................................................................ [ 80%]
 ............................................s........                    [100%]
-268 passed, 1 skipped in 1619.81s (0:26:59)
+268 passed, 1 skipped in 1657.11s (0:27:37)
 All checks passed!
 34 files already formatted
