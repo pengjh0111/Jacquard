@@ -1338,4 +1338,4 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Preserve both extremes. Visit intermediate powers of two from large to small. Give each candidate length equal weight and use the padded first-page unit costs on both lines to estimate the time spent on unused columns. Use the measured code footprint at each count to price the additional dispatch.
   - Evidence: WP27 dispatch measured 60 to 132.5 cycles for one through six widths. tests/lit/emit/schedule.py increases the synthetic penalty to test the field response and explicit override.
   - Impact: M5 replaces the equal-frequency prior and the proportional padding assumption. It can override the entire width list.
-  - Commit: this change
+  - Commit: d857fac

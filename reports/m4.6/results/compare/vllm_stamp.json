@@ -1,0 +1,17 @@
+{
+  "command": "/workspace/llm-stack/envs/vllm/bin/python -c 'import gc,sys\nfrom compare import tune\ntune.triton_ops(sys.argv[1])\ngc.collect()\ngc.freeze()\ntune.main()' vllm --out /tmp/jq45/config25new",
+  "commit": "aecfd328645bdf2ffa2018ea2b34ed03ec1404ee",
+  "dirty": false,
+  "gpu": {
+    "index": "1",
+    "name": "NVIDIA H800",
+    "driver_version": "580.173.02",
+    "clocks.max.sm": "1980",
+    "clocks.max.memory": "2619",
+    "power.limit": "700.00",
+    "other_processes": []
+  },
+  "torch": "2.8.0+cu128",
+  "cuda": "12.8",
+  "time": "2026-12-16T05:29:44.462396+00:00"
+}

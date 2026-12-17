@@ -33,6 +33,17 @@ W4 has eight experts and W5 has a shared expert plus a different
 register budget. The rule resolves page size and registers for each.
 Inspect the resolved template in the second JSONL record.
 
+## Evidence from the fixed geometry
+
+M4.6 E1 at ac65c9a found a median 10.92% latency reduction across
+20 W1 cases with template B's 10% pool and lookahead one. The
+largest reduction reached 32.61%, with a worst loss of 6.38%.
+Merged order was slower on all 20 cases. Retain phase at the
+starting point. On W5, removing static loads increased median
+latency by 8.55%. These measurements were collected alongside
+the sweep. They provide a cross-check on the templates. They do
+not determine the winners or change the rule chooser.
+
 ## Candidate order
 
 | Coordinate | Menu |

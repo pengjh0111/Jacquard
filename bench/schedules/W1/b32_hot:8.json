@@ -1,0 +1,113 @@
+{
+  "compile": {
+    "claims": {
+      "enabled": true
+    },
+    "combine": {
+      "tokens": 16
+    },
+    "cuts": {
+      "receive_slots": 0
+    },
+    "kernel": {
+      "act": {
+        "depth": 2,
+        "mode": {
+          "w13": "stream",
+          "w2": "stream"
+        },
+        "warps": 2
+      },
+      "cluster": 2,
+      "depth": 2,
+      "groups": 2,
+      "mma_inflight": 1,
+      "page_k": 256,
+      "pair": 1,
+      "pdl": true,
+      "registers": {
+        "compute": 184,
+        "producer": 128
+      },
+      "states": 1,
+      "widths": [
+        8,
+        16,
+        32
+      ]
+    },
+    "prefix": {
+      "assignment": "modulo",
+      "form": "none",
+      "pages": 0
+    },
+    "prologue": {
+      "router": {
+        "form": "mma",
+        "splits": 1
+      },
+      "select": {
+        "placement": "distributed",
+        "tokens_per_unit": 16
+      }
+    },
+    "static": {
+      "explicit": [],
+      "placement": "round_robin",
+      "workers": 264
+    }
+  },
+  "runtime": {
+    "blocks": "uniform",
+    "cache": {
+      "router": {
+        "act": "normal",
+        "weight": "first"
+      },
+      "shared_w13": {
+        "act": "normal",
+        "weight": "first"
+      },
+      "shared_w2": {
+        "act": "normal",
+        "weight": "first"
+      },
+      "w13": {
+        "act": "normal",
+        "weight": "reuse"
+      },
+      "w2": {
+        "act": "normal",
+        "weight": "reuse"
+      }
+    },
+    "claims": {
+      "lookahead": 1,
+      "phi": {
+        "w13": 0.2,
+        "w2": 0.2
+      }
+    },
+    "cuts": {
+      "channels": {
+        "cluster": true,
+        "cta": true,
+        "global": true
+      },
+      "push_max_bytes": 8192
+    },
+    "expert_order": "id",
+    "order": "phase",
+    "partition": {
+      "costs": "derived",
+      "rule": "equal_pages",
+      "static_load": "derived"
+    },
+    "snap": {
+      "cluster": 1,
+      "cta": 1,
+      "global": 1
+    },
+    "traversal": "spatial"
+  }
+}

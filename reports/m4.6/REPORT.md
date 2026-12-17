@@ -284,9 +284,22 @@ Work in progress from M4.5 at 8c08bf0.
   - Choice: Preserve both extremes. Visit intermediate powers of two from large to small. Give each candidate length equal weight and use the padded first-page unit costs on both lines to estimate the time spent on unused columns. Use the measured code footprint at each count to price the additional dispatch.
   - Evidence: WP27 dispatch measured 60 to 132.5 cycles for one through six widths. tests/lit/emit/schedule.py increases the synthetic penalty to test the field response and explicit override.
   - Impact: M5 replaces the equal-frequency prior and the proportional padding assumption. It can override the entire width list.
-  - Commit: this change
+  - Commit: d857fac
 
 ## Deviations
+
+WP27c exceeded the 30 minute gate budget by 130 s. Pytest accounted for
+1894.65 s, lit 0.63 s and CUDA tests 15.67 s. The remainder covers build,
+lint and driver overhead. For independent devices, split the full plan
+matrix from the other e2e tests and keep the full case lists. This run
+kept every test. W5 B=1024 natural used the §15 time limit.
+
+
+E2 records the missed planning targets, high trace overhead and the
+merged-order slowdown. See E1 for the original credit implementation
+and D34 for the revised protocol. The search uses the original
+ac65c9a calibration. Derived prices can change after the WP27 refresh.
+
 
 The preliminary WP27 calibration on 20cc83a exposed a trace-only estimate
 read inside dispatch. See D31 and [six width counts](results/before_dispatch.json).
@@ -401,6 +414,8 @@ and its private installation for the replacement sweep and mechanism runs.
 WP27a at 36dc60a passed scripts/check.sh in 1705 seconds and was pushed.
 
 WP27b at 00c4119 passed scripts/check.sh in 1743 seconds and was pushed.
+
+WP27c at d857fac passed scripts/check.sh in 1930 seconds and was pushed.
 
 ## Test results
 
@@ -534,6 +549,132 @@ masked by cluster selection. Split the assertion and resolve the step
 registry entry before cluster selection. All 26 lit tests then passed.
 
 ## Experiments
+
+### E1. Mechanism costs
+
+Run `JQ_RESULTS=/tmp/jq45/out26c CUDA_VISIBLE_DEVICES=3 bash reports/m4.6/experiments/mechanisms/run.sh`
+on ac65c9a. [Raw records](results/mechanisms) contain 420 W1 and 100 W5
+points with no validation failures. [Per-case results](results/mechanisms.md)
+include all placements, snap channels, pool fractions and both lookaheads.
+Use `bash reports/m4.6/experiments/tables/run.sh calibration/*.json` for
+the tables. Each case uses the median of two graph measurements, each
+with five warmups and 50 replays. Compare each point with cost partitioning
+on the same shape, batch and route. The following changes are medians
+of those 20 paired ratios per mechanism.
+
+| Workload | Single change | Median change | Faster cases |
+|---|---|---:|---:|
+| W1 | Equal pages | −5.70% | 13 |
+| W1 | Zero static loads | −0.49% | 14 |
+| W5 | Zero static loads | +8.55% | 4 |
+| W5 | Packed | +8.72% | 4 |
+| W5 | LPT | +5.04% | 8 |
+| W1 | Claims 0.1, lookahead 1 | −10.92% | 14 |
+| W1 | Claims 0.2, lookahead 0 | −19.45% | 16 |
+| W1 | Merged order | +1982.44% | 0 |
+
+The W1 geometry fixes pair 1, PageK 64, depth 2, a local receiver,
+claim support and widths through min(64, max(8, B)). Static placement
+changes require rebuilding. The fixed geometry differs from the default.
+The W5 data support accounting for static work, with losses on four
+cases. Route order matters. The W1 merged order at uniform B=256 took
+47.87 ms versus 1.51 ms for phase. Planning changed from 65.60 to
+70.53 µs, too little to explain the regression. Trace operand wait
+fell from 82% to 6% of busy cycles. The follow-up on GPU 1 at ac65c9a recorded three calls after five warmups.
+At B=256 median compute-role event cycles rose from 0.96% to 23.65%.
+The observed spans were 2147 and 82749 µs with tracing. The per-role
+counter aggregates cycles across warps. It cannot by itself explain
+the full slowdown. See [order traces](results/order.json). Reproduce
+using the current experiment driver against the ac65c9a checkout and
+package, with PYTHONPATH pointing to its bench and installed package.
+
+```sh
+CUDA_VISIBLE_DEVICES=1 python reports/m4.6/experiments/mechanisms/order_trace.py /tmp/order.json
+```
+
+Each forced cut increased latency on every tested W1 case. These data
+use the credit protocol before D34. Graph timing and trace collection
+were separate. Other searches ran on other GPUs in the same host.
+The fixed order of candidates can confound small differences with drift.
+
+### E2. Forecasts and planning
+
+The [diagnostic table](results/mechanisms.md) reports command and worker
+median and p90 absolute percentage errors, worst worker and makespan
+error from the same E1 captures. Each timing point has one diagnostic
+trace after five warmups. Measurements use the earliest device markers
+for ids_visible and plan_done. The difference includes the delay to
+plan_start. Calibration uses plan_start as its origin.
+
+| W1 external uniform | B=1 | B=16 | B=64 | B=256 | B=1024 |
+|---|---:|---:|---:|---:|---:|
+| Equal pages, µs | 8.03 | 10.59 | 14.21 | 24.80 | 55.04 |
+| Cost, µs | 34.21 | 47.23 | 57.34 | 65.60 | 98.43 |
+| Cost with φ=0.1 and lookahead 1, µs | 34.82 | 46.11 | 57.02 | 65.47 | 95.42 |
+
+The last line misses the 2 µs small-batch target by 55.02 µs at
+B=64 and the 5 µs target by 90.42 µs at B=1024. Removing claims
+alone does not close either gap. Even equal pages exceeds the targets.
+Measure scans, integer water-level reductions, CSR and queue publication
+separately to distinguish fixed from batch-dependent work.
+
+W1 cost makespan error has a median of 36.69%. Its largest error,
+57.29% on B=1024 hot:8, corresponds to a prediction of 2561.05 µs
+and a traced span of 5996.22 µs. Median weight and activation wait
+fractions were 31.11% and 48.48%. W1 cost with claims had median
+error 35.22% and its largest error occurred on zipf:1.2 at B=1024.
+Worker predictions exclude claimed work. W5 cost median error was
+31.70%. W5 B=1 natural reached 379.04 µs against 206.46 µs predicted.
+Weight waiting was 49.17% and activation waiting was 6.93%. These
+fractions describe stalls during execution. They cannot establish how
+much error comes from model extrapolation versus trace perturbation.
+Equal pages has no prediction in time units.
+
+### E5. Trace overhead
+
+The E1 traced and ordinary graph medians give per-case overhead in
+[the diagnostic table](results/mechanisms.md). Median overhead across
+the 20 W1 cost cases was 43.34%, versus 34.29% with equal pages and
+45.60% with claims at φ=0.1 and lookahead 1. W5 cost reached 44.90%.
+The overhead includes a large trace buffer and instrumentation on each
+command. Applying that ratio to a particular interval is unjustified.
+
+
+### E3. Bounded search and transfer
+
+Reproduce on ac65c9a with the package from that checkout. Run
+`bash reports/m4.6/experiments/sweep/run.sh --workloads W1` with
+JQ_RESULTS and JQ_WINNERS pointing outside the checkout. Repeat for W2
+through W5. The [search and transfer tables](results/search.md) give
+the template and winner, spill and rejection counts and the relative
+latencies on each target. The [raw logs](results/sweep) retain field
+changes and errors. The 84 complete schedules live under bench/schedules.
+
+All 84 points produced winners. W5 B=1024 natural reached the 1200 s
+budget in pass two after one full pass. The last accepted schedule took
+2489.02 µs versus 3102.14 µs at the start. All other points completed
+both passes. Among accepted changes, states had median gain 18.26%
+over 31 changes, partition rule 12.45% over 54 and widths 9.80% over
+28. These are conditional gains with a fixed search order. Selection
+on the same measurements biases them upwards. The 31 transfer matrices
+contain 340 measurements, including the default. E4 uses separate seeds.
+
+### E4. Tuning inputs
+
+Both frameworks completed the full local override grid for five
+shapes and 15 token counts each. The clean tuning checkout was
+aecfd32 on GPU 1. The wheel distributions lacked the original tuning
+scripts. Each size used the same grid of 864 configurations, skipping
+Triton resource errors. The tuning process froze Python garbage collection
+of existing objects after importing each framework. The timing function
+used two warmups and ten replays for configuration selection. Formal
+comparison uses five and fifty. The stamp files in results/compare give
+the exact launch commands and the files in bench/compare/configs contain
+the selected configurations. Validate coverage and grid membership with
+
+```sh
+PYTHONPATH=bench python reports/m4.6/experiments/tables/tuning.py bench/compare/configs reports/m4.6/results/compare
+```
 
 ### Default latency relative to M4.5
 
