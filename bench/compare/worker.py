@@ -54,6 +54,15 @@ def jacquard(job, data, meta):
     if hasattr(artifact, "schedule"):
         cfg = artifact.schedule["buckets"][str(b)]
         meta["splits"] = cfg["compile"]["prologue"]["router"]["splits"]
+    elif not external and job["method"] == "jq-m1.5":
+        # M1.5 exports one kernel. Its FP32 partials span [splits, Bmax, E].
+        manifest = artifact.manifest
+        size = manifest["workspace"]["buffers"]["partials"][1]
+        stride = max(manifest["buckets"]) * manifest["layer"]["experts"] * 4
+        splits, remainder = divmod(size, stride)
+        if remainder or not splits:
+            raise ValueError(f"M1.5 partials size {size} is incompatible with stride {stride}")
+        meta["splits"] = splits
     elif not external:
         kernel = next(k for k in artifact.manifest["kernels"] if k["bucket"] == b)
         if "router_splits" in kernel:

@@ -315,6 +315,14 @@ covers all four routes. Formal comparison with other frameworks is ongoing.
   - Impact: M5 can check observed placement and advance publication for both lookahead values with the same exported plan.
   - Commit: 1756e13
 
+- M4.6-D37 Read the M1.5 router extent from its own artifact
+  - Where: §16.3 and bench/compare/worker.py
+  - Options: Assume a split count or read the shape of the legacy FP32 partials buffer
+  - Choice: Divide its byte count by the number of bytes in one complete logit plane. Repeat the entire W1 full mode with all eligible methods.
+  - Evidence: M1.5 CudaEmitter emits one kernel and a workspace buffer table. GraphToTile sizes partials as splits times Bmax times experts. B=1,8,64 passed the internal oracle after the correction.
+  - Impact: The benchmark reads the historical format without changing any M5 inputs.
+  - Commit: this change
+
 ## Deviations
 
 The same-device delta study below identifies 41 changes outside ±3%.
@@ -462,7 +470,17 @@ WP27d at ec67cc1 passed scripts/check.sh in 1662 seconds and was pushed.
 An independent clean build passed in 1608 seconds. WP27e at 1756e13
 passed in 1689 seconds and was pushed.
 
+WP27f at 5a67223 passed scripts/check.sh in 1651 seconds and was pushed.
+
 ## Test results
+
+The first W1 full-layer comparison at ec67cc1 incorrectly looked up
+kernels in the single-kernel M1.5 manifest and excluded that method.
+The first adapter trial also missed the buffers nesting. D37 reads
+workspace.buffers.partials and validated the eight splits at B=1,8,64.
+Discard the original full W1 table and repeat all methods on GPU 1
+using measure --workloads W1 --modes full.
+
 
 The independent clean build at 1756e13 passed in 1709 seconds. See [check.log](check.log).
 

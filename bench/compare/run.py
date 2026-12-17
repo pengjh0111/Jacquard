@@ -262,6 +262,8 @@ def benchmark(args, key, workers, stamp):
             checks[method].append(row)
     good = {m for m, rows in checks.items() if all("error" not in row for row in rows)}
     for mode, dists in [("experts", ["uniform", "zipf:1.2", "hot:8"]), ("full", ["natural"])]:
+        if mode not in args.modes:
+            continue
         rows = []
         path = args.out / f"{key}_{mode}.json"
         for dist in dists:
@@ -336,6 +338,8 @@ def main():
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=919)
+    modes = ("experts", "full")
+    parser.add_argument("--modes", choices=modes, nargs="+", default=modes)
     parser.add_argument("--lengths", nargs="+", type=int, default=LENGTHS)
     parser.add_argument("--workloads", nargs="+", choices=SPECS, default=list(SPECS))
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=list(METHODS))

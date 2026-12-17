@@ -1347,3 +1347,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: RoleLoops.h issues the first ticket after static work, then conditionally publishes the next fill before the current event wait. test_plan_matrix exercises both lookahead settings.
   - Impact: M5 can check observed placement and advance publication for both lookahead values with the same exported plan.
   - Commit: 1756e13
+
+- M4.6-D37 Read the M1.5 router extent from its own artifact
+  - Where: §16.3 and bench/compare/worker.py
+  - Options: Assume a split count or read the shape of the legacy FP32 partials buffer
+  - Choice: Divide its byte count by the number of bytes in one complete logit plane. Repeat the entire W1 full mode with all eligible methods.
+  - Evidence: M1.5 CudaEmitter emits one kernel and a workspace buffer table. GraphToTile sizes partials as splits times Bmax times experts. B=1,8,64 passed the internal oracle after the correction.
+  - Impact: The benchmark reads the historical format without changing any M5 inputs.
+  - Commit: this change
