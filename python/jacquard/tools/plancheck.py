@@ -226,12 +226,16 @@ def _progress(plan: dict[str, Any], counts: Counter) -> None:
         return (2, *order, *traversal, c["page"])
 
     tickets = {}
+    issues = {}
+    ahead = runtime["claims"]["lookahead"]
     locations = {}
     for rank, cta in enumerate(plan["ctas"]):
         queues = []
         for group, stream in enumerate(cta["commands"]):
             previous = None
             active = []
+            published = []
+            static_end = None
             for c in stream + cta["claimed"][group]:
                 action = actions[c["opcode"]]
                 if action not in ("step", "router", "select"):
@@ -255,6 +259,24 @@ def _progress(plan: dict[str, Any], counts: Counter) -> None:
                 done = node(key)
                 edge(start, done)
                 previous = done
+                if "ticket" in c:
+                    ticket = c["ticket"]
+                    if published and ticket <= published[-1][0]:
+                        raise ValueError("worker consumed tickets out of order")
+                    issue = issues[ticket] = node(key)
+                    # First issue follows static completion. With lookahead,
+                    # the next row is published before starting its predecessor.
+                    predecessor = static_end
+                    if len(published) > ahead:
+                        predecessor = published[-1 - ahead][2]
+                    if predecessor is not None:
+                        edge(predecessor, issue)
+                    if ahead and published:
+                        edge(issue, published[-1][1])
+                    edge(issue, start)
+                    published.append((ticket, start, done))
+                else:
+                    static_end = done
                 if c["notify"] != none:
                     notifications[c["notify"]].append(done)
                 if c["wait"] != none:
@@ -286,6 +308,8 @@ def _progress(plan: dict[str, Any], counts: Counter) -> None:
                     if c["flags"] & (32 if activation else 4):
                         continue
                     fill = node(keys[start])
+                    if "ticket" in c:
+                        edge(issues[c["ticket"]], fill)
                     if prior is not None:
                         edge(prior, fill)
                     prior = fill
@@ -309,6 +333,8 @@ def _progress(plan: dict[str, Any], counts: Counter) -> None:
             tickets[i] for i in range(len(tickets))
         ] != sorted(tickets.values()):
             raise ValueError("claim tickets out of key order")
+        for i in range(1, len(issues)):
+            edge(issues[i - 1], issues[i])
     for c, wait in waits:
         sources = notifications[c["wait"]]
         if len(sources) != c["target"]:

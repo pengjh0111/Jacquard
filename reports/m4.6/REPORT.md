@@ -286,6 +286,14 @@ Work in progress from M4.5 at 8c08bf0.
   - Impact: M5 replaces the equal-frequency prior and the proportional padding assumption. It can override the entire width list.
   - Commit: d857fac
 
+- M4.6-D36 Model the publication of claimed work
+  - Where: §12.5 and python/jacquard/tools/plancheck.py
+  - Options: Model completed rows only or introduce a ticket node before each claimed row
+  - Choice: Use one issue node per observed ticket. Order issues globally and gate both operand fills on publication. For lookahead one, the next issue precedes the current row and follows completion of the prior row.
+  - Evidence: RoleLoops.h issues the first ticket after static work, then conditionally publishes the next fill before the current event wait. test_plan_matrix exercises both lookahead settings.
+  - Impact: M5 can check observed placement and advance publication for both lookahead values with the same exported plan.
+  - Commit: this change
+
 ## Deviations
 
 WP27c exceeded the 30 minute gate budget by 130 s. Pytest accounted for
