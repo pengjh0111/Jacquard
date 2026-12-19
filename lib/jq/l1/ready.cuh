@@ -43,7 +43,8 @@ template <int Capacity> struct Ready {
     return space;
   }
 
-  template <class Predicate> __device__ bool take(unsigned scan, Predicate eligible, Item &result) {
+  template <bool AdvancePages = false, class Predicate>
+  __device__ bool take(unsigned scan, Predicate eligible, Item &result) {
     if (!tryLock())
       return false;
     bool found = false;
@@ -51,6 +52,16 @@ template <int Capacity> struct Ready {
       if (!eligible(items[i]))
         continue;
       result = items[i];
+      // Keep one cursor per chain and operand. Advance it under the same
+      // lock as the successful page reservation.
+      if constexpr (AdvancePages) {
+        if (result.pages > 1) {
+          ++items[i].page;
+          --items[i].pages;
+          unlock();
+          return true;
+        }
+      }
       --count;
       for (; i < count; ++i)
         items[i] = items[i + 1];

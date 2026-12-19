@@ -13,7 +13,7 @@ M4.6 measurements describe the reference only.
 |---|---|---|---|
 | M5.1 | Warp IR and legality | WP3 | New IR checked, old operations removed at WP6 cutover |
 | M5.2 | Pools, ready work and local queues | WP4 | Device primitive tested, integration at WP6 |
-| M5.3 | Worker loop and selection | WP6 | Pending |
+| M5.3 | Worker loop and selection | WP6 | Device selection and page retirement in progress |
 | M5.4 | Count and publish routes | WP5 | Device test passed, worker integration pending |
 | M5.5 | Bootstrap | WP5 | Device test passed, worker integration pending |
 | M5.6 | Static leases and prefetch | WP5 | Static descriptors and prefetch only |
@@ -101,6 +101,14 @@ rules and illustrates the design in the README. No execution change.
   - Evidence: test_select_lists checks both sources as multisets. test_bootstrap checks the numbering of the portions contributing to every cut row, including targets below the page price.
   - Impact: M6 must size the ranges for its maximum arrivals. M7 may change integer prices without introducing arrival-order-dependent grouping.
 
+- M5-D09 Bound page ownership by a shared window
+  - Where: Prompt 4 §§4.1, 4.2, 5.2 and 5.3, lib/jq/l2/ctrl/worker.cuh. The publication protocol is an implementation choice.
+  - Options: Allocate all pages up front, or retain only the issue window. Keep a single cursor across both operands or allow independent producers.
+  - Choice: Keep one sorted cursor per operand and chain. A successful selection allocates a ticket and advances that cursor. Each operand has a bounded set of outstanding tickets per chain, taken from CTA-wide pools. Only the oldest outstanding key can use the reservation. Publish each ticket with block release and retire it after the in-flight bound. The queue lock never spans a transfer. Chain admission requires both first pages and its dependency. The group can service a weight request between steps through the same selector.
+  - Evidence: test_worker checks capability filtering, priority, blocked work and a multi-page BF16 multiply using more pages than fit simultaneously. Initial ptxas C7515 serialized each MMA. Dropping the helper or changing N did not remove it. Fencing initialization before the variable-length loop restored WARPGROUP.DEPBAR.LE 2 inside the loop and 0 only at exit in test_worker SASS. A bounded window avoids storage proportional to K and keeps capacity available for the oldest chain.
+  - Impact: M6 can add a dependency predicate without changing pool ownership. M7 must adjust slot strides and register bounds for the packed variants.
+  - Commit: [lib] select typed work and retire shared operand pages
+
 ## Deviations
 
 WP2 measurements ran in parallel with independent WP3–WP5 gates.
@@ -153,6 +161,15 @@ The fixture placed vector logits directly after odd-length metadata.
 The fixture now aligns the logits to 16 bytes as in the production layout.
 Internal and external list properties and the bootstrap matrix passed.
 The internal weights use the existing softmax tolerance.
+
+WP6a test_worker passed 30 consecutive CTest repetitions with the
+two mask assignments. The initial mask fixture used a stack allocation
+and now reads a device table. The revised test reports zero stack and
+spill bytes. D09 records the C7515 diagnostic. Reproduce with
+`ninja -C build test_worker`, `ctest --test-dir build/tests/lib -R
+"^test_worker$" --repeat until-fail:30` and
+`cuobjdump -sass build/tests/lib/test_worker | grep DEPBAR`.
+Only the integration build can establish production behavior.
 
 The final counts require the WP13 clean build. The optional checkpoint
 test depends on a local checkpoint.
@@ -233,3 +250,4 @@ use remains unconfirmed.
 | WP4 | [lib] add shared page pools, ready work and lease ownership | See commit body |
 | WP5 | [lib] publish token lists and derive leases from route counts | See commit body |
 | WP2b | [reports] archive the clean reference and register probe results | See commit body |
+| WP6a | [lib] select typed work and retire shared operand pages | See commit body |
