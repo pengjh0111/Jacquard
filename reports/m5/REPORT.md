@@ -14,9 +14,9 @@ M4.6 measurements describe the reference only.
 | M5.1 | Warp IR and legality | WP3 | New IR checked, old operations removed at WP6 cutover |
 | M5.2 | Pools, ready work and local queues | WP4 | Device primitive tested, integration at WP6 |
 | M5.3 | Worker loop and selection | WP6 | Pending |
-| M5.4 | Count and publish routes | WP5 | Pending |
-| M5.5 | Bootstrap | WP5 | Pending |
-| M5.6 | Static leases and prefetch | WP5 | Pending |
+| M5.4 | Count and publish routes | WP5 | Device test passed, worker integration pending |
+| M5.5 | Bootstrap | WP5 | Device test passed, worker integration pending |
+| M5.6 | Static leases and prefetch | WP5 | Static descriptors and prefetch only |
 | M5.7 | Ownership and inboxes | WP4 | Device primitive tested, integration at WP6 |
 | M5.8 | Progress and controller | WP4, WP9 | Progress record tested, controller pending |
 | M5.9 | Completion and generation | WP4 | Device primitive tested, integration at WP6 |
@@ -86,7 +86,32 @@ rules and illustrates the design in the README. No execution change.
   - Evidence: test_lease_table captures a kernel and replays it 1,000 times across wrap. test_last_arrival permutes eight parts with cancellation and checks all lanes.
   - Impact: M6 will extend the departure condition. M7 can reuse FP32 merge when low-bit terms accumulate in FP32.
 
+
+- M5-D07 Replicate bootstrap across all participating warps
+  - Where: Prompt 4 §6.4, lib/jq/l2/ctrl/bootstrap.cuh.
+  - Options: One group or all warps for the count prefix. Materialize leases or derive them by index.
+  - Choice: All warps cooperate on the same inclusive prefixes. Inactive experts have empty intervals. One thread per worker contributes its static load. Remove workers above the current mean until the active set stops changing. A worker uses its two boundaries to enumerate only local leases. The controller reads the same index space, including the unassigned suffix. IDs in increasing order define the routed keys.
+  - Evidence: test_bootstrap compares the complete device-produced records across three CTAs and checks exact coverage, part order, bounds and per-worker cost, including empty experts and empty work. No host partitioner is involved.
+  - Impact: M6 can supply counts from another source to the same function. M7 can change variant prices while preserving integer prefixes.
+
+- M5-D08 Keep the arithmetic of a routed token independent of arrival order
+  - Where: Prompt 4 §§6.2, 6.4 and 14.4, token lists and BlockCuts. The layout and the treatment of short targets are implementation choices.
+  - Options: Densely pack lists after selection or preallocate one range per expert. Carry the cost remainder between token blocks or restart it at each block.
+  - Choice: Use expert-major ranges with a fixed stride for flat pair IDs and a compact count prefix for intermediate activations. Repeat one cut pattern for every block of an expert, including a short final block. For targets below one row, start the cost interval anew at the row and enumerate only strict interior cuts. A fixed term belongs to the last page. The snap comparison uses integer Q16 cost.
+  - Evidence: test_select_lists checks both sources as multisets. test_bootstrap checks the numbering of the portions contributing to every cut row, including targets below the page price.
+  - Impact: M6 must size the ranges for its maximum arrivals. M7 may change integer prices without introducing arrival-order-dependent grouping.
+
 ## Deviations
+
+WP5 uses the same cuts across token blocks of an expert, restarting
+shorter targets at each row. Carrying an arbitrary cost remainder across
+blocks could change the FP32 association for a token assigned to a
+different list position on replay. D08 records the rule. The active-load
+calculation uses repeated elimination. Its worst-case number of rounds
+is bounded by the number of work SMs. Linear worst-case work and the
+first-page latency target remain unconfirmed. The number of workers
+must fit the CTA. Static placement and prefetch have device interfaces,
+with their actual launch and ordering deferred to WP6.
 
 Prompt 4 §16 stages the replacement of the existing execution path in
 WP6. Rules 13 and 15 are the target contract for that replacement.
@@ -115,6 +140,12 @@ The first WP4 and WP5 gates passed the functional suites but failed
 clang-format on Pool::ready. The method was reformatted for both repeats.
 The controller response to stale telemetry belongs to WP9. The existing
 transfer implementation remains a reader dependency until WP6.
+
+WP5's initial test_select_lists launch reported a misaligned address.
+The fixture placed vector logits directly after odd-length metadata.
+The fixture now aligns the logits to 16 bytes as in the production layout.
+Internal and external list properties and the bootstrap matrix passed.
+The internal weights use the existing softmax tolerance.
 
 The final counts require the WP13 clean build. The optional checkpoint
 test depends on a local checkpoint.
@@ -163,3 +194,4 @@ test depends on a local checkpoint.
 | WP2a | [bench] verify persistent warpgroup register transitions | See commit body |
 | WP3 | [compiler] verify typed work and lease dependencies in warp IR | See commit body |
 | WP4 | [lib] add shared page pools, ready work and lease ownership | See commit body |
+| WP5 | [lib] publish token lists and derive leases from route counts | See commit body |

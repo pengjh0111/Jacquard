@@ -1,12 +1,39 @@
 #pragma once
 
 #include "jq/common/types.cuh"
+#include "jq/l1/counters.cuh"
 #include "jq/registry/traits.h"
 #include <climits>
 #include <cmath>
 #include <math_constants.h>
 
 namespace jq::l2::route {
+struct TokenLists {
+  unsigned *count, *pairs;
+  unsigned stride;
+  l1::Counters counters;
+  unsigned done;
+
+  // One warp publishes a complete select unit. List offsets are private
+  // until all units have released their completion increments.
+  __device__ __forceinline__ void append(const int32_t *ids, int token, int k) const {
+    int choice = threadIdx.x % warpSize;
+    if (choice < k) {
+      unsigned p = token * k + choice;
+      int expert = ids[p];
+      if (expert >= 0) {
+        unsigned pos = atomicAdd(count + expert, 1u);
+        pairs[expert * stride + pos] = p;
+      }
+    }
+  }
+  __device__ __forceinline__ void publish() const {
+    __syncwarp();
+    if (!(threadIdx.x % warpSize))
+      l0::atom_add_acq_rel_gpu(counters.base + done, 1);
+  }
+};
+
 template <int MaxPerLane, int MaxK> struct TopkSelect {
   static constexpr reg::OpTraits kTraits{
       .name = "topk_select",
@@ -20,6 +47,21 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
       .templ = "MaxPerLane,MaxK",
       .maxK = 32,
       .maxE = 512};
+
+  template <class Logits, int Splits, bool Internal>
+  __device__ __forceinline__ static void select(const float *partials, int32_t *ids, float *weights,
+                                                int first, int end, int valid, int stride,
+                                                int experts, int k, bool renorm, TokenLists lists) {
+    for (int t = first; t < end; ++t) {
+      if constexpr (Internal) {
+        run<Logits, Splits>(partials, ids, weights, t, stride, valid, stride, experts, k, renorm);
+        __syncwarp();
+      }
+      if (t < valid)
+        lists.append(ids, t, k);
+    }
+    lists.publish();
+  }
 
   // Each warp in the compute group processes a strided subset of this
   // token range. Only the designated replica exports the ABI results.
