@@ -1543,3 +1543,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_router_mma uses nonmultiples of the expert and token tile sizes and an uneven page split. test_split_router checks both handlers with two splits and three input sizes. Plan logging and ordinary calls agree.
   - Impact: M6 can supply external routes through the same select operation. M7 can keep the BF16 router independent of expert weights.
   - Commit: [compiler] partition capability entries and validate schedule v2
+
+- M5-D23 Measure work items and control operations at the production interfaces
+  - Where: Prompt 4 §12.3, unmarked calibration sample grids and timing boundaries.
+  - Options: Estimate operation costs from old command timing or instrument the actual worker and sample the device functions in isolation.
+  - Choice: Sample production trace events and join chains with their device lease records. Fit nonnegative page and fixed terms across four K extents with R² reported for the resulting prediction. Use the same bootstrap and controller decision for a synthetic donor and receiver. Measure the interval after CAS to issue on a second CTA. Instrument last arrival at the two barriers with a template observer, empty in production. Use the same gather, permute and TMA functions for activation microbenchmarks. Keep the standalone register probe.
+  - Evidence: The p13_workers development smoke covered each mechanism, including the two-CTA ownership handoff. The production smoke captured both projections and the six-variant entry. The clean sample set and fit quality belong to E5.
+  - Impact: M6 needs to price any new transfer path. M7 can add matrix types to the unit keys without changing the device scheduling oracle.
+  - Commit: [bench] calibrate worker execution and control primitives

@@ -1,236 +1,248 @@
-"""Collect command costs and event timelines from forced production kernels."""
+"""Measure typed work in production kernels and standalone jq-lib primitives."""
 
-from __future__ import annotations
-
+import re
+import subprocess
 from collections import defaultdict
-from collections.abc import Iterator
 from dataclasses import replace
 from itertools import product
+from pathlib import Path
 from statistics import median
-from typing import TYPE_CHECKING
 
 import jacquard as jq
 import numpy as np
 import torch
-from jacquard.runtime import weights_from_block
+from compare.workloads import SPECS
+from jacquard.tools.trace import NAMES
 from jqbench import engines
-
-if TYPE_CHECKING:
-    from . import Session
+from probe.reconf import measure
 
 BATCH = [1, 8, 64, 256, 1024]
+WIDTHS = [8, 16, 32]
 
 
-def source() -> jq.MoESpec:
-    return jq.MoESpec.from_json("specs/qwen3_30b_a3b.json")
+def grid(axes, values):
+    return dict(axes=axes, values=list(values))
 
 
-def build(s: Session, spec: jq.MoESpec, compile_fields: dict) -> jq.Engine:
-    artifact = jq.compile(
-        spec, device=s.index, schedule={"all": {"compile": compile_fields}}, trace=True
+def workers(s, kind, axes, names, points):
+    rows = s.run("p13_workers", [dict(kind=kind, **args) for args in points])
+    return {name: grid(axes, (median(r[name]) for r in rows)) for name in names}
+
+
+def control(s):
+    counts = [4, 16, 64, 128, 256]
+    return workers(s, "control", [counts], ("round", "transfer"), [dict(w=w) for w in counts])
+
+
+def lease(s):
+    row = s.run("p13_workers", [dict(kind="lease")])[0]
+    return {k: median(row[k]) for k in ("cas", "mail", "race", "progress")}
+
+
+def pool(s):
+    acquire = s.run("p13_workers", [dict(kind="lease")])[0]
+    depth = list(range(1, 9))
+    rows = s.run("p2_pages", [dict(variant="V0", k=1, kb=16, depth=n, percent=100) for n in depth])
+    rates = [r["per_sm"]["median"] for r in rows]
+    return {
+        "pair": median(acquire["pool"]),
+        "rate": grid([depth], rates),
+        "peak_depth": depth[rates.index(max(rates))],
+    }
+
+
+def strategy(s):
+    axes = [[8, 16, 32, 64], [1024, 4096]]
+    return workers(
+        s,
+        "strategy",
+        axes,
+        ("gather", "permute", "tma"),
+        [dict(n=n, h=h) for n, h in product(*axes)],
     )
-    engine = jq.Engine(artifact, device=s.index)
-    block = jq.JqMoEBlock.random(spec, device="cuda", seed=13)
-    engine.set_layer(0, weights_from_block(block, artifact.manifest))
-    return engine
 
 
-def samples(engine: jq.Engine, spec: jq.MoESpec, b: int, active: int = 0) -> Iterator[np.ndarray]:
+def reduce(s):
+    parts = list(range(2, 9))
+    widths = [8, 16, 32, 64]
+    return workers(
+        s,
+        "reduce",
+        [parts, [64 * 4 * n for n in widths]],
+        ("write", "release", "sum"),
+        [dict(n=n, parts=p) for p, n in product(parts, widths)],
+    )
+
+
+def reconf(s):
+    data = measure(s.index, Path("targets/sm90a.yaml"), [2, 8, 32], s.reps)
+    s.rows.extend(data.pop("rows"))
+    s.probes["p12_reconf"] = data
+    return {
+        name: median(x for r in s.rows for x in r[name])
+        for name in ("a_to_b_ns", "b_to_a_ns", "drain_a_to_b_ns", "drain_b_to_a_ns")
+    }
+
+
+def source():
+    return jq.MoESpec.from_json(SPECS["W1"])
+
+
+def build(spec, mode, options=None, fields=None):
+    return engines.jacquard(
+        spec,
+        mode,
+        {"capabilities.trace_records": 8192, **(options or {})},
+        1,
+        trace=True,
+        schedule={"compile": fields or {}},
+    )
+
+
+def samples(engine, stream, spec, b, external, iterations=5, record=False):
     x, valid = engines.inputs(spec, b)
-    k = spec.routing.top_k
-    if active:
-        ids = torch.arange(b * k, device="cuda", dtype=torch.int32).reshape(b, k) % active
-        weights = torch.full_like(ids, 1 / k, dtype=torch.float32)
+    args = (0, x, valid)
+    call = engine.forward
+    if external:
+        k = spec.routing.top_k
+        ids = torch.arange(k, dtype=torch.int32, device=x.device).repeat(b, 1)
+        args = (0, x, ids, torch.full_like(ids, 1 / k, dtype=torch.float32), valid)
         call = engine.forward_routed
-        args = (0, x, ids, weights, valid)
-    else:
-        call = engine.forward
-        args = (0, x, valid)
-    for _ in range(3):
-        call(*args)
-    for _ in range(3):
-        call(*args)
-        yield engine.read_trace()
-
-
-def timeline(engine: jq.Engine, rows: np.ndarray) -> dict[str, int]:
-    values = {}
-    for marker in engine.artifact.manifest["markers"]:
-        subset = rows[rows["kind"] == marker["id"]]
-        if len(subset):
-            values[marker["name"]] = int(subset["t_begin"].min())
-    return {key: value - values["entry"] for key, value in values.items()}
-
-
-def prologue(s: Session) -> dict:
-    group = {}
-    for mode, form, splits, placement in [
-        ("external", "mma", 1, "distributed"),
-        ("internal", "gemv", 1, "replicated"),
-        ("internal", "gemv", 1, "distributed"),
-        ("internal", "mma", 1, "distributed"),
-        ("internal", "mma", 2, "distributed"),
-        ("internal", "mma", 4, "distributed"),
-        ("internal", "mma", 8, "distributed"),
-        ("internal", "mma", 8, "replicated"),
-    ]:
-        buckets = BATCH if placement == "distributed" and form == "mma" else BATCH[:2]
-        spec = replace(engines.routed(source(), mode), buckets=tuple(buckets))
-        cfg = {
-            "prologue": {
-                "router": {"form": form, "splits": splits},
-                "select": {"placement": placement},
-            }
-        }
-        engine = build(s, spec, cfg)
-        key = f"{mode}_{form}_{splits}_{placement}"
-        times = defaultdict(list)
-        for b in buckets:
-            runs = [
-                timeline(engine, r)
-                for r in samples(engine, spec, b, spec.routing.top_k if mode == "external" else 0)
-            ]
-            s.rows.append(dict(key=key, bucket=b, runs=runs))
-            for name in ("ids_visible", "logits_done", "x_ready"):
-                if name in runs[0]:
-                    times[name].append(median(r[name] for r in runs))
-        for name, values in times.items():
-            group[f"{key}_{name}"] = {"axes": [buckets], "values": values}
-        del engine
-    return group
-
-
-def plan(s: Session) -> dict:
-    spec = replace(engines.routed(source(), "external"), buckets=tuple(BATCH))
-    group = {}
-    group["top_k"] = spec.routing.top_k
-    group["experts"] = spec.num_experts
-    for enabled in (False, True):
-        engine = build(
-            s,
-            spec,
-            {
-                "kernel": {"pair": 1, "widths": [8, 16, 32, 64], "depth": 2, "page_k": 64},
-                "claims": {"enabled": enabled},
-            },
-        )
-        for rule, order in product(("equal_pages", "cost"), ("phase", "merged")):
-            key = f"{rule}_{order}_{int(enabled)}"
-            values = []
-            for b in BATCH:
-                axes = [spec.routing.top_k, min(spec.num_experts, b * spec.routing.top_k)]
-                engine.set_runtime_schedule(
-                    b,
-                    {
-                        "order": order,
-                        "partition": {"rule": rule},
-                        "claims": {
-                            "phi": {"w13": 0.1 if enabled else 0, "w2": 0.1 if enabled else 0}
-                        },
-                    },
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        for _ in range(2):
+            call(*args)
+        for _ in range(iterations):
+            if record:
+                plan = engine.dump_plan(
+                    b, dict(hidden=x, valid_tokens=valid, topk_ids=ids, topk_weights=args[3])
                 )
-                for active in axes:
-                    runs = []
-                    for r in samples(engine, spec, b, active):
-                        t = timeline(engine, r)
-                        runs.append(t["plan_done"] - t["plan_start"])
-                    values.append(median(runs))
-                    s.rows.append(dict(key=key, bucket=b, active=active, ns=runs))
-            # Linear interpolation between fully concentrated and fully spread routing.
-            group[key] = {"axes": [BATCH, [0, 1]], "values": values}
+                yield engine.read_trace(), np.array([item["projection"] for item in plan["leases"]])
+            else:
+                call(*args)
+                yield engine.read_trace()
+
+
+def dispatch(s):
+    spec = source()
+    counts, sizes, cycles = [], [], []
+    for n, limit in ((1, 8), (2, 8), (2, 16), (3, 16), (3, 32)):
+        widths = WIDTHS[:n]
+        engine, stream = build(
+            spec, "external", {"capabilities.widths": widths, "capabilities.outer_width": limit}
+        )
+        count = len(engine.artifact.schedule["compile"]["variants"])
+        cubin = engine.artifact.dir / "kernel.cubin"
+        listing = subprocess.check_output(["cuobjdump", "-sass", str(cubin)], text=True)
+        size = len(re.findall(r"^\s*/\*[\da-f]+\*/", listing, re.M)) * 16
+        if not size:
+            raise ValueError("no SASS instructions")
+        points = []
+        for r in samples(engine, stream, spec, 32, True):
+            choices = r["dispatch_cycles"][r["kind"] < 8]
+            points.append(float(np.median(choices)))
+        s.rows.append(dict(variants=count, sass=size, cycles=points))
+        counts.append(count)
+        sizes.append(size)
+        cycles.append(median(points))
         del engine
-    return group
+    return {"sass": grid([counts], sizes), "entry": grid([counts], cycles)}
 
 
-def fit(points: list[list[float]]) -> dict:
-    pages, times, tails = np.asarray(points, dtype=float).T
-    finish = float(np.median(tails))
-    design = np.column_stack((np.ones_like(pages), pages))
-    if np.linalg.matrix_rank(design) != 2:
-        raise ValueError("unit fit requires two distinct page counts")
-    y = times - tails
-    candidates = [
-        np.linalg.lstsq(design, y, rcond=None)[0],
-        (max(0, y.mean()), 0),
-        (0, max(0, pages @ y / (pages @ pages))),
-    ]
-    command, page = min(
-        (v for v in candidates if min(v) >= 0), key=lambda v: np.linalg.norm(design @ v - y)
-    )
-    residual = times - (command + page * pages + finish)
-    variation = np.sum((times - times.mean()) ** 2)
-    return dict(
-        command=float(command),
-        page=float(page),
-        finish=finish,
-        r2=float(1 - residual @ residual / variation) if variation else None,
-        residual_ns=np.percentile(residual, [0, 10, 50, 90, 100]).tolist(),
-    )
+def prologue(s):
+    result = {}
+    for key, path in SPECS.items():
+        spec = jq.MoESpec.from_json(path)
+        for mode, form in (("external", "gemv"), ("internal", "gemv"), ("internal", "mma")):
+            engine, stream = build(spec, mode, fields={"route": {"form": form}})
+            timings = defaultdict(list)
+            for b in BATCH:
+                runs = []
+                for r in samples(engine, stream, spec, b, mode == "external"):
 
+                    def marker(kind, r=r):
+                        return int(r["t_begin"][r["kind"] == NAMES.index(kind)].min())
 
-def unit(s: Session) -> dict:
-    measurements = defaultdict(list)
-    # Legal stream configurations for the two-stage production kernel.
-    shapes = [
-        (width, 1, page, False, pair)
-        for page, pair, maximum in [
-            (64, 1, 256),
-            (64, 2, 256),
-            (128, 1, 128),
-            (128, 2, 256),
-            (256, 1, 32),
-            (256, 2, 64),
-        ]
-        for width in (8, 16, 32, 64, 128, 256)
-        if width <= maximum
-    ]
-    shapes.extend([(32, 2, 64, False, 1), (8, 1, 64, True, 1)])
-    for width, states, page_k, resident, pair in shapes:
-        b = 2 * width
-        mode = "resident" if resident else "stream"
-        cfg = {
-            "kernel": {
-                "states": states,
-                "pair": pair,
-                "depth": 2,
-                "page_k": page_k,
-                "widths": [width],
-                "act": {"depth": 2, "mode": {"w13": mode, "w2": mode}},
-            }
-        }
-        for extent in (256, 512, 768):
-            spec = replace(
-                engines.routed(source(), "external"),
-                buckets=(b,),
-                hidden=extent,
-                intermediate=extent,
-            )
-            engine = build(s, spec, cfg)
-            kernel = engine.artifact.manifest["kernels"][0]
-            step = next(o["id"] for o in kernel["opcodes"] if o["action"] == "step")
-            for rows in samples(engine, spec, b, spec.routing.top_k):
-                for line in kernel["lines"]:
-                    name = "w13" if line["finish"] == "swiglu" else "w2"
-                    part = rows[
-                        (rows["line"] == line["id"])
-                        & (rows["kind"] == step)
-                        & (rows["warp"] % 4 == 0)
-                    ]
-                    for first in (0, 1):
-                        subset = part[(part["block"] == 0) == bool(first)]
-                        ns = (subset["t_end"] - subset["t_begin"]).astype(float)
-                        finish = ns * subset["finish_cycles"] / subset["cycles"]
-                        if not len(ns) or not (subset["pages"] == extent // page_k).all():
-                            raise ValueError(f"unexpected unit shape {cfg}, {extent}")
-                        key = f"{name}_{width}_{states}_{page_k}_{mode}_{pair}_{first}"
-                        measurements[key].append(
-                            [extent // page_k, float(np.median(ns)), float(np.median(finish))]
+                    x, logits, ids, boot = map(
+                        marker, ("x_ready", "logits_done", "counts_visible", "bootstrap_done")
+                    )
+                    sel = r[r["kind"] == NAMES.index("select")]
+                    end = int(sel["t_end"].max())
+                    runs.append(
+                        dict(
+                            route=logits - x,
+                            select=end - logits,
+                            hop=ids - end,
+                            bootstrap=boot - ids,
+                            total=boot - x,
                         )
+                    )
+                s.rows.append(dict(workload=key, mode=mode, form=form, b=b, runs=runs))
+                for name in runs[0]:
+                    timings[name].append(median(r[name] for r in runs))
+            for name, values in timings.items():
+                prefix = f"{spec.hidden}_{spec.num_experts}_{spec.routing.top_k}_{mode}_{form}"
+                result[f"{prefix}_{name}"] = grid([BATCH], values)
             del engine
-    group = {}
-    for key, points in measurements.items():
-        result = fit(points)
-        s.rows.append(dict(key=key, points=points, **result))
-        for field in ("command", "page", "finish"):
-            group[f"{key}_{field}"] = result[field]
-    return group
+    return result
+
+
+def unit(s):
+    # Change the K extent while holding the executor and N fixed. A trace
+    # row spans one chain including its waits and epilogue.
+    by_key = defaultdict(list)
+    base = source()
+    for depth in (512, 1024, 1536, 2048):
+        spec = replace(base, hidden=depth, intermediate=depth)
+        engine, stream = build(spec, "external")
+        for mode in ("compute", "stream"):
+            for strategy, widths in (
+                ("stream", WIDTHS),
+                ("outer", [8, 16]),
+                ("resident", [8]),
+                ("permute", WIDTHS),
+            ):
+                for n in widths:
+                    table = [
+                        dict(
+                            end=max(spec.buckets),
+                            width=n,
+                            kind="stream",
+                            S=1,
+                            resident_width=8,
+                            outer_width=min(n, 16),
+                        )
+                    ]
+                    with torch.cuda.stream(stream):
+                        engine.set_runtime_schedule(
+                            {
+                                "tables": {"strategy": table, "sigma": 65536},
+                                "ablation": {"strategy": strategy, "mode": mode},
+                            }
+                        )
+                    times = defaultdict(list)
+                    for r, projections in samples(engine, stream, spec, n, True, record=True):
+                        chains = r[r["kind"] == NAMES.index("chain")]
+                        for index, matrix in enumerate(("w13", "w2")):
+                            subset = chains[projections[chains["lease"]] == index]
+                            elapsed = subset["t_end"] - subset["t_begin"]
+                            times[matrix].append(float(np.median(elapsed)))
+                    for matrix, values in times.items():
+                        kind = strategy if matrix == "w13" else "tma"
+                        states = 2 if kind == "outer" else 1
+                        key = f"{matrix}_{n}_{states}_{kind}_{mode}"
+                        by_key[key].append((depth // 64, median(values)))
+                        s.rows.append(dict(key=key, pages=depth // 64, ns=values))
+        del engine
+    result = {}
+    for key, points in by_key.items():
+        x, y = np.asarray(points).T
+        slope, offset = np.polyfit(x, y, 1)
+        slope = max(0, float(slope))
+        offset = max(0, float(offset))
+        residual = np.sum((y - (slope * x + offset)) ** 2)
+        spread = np.sum((y - y.mean()) ** 2)
+        result[key + "_page"] = slope
+        result[key + "_fixed"] = offset
+        result[key + "_r2"] = float(1 - residual / spread) if spread else float(not residual)
+    return result

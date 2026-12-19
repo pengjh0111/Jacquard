@@ -30,7 +30,7 @@ M4.6 measurements describe the reference only.
 | M5.17 | Layout and emission | WP6 | Shared workspace and entry intervals at WP10 |
 | M5.18 | Engine and observability | WP6 | Engine, plan and item trace in WP6e. WP9 adds completion samples, migration and grant records |
 | M5.19 | Cost model and integer tables | WP11 | Pending |
-| M5.20 | Device calibration | WP11 | Pending |
+| M5.20 | Device calibration | WP11 | Collection tools at WP11a, data pending |
 | M5.21 | Remove displaced mechanisms | WP6, WP12 | Execution cutover WP6e, final audit pending |
 | M5.22 | Correctness and robustness | WP13 | Pending |
 | M5.23 | Measurements and acceptance | WP14 | Pending |
@@ -213,7 +213,30 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 can supply external routes through the same select operation. M7 can keep the BF16 router independent of expert weights.
   - Commit: [compiler] partition capability entries and validate schedule v2
 
+- M5-D23 Measure work items and control operations at the production interfaces
+  - Where: Prompt 4 §12.3, unmarked calibration sample grids and timing boundaries.
+  - Options: Estimate operation costs from old command timing or instrument the actual worker and sample the device functions in isolation.
+  - Choice: Sample production trace events and join chains with their device lease records. Fit nonnegative page and fixed terms across four K extents with R² reported for the resulting prediction. Use the same bootstrap and controller decision for a synthetic donor and receiver. Measure the interval after CAS to issue on a second CTA. Instrument last arrival at the two barriers with a template observer, empty in production. Use the same gather, permute and TMA functions for activation microbenchmarks. Keep the standalone register probe.
+  - Evidence: The p13_workers development smoke covered each mechanism, including the two-CTA ownership handoff. The production smoke captured both projections and the six-variant entry. The clean sample set and fit quality belong to E5.
+  - Impact: M6 needs to price any new transfer path. M7 can add matrix types to the unit keys without changing the device scheduling oracle.
+  - Commit: [bench] calibrate worker execution and control primitives
+
 ## Deviations
+
+WP11a stages the schema 4 collector before switching the compiler
+reader. Production measurement kernels use the preceding chooser and
+its dispatch grid, so collecting a new grid does not depend on its own
+output. The page pool curve uses the stream probe. Acquisition plus
+release uses the production bitmap. The race sample contends two
+lanes on a lease. The control sample uses one synthetic donor and
+measures receipt through issue on a second CTA. The gather timing
+includes completion, and the TMA timing measures the same transfer
+shape in a separate dense source. The production unit fit includes
+the actual chain waits. The estimate of the select publication hop
+subtracts the last recorded select end from the earliest observation
+of completion. This can be negative because select releases before
+the trace is written.
+
 
 WP10 uses the existing dispatch grid until WP11. Its compile report
 contains code size and entry cost estimates. Layer predictions await
@@ -511,3 +534,4 @@ use remains unconfirmed.
 | WP8 | [lib] switch register budgets at drained lease boundaries | f8dfd83 passed in 907 s |
 | WP9 | [lib] migrate unissued leases from a cooperative controller | See commit body |
 | WP10 | [compiler] partition capability entries and validate schedule v2 | See commit body |
+| WP11a | [bench] calibrate worker execution and control primitives | See commit body |

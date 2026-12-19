@@ -2,19 +2,17 @@
 
 import argparse
 import json
-import re
 import subprocess
 import time
 from datetime import datetime, timezone
 from itertools import product
 from pathlib import Path
-from statistics import median
 
 import torch
 from jacquard.spec import calibration_key, query_device
 from jqbench.env import require_idle, stamp
 
-from .production import plan, prologue, unit
+from .production import control, dispatch, lease, pool, prologue, reconf, reduce, strategy, unit
 
 BIN = Path("build/bench/probe")
 REPS = 30
@@ -29,6 +27,7 @@ def write(path: Path, data: dict) -> None:
 class Session:
     def __init__(self, device: int) -> None:
         self.index = device
+        self.reps = REPS
         self.device = query_device(device)
         self.device["key"] = calibration_key(self.device)
         self.rows = []
@@ -76,17 +75,11 @@ def sync(s: Session) -> dict:
             {"q": 1, "sleep": 0},
             {"q": 2, "mode": 1, "cs": 2},
             {"q": 2, "mode": 0, "cs": 2},
-            *[
-                {"q": 3, "layout": 0, "acquire": 0, "claim": 1, "m": n}
-                for n in (1, s.device["num_sms"])
-            ],
         ],
     )
     return {
-        key: row["ns" if i < 3 else "ns_op"]["median"]
-        for i, (key, row) in enumerate(
-            zip(("gpu", "cluster", "barrier", "claim", "contended"), rows, strict=True)
-        )
+        key: row["ns"]["median"]
+        for key, row in zip(("gpu", "cluster", "barrier"), rows, strict=True)
     }
 
 
@@ -101,107 +94,6 @@ def step(s: Session) -> dict:
                 axes, [row[field]["median"] for row in rows]
             )
     return result
-
-
-def dispatch(s: Session) -> dict:
-    """Measure the interval from the production dispatch loop to the selected RUN."""
-    from dataclasses import replace
-
-    import jacquard as jq
-    import numpy as np
-    from jqbench import engines
-
-    counts = list(range(1, 7))
-    sizes, medians = [], []
-    source = jq.MoESpec.from_json("specs/qwen3_30b_a3b.json")
-    b = 256
-    spec = replace(source, buckets=(b,))
-    k = spec.routing.top_k
-    x, valid = engines.inputs(spec, b)
-    ids = torch.arange(k, device="cuda", dtype=torch.int32).repeat(b, 1)
-    weights = torch.full(ids.shape, 1 / k, device="cuda")
-    torch.cuda.synchronize()
-    for n in counts:
-        widths = [8 << i for i in range(n - 1)] + [b]
-        engine, stream = engines.jacquard(
-            spec, "external", {"kernel.widths": widths}, 1, trace=True
-        )
-        cubin = engine.artifact.dir / "kernel.cubin"
-        listing = subprocess.check_output(["cuobjdump", "-sass", str(cubin)], text=True)
-        size = len(re.findall(r"^\s*/\*[\da-f]+\*/", listing, re.M)) * 16
-        if not size:
-            raise ValueError("no SASS instructions in " + str(cubin))
-        sizes.append(size)
-        kernel = engine.artifact.manifest["kernels"][0]
-        step = next(o["id"] for o in kernel["opcodes"] if o["action"] == "step")
-        samples = []
-        with torch.cuda.stream(stream):
-            for i in range(REPS + 5):
-                engine.forward_routed(0, x, ids, weights, valid)
-                if i >= 5:
-                    rows = engine.read_trace()
-                    samples.append(float(np.median(rows["dispatch_cycles"][rows["kind"] == step])))
-        medians.append(median(samples))
-        s.rows.append(
-            dict(
-                widths=widths,
-                code_bytes=size,
-                cycles=samples,
-                p10=float(np.percentile(samples, 10)),
-                median=medians[-1],
-                p90=float(np.percentile(samples, 90)),
-            )
-        )
-        del engine
-    s.probes["production"] = dict(spec="qwen3_30b_a3b", bucket=b, route="all-same", trace=True)
-    return {"cycles": medians[0], "sass": table([counts], sizes), "entry": table([counts], medians)}
-
-
-def share(s: Session) -> dict:
-    axes = [[2, 4, 8], [0, 500, 2000]]
-    cases = [
-        dict(variant=v, k=k, delay=delay, kb=16, depth=4, percent=100)
-        for k, delay in product(*axes)
-        for v in ("V1", "V2")
-    ]
-    rows = s.run("p2_pages", cases)
-    return {
-        "cluster": table(
-            axes,
-            [
-                b["delivered_TBs"] / a["delivered_TBs"]
-                for a, b in zip(rows[::2], rows[1::2], strict=True)
-            ],
-        )
-    }
-
-
-def move(s: Session) -> dict:
-    widths = [8, 16, 32, 64, 128]
-    paths = {"cta": 2, "cluster": 3, "global": 5}
-    rows = iter(
-        s.run("p4_state_move", [dict(path=p, n=n) for p, n in product(paths.values(), widths)])
-    )
-    return {
-        name: table(
-            [[64 * n * 4 for n in widths]], [next(rows)["latency_ns"]["median"] for _ in widths]
-        )
-        for name in paths
-    }
-
-
-def reduce(s: Session) -> dict:
-    methods = {"push": 1, "slots": 6}
-    axes = [[2, 3, 8], [8, 64]]
-    cases = [dict(r=r, p=p, n=n) for r, p, n in product(methods.values(), *axes)]
-    rows = iter(s.run("p5_reduce", cases))
-    return {
-        name: table(
-            [axes[0], [64 * n * 4 for n in axes[1]]],
-            [next(rows)["last_ns"]["median"] for _ in product(*axes)],
-        )
-        for name in methods
-    }
 
 
 def launch(s: Session) -> dict:
@@ -284,17 +176,21 @@ def retention(s: Session) -> dict:
     return curves
 
 
-M4 = {"share": share, "retention": retention, "move": move, "reduce": reduce, "launch": launch}
-
 GROUPS = {
+    "pool": pool,
+    "lease": lease,
+    "strategy": strategy,
+    "control": control,
+    "reconf": reconf,
+    "reduce": reduce,
     "unit": unit,
     "prologue": prologue,
-    "plan": plan,
-    **M4,
+    "dispatch": dispatch,
     "stream": stream,
     "sync": sync,
     "step": step,
-    "dispatch": dispatch,
+    "retention": retention,
+    "launch": launch,
 }
 
 
@@ -303,7 +199,7 @@ def main() -> None:
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--groups", required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--results", type=Path, default=Path("reports/m4.6/results"))
+    parser.add_argument("--results", type=Path, default=Path("reports/m5/experiments/E5/raw"))
     args = parser.parse_args()
     names = args.groups.split(",")
     if len(names) != len(set(names)) or set(names) - GROUPS.keys():
@@ -315,7 +211,7 @@ def main() -> None:
     s = Session(args.device)
     out = args.out
     previous = json.loads(out.read_text()) if out.exists() else None
-    if previous and (previous["schema"] != 3 or previous["device"]["key"] != s.device["key"]):
+    if previous and (previous["schema"] != 4 or previous["device"]["key"] != s.device["key"]):
         parser.error(f"incompatible calibration {out} for {s.device['key']}")
     groups = previous["groups"] if previous else {}
     stamps = previous["stamps"] if previous else {}
@@ -337,4 +233,4 @@ def main() -> None:
                 "group": groups[name],
             },
         )
-    write(out, {"schema": 3, "device": s.device, "stamps": stamps, "groups": groups})
+        write(out, {"schema": 4, "device": s.device, "stamps": stamps, "groups": groups})

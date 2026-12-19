@@ -15,8 +15,12 @@ struct LastArrival {
   int barrier;
   uint32_t *winner;
 
-  template <int S, int F>
-  __device__ __forceinline__ bool merge(unsigned part, unsigned count, float (&acc)[S][F]) const {
+  struct Silent {
+    __device__ void operator()(int) const {}
+  };
+  template <int S, int F, class Stamp = Silent>
+  __device__ __forceinline__ bool merge(unsigned part, unsigned count, float (&acc)[S][F],
+                                        Stamp stamp = {}) const {
     int lane = threadIdx.x % threadsPerGroup;
     constexpr unsigned stride = S * F * threadsPerGroup;
 #pragma unroll
@@ -25,9 +29,11 @@ struct LastArrival {
       for (int f = 0; f < F; ++f)
         parts[part * stride + (s * F + f) * threadsPerGroup + lane] = acc[s][f];
     l0::named_bar_sync(barrier, threadsPerGroup);
+    stamp(1);
     if (!lane)
       *winner = counters.arrive_last(event, 1, count);
     l0::named_bar_sync(barrier, threadsPerGroup);
+    stamp(2);
     if (!*winner)
       return false;
 #pragma unroll
