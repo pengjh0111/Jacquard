@@ -1381,3 +1381,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: The joined prototype produced C7507 and no register changes in SASS. The bounded probe checks both WGMMA widths, all four allocation instructions, initial register use, spills, stack, diagnostic codes and each output element. E3 records the clean repeat. Switch time starts at the last warp arrival and ends at the last departure. Arrival spread is reported separately.
   - Impact: The protocol accepts a participant count so M6 transfers can run outside a transitioning group. M7 must validate each new accumulator and conversion region against its caps. A clean probe alone cannot verify the eventual worker loop.
   - Commit: [bench] verify persistent warpgroup register transitions
+
+- M5-D02 Express capabilities as attributes and symbol references
+  - Where: Prompt 4 §3, compiler/include/jq/Dialect/Warp and compiler/lib/Dialect/Warp.
+  - Options: Regions within each work type or a flat symbol table in the config. Use integer masks or references for mode membership.
+  - Choice: Only config owns a region. Work kinds, executor shapes and projections are enums. Mode lists reference work type symbols by group. Order lines by static or routed stage and then projection. Each line uses the fixed expert, token block, row and page order within that rank. A down projection names its matching up projection. A static lease names a line or a prefetch work type.
+  - Evidence: tests/lit/warp/capabilities.mlir exercises the independent IR and its rejection paths. An explicit rank lets the verifier check every dependency locally and excludes cycles.
+  - Impact: M6 can add a source without duplicating executor regions. M7 can introduce new eligible work types with independent register and scratch requirements.
+  - Commit: [compiler] verify typed work and lease dependencies in warp IR

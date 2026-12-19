@@ -11,7 +11,7 @@ M4.6 measurements describe the reference only.
 
 | TODO | Scope | Package | Status and revision |
 |---|---|---|---|
-| M5.1 | Warp IR and legality | WP3 | Pending |
+| M5.1 | Warp IR and legality | WP3 | New IR checked, old operations removed at WP6 cutover |
 | M5.2 | Pools, ready work and local queues | WP4 | Pending |
 | M5.3 | Worker loop and selection | WP6 | Pending |
 | M5.4 | Count and publish routes | WP5 | Pending |
@@ -48,6 +48,15 @@ rules and illustrates the design in the README. No execution change.
   - Impact: The protocol accepts a participant count so M6 transfers can run outside a transitioning group. M7 must validate each new accumulator and conversion region against its caps. A clean probe alone cannot verify the eventual worker loop.
   - Commit: [bench] verify persistent warpgroup register transitions
 
+
+- M5-D02 Express capabilities as attributes and symbol references
+  - Where: Prompt 4 §3, compiler/include/jq/Dialect/Warp and compiler/lib/Dialect/Warp.
+  - Options: Regions within each work type or a flat symbol table in the config. Use integer masks or references for mode membership.
+  - Choice: Only config owns a region. Work kinds, executor shapes and projections are enums. Mode lists reference work type symbols by group. Order lines by static or routed stage and then projection. Each line uses the fixed expert, token block, row and page order within that rank. A down projection names its matching up projection. A static lease names a line or a prefetch work type.
+  - Evidence: tests/lit/warp/capabilities.mlir exercises the independent IR and its rejection paths. An explicit rank lets the verifier check every dependency locally and excludes cycles.
+  - Impact: M6 can add a source without duplicating executor regions. M7 can introduce new eligible work types with independent register and scratch requirements.
+  - Commit: [compiler] verify typed work and lease dependencies in warp IR
+
 ## Deviations
 
 Prompt 4 §16 stages the replacement of the existing execution path in
@@ -62,6 +71,13 @@ only for the architecture named by the target. A joined register path failed
 the instruction check with C7507. A single-warp timing prototype included
 the wait for the wider groups in the switch interval. D01 separates the
 two intervals. None of those trials supplies a reported latency.
+
+WP3's first lit run rejected the expected SMEM diagnostic. The test
+miscomputed the total, and inspection showed that scratch for independent
+warps must be reserved four times per group. The verifier now accounts for
+that concurrency. The corrected fixture checks the entire byte count.
+All 28 lit cases passed on the repeat. The previous IR remains in use
+until WP6, as required by the execution cutover in §16.
 
 The final counts require the WP13 clean build. The optional checkpoint
 test depends on a local checkpoint.
@@ -108,3 +124,4 @@ test depends on a local checkpoint.
 |---|---|---|
 | WP1 | [docs] introduce the v4 design and M5 execution contract | See commit body |
 | WP2a | [bench] verify persistent warpgroup register transitions | See commit body |
+| WP3 | [compiler] verify typed work and lease dependencies in warp IR | See commit body |
