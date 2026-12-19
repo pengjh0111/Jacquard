@@ -1,76 +1,81 @@
 # Device calibration
 
-Run a probe build on the target GPU from the repository root. The device key uses the
-lowercase name with non-alphanumeric runs collapsed to hyphens, followed by
-`-cc<major><minor>-sm<count>-mem<integer MHz>`. The CUDA driver API version is metadata.
-The command for an uncalibrated device is printed by the compiler.
+The capability chooser consumes a schema 4 JSON file. Each profile names
+one device configuration. The key combines the normalized device name,
+compute capability, SM count and memory clock in MHz. The driver version
+is metadata. The device key must match the queried device. The compiler
+diagnostic names a missing group or value and the selected profile.
+
+## Collection
+
+For an initial profile, use the [WP11a collection script](../reports/m5/experiments/E5/calibrate.sh)
+from the M5 tree. The collector runs the M5 worker with the pre-pricing
+chooser so the initial run does not need its own output. Use an isolated
+editable installation of that revision with the probe executables built.
+Keep the output directory outside Git. Use an idle GPU.
 
 ```sh
-PYTHONPATH=bench python -m jqcalibrate --device 0 --groups stream,sync,step,dispatch --out "calibration/$key.json"
+export CUDA_VISIBLE_DEVICES=0
+export JQ_COLLECTOR=/path/to/wp11a
+export JQ_RESULTS=$(mktemp -d)
+bash reports/m5/experiments/E5/calibrate.sh
 ```
 
-Schema 2 stores the device snapshot, a command and revision stamp, and a groups object.
-A scalar holds a median. A grid holds increasing axes and flattened median values with
-the last coordinate varying fastest. The raw report stores percentiles. Replacing selected
-groups leaves all other group values intact. Only the cost model interprets the groups.
-An incompatible key, absent group or out-of-range query is an error.
-
-| Group | Field | Coordinates and units | Measurement |
-|---|---|---|---|
-| stream | rate | Page bytes (8, 16, 32 KiB), in-flight bytes per SM (32–192 KiB), active fraction (0.25, 0.5, 1). Result in bytes/ns per active SM. | P2 private TMA, touch |
-| stream | first_hbm, first_l2 | ns | Single cold and warm page, timed to completion |
-| sync | gpu, cluster, barrier, claim, contended | ns | P6 tight global flag and remote arrival half round trips, cluster barrier, relaxed claims on one CTA and the full grid |
-| step | ss, fixed, ss_k2, fixed_k2 | States 1 or 2 and widths from 8 to 256 by powers of two. Slopes in ns per page and intercepts in ns per command | P10, one commit per page with one or two groups in flight |
-| dispatch | cycles, sass, entry | Single-width entry cycles, code bytes and median entry cycles by width count | Production external kernel with one through six widths |
-
-The collector runs 5 warmups and 30 samples per point. P2 uses all six multiples
-of 32 KiB through 192 KiB. It divides delivered bytes by event duration and the
-actual active CTA count. First-page latency uses the first transaction on one
-active CTA at depth one, with a flush before each sample for HBM and repeated
-access for L2. The warm label describes the access pattern, not a cache counter.
-P6 uses the lowest and highest visible SM identifiers for its global exchange.
-
-The dispatch workload uses an all-same route with 256 tokens. The maximum
-width remains 256, so each build executes the same active handler. The clock
-interval starts after command dequeue and ends on entry to the selected step.
-It includes the switch and trace bookkeeping. The binary size comes from
-cuobjdump on the same instrumented kernel. A new profile needs the stream,
-sync and step probes before production compilation. To update an existing
-profile, run the collector with the installed calibration for this device.
-
-## Cross-SM measurements
-
-Run this after the four initial groups. The same key must identify the existing
-profile. The profile stamp records the most recent group replacement. Individual
-measurement stamps remain with the results for the milestone that ran them.
+Install the resulting device.json under calibration/ as
+`<device.key>.json` and rebuild. For a refresh from an installed profile,
+use the command below. A comma-separated subset replaces only its own
+groups and stamps. The production groups compile real kernels and need a
+matching installed profile. The primitive groups use the probe binaries
+and can be collected independently.
 
 ```sh
-PYTHONPATH=bench python -m jqcalibrate --device 0 --groups share,retention,move,reduce,launch --out "calibration/$key.json"
+PYTHONPATH=bench python -m jqcalibrate --device 0 \
+  --groups pool,lease,strategy,control,reconf,reduce,stream,step,sync,retention,launch,dispatch,unit,prologue \
+  --out "$JQ_RESULTS/device.json" --results "$JQ_RESULTS/raw"
 ```
 
-| Group | Coordinates and units | Collection boundary |
+The file contains `schema`, `device`, per-group `stamps` and `groups`.
+Scalars hold estimates. A grid contains increasing axes and a flat list
+of values with the last coordinate varying fastest. CostModel performs
+multilinear interpolation. Queries outside the measured interval fail.
+RuntimeTables projects the working set, activity, activation depth and
+pipeline depth onto sampled limits before lookup. These boundary
+estimates are not measurements outside the sampled range.
+
+## Measurements and consumers
+
+| Group | Fields and units | Producer and use |
 |---|---|---|
-| share.cluster | 2, 4, 8 consumers by 0, 500, 2000 ns delay | P2 delivered TB/s for V2 divided by V1 at depth 4 and 16 KiB pages, full activity |
-| retention | 0.5, 4, 16 MiB by page age in ns | P7 fraction classified as hits, per cache policy |
-| move | 2048, 4096, 8192, 16384, 32768 bytes | P4 sender start to receiver readiness in ns for CTA, cluster and global paths |
-| reduce | 2, 3, 8 producers by 2048, 16384 bytes | P5 last producer to completion in ns for cluster pushes and global slots |
-| launch | gap, pdl | P1 adjacent kernel gap and first dependent start relative to primary end in ns |
+| stream | rate in bytes/ns per SM by page bytes, in-flight bytes and active fraction. first_hbm and first_l2 in ns | P2. Weight throughput, residual row sharing and first-page latency |
+| retention | default, evict_first, evict_last, both, prefetch. Probability by working set bytes and age in ns | P7 cold/hot latency classification. Default curve weights the first-page estimate. Other curves document the retained probe |
+| launch | gap, pdl in ns | P1. The layer model charges gap. PDL timing is diagnostic |
+| step | ss and fixed for one group in flight, ss_k2 and fixed_k2 for two. ns/page and ns/chain by S and N | P10 resident WGMMA. Compute and fixed lower bounds |
+| sync | gpu, cluster, barrier in ns | P6. GPU signal cost for polling and completion. Cluster values are probe observations |
+| pool | pair in ns, rate in bytes/ns per active SM by depth, peak_depth in pages | P13 allocation and release. P2 transfer curve limits projected throughput |
+| lease | cas, race, mail, progress in ns | P13 uncontended issue, competing issue and migration, mailbox exchange and progress publication. Fixed work and handoff costs |
+| control | round and transfer in ns by worker count | P13 single decision with a synthetic imbalance and CAS-to-receiver issue. Hysteresis and pool threshold |
+| reconf | a_to_b_ns, b_to_a_ns, drain_a_to_b_ns, drain_b_to_a_ns | P12 persistent transitions. Larger directional cost including arrival spread sets the switching threshold |
+| strategy | gather, tma in ns per tile, permute in ns for the complete copy by N and hidden width | P13. Movement bounds and packing cost per token |
+| reduce | write, release, sum in ns by parts and FP32 bytes per part | P13 last arrival. Amortized merge surcharge for a two-part split |
+| dispatch | sass in bytes and entry in cycles by compiled variant count | Production external trace and cuobjdump. Code budget and work selection bound. A singleton entry is charged the first measured pair |
+| unit | matrix_N_S_strategy_mode followed by page in ns/page, fixed in ns/chain or r2 | Production chain intervals joined to lease logs. Per-strategy prices and signed register mode benefit |
+| prologue | H_E_k_source_form followed by route, select, hop, bootstrap or total in ns by B | Production trace. Total spans x ready through bootstrap. Exact H, E, k matches take precedence. Other shapes use inverse log-distance weighting |
 
-The five groups use 30 repetitions per point. The launch cases are cooperative
-with a two-CTA cluster. The PDL primary runs for 50 microseconds with a halfway
-trigger. The secondary uses an 8 MiB set. The movement cases use S1b, S2a and
-S3a without background interference. P5 uses R1 and R6. Bucket choices do not
-depend on measured latency limits for these mechanisms.
+The standalone grids use 30 repetitions. Production traces use five
+observations after warmup. The select counter is released before the
+last select trace is written. A negative hop measures overlap between
+publication and logging. The total uses independent endpoint timestamps.
+Dispatch includes broadcast and instrumentation. SASS size is measured
+on a traced entry. No latency claim follows from an instrumented build.
 
-P7 uses default hints, evict-last on the first reader, evict-first on background
-traffic, both hints, or hinted prefetch. It timestamps issue at both readers
-and retains the first reader's scan span separately. The second reader visits
-the pages in reverse order. Launch delays of 0, 5, 15, 35, 70, 120, 170 and
-200 microseconds provide coverage. Each page goes to the nearest age center
-at 0, 10, 25, 50, 100, 150 or 200 microseconds, with ages above 225 microseconds
-excluded. Zero represents short ages. Each set size has a latency cutoff at
-the midpoint of the cold and warm median times. The collector pools pages
-per repetition and age bin before reporting p10, median and p90 of hit
-fractions. It requires at least 20 populated repetitions per bin. These
-are latency classifications under background traffic. Cache counters were
-not used. Linear interpolation uses the actual units of each axis.
+The unit regression fits medians over four page counts and clips negative
+coefficients to zero. R² is recomputed after clipping. The step estimator
+uses differences of two resident-chain lengths. Its two endpoint scores
+do not establish accuracy at other lengths. The other groups use direct
+measurements. [The E5 script](../reports/m5/experiments/E5/fits.py)
+checks group provenance and reconstructs the fit tables.
+
+The chooser evaluates a closed-form work estimate on equal-weight
+uniform, Zipf and hot samples. The compiler emits integer nanosecond
+costs for bootstrap. Lease ownership and migration run only on the
+GPU. See [Schedule v2](schedule.md) for the individual fields.

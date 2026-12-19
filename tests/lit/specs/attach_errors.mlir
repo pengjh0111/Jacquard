@@ -16,7 +16,7 @@
 // RUN: sed 's/n: {min: 8/n: {min: 0/' %jq_targets/sm90a.yaml > %t/invalid-target.yaml
 // RUN: not jq-opt %t/input.mlir --jq-attach-specs="calibration=%inputs/calibration_synthetic.json target=%t/invalid-target.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%t/empty-ops.json" 2>&1 | FileCheck %s --check-prefix=TARGET
 
-// OK: module attributes {jq.calibration = {{.*}}jq.device = {{.*}}jq.ops = [], jq.policy = {{.*}}jq.target =
+// OK: module attributes {jq.calibration_path = {{.*}}jq.device = {{.*}}jq.ops = [], jq.policy = {{.*}}jq.target =
 // MISSING: jq-attach-specs: {{.*}}missing.yaml: nvcc_arch: missing required key
 // NEG: jq-attach-specs: {{.*}}negative.json: num_sms: expected integer >= 1, got -1
 // CC: jq-attach-specs: {{.*}}device_cc120_test.json: compute_capability=[12, 0] does not match target [9, 0]

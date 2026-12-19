@@ -25,12 +25,12 @@ M4.6 measurements describe the reference only.
 | M5.12 | Activation strategies | WP7 | Four strategies in one entry, M5-D16 |
 | M5.13 | Register feasibility | WP2 | Feasible on 1818e41, see E3 |
 | M5.14 | Register modes | WP8 | Runtime transitions in WP8, M5-D17 and D18 |
-| M5.15 | Capability chooser | WP6, WP10 | Variant menus and entry budget at WP10, costs pending WP11 |
+| M5.15 | Capability chooser | WP6, WP10 | Variant menus and entry budget at WP10, costs at WP11b |
 | M5.16 | Schedule v2 | WP6, WP10 | Fields, docs and schema test at WP10 |
 | M5.17 | Layout and emission | WP6 | Shared workspace and entry intervals at WP10 |
 | M5.18 | Engine and observability | WP6 | Engine, plan and item trace in WP6e. WP9 adds completion samples, migration and grant records |
-| M5.19 | Cost model and integer tables | WP11 | Pending |
-| M5.20 | Device calibration | WP11 | Collection tools at WP11a, data pending |
+| M5.19 | Cost model and integer tables | WP11 | Aggregate forecasts and device prices at WP11b, D24–D26 |
+| M5.20 | Device calibration | WP11 | Schema 4 and H800 device data at WP11a–b, D23 |
 | M5.21 | Remove displaced mechanisms | WP6, WP12 | Execution cutover WP6e, final audit pending |
 | M5.22 | Correctness and robustness | WP13 | Pending |
 | M5.23 | Measurements and acceptance | WP14 | Pending |
@@ -221,7 +221,51 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 needs to price any new transfer path. M7 can add matrix types to the unit keys without changing the device scheduling oracle.
   - Commit: [bench] calibrate worker execution and control primitives
 
+
+- M5-D24 Price the capability menu with a closed-form demand model
+  - Where: Prompt 4 §10.1 and §12.1. The controller-independent cut convention is an unmarked choice in §12.2.
+  - Options: Simulate events or price aggregate demand. Optimize against a single skew or give the three required routing samples equal weight.
+  - Choice: Use equal weights per batch and routing sample. Minimize the cost of a token block times the number of blocks, plus any one-time packing cost, independently at each expert count. Compare opening forms over the batch grid. Estimate activity from distinct top-k marginal probabilities. Charge a bandwidth-adjusted final row as residual work. Use the full grid size when pricing pages and sizing leases, then the actual worker count for the prediction and initial ownership. This keeps cuts unchanged when the controller count changes. Use the largest observed price across legal variants for each projection in the two-element runtime price arrays. Default to one controller with migration enabled. Keep the unassigned fraction at zero so the same schedule can disable the controller independently. Use a two MiB policy ceiling for the instruction footprint.
+  - Evidence: The development dispatch sweep measured a footprint above the old one MiB ceiling at five variants. Splitting there removed resident support in the upper interval. The two MiB ceiling admits the default menu and the smaller synthetic budget in tests/lit/emit/entries.mlir still exercises splitting. The unit grid prices both modes. tests/lit/specs/costs.mlir checks interpolation and units. test_migration checks the controller invariant. E5 reports the fit and prediction errors.
+  - Impact: M6 must include transport in the aggregate work and keep the same arithmetic boundaries across changing worker counts. M7 must supply new per-format grids and panel sizes.
+  - Commit: [compiler] price capabilities from measured work and routing demand
+
+
+- M5-D25 Limit default double-state width with the controller present
+  - Where: Prompt 4 §10.1, unmarked default resource limit, supersedes the width ceiling in M5-D18.
+  - Options: Keep both outer widths, recompute executor indices, or cap the double-state menu earlier.
+  - Choice: Default to N=8 for outer, retaining N=8,16,32 for single-state handlers. Allow explicit selection of N=16 outer in the policy. Keep the zero-spill tests.
+  - Evidence: At one controller, the WP11 chooser trial on synthetic GEMV, shared_ext and W5 GEMV reported store/load bytes of 20/40, 12/32 and 16/32. Recomputing indices left 8/16, 8/24 and 4/8. Limiting the outer menu removed spills and stack in all three. Reproduce with jacquard.compile, schedule compile.controllers=1 and compile.route.form=gemv, setting capabilities.outer_width to 16 and 8 and inspecting ptxas.log. This is a resource constraint. E1 uses the final menu.
+  - Impact: M6 and M7 must reevaluate the menu with their own handler register requirements.
+  - Commit: [compiler] price capabilities from measured work and routing demand
+
+
+- M5-D26 Export the bootstrap forecast before the first issue
+  - Where: Prompt 4 §12.4, unmarked sample origin and storage.
+  - Options: Reconstruct load from the lease log or log each worker's initial estimate on device.
+  - Choice: Prefix the diagnostic lease array with generation, one bootstrap observation and predicted absolute finish per worker. In a diagnostic launch the first CTA records the whole forecast in parallel, one thread per worker. Price the original interval and cyclic shared leases with the same method the controller calls. Record actual completion from the last progress sample. Workers with no executed work use their bootstrap observation as the finish.
+  - Evidence: The plan checker sums costs by logged original owner and checks the predicted delta including shared work. This check requires no host scheduler. A per-CTA serial forecast trial increased register pressure and spilled in shared_ext. Moving the diagnostic writes before controller branching and distributing them across one CTA removed spills in the resource sweep.
+  - Impact: M6 may add a transport term to the same forecast. M7 needs its own price tables but can reuse the diagnostic layout.
+  - Commit: [compiler] price capabilities from measured work and routing demand
+
 ## Deviations
+
+WP11b uses a bounded menu and two register allocations. Only the
+opening form, per-count strategy, width, S, entry partition and runtime
+prices respond to calibration. The group count, depth, mode capacities,
+prefix count, regulator gains and horizon remain policy inputs.
+The aggregate model estimates one residual row at the lowest sampled
+activity and uses a representative two-part merge. Bootstrap prices
+are conservative projection maxima across the menu. The controller
+count changes the estimated share but leaves the price coordinates
+and cuts invariant. The compile report prices the resolved menu with
+its minimum-cost strategies, so a forced runtime ablation does not
+have an independent compile prediction. The initial collector uses
+the pre-pricing chooser, as recorded below. The WP11a grid includes
+a six-variant dispatch observation. Recalibration with the priced
+chooser limits the sweep to the five handlers covered by unit.
+The release measurement of production latency is deferred to WP14.
+
 
 WP11a stages the schema 4 collector before switching the compiler
 reader. Production measurement kernels use the preceding chooser and
@@ -330,6 +374,25 @@ WP6. Rules 13 and 15 are the target contract for that replacement.
 The M4.6 reference still contains fixed roles and per-size schedules.
 
 ## Test results
+
+The first WP11b gate stopped after the missing-calibration fixture hit
+the earlier dtype rejection. The test now uses the supported synthetic
+BF16 layer and still requires the full collection command in the error.
+
+WP10 and WP11a passed 23 lit, 33 CUDA and 278 Python tests each,
+with the optional checkpoint skipped. WP11b development surfaced
+an obsolete controller-count expectation and a split round trip
+whose compile report used the pre-import entry cost. The new test
+checks one controller. Repricing the resolved menu fixed the round
+trip. All 23 lit cases passed. An early prologue run overflowed
+the finite trace on the long workload. The clean collector increased
+the per-warp allocation and retained overflow detection. The resource
+trials in D25 and D26 failed zero-spill assertions before the fixes.
+A development test process that loaded the old decoder before a
+rebuild then compiled a stress kernel with the new plan header.
+It reported an invalid first record. Only a fresh consistent build
+counts for acceptance.
+
 
 WP10 passed 23 lit cases and the schedule field test during development.
 The multi-entry and both split-router e2e cases passed. The independent
@@ -460,6 +523,23 @@ test depends on a local checkpoint.
 | E5 | Whole-layer, per-SM and item forecasts | Pending | Requires WP11 calibration |
 | E6 | Determinism, progress, trace and log overhead | Pending | Width-only comparison unconfirmed |
 
+### WP11 initial E5 calibration
+
+**Setup.** Use a clean worktree at d4f3f7a with its own installed
+environment. Set JQ_COLLECTOR to that tree, JQ_RESULTS to a fresh
+directory and CUDA_VISIBLE_DEVICES to the idle calibration device.
+Run `bash reports/m5/experiments/E5/calibrate.sh` from the M5 tree.
+Install device.json under calibration using its device key and copy
+raw into experiments/E5. Run `python reports/m5/experiments/E5/fits.py`.
+
+**Results.** [All fit coefficients and R²](experiments/E5/fits.md)
+are checked against [raw group observations](experiments/E5/raw).
+The installed device file contains the cost tables and group stamps.
+
+**Observations.** Unit includes waits and dispatch includes tracing.
+The step probe uses two endpoints. A high fit score cannot establish
+whole-layer accuracy. E5 on the final code must test that separately.
+
 ### WP2 reference and feasibility
 
 With the isolated 0df8dd6 Python installation active and the reference
@@ -532,6 +612,7 @@ use remains unconfirmed.
 | WP6e | [compiler] lower worker capabilities to one persistent entry | dbb82be passed in 321 s |
 | WP7 | [lib] dispatch activation strategies by expert count | b192a7c passed in 538 s |
 | WP8 | [lib] switch register budgets at drained lease boundaries | f8dfd83 passed in 907 s |
-| WP9 | [lib] migrate unissued leases from a cooperative controller | See commit body |
-| WP10 | [compiler] partition capability entries and validate schedule v2 | See commit body |
-| WP11a | [bench] calibrate worker execution and control primitives | See commit body |
+| WP9 | [lib] migrate unissued leases from a cooperative controller | 0edc662 passed in 1869 s |
+| WP10 | [compiler] partition capability entries and validate schedule v2 | 5cad2f0 passed in 1990 s |
+| WP11a | [bench] calibrate worker execution and control primitives | d4f3f7a passed in 1960 s |
+| WP11b | [compiler] price capabilities from measured work and routing demand | See commit body |

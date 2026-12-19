@@ -1,0 +1,140 @@
+{
+  "stamp": {
+    "command": "python -m jqcalibrate --groups pool,lease,strategy,control,reconf,reduce,stream,step,sync,retention,launch,dispatch,unit --out /tmp/jq5/clean11/device.json --results /tmp/jq5/clean11/raw",
+    "commit": "d4f3f7ae1e96a19e63b8f4c79e4e79159602b0f0",
+    "dirty": false,
+    "gpu": {
+      "index": "3",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-19T10:57:46.901356+00:00",
+    "utc": "2026-12-19T10:57:46.901428+00:00"
+  },
+  "device": {
+    "sm_clock_khz": 1980000,
+    "mem_clock_khz": 2619000,
+    "cooperative_launch": true,
+    "driver_version": "13000",
+    "name": "NVIDIA H800",
+    "max_active_clusters": {
+      "1": 132,
+      "2": 66,
+      "4": 30,
+      "8": 15,
+      "16": 7
+    },
+    "compute_capability": [
+      9,
+      0
+    ],
+    "num_sms": 132,
+    "smem_per_block_optin": 232448,
+    "l2_bytes": 52428800,
+    "regs_per_sm": 65536,
+    "key": "nvidia-h800-cc90-sm132-mem2619"
+  },
+  "probes": {},
+  "rows": [
+    {
+      "variants": 2,
+      "sass": 744064,
+      "cycles": [
+        5180.0,
+        5178.0,
+        5175.5,
+        5192.0,
+        5208.0
+      ]
+    },
+    {
+      "variants": 3,
+      "sass": 917632,
+      "cycles": [
+        6360.0,
+        6406.0,
+        6383.0,
+        6381.0,
+        6362.0
+      ]
+    },
+    {
+      "variants": 4,
+      "sass": 1191552,
+      "cycles": [
+        6257.0,
+        6232.5,
+        6251.0,
+        6259.0,
+        6360.0
+      ]
+    },
+    {
+      "variants": 5,
+      "sass": 1466496,
+      "cycles": [
+        6984.0,
+        6940.0,
+        6987.0,
+        6973.0,
+        6992.0
+      ]
+    },
+    {
+      "variants": 6,
+      "sass": 1982976,
+      "cycles": [
+        6787.0,
+        6787.0,
+        6776.0,
+        6787.0,
+        6749.0
+      ]
+    }
+  ],
+  "seconds": 164.5185245720204,
+  "group": {
+    "sass": {
+      "axes": [
+        [
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      ],
+      "values": [
+        744064,
+        917632,
+        1191552,
+        1466496,
+        1982976
+      ]
+    },
+    "entry": {
+      "axes": [
+        [
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      ],
+      "values": [
+        5180.0,
+        6381.0,
+        6257.0,
+        6984.0,
+        6787.0
+      ]
+    }
+  }
+}

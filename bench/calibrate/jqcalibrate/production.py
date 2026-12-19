@@ -126,7 +126,7 @@ def samples(engine, stream, spec, b, external, iterations=5, record=False):
 def dispatch(s):
     spec = source()
     counts, sizes, cycles = [], [], []
-    for n, limit in ((1, 8), (2, 8), (2, 16), (3, 16), (3, 32)):
+    for n, limit in ((1, 8), (2, 8), (2, 16), (3, 16)):
         widths = WIDTHS[:n]
         engine, stream = build(
             spec, "external", {"capabilities.widths": widths, "capabilities.outer_width": limit}
@@ -154,7 +154,9 @@ def prologue(s):
     for key, path in SPECS.items():
         spec = jq.MoESpec.from_json(path)
         for mode, form in (("external", "gemv"), ("internal", "gemv"), ("internal", "mma")):
-            engine, stream = build(spec, mode, fields={"route": {"form": form}})
+            engine, stream = build(
+                spec, mode, {"capabilities.trace_records": 32768}, fields={"route": {"form": form}}
+            )
             timings = defaultdict(list)
             for b in BATCH:
                 runs = []
@@ -194,7 +196,7 @@ def unit(s):
     base = source()
     for depth in (512, 1024, 1536, 2048):
         spec = replace(base, hidden=depth, intermediate=depth)
-        engine, stream = build(spec, "external")
+        engine, stream = build(spec, "external", {"capabilities.outer_width": 16})
         for mode in ("compute", "stream"):
             for strategy, widths in (
                 ("stream", WIDTHS),

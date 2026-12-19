@@ -1,4 +1,3 @@
-#include "jq/Support/Calibration.h"
 #include "jq/Support/DeviceInfo.h"
 #include "jq/Support/SpecFiles.h"
 #include "jq/Transforms/Passes.h"
@@ -58,14 +57,7 @@ private:
                                      ops.getValue().c_str());
 
     auto module = getOperation();
-    {
-      auto data = loadCalibration(calibration.getValue(), *deviceInfo,
-                                  {"stream", "sync", "step", "dispatch", "share", "retention",
-                                   "move", "reduce", "launch", "unit", "prologue", "plan"});
-      if (!data)
-        return data.takeError();
-      module->setAttr("jq.calibration", StringAttr::get(context, *data));
-    }
+    module->setAttr("jq.calibration_path", StringAttr::get(context, calibration.getValue()));
     module->setAttr("jq.target", *targetAttrs);
     module->setAttr("jq.device", *deviceAttrs);
     module->setAttr("jq.policy", *policyAttrs);

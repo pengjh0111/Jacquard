@@ -1,5 +1,5 @@
 #include "jq/Support/CostModel.h"
-#include "jq/Support/Calibration.h"
+
 #include "jq/Support/DeviceInfo.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/FormatVariadic.h"
@@ -12,8 +12,10 @@
 using namespace llvm;
 
 namespace jq {
-Expected<std::string> loadCalibration(StringRef path, const DeviceInfo &device,
-                                      ArrayRef<StringRef> groups) {
+Expected<CostModel> CostModel::read(StringRef path, const DeviceInfo &device) {
+  constexpr StringRef groups[] = {"stream", "sync",    "step",     "dispatch", "retention",
+                                  "reduce", "launch",  "unit",     "prologue", "pool",
+                                  "lease",  "control", "strategy", "reconf"};
   auto key = device.key();
   std::string command = "PYTHONPATH=bench python -m jqcalibrate --device 0 --groups ";
   for (auto [i, name] : enumerate(groups)) {
@@ -31,8 +33,8 @@ Expected<std::string> loadCalibration(StringRef path, const DeviceInfo &device,
     return createStringError("calibration %s: %s", path.str().c_str(),
                              toString(doc.takeError()).c_str());
   auto *object = doc->getAsObject();
-  if (!object || object->getInteger("schema") != 3)
-    return createStringError("calibration %s: expected schema 3", path.str().c_str());
+  if (!object || object->getInteger("schema") != 4)
+    return createStringError("calibration %s: expected schema 4", path.str().c_str());
   auto *info = object->getObject("device");
   if (!info || !info->getString("key"))
     return createStringError("calibration %s: missing device.key", path.str().c_str());
@@ -46,11 +48,9 @@ Expected<std::string> loadCalibration(StringRef path, const DeviceInfo &device,
       return createStringError("calibration %s: missing group %s. Run %s", path.str().c_str(),
                                group.str().c_str(), command.c_str());
   // The raw samples and stamp have no effect on selection.
-  return formatv("{0}", json::Value(std::move(*values))).str();
+  return parse(formatv("{0}", json::Value(std::move(*values))).str());
 }
-} // namespace jq
 
-namespace jq {
 Expected<CostModel> CostModel::parse(StringRef groups) {
   auto doc = json::parse(groups);
   if (!doc)
@@ -138,144 +138,42 @@ Expected<double> CostModel::query(StringRef key, ArrayRef<double> point) const {
   return interpolate(interpolate, 0, 0);
 }
 
-Expected<double> CostModel::streamRate(double page, double inflight, double fraction) const {
-  return query("stream.rate", {page, inflight, fraction});
-}
-Expected<double> CostModel::firstPage(StringRef level) const {
-  return query(("stream.first_" + level).str());
-}
-Expected<double> CostModel::stepTime(StringRef projection, double s, double n,
-                                     StringRef source) const {
-  // P10 measures the same resident contraction before either projection's epilogue.
-  if (!is_contained(ArrayRef<StringRef>{"w13", "w2", "router"}, projection))
-    return createStringError("cost model: unknown projection %s", projection.str().c_str());
-  return query(("step." + source).str(), {s, n});
-}
-static std::string unitKey(UnitShape s, StringRef field) {
-  return formatv("unit.{0}_{1}_{2}_{3}_{4}_{5}_{6}_{7}", s.line, s.width, s.states, s.pageK, s.mode,
-                 s.pair, int(s.first), field)
-      .str();
-}
-// M5 replaces nearest-sample selection. Never mix the two projections or first flags.
-Expected<UnitShape> CostModel::sample(UnitShape s) const {
-  if (tables.contains(unitKey(s, "command")))
-    return s;
-  double best = std::numeric_limits<double>::infinity();
-  UnitShape result{};
-  auto prefix = ("unit." + s.line + "_").str();
-  for (const auto &[name, t] : tables) {
-    StringRef key(name);
-    if (!key.consume_front(prefix) || !key.consume_back(s.first ? "_1_command" : "_0_command"))
-      continue;
-    SmallVector<StringRef> fields;
-    key.split(fields, '_');
-    UnitShape v = s;
-    if (fields.size() != 5 || fields[0].getAsInteger(10, v.width) ||
-        fields[1].getAsInteger(10, v.states) || fields[2].getAsInteger(10, v.pageK) ||
-        fields[4].getAsInteger(10, v.pair) || v.width <= 0 || v.pageK <= 0)
-      continue;
-    v.mode = fields[3];
-    double distance = std::abs(std::log2(double(v.width) / s.width)) +
-                      std::abs(std::log2(double(v.pageK) / s.pageK)) + (s.states != v.states) +
-                      (s.mode != v.mode) + (s.pair != v.pair);
-    if (distance < best) {
-      best = distance;
-      result = v;
-    }
-  }
-  if (!std::isfinite(best))
-    return createStringError("cost model: missing %s", unitKey(s, "command").c_str());
-  return result;
-}
-
-Expected<double> CostModel::unitCost(UnitShape s) const { return query(unitKey(s, "page")); }
-Expected<double> CostModel::commandOverhead(UnitShape s) const {
-  return query(unitKey(s, "command"));
-}
-Expected<double> CostModel::finishCost(UnitShape s) const { return query(unitKey(s, "finish")); }
-Expected<double> CostModel::prologueTime(double batch, StringRef mode, StringRef form,
-                                         int64_t splits, StringRef placement) const {
-  return query(formatv("prologue.{0}_{1}_{2}_{3}_ids_visible", mode, form, splits, placement).str(),
-               {batch});
-}
-Expected<double> CostModel::planTime(double batch, double active, StringRef rule, StringRef order,
-                                     bool claims) const {
-  auto k = query("plan.top_k");
-  if (!k)
-    return k.takeError();
-  auto e = query("plan.experts");
-  if (!e)
-    return e.takeError();
-  if (*k <= 0 || *e < *k || active < 0)
-    return createStringError("cost model: invalid plan extent");
-  auto span = std::min(*e, batch * *k) - *k;
-  double fraction = span > 0 ? std::clamp((active - *k) / span, 0., 1.) : 0.;
-  return query(formatv("plan.{0}_{1}_{2}", rule, order, int(claims)).str(), {batch, fraction});
-}
 Expected<double> CostModel::dispatchBytes(double count) const {
-  return query("dispatch.sass", {count});
+  // An isolated S=1 entry can be smaller than the first measured pair.
+  // Charge it the full first sample. Never extrapolate above the menu.
+  return query("dispatch.sass", {std::max(count, 2.)});
 }
-Expected<double> CostModel::dispatchPenalty(double count, double codeBytes) const {
-  auto cycles = query("dispatch.entry", {count});
-  if (!cycles)
-    return cycles.takeError();
-  auto bytes = dispatchBytes(count);
-  if (!bytes)
-    return bytes.takeError();
-  if (!(*bytes > 0 && codeBytes > 0))
-    return createStringError("cost model: expected positive dispatch code size");
-  // Scale the observed dispatch interval by the relative instruction footprint.
-  return *cycles * codeBytes / *bytes;
+Expected<double> CostModel::dispatchCycles(double count) const {
+  return query("dispatch.entry", {std::max(count, 2.)});
 }
 
-Expected<double> CostModel::hop(StringRef scope) const { return query(("sync." + scope).str()); }
-Expected<double> CostModel::claim(bool contended) const {
-  return query(contended ? "sync.contended" : "sync.claim");
-}
-
-Expected<double> CostModel::move(StringRef path, double bytes) const {
-  return query(("move." + path).str(), {bytes});
-}
-Expected<double> CostModel::reduce(StringRef mechanism, double p, double bytes) const {
-  return query(("reduce." + mechanism).str(), {p, bytes});
-}
-Expected<double> CostModel::retention(StringRef policy, double setBytes, double ageNs) const {
-  return query(("retention." + policy).str(), {setBytes, ageNs});
-}
-Expected<double> CostModel::shareRatio(double consumers, double paceNs, StringRef placement) const {
-  return query(("share." + placement).str(), {consumers, paceNs});
-}
-Expected<double> CostModel::launchGap() const { return query("launch.gap"); }
-Expected<double> CostModel::pdlOffset() const { return query("launch.pdl"); }
-
-Expected<RingChoice> CostModel::selectRing(ArrayRef<RingCandidate> candidates, int64_t groups,
-                                           int64_t minDepth) const {
-  auto table = tables.find("stream.rate");
-  if (table == tables.end() || table->second.axes.size() != 3)
-    return createStringError("selectRing: missing stream.rate grid");
-  auto &inflight = table->second.axes[1];
-  RingChoice best{};
-  for (auto c : candidates) {
-    auto &pages = table->second.axes.front();
-    if (c.bytesPerPage < pages.front() || c.bytesPerPage > pages.back())
+Expected<double> CostModel::opening(unsigned hidden, unsigned experts, unsigned k, bool internal,
+                                    bool mma, double batch) const {
+  auto suffix =
+      internal ? (mma ? "_internal_mma_total" : "_internal_gemv_total") : "_external_gemv_total";
+  double total = 0, weight = 0;
+  for (auto &[key, t] : tables) {
+    StringRef name = key;
+    if (!name.consume_front("prologue.") || !name.consume_back(suffix))
       continue;
-    for (int64_t d = minDepth; d <= c.maxDepth; ++d) {
-      auto bytes = d * c.bytesPerPage * groups;
-      if (bytes < inflight.front() || bytes > inflight.back())
-        continue;
-      auto rate = streamRate(c.bytesPerPage, bytes, 1.0);
-      if (!rate)
-        return rate.takeError();
-      const int64_t shared = c.fixedBytes + bytes + d * groups * 16;
-      if (*rate > best.rate || (*rate == best.rate && shared < best.shared))
-        best = {c.pageK, d, bytes, *rate, c.actDepth, shared};
-    }
+    unsigned h, e, top;
+    auto [a, rest] = name.split('_');
+    auto [b, c] = rest.split('_');
+    if (a.getAsInteger(10, h) || b.getAsInteger(10, e) || c.getAsInteger(10, top) || !h || !e ||
+        !top)
+      return createStringError("cost model: invalid prologue key %s", key.c_str());
+    double distance = std::abs(std::log(double(hidden) / h)) +
+                      std::abs(std::log(double(experts) / e)) + std::abs(std::log(double(k) / top));
+    auto ns = query(key, {batch});
+    if (!ns)
+      return ns.takeError();
+    if (!distance)
+      return *ns;
+    total += *ns / distance;
+    weight += 1 / distance;
   }
-  if (!best.depth)
-    return createStringError(
-        "selectRing: no calibrated candidate fits the shared memory budget at depth >= %lld",
-        (long long)minDepth);
-  return best;
+  if (!weight)
+    return createStringError("cost model: missing prologue.*%s", suffix);
+  return total / weight;
 }
-
 } // namespace jq

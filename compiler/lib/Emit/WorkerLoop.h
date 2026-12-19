@@ -136,13 +136,24 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
 #endif
   auto *leases=address<uint64_t>(p,C::leases);
   auto *plan=reinterpret_cast<uint64_t*>(p.plan);
+  if(plan && !blockIdx.x && threadIdx.x<C::workers){
+    auto worker=threadIdx.x;
+    auto start=l0::globaltimer_ns();
+    auto offset=2+worker*2;
+    plan[offset]=start;
+    plan[offset+1]=start+boot.forecast(worker,boot.boundary(worker),boot.boundary(worker+1));
+    if(!worker){
+      plan[0]=boot.staticCount()+sm.lines[2*C::experts-1].leases;
+      plan[1]=epoch?epoch:1;
+    }
+  }
   auto *progress=address<l1::Progress>(p,C::progress);
   l1::LeaseTable table{leases,epoch?epoch:1};
   Mailboxes mail{address<unsigned>(p,C::inboxes),events.base+C::mail,C::inboxCapacity};
   if constexpr(C::controllers){
     if(blockIdx.x>=C::workers){
       auto *control=rt+C::controlParams;
-      LeaseLog transfers{plan?plan+1:nullptr,nullptr};
+      LeaseLog transfers{plan?plan+C::headerWords:nullptr,nullptr};
 #ifdef JQ_KERNEL_TRACE
       transfers.writer=&trace;
 #endif
@@ -161,7 +172,6 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
   if(!threadIdx.x){
     sm.experts.init(context);
     if constexpr(C::controllers)events.notify(C::workersReady);
-    if(plan&&!blockIdx.x)*plan=boot.staticCount()+sm.lines[2*C::experts-1].leases;
   }
   __syncthreads();
   auto *slots=address<float>(p,C::slotsBase);
@@ -182,7 +192,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
   data.packedMap=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0));
   data.permuteDone=C::permuteDone;
   Executor executor{data,context,sm.experts,scan};
-  LeaseLog log{plan?plan+1:nullptr,&sm.experts.dispatch.mode.desired};
+  LeaseLog log{plan?plan+C::headerWords:nullptr,&sm.experts.dispatch.mode.desired};
 #ifdef JQ_KERNEL_TRACE
   executor.trace=&trace;
 #endif

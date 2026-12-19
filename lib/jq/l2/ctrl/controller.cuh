@@ -46,7 +46,7 @@ template <unsigned Workers> struct Controller {
     if (i < Workers) {
       auto first = b.boundary(i), end = b.boundary(i + 1);
       auto statics = (base + Workers - 1 - i) / Workers;
-      workers[i] = {b.start(end) - b.start(first) + b.staticLoad(i),
+      workers[i] = {b.forecast(i, first, end),
                     0,
                     l0::globaltimer_ns(),
                     0,

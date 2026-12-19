@@ -88,6 +88,7 @@ struct Generator {
       return llvm::createStringError("jq-emit: missing worker dispatch binding");
     auto lcount = workspace.getAs<DenseI64ArrayAttr>("leases")[1] / 8;
     constexpr int64_t logWords = 35;
+    const int64_t headerWords = 2 + 2 * c.workers;
     for (auto [idx, kernel] : llvm::enumerate(kernels)) {
       auto &entry = c.entries[idx];
       out << "#include <jq/l2/ctrl/controller.cuh>\n#include <jq/l2/ctrl/opening.cuh>\nnamespace "
@@ -169,6 +170,7 @@ struct Generator {
       constant("prefix", c.prefix);
       constant("sharedWidth", entry.widths.back());
       constant("logWords", logWords);
+      constant("headerWords", headerWords);
       constant("leaseCount", lcount);
       constant("spin", Capabilities::Spin);
       constant("timeout", Capabilities::Timeout);
@@ -264,7 +266,8 @@ struct Generator {
                                               dim(schema::Is) ? json::Value(dim(schema::Is))
                                                               : json::Value(nullptr)}});
       writer.attribute("runtime_bytes", c.binary().size());
-      writer.attribute("plan_bytes", 8 * (1 + logWords * lcount));
+      writer.attribute("plan_header_words", headerWords);
+      writer.attribute("plan_bytes", 8 * (headerWords + logWords * lcount));
       writer.attribute("lease_words", logWords);
       writer.attribute("page_k", c.pageK);
       writer.attribute("inputs", std::move(inputs));

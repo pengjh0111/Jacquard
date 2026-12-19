@@ -40,7 +40,12 @@ def test_distinct_entries(device):
             }
         },
     }
-    artifact = jq.compile(spec, device=device.index, schedule=schedule)
+    artifact = jq.compile(
+        spec,
+        device=device.index,
+        policy_overrides={"capabilities.outer_width": 16},
+        schedule=schedule,
+    )
     engine = jq.Engine(artifact, device.index)
     engine.set_layer(0, weights_from_block(block, artifact.manifest))
     assert [k["interval"] for k in artifact.manifest["kernels"]] == [[1, 8], [9, max(spec.buckets)]]

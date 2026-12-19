@@ -21,6 +21,7 @@ add_library(jq-compiler STATIC
     lib/Support/Derived.cpp
     lib/Support/ScheduleFile.cpp
     lib/Support/CostModel.cpp
+    lib/Support/RuntimeTables.cpp
     lib/Support/SpecFiles.cpp
     lib/Support/Specs.cpp
     lib/Transforms/AttachSpecs.cpp

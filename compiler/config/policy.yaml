@@ -1,38 +1,28 @@
 debug: {timeout_ms: 2000, delay_ns: 0}
-# WP6 launch policy. WP11 replaces the initial prices with calibrated tables.
 capabilities:
   trace_records: 8192
-  controllers: 0
+  controllers: 1
   inbox_capacity: 512
   control_alpha: 32768
   control_horizon: 1
   control_move_limit: 4
-  control_pool_threshold: 32
-  control_spin: 64
-  control_hysteresis: 32
   control_min_time: 1
-  control_rate: 65536
   groups: 3
   mma_groups: 2
-  code_budget: 1048576
+  code_budget: 2097152
   widths: [8, 16, 32]
   mode_delta_steps: 1
-  mode_threshold: 32
-  mode_gain: 2
-  mode_cost: 1
   mode_hysteresis: 65536
   mode_lookahead: 1
   resident_width: 8
-  outer_width: 16
+  outer_width: 8
   page_k: 64
   inflight: 1
   active: 2
   max_parts: 2
   spin: 32
-  page_cost: [1, 1]
-  merge_cost: [0, 0]
-  chain_fixed: [0, 0]
   target_rows: 1
   sigma: 0
   prefix_pages: 0
   pdl: true
+  lease_waves: 8

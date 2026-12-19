@@ -9,7 +9,7 @@
 // CHECK: jq_warp.lease_line @static_w13
 // CHECK: jq_warp.static_lease
 // CHECK: jq_warp.lease_line @routed_w2
-// CHECK: jq_warp.controller count 0
+// CHECK: jq_warp.controller count 1
 // CHECK: jq_warp.opcode @op0 code 0 worktype
 // CHECK: jq_sched.kernel @jq_moe
 // CHECK-SAME: interval = array<i64: 1, 128>

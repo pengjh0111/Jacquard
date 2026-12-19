@@ -46,31 +46,31 @@ events. The engine owns one workspace.
 | `compile.inbox.capacity` | positive grants per worker per invocation | mailboxes | inbox_capacity |
 | `compile.cluster` | integer 1 | launch | one CTA per SM |
 | `compile.pdl` | supported boolean | launch and device wait | pdl |
-| `compile.route.form` | gemv or mma | opening | gemv |
+| `compile.route.form` | gemv or mma | opening | minimum total calibrated opening time |
 | `compile.route.splits` | integer 1–8, no more than hidden panels | opening and select | one |
 | `compile.static.placement` | round_robin | shared expert bootstrap | cyclic key ownership |
 | `compile.prefix.pages` | integer through number of hidden panels | L2 prefetch | prefix_pages |
 | `compile.ready.capacity` | integer 1–64, subject to P6 | dispatch frames | active |
 | `compile.ready.scan_limit` | integer 1 through capacity | validation | capacity |
 | `compile.trace_records` | integer 1–1048576 per warp | trace storage | trace_records |
-| `runtime.tables.page_cost` | two positive integers per page | bootstrap | page_cost |
-| `runtime.tables.chain_fixed` | two integers per chain | bootstrap | chain_fixed |
-| `runtime.tables.merge_cost` | two integers, amortized merge cost per row | bootstrap fixed term | merge_cost |
-| `runtime.tables.strategy` | expert count ranges per entry | bootstrap | width, resident_width, outer_width |
-| `runtime.tables.lease_target` | batch ranges with positive cost | bootstrap | largest row price times target_rows |
+| `runtime.tables.page_cost` | two positive integers per page | bootstrap | unit, stream, pool, step, strategy and dispatch |
+| `runtime.tables.chain_fixed` | two integers per chain | bootstrap | unit, lease and step |
+| `runtime.tables.merge_cost` | two integers, amortized merge cost per row | bootstrap fixed term | reduce |
+| `runtime.tables.strategy` | expert count ranges per entry | bootstrap | cheapest calibrated strategy and legal forced widths |
+| `runtime.tables.lease_target` | batch ranges with positive cost | bootstrap | mean work divided by lease_waves, bounded below by target_rows rows |
 | `runtime.tables.sigma` | Q16 fraction of a row | cut snapping | sigma |
 | `runtime.tables.static_load` | integer per grid CTA, controller suffix ignored | initial load balancing | zeros plus actual shared work |
-| `runtime.tables.mode` | signed benefit for each variant in order | mode selection | mode_gain and mode_threshold |
-| `runtime.tables.reconf` | integer switching cost | mode selection | mode_cost |
+| `runtime.tables.mode` | signed benefit for each variant in order | mode selection | difference in unit costs |
+| `runtime.tables.reconf` | integer switching cost | mode selection | reconf including drain |
 | `runtime.mode_lookahead` | integer 1 through capacity | local mode selection | mode_lookahead |
 | `runtime.mode_hysteresis` | Q16 multiplier | mode selection | mode_hysteresis |
-| `runtime.control.hysteresis` | batch ranges with ns | migration threshold | control_hysteresis |
+| `runtime.control.hysteresis` | batch ranges with ns | migration threshold | control round and handoff |
 | `runtime.control.alpha` | Q16 fraction greater than zero | measured speed filter | control_alpha |
 | `runtime.control.move_limit` | integer migrations per round | controller | control_move_limit |
 | `runtime.control.horizon` | integer leases protected after issue cursor | controller | control_horizon |
-| `runtime.control.pool_threshold` | positive remaining cost | suffix grant | control_pool_threshold |
-| `runtime.control.spin` | integer ns | controller loop | control_spin |
-| `runtime.control.initial_rate` | positive Q16 cost units per ns | forecast | control_rate |
+| `runtime.control.pool_threshold` | positive remaining cost | suffix grant | maximum of row and handoff cost |
+| `runtime.control.spin` | integer ns | controller loop | sync.gpu |
+| `runtime.control.initial_rate` | positive Q16 cost units per ns | forecast | unit rate in ns/ns |
 | `runtime.control.min_time` | positive ns | forecast sample filter | control_min_time |
 | `runtime.phi` | Q16 fraction, zero without controller | unassigned suffix | zero |
 | `runtime.worker.spin` | integer ns | idle worker | spin |
@@ -108,7 +108,7 @@ control. MMA routing needs a complete route group in the opening.
 
 ### Tables and units
 
-Cost pairs are ordered w13, w2. Bootstrap adds the fixed and amortized
+Time costs are integer nanoseconds. Cost pairs are ordered w13, w2. Bootstrap adds the fixed and amortized
 merge terms once per row. The target must cover the most expensive row.
 Q16 uses a denominator of 65536. Fractions include both endpoints
 unless restricted in the table. The suffix size rounds down. The

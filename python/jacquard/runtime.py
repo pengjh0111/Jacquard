@@ -170,7 +170,7 @@ class Engine:
             self._handle, routing.get("layer", 0), x, valid, ids, weights
         )
         size = int(snapshot[:8].view(torch.int64).item())
-        used = 8 * (1 + size * manifest["lease_words"])
+        used = 8 * (manifest["plan_header_words"] + size * manifest["lease_words"])
         if size < 0 or used > snapshot.numel():
             raise DeviceError(f"invalid lease count {size}")
         plan = decode(snapshot[:used].cpu().numpy(), manifest)

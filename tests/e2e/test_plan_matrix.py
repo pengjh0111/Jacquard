@@ -136,6 +136,12 @@ def test_activation_invariance(matrix, device, dist):
 def test_mode_transitions(matrix, device):
     engine, args, call, expected = prepare(matrix, device, 128, "zipf:1.2")
     base = engine.runtime_schedule()
+    # Exercise both register classes even if calibration favors one strategy.
+    end = engine.artifact.schedule["limits"]["max_tokens"]
+    table = [
+        dict(end=limit, width=8, kind=kind, S=states, resident_width=8, outer_width=8)
+        for limit, kind, states in [(1, "stream", 1), (end, "outer", 2)]
+    ]
     entries = engine.artifact.schedule["compile"]["variants"]
     gains = [5 if item["S"] == 2 else -5 for item in entries]
     graph = torch.cuda.CUDAGraph()
@@ -143,7 +149,9 @@ def test_mode_transitions(matrix, device):
         output = call()
     try:
         # A single worker sees the complete mix. Keep all cuts on row edges.
-        loads = [0] + [100000000] * (len(base["tables"]["static_load"]) - 1)
+        engine.set_runtime_schedule({"tables": {"strategy": table, "sigma": 65536}})
+        expected = call().clone()
+        loads = [0] + [2147483647] * (len(base["tables"]["static_load"]) - 1)
         engine.set_runtime_schedule(
             {
                 "tables": {"mode": gains, "static_load": loads},
@@ -183,7 +191,7 @@ def test_migration(configurations, device, dist):
         # Leave a single donor at the highest key. Make every other
         # worker a candidate to accept its suffix.
         change = {
-            "tables": {"static_load": [100000000] * (workers - 1) + [0, 0]},
+            "tables": {"static_load": [2147483647] * (workers - 1) + [0, 0]},
             "control": {
                 "hysteresis": [{"end": engine.artifact.schedule["limits"]["max_tokens"], "ns": 0}],
                 "horizon": 0,

@@ -29,7 +29,7 @@ def test_live_table(build_engine, device):
     with torch.cuda.graph(graph):
         result = engine.forward(0, x, valid)
     base = engine.runtime_schedule()
-    mask = [211, 4, 8, 8] + [32] * 8
+    mask = [211, 4, 8, 8] + [33] * 8
     updated = jq.schedule.override(
         base, {"worker.spin": 0, "ready.scan_limit": 1, "ablation.capability_masks": mask}
     )
@@ -46,8 +46,13 @@ def test_live_table(build_engine, device):
         check(plan)
         assert torch.equal(plan["output"], ref[0])
         # Change the assignment without moving the graph's runtime table.
-        workers = plan["workers"]
-        engine.set_runtime_schedule({"tables": {"static_load": [0] + [10000000] * (workers - 1)}})
+        workers = len(base["tables"]["static_load"])
+        engine.set_runtime_schedule(
+            {
+                "tables": {"static_load": [0] + [2147483647] * (workers - 1)},
+                "ablation": {"migrate": False},
+            }
+        )
         graph.replay()
         assert torch.equal(result[0], ref[0])
         plan = engine.dump_plan(len(x), dict(hidden=x, valid_tokens=valid))

@@ -15,12 +15,18 @@ FIELDS = (
 
 def decode(snapshot: np.ndarray, manifest: dict) -> dict[str, Any]:
     words = snapshot.view("<u8")
-    if manifest["lease_words"] != len(FIELDS) or len(words) != 1 + int(words[0]) * len(FIELDS):
+    header = manifest["plan_header_words"]
+    if manifest["lease_words"] != len(FIELDS) or len(words) != header + int(words[0]) * len(FIELDS):
         raise ValueError("lease log disagrees with compiled layout")
-    rows = words[1:].reshape(-1, len(FIELDS))
+    rows = words[header:].reshape(-1, len(FIELDS))
     kernel = manifest["kernels"][0]
     leases = [dict(zip(FIELDS, row, strict=True)) for row in rows.tolist()]
     return {
+        "generation": int(words[1]),
+        "forecasts": [
+            dict(bootstrap_ns=a, predicted_end_ns=b)
+            for a, b in words[2:header].reshape(-1, 2).tolist()
+        ],
         "leases": leases,
         "progress": [{k: r[k] for k in ["executor", "end_ns", *FIELDS[31:]]} for r in leases],
         "mode_changes": [
@@ -56,6 +62,7 @@ def check(plan: dict[str, Any]) -> None:
     groups = defaultdict(list)
     previous = None
     received = Counter()
+    costs = Counter()
     for i, lease in enumerate(plan["leases"]):
         e, p, b = lease["expert"], lease["projection"], lease["block"]
         key = (e != shared, p, e, b, lease["begin"])
@@ -66,6 +73,7 @@ def check(plan: dict[str, Any]) -> None:
         worker = lease["executor"]
         workers = plan["workers"]
         require(0 <= worker < workers, "invalid executor", key)
+        costs[lease["owner"]] += lease["cost"]
         kind = lease["transfer_kind"]
         if kind:
             require(
@@ -96,6 +104,9 @@ def check(plan: dict[str, Any]) -> None:
         else:
             published[e, b] = max(published[e, b], lease["publish_ns"])
         groups[e, p, b].append(lease)
+    require(len(plan["forecasts"]) == plan["workers"], "forecast count", plan["workers"])
+    for i, f in enumerate(plan["forecasts"]):
+        require(f["predicted_end_ns"] - f["bootstrap_ns"] == costs[i], "bootstrap cost", i)
     covered = Counter()
     geometry = {}
     for (e, p, b), leases in groups.items():

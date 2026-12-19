@@ -1,4 +1,5 @@
 #include "jq/Support/CostModel.h"
+#include "jq/Support/DeviceInfo.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/Pass/Pass.h"
 #include "llvm/Support/FormatVariadic.h"
@@ -12,13 +13,18 @@ struct TestCostModel : PassWrapper<TestCostModel, OperationPass<ModuleOp>> {
   StringRef getDescription() const override { return "Evaluate calibration queries"; }
   void runOnOperation() override {
     auto module = getOperation();
-    auto calibration = module->getAttrOfType<StringAttr>("jq.calibration");
+    auto calibration = module->getAttrOfType<StringAttr>("jq.calibration_path");
     auto queries = module->getAttrOfType<ArrayAttr>("jq.queries");
     if (!calibration || !queries) {
       module.emitError("expected jq.calibration and jq.queries");
       return signalPassFailure();
     }
-    auto model = CostModel::parse(calibration);
+    auto device = DeviceInfo::read(module->getAttrOfType<DictionaryAttr>("jq.device"), "jq.device");
+    if (!device) {
+      module.emitError(llvm::toString(device.takeError()));
+      return signalPassFailure();
+    }
+    auto model = CostModel::read(calibration, *device);
     auto fail = [&](llvm::Error e) {
       module.emitError(llvm::toString(std::move(e)));
       signalPassFailure();
@@ -29,58 +35,20 @@ struct TestCostModel : PassWrapper<TestCostModel, OperationPass<ModuleOp>> {
       auto words = cast<StringAttr>(q).getValue();
       auto [name, params] = words.split(' ');
       auto eval = [&]() -> llvm::Expected<double> {
-        if (name == "gap")
-          return model->launchGap();
-        if (name == "pdl")
-          return model->pdlOffset();
-        auto [kind, rest] = params.split(' ');
-        auto [left, right] = rest.split(' ');
-        double a, b;
-        if (!left.getAsDouble(a)) {
-          if (name == "move")
-            return model->move(kind, a);
-          if (!right.getAsDouble(b)) {
-            if (name == "reduce")
-              return model->reduce(kind, a, b);
-            if (name == "retention")
-              return model->retention(kind, a, b);
-            if (name == "share")
-              return model->shareRatio(a, b, kind);
-          }
-        }
-        if (name == "first")
-          return model->firstPage(params);
-        if (name == "hop")
-          return model->hop(params);
-        if (name == "step")
-          return model->stepTime("w13", 1.5, 64, params);
-        UnitShape shape{"w13", 32, 1, 64, "stream", 1, true};
-        if (name == "unit")
-          return model->unitCost(shape);
-        if (name == "command")
-          return model->commandOverhead(shape);
-        if (name == "finish")
-          return model->finishCost(shape);
-        if (name == "prologue")
-          return model->prologueTime(4, "internal", "mma", 8, "distributed");
-        if (name == "plan")
-          return model->planTime(4, 5, "cost", "merged", true);
+        if (name == "opening")
+          return model->opening(2048, 128, 8, true, false, 4);
         if (name == "dispatch")
-          return model->dispatchPenalty(2, 400);
-        if (name == "claim")
-          return model->claim(true);
-        if (name == "ring") {
-          auto best = model->selectRing({{64, 8192, 6, 2, 8192}, {128, 16384, 2, 3, 24576}}, 2, 2);
-          if (!best)
-            return best.takeError();
-          return best->depth;
+          return model->dispatchCycles(2);
+        SmallVector<double> coords;
+        while (!params.empty()) {
+          auto pair = params.split(' ');
+          double n;
+          if (pair.first.getAsDouble(n))
+            return llvm::createStringError("invalid coordinate");
+          coords.push_back(n);
+          params = pair.second;
         }
-        if (name == "stream") {
-          double page;
-          if (!params.getAsDouble(page))
-            return model->streamRate(page, 114688, 0.625);
-        }
-        return llvm::createStringError("unknown query %s", words.str().c_str());
+        return model->query(name, coords);
       };
       auto result = eval();
       if (!result)

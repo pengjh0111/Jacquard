@@ -2,6 +2,7 @@
 #include "jq/Support/CostModel.h"
 #include "jq/Support/Derived.h"
 #include "jq/Support/IR.h"
+#include "jq/Support/RuntimeTables.h"
 #include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
 #include "llvm/Support/FormatVariadic.h"
@@ -65,8 +66,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         problem = "missing policy." + key.str();
       return result;
     };
-    auto widths = array("widths", 1), prices = array("page_cost", 1),
-         fixed = array("chain_fixed", 0), merge = array("merge_cost", 0);
+    auto widths = array("widths", 1);
     auto groups = num(policy, "groups", 2, 15), mma = num(policy, "mma_groups", 1, groups - 1);
     auto inflight = num(policy, "inflight", 1, 7), active = num(policy, "active", 1, 64);
     auto maxParts = num(policy, "max_parts", 2, 8), pageK = num(policy, "page_k", 1, UINT16_MAX);
@@ -79,9 +79,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto pdl = policy.getAs<BoolAttr>("pdl");
     if (!problem.empty())
       return llvm::createStringError("%s", problem.c_str());
-    if (prices.size() != 2 || fixed.size() != 2 || merge.size() != 2 || !pdl)
-      return llvm::createStringError(
-          "expected two page_cost and chain_fixed and merge_cost values and a pdl boolean");
+    if (!pdl)
+      return llvm::createStringError("missing pdl boolean");
     auto layers = module.getOps<tile::Layer>();
     if (!llvm::hasSingleElement(layers))
       return llvm::createStringError("expected one layer");
@@ -107,36 +106,19 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         a.push_back(x);
       return a;
     };
-    auto calibration = module->getAttrOfType<StringAttr>("jq.calibration");
+    auto calibration = module->getAttrOfType<StringAttr>("jq.calibration_path");
     if (!calibration)
       return llvm::createStringError("missing dispatch calibration");
-    auto model = CostModel::parse(calibration.getValue());
+    auto model = CostModel::read(calibration.getValue(), *device);
     if (!model)
       return model.takeError();
     auto budget = num(policy, "code_budget");
-    Array variants, entries, lookup;
+    Array variants, entries;
     int64_t first = 0;
     auto flush = [&](unsigned stop) {
       Array compiled;
-      int64_t last = 0, outer = 0, resident = 0;
-      for (unsigned j = first; j < stop; ++j) {
-        auto n = widths[j];
-        compiled.push_back(n);
-        if (n <= outerWidth)
-          outer = n;
-        if (n <= residentWidth)
-          resident = n;
-        if (last >= b)
-          continue;
-        last = j + 1 == stop ? b : std::min(n, b);
-        auto strategy = n <= residentWidth ? "resident" : n <= outerWidth ? "outer" : "permute";
-        lookup.push_back(Object{{"end", last},
-                                {"width", n},
-                                {"kind", strategy},
-                                {"outer_width", outer},
-                                {"resident_width", resident},
-                                {"S", n > residentWidth && n <= outerWidth ? 2 : 1}});
-      }
+      for (unsigned j = first; j < stop; ++j)
+        compiled.push_back(widths[j]);
       entries.push_back(Object{{"end", stop == widths.size() ? b : widths[stop - 1]},
                                {"widths", std::move(compiled)}});
       first = stop;
@@ -178,10 +160,6 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       count += added;
     }
     flush(widths.size());
-    auto price = std::max(h / pageK * prices[0] + fixed[0] + merge[0],
-                          i / pageK * prices[1] + fixed[1] + merge[1]);
-    if (price > INT32_MAX / targetRows)
-      return llvm::createStringError("lease_target exceeds 32-bit cost range");
     Object limits{{"workers", workers},
                   {"max_tokens", b},
                   {"experts", dim(schema::E)},
@@ -216,25 +194,39 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       mode["caps"] = std::move(caps);
       modes.push_back(std::move(mode));
     }
-    Array benefits;
-    auto gain = num(policy, "mode_gain"), threshold = num(policy, "mode_threshold");
-    for (auto &v : variants) {
-      auto n = *v.getAsObject()->getInteger("N");
-      auto s = *v.getAsObject()->getInteger("S");
-      benefits.push_back(dual && n * s >= threshold ? gain : -gain);
-    }
+    auto controllers = num(policy, "controllers", 0, std::min<int64_t>(1, workers - 1));
+    auto shared = layer.getDims().getAs<IntegerAttr>(schema::Is);
+    RuntimeTables estimates;
+    auto pricing = Pricing{h,
+                           i,
+                           shared ? shared.getInt() : 0,
+                           dim(schema::E),
+                           dim(schema::K),
+                           b,
+                           workers - controllers,
+                           workers,
+                           inflight,
+                           slots,
+                           device->smClockKHz,
+                           targetRows,
+                           num(policy, "lease_waves"),
+                           outerWidth,
+                           residentWidth,
+                           layer.getMode() == graph::Mode::internal,
+                           dual};
+    if (auto err = estimates.build(*model, pricing, entries, variants))
+      return err;
     auto lookahead = num(policy, "mode_lookahead", 1, active);
-    auto cost = num(policy, "mode_cost", 0);
+    auto cost = estimates.switchCost;
     auto factor = num(policy, "mode_hysteresis", 0);
-    Object control{
-        {"alpha", num(policy, "control_alpha")},
-        {"move_limit", num(policy, "control_move_limit")},
-        {"horizon", num(policy, "control_horizon", 0)},
-        {"pool_threshold", num(policy, "control_pool_threshold")},
-        {"spin", num(policy, "control_spin", 0)},
-        {"initial_rate", num(policy, "control_rate")},
-        {"min_time", num(policy, "control_min_time")},
-        {"hysteresis", Array{Object{{"end", b}, {"ns", num(policy, "control_hysteresis", 0)}}}}};
+    Object control{{"alpha", num(policy, "control_alpha")},
+                   {"move_limit", num(policy, "control_move_limit")},
+                   {"horizon", num(policy, "control_horizon", 0)},
+                   {"pool_threshold", estimates.threshold},
+                   {"spin", estimates.spin},
+                   {"initial_rate", estimates.rate},
+                   {"min_time", num(policy, "control_min_time")},
+                   {"hysteresis", std::move(estimates.hysteresis)}};
     Object compile{{"trace_records", num(policy, "trace_records", 1, 1 << 20)},
                    {"kernel", Object{{"warpgroups", groups},
                                      {"threads", threads},
@@ -246,22 +238,22 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                    {"entries", std::move(entries)},
                    {"pool", Object{{"depth", depth}, {"slot_bytes", target->mma.m * pageK * 4}}},
                    {"ready", Object{{"capacity", active}, {"scan_limit", active}}},
-                   {"controllers", num(policy, "controllers", 0, 1)},
+                   {"controllers", controllers},
                    {"inbox", Object{{"capacity", num(policy, "inbox_capacity")}}},
                    {"cluster", 1},
                    {"pdl", pdl.getValue()},
-                   {"route", Object{{"form", "gemv"}, {"splits", 1}}},
+                   {"route", Object{{"form", estimates.mmaRoute ? "mma" : "gemv"}, {"splits", 1}}},
                    {"static", Object{{"placement", "round_robin"}}},
                    {"prefix", Object{{"pages", prefix}}}};
     if (!problem.empty())
       return llvm::createStringError("%s", problem.c_str());
-    Object tables{{"mode", std::move(benefits)},
+    Object tables{{"mode", std::move(estimates.mode)},
                   {"reconf", cost},
-                  {"page_cost", Array{prices[0], prices[1]}},
-                  {"chain_fixed", Array{fixed[0], fixed[1]}},
-                  {"merge_cost", Array{merge[0], merge[1]}},
-                  {"strategy", std::move(lookup)},
-                  {"lease_target", Array{Object{{"end", b}, {"cost", price * targetRows}}}},
+                  {"page_cost", Array{estimates.page[0], estimates.page[1]}},
+                  {"chain_fixed", Array{estimates.fixed[0], estimates.fixed[1]}},
+                  {"merge_cost", Array{estimates.merge[0], estimates.merge[1]}},
+                  {"strategy", std::move(estimates.strategy)},
+                  {"lease_target", std::move(estimates.targets)},
                   {"static_load", uniform(workers, 0)},
                   {"sigma", sigma}};
     Object runtime{
@@ -288,6 +280,21 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     if (auto err = cfg.patch(input ? input.getValue() : StringRef(schedule.getValue()), false))
       return err;
     auto *compiled = cfg.document.getObject("compile");
+    // A schedule import can change the entry partition independently
+    // of the local budget. Report the resolved menu on both round trips.
+    if (input || !schedule.getValue().empty()) {
+      pricing.workers = cfg.workers;
+      pricing.slots = cfg.slots;
+      pricing.inflight = cfg.inflight;
+      pricing.outer = cfg.outerWidths.back();
+      pricing.resident = cfg.residentBytes / (2 * h);
+      pricing.dual = !cfg.streamCaps.empty();
+      RuntimeTables resolved;
+      if (auto err = resolved.build(*model, pricing, *compiled->getArray("entries"),
+                                    *compiled->getArray("variants"), cfg.routeMma))
+        return err;
+      estimates.predictions = std::move(resolved.predictions);
+    }
     Array report;
     for (auto &entry : cfg.entries) {
       int64_t count = entry.widths.size();
@@ -296,7 +303,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       auto bytes = model->dispatchBytes(count);
       if (!bytes)
         return bytes.takeError();
-      auto cycles = model->dispatchPenalty(count, *bytes);
+      auto cycles = model->dispatchCycles(count);
       if (!cycles)
         return cycles.takeError();
       report.push_back(Object{{"first", entry.first},
@@ -306,6 +313,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                               {"dispatch_cycles", *cycles}});
     }
     Object summary{{"entries", std::move(report)},
+                   {"predictions", std::move(estimates.predictions)},
                    {"variants", *compiled->get("variants")},
                    {"modes", *compiled->get("modes")},
                    {"tables", *cfg.document.getObject("runtime")->get("tables")}};

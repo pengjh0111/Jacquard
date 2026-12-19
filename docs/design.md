@@ -1551,3 +1551,27 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: The p13_workers development smoke covered each mechanism, including the two-CTA ownership handoff. The production smoke captured both projections and the six-variant entry. The clean sample set and fit quality belong to E5.
   - Impact: M6 needs to price any new transfer path. M7 can add matrix types to the unit keys without changing the device scheduling oracle.
   - Commit: [bench] calibrate worker execution and control primitives
+
+- M5-D24 Price the capability menu with a closed-form demand model
+  - Where: Prompt 4 §10.1 and §12.1. The controller-independent cut convention is an unmarked choice in §12.2.
+  - Options: Simulate events or price aggregate demand. Optimize against a single skew or give the three required routing samples equal weight.
+  - Choice: Use equal weights per batch and routing sample. Minimize the cost of a token block times the number of blocks, plus any one-time packing cost, independently at each expert count. Compare opening forms over the batch grid. Estimate activity from distinct top-k marginal probabilities. Charge a bandwidth-adjusted final row as residual work. Use the full grid size when pricing pages and sizing leases, then the actual worker count for the prediction and initial ownership. This keeps cuts unchanged when the controller count changes. Use the largest observed price across legal variants for each projection in the two-element runtime price arrays. Default to one controller with migration enabled. Keep the unassigned fraction at zero so the same schedule can disable the controller independently. Use a two MiB policy ceiling for the instruction footprint.
+  - Evidence: The development dispatch sweep measured a footprint above the old one MiB ceiling at five variants. Splitting there removed resident support in the upper interval. The two MiB ceiling admits the default menu and the smaller synthetic budget in tests/lit/emit/entries.mlir still exercises splitting. The unit grid prices both modes. tests/lit/specs/costs.mlir checks interpolation and units. test_migration checks the controller invariant. E5 reports the fit and prediction errors.
+  - Impact: M6 must include transport in the aggregate work and keep the same arithmetic boundaries across changing worker counts. M7 must supply new per-format grids and panel sizes.
+  - Commit: [compiler] price capabilities from measured work and routing demand
+
+- M5-D25 Limit default double-state width with the controller present
+  - Where: Prompt 4 §10.1, unmarked default resource limit, supersedes the width ceiling in M5-D18.
+  - Options: Keep both outer widths, recompute executor indices, or cap the double-state menu earlier.
+  - Choice: Default to N=8 for outer, retaining N=8,16,32 for single-state handlers. Allow explicit selection of N=16 outer in the policy. Keep the zero-spill tests.
+  - Evidence: At one controller, the WP11 chooser trial on synthetic GEMV, shared_ext and W5 GEMV reported store/load bytes of 20/40, 12/32 and 16/32. Recomputing indices left 8/16, 8/24 and 4/8. Limiting the outer menu removed spills and stack in all three. Reproduce with jacquard.compile, schedule compile.controllers=1 and compile.route.form=gemv, setting capabilities.outer_width to 16 and 8 and inspecting ptxas.log. This is a resource constraint. E1 uses the final menu.
+  - Impact: M6 and M7 must reevaluate the menu with their own handler register requirements.
+  - Commit: [compiler] price capabilities from measured work and routing demand
+
+- M5-D26 Export the bootstrap forecast before the first issue
+  - Where: Prompt 4 §12.4, unmarked sample origin and storage.
+  - Options: Reconstruct load from the lease log or log each worker's initial estimate on device.
+  - Choice: Prefix the diagnostic lease array with generation, one bootstrap observation and predicted absolute finish per worker. In a diagnostic launch the first CTA records the whole forecast in parallel, one thread per worker. Price the original interval and cyclic shared leases with the same method the controller calls. Record actual completion from the last progress sample. Workers with no executed work use their bootstrap observation as the finish.
+  - Evidence: The plan checker sums costs by logged original owner and checks the predicted delta including shared work. This check requires no host scheduler. A per-CTA serial forecast trial increased register pressure and spilled in shared_ext. Moving the diagnostic writes before controller branching and distributing them across one CTA removed spills in the resource sweep.
+  - Impact: M6 may add a transport term to the same forecast. M7 needs its own price tables but can reuse the diagnostic layout.
+  - Commit: [compiler] price capabilities from measured work and routing demand

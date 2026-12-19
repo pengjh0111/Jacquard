@@ -229,6 +229,9 @@ struct Bootstrap {
     }
     return load;
   }
+  __device__ Cost forecast(unsigned worker, unsigned first, unsigned end) const {
+    return start(end) - start(first) + staticLoad(worker);
+  }
   __device__ void build() const {
     LinePrefix carry{};
     for (unsigned base = 0; base < 2 * params.experts; base += blockDim.x) {

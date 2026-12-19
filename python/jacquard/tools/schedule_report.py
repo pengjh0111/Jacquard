@@ -6,14 +6,19 @@ from pathlib import Path
 
 
 def compare(plan: dict) -> dict:
+    origin = min(w["bootstrap_ns"] for w in plan["forecasts"])
     workers = [
-        dict(worker=i, initial_cost=0, executed_cost=0, leases=0, finish_ns=0)
-        for i in range(plan["workers"])
+        dict(
+            worker=i,
+            **f,
+            initial_cost=f["predicted_end_ns"] - f["bootstrap_ns"],
+            executed_cost=0,
+            leases=0,
+            finish_ns=f["bootstrap_ns"] - origin,
+        )
+        for i, f in enumerate(plan["forecasts"])
     ]
-    origin = min((r["issue_ns"] for r in plan["leases"]), default=0)
     for lease in plan["leases"]:
-        if lease["owner"] < len(workers):
-            workers[lease["owner"]]["initial_cost"] += lease["cost"]
         row = workers[lease["executor"]]
         row["executed_cost"] += lease["cost"]
         row["leases"] += 1

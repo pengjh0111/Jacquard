@@ -65,5 +65,5 @@ def test_missing_calibration(monkeypatch, tmp_path):
     with pytest.raises(
         jq.CompileError, match=r"calibration .*unavailable .*python -m jqcalibrate .*--out"
     ):
-        spec = jq.MoESpec.from_json(Path(__file__).parents[2] / "specs" / "small_f16.json")
+        spec = jq.MoESpec.from_json(Path(__file__).parents[2] / "specs" / "synthetic.json")
         jq.compile(spec, device=int(os.getenv("JQ_TEST_DEVICE", "0").split(":")[-1]))
