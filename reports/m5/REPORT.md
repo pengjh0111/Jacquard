@@ -12,16 +12,16 @@ M4.6 measurements describe the reference only.
 | TODO | Scope | Package | Status and revision |
 |---|---|---|---|
 | M5.1 | Warp IR and legality | WP3 | New IR checked, old operations removed at WP6 cutover |
-| M5.2 | Pools, ready work and local queues | WP4 | Pending |
+| M5.2 | Pools, ready work and local queues | WP4 | Device primitive tested, integration at WP6 |
 | M5.3 | Worker loop and selection | WP6 | Pending |
 | M5.4 | Count and publish routes | WP5 | Pending |
 | M5.5 | Bootstrap | WP5 | Pending |
 | M5.6 | Static leases and prefetch | WP5 | Pending |
-| M5.7 | Ownership and inboxes | WP4 | Pending |
-| M5.8 | Progress and controller | WP4, WP9 | Pending |
-| M5.9 | Completion and generation | WP4 | Pending |
-| M5.10 | Last-arrival reduction | WP4 | Pending |
-| M5.11 | Issue horizon and reserved capacity | WP4, WP6 | Pending |
+| M5.7 | Ownership and inboxes | WP4 | Device primitive tested, integration at WP6 |
+| M5.8 | Progress and controller | WP4, WP9 | Progress record tested, controller pending |
+| M5.9 | Completion and generation | WP4 | Device primitive tested, integration at WP6 |
+| M5.10 | Last-arrival reduction | WP4 | Device primitive tested, integration at WP6 |
+| M5.11 | Issue horizon and reserved capacity | WP4, WP6 | Reservation tested, issue cursor integration pending |
 | M5.12 | Activation strategies | WP7 | Pending |
 | M5.13 | Register feasibility | WP2 | Probe built, clean measurement pending |
 | M5.14 | Register modes | WP8 | Pending |
@@ -57,6 +57,35 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 can add a source without duplicating executor regions. M7 can introduce new eligible work types with independent register and scratch requirements.
   - Commit: [compiler] verify typed work and lease dependencies in warp IR
 
+
+- M5-D03 Use a block-scoped bitmap for free slots
+  - Where: Prompt 4 §4.1, lib/jq/l1/pool.cuh.
+  - Options: Bitmap or index ring.
+  - Choice: Use one 64-bit word with a per-slot phase. CAS removes a free bit only if the remaining count respects the reservation. Release flips the phase and signals empty before returning the bit.
+  - Evidence: test_pool exercises both reservation limits and TMA data on twelve concurrent warps. The bitmap tests capacity and reserves a slot in one successful update.
+  - Impact: M6 can use the same allocation for local pages. M7 must stay within the bitmap width or revisit this layout for smaller pages.
+
+- M5-D04 Sort ready descriptors by global key
+  - Where: Prompt 4 §4.2, lib/jq/l1/ready.cuh.
+  - Options: 16 or 32 bytes, fixed capacity or a template size.
+  - Choice: Store 32 bytes including the key, event target and lease coordinates. Use a capacity template for each queue, with a separate runtime scan bound. A busy queue yields immediately. Only a warp leader attempts a lock.
+  - Evidence: test_ready concurrently publishes and removes twelve descriptors, then checks that a blocked head stays in place and that the scan bound is respected.
+  - Impact: M6 can introduce another queue for new item kinds. M7 variants can share the descriptor via the variant index.
+
+- M5-D05 Give one writer each inbox and serialize ownership by CAS
+  - Where: Prompt 4 §§4.3–4.5, lib/jq/l1/leases.cuh, lease_table.cuh and progress.cuh.
+  - Options: Pack the generation with the owner and state or publish an auxiliary word. Use one writer per destination or coordinate multiple writers.
+  - Choice: Use the upper 32 bits for generation, two state bits and 30 owner bits. Compare against the bootstrap grant or unassigned state on a generation mismatch. Use a single publisher per destination and release/acquire head and tail. Treat telemetry as advisory.
+  - Evidence: test_lease_table races issue against migration and checks old-generation grants. test_leases checks physical wrap, full refusal and key insertion. test_progress checks relaxed snapshots.
+  - Impact: M6 must preserve one inbox publisher for each destination. M7 changes prices without changing ownership.
+
+- M5-D06 Reset counters on final departure and clear lease words on wrap
+  - Where: Prompt 4 §§4.4, 4.6 and 4.7, lib/jq/l1/counters.cuh and lib/jq/l2/xform/partial.cuh.
+  - Options: Generation-tag each event or let the final observer reset events.
+  - Choice: Reset the counter range in the last departing CTA. Advance the generation there, skip zero and invalidate all lease words at wrap, including unused words. Stripe partials by lane and add in part order with round-to-nearest FP32 additions. Broadcast the final-arrival decision within the participating group.
+  - Evidence: test_lease_table captures a kernel and replays it 1,000 times across wrap. test_last_arrival permutes eight parts with cancellation and checks all lanes.
+  - Impact: M6 will extend the departure condition. M7 can reuse FP32 merge when low-bit terms accumulate in FP32.
+
 ## Deviations
 
 Prompt 4 §16 stages the replacement of the existing execution path in
@@ -78,6 +107,14 @@ warps must be reserved four times per group. The verifier now accounts for
 that concurrency. The corrected fixture checks the entire byte count.
 All 28 lit cases passed on the repeat. The previous IR remains in use
 until WP6, as required by the execution cutover in §16.
+
+WP4's first pool test build lacked the BF16 type include, then exposed
+the mutable barrier pointer required by mbarrier helpers. Both compilation
+errors were fixed. All six new GPU test binaries passed individually.
+The first WP4 and WP5 gates passed the functional suites but failed
+clang-format on Pool::ready. The method was reformatted for both repeats.
+The controller response to stale telemetry belongs to WP9. The existing
+transfer implementation remains a reader dependency until WP6.
 
 The final counts require the WP13 clean build. The optional checkpoint
 test depends on a local checkpoint.
@@ -125,3 +162,4 @@ test depends on a local checkpoint.
 | WP1 | [docs] introduce the v4 design and M5 execution contract | See commit body |
 | WP2a | [bench] verify persistent warpgroup register transitions | See commit body |
 | WP3 | [compiler] verify typed work and lease dependencies in warp IR | See commit body |
+| WP4 | [lib] add shared page pools, ready work and lease ownership | See commit body |

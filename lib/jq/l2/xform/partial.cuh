@@ -1,9 +1,53 @@
 #pragma once
 #include "jq/common/trace.cuh"
+#include "jq/l0/sync.cuh"
+#include "jq/l1/counters.cuh"
 #include "jq/l1/state_transfer.cuh"
 #include "jq/l2/ctrl/plan_lines.cuh"
 
 namespace jq::l2::xform {
+
+// Each slot holds one complete warpgroup fragment in lane-major stripes.
+// The elected group sums in part order, including its own register at that
+// exact position. No sender polls the other contributors.
+struct LastArrival {
+  float *parts;
+  l1::Counters counters;
+  uint32_t event;
+  int barrier;
+  uint32_t *winner;
+
+  template <int S, int F>
+  __device__ __forceinline__ bool merge(unsigned part, unsigned count, float (&acc)[S][F]) const {
+    int lane = threadIdx.x % threadsPerGroup;
+    constexpr unsigned stride = S * F * threadsPerGroup;
+#pragma unroll
+    for (int s = 0; s < S; ++s)
+#pragma unroll
+      for (int f = 0; f < F; ++f)
+        parts[part * stride + (s * F + f) * threadsPerGroup + lane] = acc[s][f];
+    l0::named_bar_sync(barrier, threadsPerGroup);
+    if (!lane)
+      *winner = counters.arrive_last(event, 1, count);
+    l0::named_bar_sync(barrier, threadsPerGroup);
+    if (!*winner)
+      return false;
+#pragma unroll
+    for (int s = 0; s < S; ++s)
+#pragma unroll
+      for (int f = 0; f < F; ++f) {
+        float sum = 0;
+        for (unsigned i = 0; i < count; ++i) {
+          float v =
+              i == part ? acc[s][f] : parts[i * stride + (s * F + f) * threadsPerGroup + lane];
+          sum = __fadd_rn(sum, v);
+        }
+        acc[s][f] = sum;
+      }
+    return true;
+  }
+};
+
 struct Partial {
   static constexpr reg::OpTraits kTraits{.name = "partial",
                                          .cls = "xform",
