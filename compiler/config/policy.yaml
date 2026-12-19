@@ -30,3 +30,19 @@ cluster: {size: 2}
 fixup: {sigma_cta: 1, sigma_cluster: 1, sigma_global: 1, push_max_bytes: 8192}
 sharing: {order: spatial}
 prefix: {pages: 0, ring: false}
+# WP6 launch policy. WP11 replaces the initial prices with calibrated tables.
+capabilities:
+  groups: 3
+  mma_groups: 2
+  widths: [8, 16, 32, 64]
+  page_k: 64
+  inflight: 1
+  active: 2
+  max_parts: 2
+  spin: 32
+  page_cost: [1, 1]
+  chain_fixed: [0, 0]
+  target_rows: 1
+  sigma: 0
+  prefix_pages: 0
+  pdl: true

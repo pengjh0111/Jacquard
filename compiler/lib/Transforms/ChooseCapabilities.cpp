@@ -1,0 +1,180 @@
+#include "jq/Support/Capabilities.h"
+#include "jq/Support/Derived.h"
+#include "jq/Support/IR.h"
+#include "jq/Support/Schema.h"
+#include "jq/Transforms/Passes.h"
+
+using namespace mlir;
+namespace jq {
+#define GEN_PASS_DEF_CHOOSECAPABILITIES
+#include "jq/Transforms/Passes.h.inc"
+
+namespace {
+namespace j = llvm::json;
+using Object = j::Object;
+using Array = j::Array;
+struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
+  using Base::Base;
+  void runOnOperation() override {
+    if (auto err = choose()) {
+      getOperation().emitError("jq-choose-capabilities: ") << llvm::toString(std::move(err));
+      signalPassFailure();
+    }
+  }
+  llvm::Error choose() {
+    auto module = getOperation();
+    auto device = DeviceInfo::read(module->getAttrOfType<DictionaryAttr>("jq.device"), "jq.device");
+    if (!device)
+      return device.takeError();
+    auto target = TargetSpec::read(module->getAttrOfType<DictionaryAttr>("jq.target"), "jq.target");
+    if (!target)
+      return target.takeError();
+    if (!target->regs.realloc)
+      return llvm::createStringError("target lacks regs.realloc");
+    auto root = module->getAttrOfType<DictionaryAttr>("jq.policy");
+    auto policy = root ? root.getAs<DictionaryAttr>("capabilities") : DictionaryAttr{};
+    if (!policy)
+      return llvm::createStringError("missing policy.capabilities");
+    std::string problem;
+    auto num = [&](DictionaryAttr dict, StringRef key, int64_t low = 1, int64_t high = INT32_MAX) {
+      auto v = dict ? dict.getAs<IntegerAttr>(key) : IntegerAttr{};
+      if (!v || v.getInt() < low || v.getInt() > high) {
+        if (problem.empty())
+          problem = "invalid policy field " + key.str();
+        return low;
+      }
+      return v.getInt();
+    };
+    auto array = [&](StringRef key, int64_t lower) {
+      std::vector<int64_t> result;
+      if (auto a = policy.getAs<ArrayAttr>(key))
+        for (auto v : a) {
+          auto n = dyn_cast<IntegerAttr>(v);
+          if (!n || n.getInt() < lower || n.getInt() > INT32_MAX) {
+            problem = "invalid policy." + key.str();
+            break;
+          }
+          result.push_back(n.getInt());
+        }
+      if (result.empty())
+        problem = "missing policy." + key.str();
+      return result;
+    };
+    auto widths = array("widths", 1), prices = array("page_cost", 1),
+         fixed = array("chain_fixed", 0);
+    auto groups = num(policy, "groups", 2, 15), mma = num(policy, "mma_groups", 1, groups - 1);
+    auto inflight = num(policy, "inflight", 1, 7), active = num(policy, "active", 1, 64);
+    auto maxParts = num(policy, "max_parts", 2, 8), pageK = num(policy, "page_k", 1, UINT16_MAX);
+    auto targetRows = num(policy, "target_rows", 1, UINT16_MAX),
+         sigma = num(policy, "sigma", 0, 1 << 16);
+    auto spin = num(policy, "spin", 0), prefix = num(policy, "prefix_pages", 0);
+    auto timeout = num(root.getAs<DictionaryAttr>("debug"), "timeout_ms");
+    auto pdl = policy.getAs<BoolAttr>("pdl");
+    if (!problem.empty())
+      return llvm::createStringError("%s", problem.c_str());
+    if (prices.size() != 2 || fixed.size() != 2 || !pdl)
+      return llvm::createStringError(
+          "expected two page_cost and chain_fixed values and a pdl boolean");
+    auto layers = module.getOps<tile::Layer>();
+    if (!llvm::hasSingleElement(layers))
+      return llvm::createStringError("expected one layer");
+    auto layer = *layers.begin();
+    auto dim = [&](StringRef k) { return integer(layer.getDims(), k); };
+    auto h = dim(schema::H), i = dim(schema::I), b = dim(schema::Bmax);
+    if (!layer.getDtype().isBF16())
+      return llvm::createStringError("capability set requires bf16");
+    for (auto c : layer.getOps<tile::Contract>())
+      if (!c.getMenuAttr() || c.getMenuAttr().empty())
+        return llvm::createStringError("missing jq-tile-decompose menu for %s",
+                                       c.getSymName().str().c_str());
+    auto workers = device->numSms;
+    auto threads = groups * threadsPerGroup;
+    auto regs = std::min(device->regsPerSm, target->regs.filePerSm);
+    auto range = *target->regs.realloc;
+    auto cap = regs / threads / range.step * range.step;
+    auto depth = inflight + 1, slots = (active + 1) * depth;
+    auto mask = ((1LL << mma) - 1) << (groups - mma);
+    auto uniform = [](int64_t n, int64_t x) {
+      Array a;
+      for (int64_t k = 0; k < n; ++k)
+        a.push_back(x);
+      return a;
+    };
+    Array variants, compiled, lookup;
+    int64_t last = 0;
+    for (auto n : widths) {
+      variants.push_back(Object{{"N", n}, {"S", 1}});
+      compiled.push_back(n);
+      if (last < b) {
+        last = n == widths.back() ? b : std::min(n, b);
+        lookup.push_back(Object{{"end", last}, {"width", n}});
+      }
+    }
+    auto price = std::max(h / pageK * prices[0] + fixed[0], i / pageK * prices[1] + fixed[1]);
+    if (price > INT32_MAX / targetRows)
+      return llvm::createStringError("lease_target exceeds 32-bit cost range");
+    Object limits{{"workers", workers},
+                  {"max_tokens", b},
+                  {"experts", dim(schema::E)},
+                  {"top_k", dim(schema::K)},
+                  {"hidden", h},
+                  {"intermediate", i},
+                  {"smem", std::min(target->smemPerCtaMax, device->smemPerBlockOptin)},
+                  {"registers", regs},
+                  {"reg_step", range.step},
+                  {"reg_min", range.min},
+                  {"reg_max", range.max},
+                  {"n_min", target->mma.n.min},
+                  {"n_max", target->mma.n.max},
+                  {"threads", target->threadsPerCtaMax},
+                  {"pdl", int(target->has({"launch.pdl"}))}};
+    Object mode{{"caps", uniform(groups, cap)},
+                {"mma_mask", int64_t(mask)},
+                {"slots", slots},
+                {"activation_bytes", slots * widths.back() * pageK * 2},
+                {"reserved_slots", depth},
+                {"reserved_activation", depth},
+                {"mma_inflight", inflight}};
+    Object compile{{"kernel", Object{{"warpgroups", groups},
+                                     {"threads", threads},
+                                     {"page_k", pageK},
+                                     {"max_parts", maxParts}}},
+                   {"modes", Array{std::move(mode)}},
+                   {"variants", std::move(variants)},
+                   {"strategies", Array{"stream"}},
+                   {"entries", Array{Object{{"end", b}, {"widths", std::move(compiled)}}}},
+                   {"pool", Object{{"depth", depth}, {"slot_bytes", target->mma.m * pageK * 2}}},
+                   {"ready", Object{{"capacity", active}, {"scan_limit", active}}},
+                   {"controllers", 0},
+                   {"cluster", 1},
+                   {"pdl", pdl.getValue()},
+                   {"route", Object{{"form", "gemv"}, {"splits", 1}}},
+                   {"static", Object{{"placement", "round_robin"}}},
+                   {"prefix", Object{{"pages", prefix}}}};
+    Object tables{{"page_cost", Array{prices[0], prices[1]}},
+                  {"chain_fixed", Array{fixed[0], fixed[1]}},
+                  {"strategy", std::move(lookup)},
+                  {"lease_target", Array{Object{{"end", b}, {"cost", price * targetRows}}}},
+                  {"static_load", uniform(workers, 0)},
+                  {"sigma", sigma}};
+    Object runtime{{"tables", std::move(tables)},
+                   {"phi", 0},
+                   {"worker", Object{{"spin", spin}}},
+                   {"debug", Object{{"timeout_ms", timeout}}},
+                   {"ready", Object{{"scan_limit", active}}},
+                   {"ablation", Object{{"capability_masks", uniform(threads / warpSize, 255)}}}};
+    Capabilities cfg{};
+    cfg.document = Object{{"schema", 2},
+                          {"device", device->key()},
+                          {"limits", std::move(limits)},
+                          {"compile", std::move(compile)},
+                          {"runtime", std::move(runtime)}};
+    auto input = module->getAttrOfType<StringAttr>("jq.schedule_file");
+    if (auto err = cfg.patch(input ? input.getValue() : StringRef(schedule.getValue()), false))
+      return err;
+    module->setAttr("jq.capabilities", StringAttr::get(&getContext(), cfg.dump()));
+    return llvm::Error::success();
+  }
+};
+} // namespace
+} // namespace jq

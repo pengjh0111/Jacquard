@@ -1,0 +1,26 @@
+#pragma once
+#include "jq/Dialect/Tile/Tile.h"
+#include "jq/Support/DeviceInfo.h"
+#include "llvm/Support/JSON.h"
+
+namespace jq {
+struct Capabilities {
+  llvm::json::Object document;
+  // Offsets in uint32_t words in the device table.
+  enum Header { Spin, Scan, Timeout, Sigma, Phi, Masks };
+  int64_t workers, maxTokens, groups, threads, mmaMask, pageK, inflight, depth, active, slots,
+      actSlots, reserve, reserveAct, slotBytes, actBytes, maxWidth, maxParts, prefix, smem,
+      registers, timeout;
+  bool pdl;
+  std::vector<int64_t> widths, caps;
+  std::vector<uint32_t> words;
+  int64_t loadsOffset() const { return Masks + threads / 32; }
+  int64_t targetOffset() const { return loadsOffset() + workers; }
+  int64_t variantOffset() const { return targetOffset() + maxTokens + 1; }
+  std::string dump() const;
+  std::string binary() const;
+  llvm::Error patch(llvm::StringRef file, bool runtimeOnly);
+  llvm::Error validate();
+  static llvm::Expected<Capabilities> read(llvm::StringRef text);
+};
+} // namespace jq

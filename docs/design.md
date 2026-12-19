@@ -1455,3 +1455,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: The token list test admits different orderings. Addressing by the original pair ID preserves choice order in the final sum. A partial final vector cannot overwrite another expert's partials with this padding. In test_expert the first build indexed local shape and price arrays dynamically. Explicit projection field selection and a mode mask removed the observed stack frame while retaining one outstanding WGMMA group (see the WP6c test results).
   - Impact: M6 must keep compact positions distinct from source-token positions. M7 can use the same reduction order for FP32 partials.
   - Commit: [lib] run routed projections with the lease dispatcher
+
+- M5-D12 Separate capability validation from policy and table expansion
+  - Where: Prompt 4 §§10.1–10.2, WP6 initial chooser and compiler/lib/Support/Capabilities.cpp. The representation of intervals and binary table layout are implementation choices.
+  - Options: Recompile per length or carry one set of variants and dense integer lookups. Validate patches in each caller or resolve them once in the compiler.
+  - Choice: Represent each interval by its inclusive upper bound. Resolve overrides against a complete v2 document, reject foreign keys, validate the resolved values without policy or measurements, and expand interval ends into integer arrays at compilation. Use one lookup for counts and one for actual lengths. The WP6 policy uses a single stream mode and no controller.
+  - Evidence: tests/lit/warp/choose_capabilities.mlir uses synthetic calibration. A fixed table length for a compiled entry allows CUDA graph replay at a stable address.
+  - Impact: M6 can reuse the count lookup. M7 needs its own prices and legal shape menu. Neither extension needs a host allocator.
+  - Commit: [compiler] choose and validate a single capability set

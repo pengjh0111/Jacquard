@@ -1,0 +1,301 @@
+#include "jq/Support/Capabilities.h"
+#include "jq/Dialect/Warp/Warp.h"
+#include "jq/Support/Derived.h"
+#include "llvm/Support/FormatVariadic.h"
+#include "llvm/Support/MemoryBuffer.h"
+#include <bit>
+
+namespace jq {
+namespace {
+using namespace llvm;
+namespace j = llvm::json;
+Error invalid(const Twine &field, const Twine &why) {
+  return createStringError("schedule v2 %s: %s", field.str().c_str(), why.str().c_str());
+}
+Error merge(j::Object &base, const j::Object &patch, StringRef prefix) {
+  for (auto &[name, value] : patch) {
+    StringRef key = name;
+    auto path = (prefix + key).str();
+    auto *old = base.get(key);
+    if (!old)
+      return invalid(path, "unknown field");
+    if (auto *obj = old->getAsObject()) {
+      if (!value.getAsObject())
+        return invalid(path, "expected object");
+      if (auto err = merge(*obj, *value.getAsObject(), path + "."))
+        return err;
+    } else {
+      if (old->kind() != value.kind())
+        return invalid(path, "field type differs from schema");
+      *old = value;
+    }
+  }
+  return Error::success();
+}
+struct Reader {
+  const j::Object *obj;
+  std::string path;
+  std::string &message;
+  void fail(StringRef key, const Twine &why) const {
+    if (message.empty())
+      message = (path + key + ": " + why).str();
+  }
+  Reader child(StringRef key) const {
+    auto *entry = obj ? obj->getObject(key) : nullptr;
+    if (!entry)
+      fail(key, "expected object");
+    return {entry, (path + key + ".").str(), message};
+  }
+  int64_t number(StringRef key, int64_t low = 0, int64_t high = INT32_MAX) const {
+    auto v = obj ? obj->getInteger(key) : std::nullopt;
+    if (!v || *v < low || *v > high) {
+      fail(key, Twine("expected integer in [") + Twine(low) + "," + Twine(high) + "], got " +
+                    (v ? std::to_string(*v) : "missing or non-integer"));
+      return low;
+    }
+    return *v;
+  }
+  const j::Array &array(StringRef key, size_t count = 0) const {
+    static const j::Array empty{};
+    auto *a = obj ? obj->getArray(key) : nullptr;
+    if (!a || a->empty() || (count && a->size() != count)) {
+      fail(key, count ? Twine("expected array length ") + Twine(count)
+                      : Twine("expected nonempty array"));
+      return empty;
+    }
+    return *a;
+  }
+  Reader at(StringRef key, unsigned i, size_t fields) const {
+    auto &a = array(key);
+    auto *o = i < a.size() ? a[i].getAsObject() : nullptr;
+    if (!o || o->size() != fields)
+      fail(key, Twine("unexpected fields at index ") + Twine(i));
+    return {o, (path + key + "[" + Twine(i) + "].").str(), message};
+  }
+  std::vector<int64_t> numbers(StringRef key, size_t size, int64_t low, int64_t high) const {
+    std::vector<int64_t> out;
+    for (auto &v : array(key, size)) {
+      auto n = v.getAsInteger();
+      if (!n || *n < low || *n > high) {
+        fail(key, Twine("invalid entry at ") + Twine(out.size()));
+        break;
+      }
+      out.push_back(*n);
+    }
+    return out;
+  }
+  void literal(StringRef key, StringRef expected) const {
+    if (!obj || obj->getString(key) != expected)
+      fail(key, Twine("expected ") + expected);
+  }
+};
+} // namespace
+
+std::string Capabilities::dump() const {
+  return llvm::formatv("{0:2}\n", j::Value(j::Object(document))).str();
+}
+std::string Capabilities::binary() const {
+  return std::string(reinterpret_cast<const char *>(words.data()), words.size() * sizeof(uint32_t));
+}
+llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
+  if (file.empty())
+    return validate();
+  auto bytes = MemoryBuffer::getFile(file);
+  if (!bytes)
+    return createFileError(file, bytes.getError());
+  auto parsed = j::parse((*bytes)->getBuffer());
+  if (!parsed)
+    return parsed.takeError();
+  auto *patch = parsed->getAsObject();
+  if (!patch)
+    return invalid(file, "expected an object");
+  if (patch->get("schema") && patch->getInteger("schema") != 2)
+    return invalid("schema", "unknown schema value, expected version 2");
+  for (auto &[name, v] : *patch) {
+    StringRef key = name;
+    if (key == "runtime" || (!runtimeOnly && key == "compile"))
+      continue;
+    if (!document.get(key))
+      return invalid(key, "unknown field");
+    if (*document.get(key) != v)
+      return invalid(key, "differs from compiled artifact");
+  }
+  if (auto err = merge(document, *patch, ""))
+    return err;
+  return validate();
+}
+llvm::Expected<Capabilities> Capabilities::read(StringRef text) {
+  auto value = j::parse(text);
+  if (!value)
+    return value.takeError();
+  if (!value->getAsObject())
+    return invalid("root", "expected object");
+  Capabilities cfg{};
+  cfg.document = std::move(*value->getAsObject());
+  if (auto err = cfg.validate())
+    return std::move(err);
+  return cfg;
+}
+
+llvm::Error Capabilities::validate() {
+  std::string message;
+  Reader root{&document, "", message};
+  root.number("schema", 2, 2);
+  auto limits = root.child("limits"), compile = root.child("compile"),
+       runtime = root.child("runtime");
+  auto kernel = compile.child("kernel"), pool = compile.child("pool"),
+       ready = compile.child("ready");
+  auto tables = runtime.child("tables");
+  workers = limits.number("workers", 1);
+  maxTokens = limits.number("max_tokens", 1, UINT16_MAX);
+  auto inner = limits.number("intermediate", 1);
+  auto hidden = limits.number("hidden", 1);
+  auto experts = limits.number("experts", 1, UINT16_MAX);
+  auto smemLimit = limits.number("smem", 1);
+  auto regPool = limits.number("registers", 1);
+  auto step = limits.number("reg_step", 1);
+  auto minCap = limits.number("reg_min", 1);
+  auto maxCap = limits.number("reg_max", minCap);
+  auto maxThreads = limits.number("threads", threadsPerGroup);
+  groups = kernel.number("warpgroups", 2, std::min<int64_t>(maxThreads / threadsPerGroup, 15));
+  threads = kernel.number("threads", groups * threadsPerGroup, groups * threadsPerGroup);
+  if (workers > threads)
+    limits.fail("workers", "bootstrap requires one thread per worker");
+  registers = regPool / threads / step * step;
+  maxParts = kernel.number("max_parts", 2, 8);
+  pageK = kernel.number("page_k", panelBytes / 2, panelBytes / 2);
+  if (hidden % pageK || inner % pageK)
+    kernel.fail("page_k", "must divide both dimensions");
+  compile.number("controllers", 0, 0);
+  compile.number("cluster", 1, 1);
+  compile.child("route").literal("form", "gemv");
+  compile.child("route").number("splits", 1, 1);
+  compile.child("static").literal("placement", "round_robin");
+  prefix = compile.child("prefix").number("pages", 0, hidden / pageK);
+  auto flag = compile.obj ? compile.obj->getBoolean("pdl") : std::nullopt;
+  if (!flag || (*flag && !limits.number("pdl", 0, 1)))
+    compile.fail("pdl", "expected supported boolean");
+  pdl = flag.value_or(false);
+  auto &variants = compile.array("variants");
+  widths.clear();
+  for (unsigned i = 0; i < variants.size(); ++i) {
+    auto variant = compile.at("variants", i, 2);
+    auto n = variant.number("N", limits.number("n_min", 1), limits.number("n_max", 1));
+    variant.number("S", 1, 1);
+    if (!std::has_single_bit(uint64_t(n)) || (!widths.empty() && widths.back() >= n))
+      variant.fail("N", "expected increasing powers of two");
+    widths.push_back(n);
+  }
+  auto &strategies = compile.array("strategies", 1);
+  if (strategies.empty() || strategies[0].getAsString() != "stream")
+    compile.fail("strategies", "expected stream");
+  compile.array("entries", 1);
+  auto entry = compile.at("entries", 0, 2);
+  entry.number("end", maxTokens, maxTokens);
+  if (entry.numbers("widths", widths.size(), 1, INT32_MAX) != widths)
+    entry.fail("widths", "must cover compiled variants");
+  compile.array("modes", 1);
+  auto mode = compile.at("modes", 0, 7);
+  caps = mode.numbers("caps", groups, minCap, maxCap);
+  for (auto cap : caps)
+    if (cap % step || cap != registers)
+      mode.fail("caps", Twine("single-mode cap must equal launch allocation ") + Twine(registers));
+  mmaMask = mode.number("mma_mask", 1, (1 << groups) - 2);
+  inflight = mode.number("mma_inflight", 1, 7);
+  depth = pool.number("depth", inflight + 1, 64);
+  reserve = mode.number("reserved_slots", inflight + 1, 63);
+  reserveAct = mode.number("reserved_activation", inflight + 1, 63);
+  slots = mode.number("slots", reserve + 1, 64);
+  active = ready.number("capacity", 1, 64);
+  auto scanMax = ready.number("scan_limit", 1, active);
+  if (!message.empty())
+    return invalid("validation", message);
+  maxWidth = widths.back();
+  if (maxWidth / 2 >= registers)
+    return invalid("compile.variants", "accumulator exceeds mode cap");
+  slotBytes = pool.number("slot_bytes", 64 * pageK * 2, 64 * pageK * 2);
+  actBytes = maxWidth * pageK * 2;
+  auto area = mode.number("activation_bytes", (reserveAct + 1) * actBytes, 64 * actBytes);
+  actSlots = area / actBytes;
+  if (area % actBytes ||
+      (active > 1 && (slots < active * depth + reserve || actSlots < active * depth + reserveAct)))
+    mode.fail("slots", "insufficient page or activation reservation for all live windows");
+  // Shared metadata includes both prefix lines, water levels, mailboxes,
+  // queue entries, pool barriers and fragment state. The generated TU
+  // also asserts that the C++ storage fits this layout.
+  auto fixed = llvm::alignTo(32 * experts + 8 * workers + 64 * (threads / warpSize) +
+                                 active * (512 + 8 * depth) + 32 * (slots + actSlots) + 4096,
+                             1024);
+  smem = fixed + slots * slotBytes + area;
+  if (smem > smemLimit)
+    mode.fail("activation_bytes",
+              Twine("total shared bytes ") + Twine(smem) + " exceed " + Twine(smemLimit));
+  auto mask = runtime.child("ablation").numbers("capability_masks", threads / warpSize, 0, 255);
+  auto spin = runtime.child("worker").number("spin", 0);
+  auto scan = runtime.child("ready").number("scan_limit", 1, scanMax);
+  timeout = runtime.child("debug").number("timeout_ms", 1);
+  auto sigma = tables.number("sigma", 0, 1 << 16);
+  auto phi = runtime.number("phi", 0, 0);
+  auto load = tables.numbers("static_load", workers, 0, INT32_MAX);
+  auto prices = tables.numbers("page_cost", 2, 1, INT32_MAX);
+  auto fixedCosts = tables.numbers("chain_fixed", 2, 0, INT32_MAX);
+  if (!message.empty())
+    return invalid("validation", message);
+  auto bit = [](warp::WorkKind kind) { return 1u << unsigned(kind); };
+  unsigned allowed = 0;
+  bool chain = false;
+  for (int g = 0; g < groups; ++g) {
+    unsigned all = ~0u;
+    for (int w = 0; w < warpsPerGroup; ++w) {
+      unsigned bits = mask[g * warpsPerGroup + w];
+      all &= bits;
+      if (!(mmaMask & (1 << g)))
+        allowed |= bits;
+    }
+    if (mmaMask & (1 << g))
+      chain |= bool(all & bit(warp::WorkKind::chain));
+  }
+  unsigned required =
+      bit(warp::WorkKind::wload) | bit(warp::WorkKind::aload) | bit(warp::WorkKind::control);
+  if (!chain || (allowed & required) != required)
+    return invalid("runtime.ablation.capability_masks",
+                   "missing complete chain group or load/control executor");
+  words.clear();
+  for (auto n : {spin, scan, timeout, sigma, phi})
+    words.push_back(n);
+  words.insert(words.end(), mask.begin(), mask.end());
+  words.insert(words.end(), load.begin(), load.end());
+  auto expand = [&](StringRef field, auto append) {
+    auto &array = tables.array(field);
+    int64_t previous = 0;
+    for (unsigned i = 0; i < array.size(); ++i) {
+      auto range = tables.at(field, i, 2);
+      auto end = range.number("end", previous + 1, maxTokens);
+      if (!message.empty())
+        break;
+      append(range, end - previous + (i == 0));
+      previous = end;
+    }
+    if (previous != maxTokens)
+      tables.fail(field, "missing coverage through max_tokens");
+  };
+  auto row = std::max(hidden / pageK * prices[0] + fixedCosts[0],
+                      inner / pageK * prices[1] + fixedCosts[1]);
+  expand("lease_target", [&](Reader range, int64_t length) {
+    auto cost = range.number("cost", row, INT32_MAX);
+    words.insert(words.end(), length, uint32_t(cost));
+  });
+  expand("strategy", [&](Reader range, int64_t length) {
+    auto n = range.number("width", 1, maxWidth);
+    if (!llvm::is_contained(widths, n))
+      range.fail("width", Twine("uncompiled width ") + Twine(n));
+    for (int64_t i = 0; i < length; ++i)
+      for (auto value :
+           {n | (int64_t(1) << 16), prices[0], prices[1], fixedCosts[0], fixedCosts[1]})
+        words.push_back(value);
+  });
+  if (!message.empty())
+    return invalid("validation", message);
+  return Error::success();
+}
+} // namespace jq

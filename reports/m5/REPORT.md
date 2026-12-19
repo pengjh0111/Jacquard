@@ -25,8 +25,8 @@ M4.6 measurements describe the reference only.
 | M5.12 | Activation strategies | WP7 | Pending |
 | M5.13 | Register feasibility | WP2 | Feasible on 1818e41, see E3 |
 | M5.14 | Register modes | WP8 | Pending |
-| M5.15 | Capability chooser | WP6, WP10 | Pending |
-| M5.16 | Schedule v2 | WP6, WP10 | Pending |
+| M5.15 | Capability chooser | WP6, WP10 | Initial pass in WP6d, pipeline integration pending |
+| M5.16 | Schedule v2 | WP6, WP10 | Initial single-mode fields in WP6d |
 | M5.17 | Layout and emission | WP6 | Pending |
 | M5.18 | Engine and observability | WP6 | Pending |
 | M5.19 | Cost model and integer tables | WP11 | Pending |
@@ -125,7 +125,20 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 must keep compact positions distinct from source-token positions. M7 can use the same reduction order for FP32 partials.
   - Commit: [lib] run routed projections with the lease dispatcher
 
+- M5-D12 Separate capability validation from policy and table expansion
+  - Where: Prompt 4 §§10.1–10.2, WP6 initial chooser and compiler/lib/Support/Capabilities.cpp. The representation of intervals and binary table layout are implementation choices.
+  - Options: Recompile per length or carry one set of variants and dense integer lookups. Validate patches in each caller or resolve them once in the compiler.
+  - Choice: Represent each interval by its inclusive upper bound. Resolve overrides against a complete v2 document, reject foreign keys, validate the resolved values without policy or measurements, and expand interval ends into integer arrays at compilation. Use one lookup for counts and one for actual lengths. The WP6 policy uses a single stream mode and no controller.
+  - Evidence: tests/lit/warp/choose_capabilities.mlir uses synthetic calibration. A fixed table length for a compiled entry allows CUDA graph replay at a stable address.
+  - Impact: M6 can reuse the count lookup. M7 needs its own prices and legal shape menu. Neither extension needs a host allocator.
+  - Commit: [compiler] choose and validate a single capability set
+
 ## Deviations
+
+The WP6d intermediate chooser is independently invocable in jq-opt.
+It has the initial single-mode, streaming, GEMV-only scope and integer
+policy prices. It is not the final cost model. The compiler driver and
+runtime still consume the original schedule until the WP6 cutover.
 
 WP2 measurements ran in parallel with independent WP3–WP5 gates.
 The probe and reproduction commands shipped before WP3. The raw
@@ -203,6 +216,12 @@ Afterwards it reports no stack or spills. Inspect with
 `cuobjdump -sass build/tests/lib/test_expert | grep DEPBAR`.
 The compiler and Engine have yet to switch to this executor.
 
+WP6d added a deterministic choice test and rejection cases for v1,
+unassigned work without a controller, incomplete strategy coverage
+and incomplete warpgroup masks. The first isolated lit invocation
+lacked lib/ops.json because only the compiler targets had been built.
+After building the registry, all 29 lit cases passed.
+
 The final counts require the WP13 clean build. The optional checkpoint
 test depends on a local checkpoint.
 
@@ -279,9 +298,10 @@ use remains unconfirmed.
 | WP1 | [docs] introduce the v4 design and M5 execution contract | a05ee56 passed in 1646 s |
 | WP2a | [bench] verify persistent warpgroup register transitions | 1818e41 passed in 1673 s |
 | WP3 | [compiler] verify typed work and lease dependencies in warp IR | 45a3077 passed in 1598 s |
-| WP4 | [lib] add shared page pools, ready work and lease ownership | See commit body |
-| WP5 | [lib] publish token lists and derive leases from route counts | See commit body |
-| WP2b | [reports] archive the clean reference and register probe results | See commit body |
-| WP6a | [lib] select typed work and retire shared operand pages | See commit body |
+| WP4 | [lib] add shared page pools, ready work and lease ownership | 3794277 passed in 1564 s |
+| WP5 | [lib] publish token lists and derive leases from route counts | a5fe4bf passed in 1593 s |
+| WP2b | [reports] archive the clean reference and register probe results | f3f082d passed in 1594 s |
+| WP6a | [lib] select typed work and retire shared operand pages | 4c31798 passed in 1697 s |
 | WP6b | [lib] expand lease intervals into bounded local work | See commit body |
 | WP6c | [lib] run routed projections with the lease dispatcher | See commit body |
+| WP6d | [compiler] choose and validate a single capability set | See commit body |

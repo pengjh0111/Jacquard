@@ -30,6 +30,8 @@ add_library(jq-compiler STATIC
     lib/Transforms/GraphToTile.cpp
     lib/Transforms/TileEvents.cpp
     lib/Transforms/TileDecompose.cpp
+    lib/Support/Capabilities.cpp
+    lib/Transforms/ChooseCapabilities.cpp
     lib/Transforms/ChooseSchedule.cpp
     lib/Transforms/TileToWarp.cpp
     lib/Transforms/ObjectLowering.cpp

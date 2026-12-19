@@ -34,6 +34,10 @@ def TileEvents : Pass<"jq-tile-events", "::mlir::ModuleOp"> {
 def TileDecompose : Pass<"jq-tile-decompose", "::mlir::ModuleOp"> {
   let summary = "Enumerate legal contract decompositions independently of costs";
 }
+def ChooseCapabilities : Pass<"jq-choose-capabilities", "::mlir::ModuleOp"> {
+  let summary = "Select worker capabilities and generate device lookup tables";
+  let options = [Option<"schedule", "schedule", "std::string", "\"\"", "Schedule overrides">];
+}
 def ChooseSchedule : Pass<"jq-choose-schedule", "::mlir::ModuleOp"> {
   let summary = "Choose a schedule for each token bucket";
 }
