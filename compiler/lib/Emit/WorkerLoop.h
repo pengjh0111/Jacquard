@@ -23,6 +23,7 @@ struct LeaseLog {
     row[0]=l.id;
     atomicAdd(reinterpret_cast<unsigned long long*>(row+20),1ull);
     row[21]=l.variant.states;
+    row[22]=unsigned(l.variant.strategy);
     row[1]=l.owner;
     row[2]=blockIdx.x;
     row[3]=l.projection;
@@ -109,7 +110,7 @@ extern "C" __global__ __launch_bounds__(C::threads) void jq_moe(KernelParams p){
   auto *shared=C::sharedIntermediate?address<float>(p,C::sharedOut):nullptr;
   route::CombineUnit<T> combine{p.topk_ids,slots,shared,static_cast<T*>(p.out),targets,events,
      C::combine,C::hidden,C::topK,p.tokens,valid,1,64};
-  auto *maps=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0))+C::numWeights*p.layer;
+  auto *maps=p.tmaps+C::maxWidth*(2+(C::sharedIntermediate>0))+C::numWeights*p.layer;
   ExpertData<T> data{static_cast<const T*>(p.x),address<T>(p,C::h),pairs,p.topk_weights,slots,
      address<float>(p,C::partials),maps+C::up,maps+C::down,p.tmaps,combine,C::hDone,C::cut};
   if constexpr(C::sharedIntermediate){
@@ -119,6 +120,9 @@ extern "C" __global__ __launch_bounds__(C::threads) void jq_moe(KernelParams p){
     data.sharedDown=maps+C::sharedDown;
     data.sharedHidden=p.tmaps+C::maxWidth;
   }
+  data.packed=address<T>(p,C::packed);
+  data.packedMap=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0));
+  data.permuteDone=C::permuteDone;
   Executor executor{data,context,sm.experts,scan};
   LeaseLog log{plan?plan+1:nullptr};
 #ifdef JQ_KERNEL_TRACE

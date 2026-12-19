@@ -1487,3 +1487,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: In the WP6e debug build ptxas reported C7510 at the printf call. The driver rejected that binary. With mapped records the debug and item-trace tests pass, including a check against the IDs in the lease log.
   - Impact: M6 can add movement events to the same stream. M7 can record dequantization as an item. The record layout is independent of the weight dtype.
   - Commit: [compiler] lower worker capabilities to one persistent entry
+
+- M5-D16 Give the first routed lease the permutation
+  - Where: Prompt 4 §8.1, permutation placement and resident lifetime.
+  - Options: Stripe rows over all workers or assign one warp item to the owner of the first lease. Reserve a separate resident tile or reassign activation slots as a group.
+  - Choice: Publish one permutation item when expanding the first fragment of the first routed lease of an expert. Use its compact offset in the existing token prefix. Publish completion after vector stores and an async proxy fence. Hold one complete resident block separately from activation slots. Reuse across consecutive rows and evict only when the older frames have retired. Two-state chains share one activation page across adjacent up-projection rows. Down projections always read the compact hidden matrix by TMA.
+  - Evidence: Bootstrap gives each expert exactly one zero-offset fragment in test_bootstrap. A single completion event per expert suffices. The expert CUDA test exercises the same dispatcher with each strategy. The e2e cases check equal widths across strategies and replay with changed strategy tables.
+  - Impact: M6 needs received rows before permutation. M7 must account for the per-block activation area when sizing packed pages. Neither changes the issue dependency.
+  - Commit: [lib] dispatch activation strategies by expert count

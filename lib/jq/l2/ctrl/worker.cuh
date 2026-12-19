@@ -124,7 +124,8 @@ template <int Depth> struct Operands {
 
   template <int Inflight, int Panels, class Math, class W, class A, class Help>
   __device__ __forceinline__ void execute(Math &math, Item item, W &w, A &a, uint8_t *weight,
-                                          unsigned wBytes, uint8_t *act, unsigned aBytes, Help help
+                                          unsigned wBytes, uint8_t *act, unsigned aBytes, Help help,
+                                          bool resident
 #ifdef JQ_KERNEL_TRACE
                                           ,
                                           TraceWriter &trace
@@ -135,7 +136,8 @@ template <int Depth> struct Operands {
     auto release = [&](unsigned page) {
       if (leader) {
         weights.retire(w, page);
-        activations.retire(a, page);
+        if (!resident)
+          activations.retire(a, page);
       }
     };
     math.zero();
@@ -154,7 +156,7 @@ template <int Depth> struct Operands {
       auto middle = clock64();
       trace.weight += middle - start;
 #endif
-      auto as = activations.wait(a, i);
+      auto as = resident ? int(i) : activations.wait(a, i);
 #ifdef JQ_KERNEL_TRACE
       trace.activation += clock64() - middle;
 #endif

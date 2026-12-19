@@ -36,6 +36,8 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
   Cost doneCost;
   unsigned head, tail;
   Lease current;
+  unsigned residentKey, residentPhase;
+  uint64_t residentFull;
   Fragment frames[Capacity];
   Operands<Depth> operands[Capacity];
 
@@ -51,6 +53,10 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
   }
   __device__ void init(DispatchContext c) {
     queues.init();
+    residentKey = UINT_MAX;
+    residentPhase = 1;
+    l0::mbar_init(&residentFull, warpSize * c.bootstrap.params.shape.pages[0]);
+    l0::fence_mbar_init();
     local = {ids, Capacity, 0, 0, 0, 0};
     nextStatic = c.owner;
     staticEnd = c.bootstrap.staticCount();
@@ -129,8 +135,19 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     bool expanded = false;
     retire(c, log);
     if (tail - oldest() < Capacity && (local.expand < local.issue || start(c, log))) {
-      expanded = true;
       auto &l = current;
+      bool resident = l.variant.strategy == Strategy::resident;
+      bool fill = resident && residentKey != l.offset;
+      // A new block cannot evict the current one while a frame still reads it.
+      if (fill && oldest() != tail) {
+        enqueue(controlItem);
+        return before != oldest();
+      }
+      if (fill) {
+        residentKey = l.offset;
+        residentPhase ^= 1;
+      }
+      expanded = true;
       auto &f = frames[tail % Capacity];
       auto row = local.page / l.pages;
       auto stop = min((row + 1) * l.pages, l.end);
@@ -154,18 +171,29 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
       item.row = row;
       item.page = f.page;
       item.pages = f.pages;
-      item.variant = l.variant.width / 8;
+      item.variant = l.variant.width / 8 + (l.variant.states - 1) * 64;
       item.event =
           l.offset +
           (l.id < staticEnd ? c.bootstrap.lines[c.bootstrap.params.experts - 1].tokens : 0u);
-      item.target = l.projection
-                        ? (l.id < staticEnd ? c.bootstrap.sharedRows
-                                            : c.bootstrap.params.shape.rows[0] / l.variant.states)
-                        : 0;
+      item.target =
+          l.projection ? (l.id < staticEnd
+                              ? c.bootstrap.sharedRows
+                              : c.bootstrap.params.shape.rows[0] /
+                                    c.bootstrap.params.byCount[c.bootstrap.counts[l.expert]].states)
+                       : 0;
       item.kind = WorkKind::wload;
       enqueue(item);
-      item.kind = WorkKind::aload;
-      enqueue(item);
+      if (l.variant.strategy == Strategy::permute && !l.block && !row && !f.page) {
+        item.kind = WorkKind::permute;
+        enqueue(item);
+      }
+      if (!resident || fill) {
+        auto activation = item;
+        activation.kind = WorkKind::aload;
+        if (fill)
+          activation.pages = 1;
+        enqueue(activation);
+      }
       item.kind = WorkKind::chain;
       enqueue(item);
     }
@@ -184,9 +212,14 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
       case WorkKind::wload:
         return p.weights.bind(weights, item.page, reserve, item.key == oldest(), ticket);
       case WorkKind::aload:
+        if (fragment(item).lease.variant.strategy == Strategy::resident)
+          return true;
         return ready(item) &&
                p.activations.bind(act, item.page, reserveAct, item.key == oldest(), ticket);
       case WorkKind::chain:
+        if (fragment(item).lease.variant.strategy == Strategy::resident)
+          return p.weights.ready(weights, item.page) &&
+                 l0::mbar_test_wait_parity(&residentFull, residentPhase);
         return ready(item) && p.ready(weights, act, item.page);
       default:
         return true;

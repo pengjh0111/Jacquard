@@ -29,7 +29,7 @@ def test_live_table(build_engine, device):
     with torch.cuda.graph(graph):
         result = engine.forward(0, x, valid)
     base = engine.runtime_schedule()
-    mask = [195, 4, 8, 8] + [32] * 8
+    mask = [211, 4, 8, 8] + [32] * 8
     updated = jq.schedule.override(
         base, {"worker.spin": 0, "ready.scan_limit": 1, "ablation.capability_masks": mask}
     )

@@ -27,9 +27,7 @@ def matrix(device):
     return engines, block
 
 
-@pytest.mark.parametrize("b", LENGTHS)
-@pytest.mark.parametrize("dist", ROUTES)
-def test_plan_matrix(matrix, device, b, dist):
+def prepare(matrix, device, b, dist):
     engines, block = matrix
     x, valid = inputs(block, b, device)
     args = dict(hidden=x, valid_tokens=valid)
@@ -57,6 +55,13 @@ def test_plan_matrix(matrix, device, b, dist):
 
         expected = call()
         check_experts(expected, x, ids, weights, block, b)
+    return engine, args, call, expected
+
+
+@pytest.mark.parametrize("b", LENGTHS)
+@pytest.mark.parametrize("dist", ROUTES)
+def test_plan_matrix(matrix, device, b, dist):
+    engine, args, call, expected = prepare(matrix, device, b, dist)
     plan = engine.dump_plan(b, args)
     check(plan)
 
@@ -72,3 +77,45 @@ def test_plan_matrix(matrix, device, b, dist):
     for _ in range(20):
         graph.replay()
         verify(output)
+
+
+@pytest.mark.parametrize("dist", ROUTES)
+def test_activation_invariance(matrix, device, dist):
+    b = 64
+    engine, args, call, _ = prepare(matrix, device, b, dist)
+    original = engine.runtime_schedule()
+    end = engine.artifact.schedule["limits"]["max_tokens"]
+    # Keep N and row boundaries identical, including on forced resident tiles.
+    fixed = {
+        "tables": {
+            "strategy": [
+                {
+                    "end": end,
+                    "width": 8,
+                    "S": 1,
+                    "kind": "stream",
+                    "resident_width": 8,
+                    "outer_width": 8,
+                }
+            ],
+            "sigma": 1 << 16,
+        }
+    }
+    expected = None
+    try:
+        engine.set_runtime_schedule(fixed)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            output = call()
+        for code, strategy in enumerate(("stream", "outer", "resident", "permute")):
+            engine.set_runtime_schedule({"ablation": {"strategy": strategy}})
+            graph.replay()
+            plan = engine.dump_plan(b, args)
+            check(plan)
+            assert {r["strategy"] for r in plan["leases"] if not r["projection"]} == {code}
+            if expected is None:
+                expected = output.clone()
+            assert torch.equal(output.view(torch.uint8), expected.view(torch.uint8))
+            assert torch.equal(plan["output"].view(torch.uint8), expected.view(torch.uint8))
+    finally:
+        engine.set_runtime_schedule(original)

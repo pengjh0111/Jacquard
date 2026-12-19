@@ -96,6 +96,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
       events.add("logits_done", 1);
       events.add("select_done", 1);
       events.add("global_done", 1);
+      events.add("permute_done", e);
       events.add("h", pairs + (dim(schema::Is) ? batch : 0));
       events.add("cut", pairs * rows);
       events.add("combine", batch * h / target->mma.m);
@@ -109,6 +110,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
       workspace.add("targets", 4 * batch);
       if (layer.getMode() == graph::Mode::internal)
         workspace.add("logits", 4 * batch * e, 16);
+      workspace.add("packed", 2 * pairs * h, 128);
       workspace.add("hidden", 2 * pairs * i, 128);
       if (dim(schema::Is)) {
         workspace.add("shared_h", 2 * batch * dim(schema::Is), 128);
@@ -120,9 +122,10 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
       if (trace)
         workspace.add(schema::trace, 64 * (1 + c.traceRecords) * c.workers * (c.threads / warpSize),
                       64);
-      smem.add("metadata", c.smem - c.slots * c.slotBytes - c.actSlots * c.actBytes);
+      smem.add("metadata",
+               c.smem - c.slots * c.slotBytes - c.actSlots * c.actBytes - c.residentBytes);
       smem.add("pages", c.slots * c.slotBytes);
-      smem.add("activation", c.actSlots * c.actBytes);
+      smem.add("activation", c.actSlots * c.actBytes + c.residentBytes);
       createOp<sched::Events>(b, loc, {attr("ranges", events.attr())});
       createOp<sched::Workspace>(b, loc,
                                  {attr("ranges", workspace.attr()), n("bytes", workspace.bytes())});

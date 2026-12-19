@@ -22,7 +22,7 @@ M4.6 measurements describe the reference only.
 | M5.9 | Completion and generation | WP4 | Integrated at WP6e |
 | M5.10 | Last-arrival reduction | WP4 | Integrated at WP6e |
 | M5.11 | Issue horizon and reserved capacity | WP4, WP6 | Reserved windows in WP6e, migration horizon pending WP9 |
-| M5.12 | Activation strategies | WP7 | Pending |
+| M5.12 | Activation strategies | WP7 | Four strategies in one entry, M5-D16 |
 | M5.13 | Register feasibility | WP2 | Feasible on 1818e41, see E3 |
 | M5.14 | Register modes | WP8 | Pending |
 | M5.15 | Capability chooser | WP6, WP10 | Initial policy chooser integrated at WP6e |
@@ -157,7 +157,23 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 can add movement events to the same stream. M7 can record dequantization as an item. The record layout is independent of the weight dtype.
   - Commit: [compiler] lower worker capabilities to one persistent entry
 
+- M5-D16 Give the first routed lease the permutation
+  - Where: Prompt 4 §8.1, permutation placement and resident lifetime.
+  - Options: Stripe rows over all workers or assign one warp item to the owner of the first lease. Reserve a separate resident tile or reassign activation slots as a group.
+  - Choice: Publish one permutation item when expanding the first fragment of the first routed lease of an expert. Use its compact offset in the existing token prefix. Publish completion after vector stores and an async proxy fence. Hold one complete resident block separately from activation slots. Reuse across consecutive rows and evict only when the older frames have retired. Two-state chains share one activation page across adjacent up-projection rows. Down projections always read the compact hidden matrix by TMA.
+  - Evidence: Bootstrap gives each expert exactly one zero-offset fragment in test_bootstrap. A single completion event per expert suffices. The expert CUDA test exercises the same dispatcher with each strategy. The e2e cases check equal widths across strategies and replay with changed strategy tables.
+  - Impact: M6 needs received rows before permutation. M7 must account for the per-block activation area when sizing packed pages. Neither changes the issue dependency.
+  - Commit: [lib] dispatch activation strategies by expert count
+
 ## Deviations
+
+WP7 uses temporary policy widths until the WP11 measurements. Each
+strategy range explicitly records legal widths for forced outer and
+resident tests. S=2 is limited to the up projection. The down projection
+uses S=1 and TMA with a separate completion target derived from the
+up-projection variant. The resident block has dedicated storage, so
+changing its key requires retiring older frames. This avoids evicting
+live data but may reduce overlap. E3 has yet to measure that cost.
 
 WP6e replaces the original executable path, the v1 schedules and the
 obsolete manual search. The comparison driver uses actual lengths for
@@ -206,6 +222,18 @@ WP6. Rules 13 and 15 are the target contract for that replacement.
 The M4.6 reference still contains fixed roles and per-size schedules.
 
 ## Test results
+
+WP7 exercises the four strategies in test_expert for each issue layout
+and target price. The first full artifact exposed C7510 when ptxas
+outlined the 64-column chain lambda. Giving the chain visitor an
+explicit force-inlined call operator eliminated the diagnostic. The
+synthetic internal fixture then reported no stack or spill bytes.
+The W1 plan matrix passed on both routing sources. The strategy test
+fixes N at eight and snaps to row boundaries. It compares raw bytes
+under graph replay and plan logging on all five routing patterns.
+Changing width or split geometry still needs separate WP13 coverage.
+WP6e passed 22 lit, 31 CUDA and 181 Python tests with the optional
+checkpoint skipped.
 
 WP6e migrated the e2e matrix to actual lengths and both routing sources.
 The initial lit run still invoked removed passes in 14 tests. A second
@@ -362,4 +390,5 @@ use remains unconfirmed.
 | WP6b | [lib] expand lease intervals into bounded local work | 8b3b89b passed in 1548 s |
 | WP6c | [lib] run routed projections with the lease dispatcher | 6a5b3f4 passed in 1613 s |
 | WP6d | [compiler] choose and validate a single capability set | 0a7b604 passed in 1680 s |
-| WP6e | [compiler] lower worker capabilities to one persistent entry | See commit body |
+| WP6e | [compiler] lower worker capabilities to one persistent entry | dbb82be passed in 321 s |
+| WP7 | [lib] dispatch activation strategies by expert count | See commit body |

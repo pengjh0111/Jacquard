@@ -5,7 +5,7 @@
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=OLD
 // RUN: echo '{"runtime":{"phi":1}}' > %t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=POOL
-// RUN: echo '{"runtime":{"tables":{"strategy":[{"end":128,"width":16}]}}}' > %t.json
+// RUN: echo '{"runtime":{"tables":{"strategy":[{"end":128,"width":16,"S":1,"kind":"stream","resident_width":8,"outer_width":16}]}}}' > %t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=COUNT
 // RUN: echo '{"runtime":{"ablation":{"capability_masks":[255,255,255,255,255,255,255,0,255,255,255,0]}}}' > %t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=MASK
@@ -16,3 +16,9 @@
 // POOL: runtime.phi
 // COUNT: runtime.tables.strategy: missing coverage
 // MASK: runtime.ablation.capability_masks: missing complete chain group
+// RUN: echo '{"runtime":{"ablation":{"strategy":"packed"}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=STRATEGY
+// STRATEGY: runtime.ablation.strategy
+// RUN: echo '{"runtime":{"tables":{"strategy":[{"end":256,"S":1,"kind":"resident","width":64,"outer_width":8,"resident_width":8}]}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=RESIDENT
+// RESIDENT: resident tile exceeds resident_bytes

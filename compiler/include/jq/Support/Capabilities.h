@@ -11,7 +11,8 @@ struct Capabilities {
   enum Header { Spin, Scan, Timeout, Sigma, Phi, Masks };
   int64_t workers, maxTokens, groups, threads, mmaMask, pageK, inflight, depth, active, slots,
       actSlots, reserve, reserveAct, slotBytes, actBytes, maxWidth, maxParts, prefix, smem,
-      registers, timeout, traceRecords;
+      registers, timeout, traceRecords, residentBytes;
+  std::vector<int64_t> outerWidths;
   bool pdl;
   std::vector<int64_t> widths, caps;
   std::vector<uint32_t> words;

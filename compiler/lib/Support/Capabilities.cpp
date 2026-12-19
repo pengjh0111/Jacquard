@@ -185,24 +185,41 @@ llvm::Error Capabilities::validate() {
   pdl = flag.value_or(false);
   auto &variants = compile.array("variants");
   widths.clear();
+  outerWidths.clear();
   for (unsigned i = 0; i < variants.size(); ++i) {
     auto variant = compile.at("variants", i, 2);
     auto n = variant.number("N", limits.number("n_min", 1), limits.number("n_max", 1));
-    variant.number("S", 1, 1);
-    if (!std::has_single_bit(uint64_t(n)) || (!widths.empty() && widths.back() >= n))
-      variant.fail("N", "expected increasing powers of two");
-    widths.push_back(n);
+    auto states = variant.number("S", 1, 2);
+    if (!std::has_single_bit(uint64_t(n)) || n * states / 2 >= registers)
+      variant.fail("N", "illegal accumulator width");
+    if (states == 1) {
+      if (!widths.empty() && widths.back() >= n)
+        variant.fail("N", "expected increasing powers of two");
+      widths.push_back(n);
+    } else {
+      if (widths.empty() || widths.back() != n || (!outerWidths.empty() && outerWidths.back() == n))
+        variant.fail("S", "S=2 requires a preceding S=1 variant of the same width");
+      outerWidths.push_back(n);
+    }
   }
-  auto &strategies = compile.array("strategies", 1);
-  if (strategies.empty() || strategies[0].getAsString() != "stream")
-    compile.fail("strategies", "expected stream");
+  if (widths.empty() || outerWidths.empty())
+    return invalid("compile.variants", "missing stream or outer variant");
+  auto &strategies = compile.array("strategies", 4);
+  constexpr StringLiteral names[] = {"stream", "outer", "resident", "permute"};
+  for (unsigned i = 0; i < strategies.size(); ++i)
+    if (strategies[i].getAsString() != names[i])
+      compile.fail("strategies", "expected stream, outer, resident, permute");
+  auto ablation = runtime.child("ablation");
+  auto forced = ablation.obj ? ablation.obj->getString("strategy") : std::nullopt;
+  if (!forced || (*forced != "auto" && !llvm::is_contained(names, *forced)))
+    ablation.fail("strategy", "expected auto, stream, resident, outer or permute");
   compile.array("entries", 1);
   auto entry = compile.at("entries", 0, 2);
   entry.number("end", maxTokens, maxTokens);
   if (entry.numbers("widths", widths.size(), 1, INT32_MAX) != widths)
     entry.fail("widths", "must cover compiled variants");
   compile.array("modes", 1);
-  auto mode = compile.at("modes", 0, 7);
+  auto mode = compile.at("modes", 0, 8);
   caps = mode.numbers("caps", groups, minCap, maxCap);
   for (auto cap : caps)
     if (cap % step || cap != registers)
@@ -220,7 +237,7 @@ llvm::Error Capabilities::validate() {
   maxWidth = widths.back();
   if (maxWidth / 2 >= registers)
     return invalid("compile.variants", "accumulator exceeds mode cap");
-  slotBytes = pool.number("slot_bytes", 64 * pageK * 2, 64 * pageK * 2);
+  slotBytes = pool.number("slot_bytes", 128 * pageK * 2, 128 * pageK * 2);
   actBytes = maxWidth * pageK * 2;
   auto area = mode.number("activation_bytes", (reserveAct + 1) * actBytes, 64 * actBytes);
   actSlots = area / actBytes;
@@ -233,7 +250,10 @@ llvm::Error Capabilities::validate() {
   auto fixed = llvm::alignTo(32 * experts + 8 * workers + 64 * (threads / warpSize) +
                                  active * (512 + 8 * depth) + 32 * (slots + actSlots) + 4096,
                              1024);
-  smem = fixed + slots * slotBytes + area;
+  residentBytes = mode.number("resident_bytes", widths.front() * hidden * 2, smemLimit);
+  if (residentBytes % 1024)
+    mode.fail("resident_bytes", "expected a multiple of 1024");
+  smem = fixed + slots * slotBytes + area + residentBytes;
   if (smem > smemLimit)
     mode.fail("activation_bytes",
               Twine("total shared bytes ") + Twine(smem) + " exceed " + Twine(smemLimit));
@@ -264,7 +284,8 @@ llvm::Error Capabilities::validate() {
       chain |= bool(all & bit(warp::WorkKind::chain));
   }
   unsigned required = bit(warp::WorkKind::wload) | bit(warp::WorkKind::aload) |
-                      bit(warp::WorkKind::combine) | bit(warp::WorkKind::control);
+                      bit(warp::WorkKind::permute) | bit(warp::WorkKind::combine) |
+                      bit(warp::WorkKind::control);
   if (!(opening & bit(warp::WorkKind::select)) || !(opening & bit(warp::WorkKind::route)))
     return invalid("runtime.ablation.capability_masks", "missing opening executor");
   if (!chain || (allowed & required) != required)
@@ -279,7 +300,7 @@ llvm::Error Capabilities::validate() {
     auto &array = tables.array(field);
     int64_t previous = 0;
     for (unsigned i = 0; i < array.size(); ++i) {
-      auto range = tables.at(field, i, 2);
+      auto range = tables.at(field, i, field == "strategy" ? 6 : 2);
       auto end = range.number("end", previous + 1, maxTokens);
       if (!message.empty())
         break;
@@ -299,9 +320,36 @@ llvm::Error Capabilities::validate() {
     auto n = range.number("width", 1, maxWidth);
     if (!llvm::is_contained(widths, n))
       range.fail("width", Twine("uncompiled width ") + Twine(n));
+    auto type = range.obj->getString("kind");
+    if (!type || !llvm::is_contained(names, *type)) {
+      range.fail("kind", "expected stream, outer, resident or permute");
+      return;
+    }
+    auto states = range.number("S", 1, 2);
+    if (states != (*type == "outer" ? 2 : 1))
+      range.fail("S", "only outer uses S=2");
+    if (*type == "resident" && n * hidden * 2 > residentBytes)
+      range.fail("width", "resident tile exceeds resident_bytes");
+    if (*type == "outer" && !llvm::is_contained(outerWidths, n))
+      range.fail("width", "no S=2 variant");
+    auto resident = range.number("resident_width", 1, maxWidth);
+    auto outer = range.number("outer_width", 1, maxWidth);
+    if (!llvm::is_contained(widths, resident) || resident * hidden * 2 > residentBytes)
+      range.fail("resident_width", "not compiled or exceeds resident_bytes");
+    if (!llvm::is_contained(outerWidths, outer))
+      range.fail("outer_width", "not compiled for S=2");
+    if (*forced != "auto") {
+      type = *forced;
+      states = *type == "outer" ? 2 : 1;
+      if (*type == "resident")
+        n = resident;
+      if (*type == "outer")
+        n = outer;
+    }
+    auto strategy = std::distance(std::begin(names), llvm::find(names, *type));
     for (int64_t i = 0; i < length; ++i)
-      for (auto value :
-           {n | (int64_t(1) << 16), prices[0], prices[1], fixedCosts[0], fixedCosts[1]})
+      for (auto value : {n | (states << 16) | (strategy << 24), prices[0], prices[1], fixedCosts[0],
+                         fixedCosts[1]})
         words.push_back(value);
   });
   if (!message.empty())

@@ -13,10 +13,14 @@ struct Config {
                        slots = 6, actSlots = 6;
   static constexpr int topK = K, hidden = H, intermediate = I, maxTokens = B, maxWidth = N,
                        maxParts = 4, sharedIntermediate = 0;
-  static constexpr int threads = 384, pageK = 64, weightBytes = 64 * pageK * 2,
-                       actBytes = N * pageK * 2;
+  static constexpr int threads = 384, pageK = 64, residentBytes = N * H * 2,
+                       weightBytes = 128 * pageK * 2, actBytes = N * pageK * 2;
   static constexpr int upRows = 2 * I / 64, downRows = H / 64;
   template <class F> __device__ static void visit(unsigned code, F call) {
+    if (code == 64 + N / 8) {
+      call.template operator()<N, 2>();
+      return;
+    }
     if (code != N / 8)
       __trap();
     call.template operator()<N, 1>();
@@ -24,10 +28,11 @@ struct Config {
 };
 constexpr unsigned hBase = E + 2, cutBase = hBase + B * K,
                    combineBase = cutBase + B * K * (Config::upRows + Config::downRows),
-                   departure = combineBase + B * Config::downRows;
+                   permuteBase = combineBase + B * Config::downRows, departure = permuteBase + E;
 struct State {
   alignas(128) T up[E][2 * I][H], down[E][H][I], x[B][H], h[B * K][I], y[B][H];
-  CUtensorMap maps[2 + N];
+  alignas(128) T packed[B * K][H];
+  CUtensorMap maps[2 + 2 * N];
   float
       partials[(B * K + E * (N - 1)) * (Config::upRows + Config::downRows) * 64 * Config::maxParts];
   float slots[B * K][H], weights[B * K];
@@ -80,6 +85,9 @@ __global__ __launch_bounds__(Config::threads) void launch(State *s, unsigned tar
       s->ids, s->slots[0], nullptr, s->y[0], s->targets, counters, combineBase, H, K, B, B, 1, 64};
   ExpertData<T> data{s->x[0], s->h[0],     s->pairs,    s->weights, s->slots[0], s->partials,
                      s->maps, s->maps + 1, s->maps + 2, combine,    hBase,       cutBase};
+  data.packed = s->packed[0];
+  data.packedMap = s->maps + 2 + N;
+  data.permuteDone = permuteBase;
   Expert<Config> executor{data, context, store, Config::capacity};
   if (groupMask & (1u << (threadIdx.x / jq::threadsPerGroup)))
     executor.run<jq::threadsPerGroup>(~0u, 16, Log{});
@@ -106,6 +114,8 @@ int main() {
   encode(s->maps[1], d->down[0][0], H * E, I, 64);
   for (int i = 1; i <= N; ++i)
     encode(s->maps[1 + i], d->h[0], B * K, I, i);
+  for (int i = 1; i <= N; ++i)
+    encode(s->maps[1 + N + i], d->packed[0], B * K, H, i);
   s->generation = 1;
   for (auto &v : s->variants)
     v = {N, 1, Strategy::stream, {1, 1}, {0, 0}};
@@ -129,27 +139,34 @@ int main() {
   check(cudaMemcpy(d, s.get(), sizeof(State), cudaMemcpyHostToDevice));
   constexpr unsigned bytes = sizeof(ExpertStorage<Config>);
   check(cudaFuncSetAttribute(launch, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes));
-  for (unsigned target : {1, 7, 64}) {
-    for (unsigned modes : {0b110u, 0b101u}) {
-      check(cudaMemset(d->y, 0xff, sizeof(d->y)));
-      void *args[]{&d, &target, &modes};
-      check(cudaLaunchCooperativeKernel(reinterpret_cast<void *>(launch), W, Config::threads, args,
-                                        bytes));
-      check(cudaMemcpy(s.get(), d, sizeof(State), cudaMemcpyDeviceToHost));
-      for (int b = 0; b < B; ++b)
-        for (int r = 0; r < H; ++r) {
-          float sum = 0;
-          for (int j = 0; j < K; ++j) {
-            float gate = (s->ids[b * K + j] + 1) * float(b + 1) / 16;
-            T h = T(gate / (1 + expf(-gate)) * 2 * gate);
-            sum += s->weights[b * K + j] * float(h) * (1 + r % 2);
+  for (auto strategy : {Strategy::stream, Strategy::outer, Strategy::resident, Strategy::permute}) {
+    for (auto &v : s->variants) {
+      v.strategy = strategy;
+      v.states = strategy == Strategy::outer ? 2 : 1;
+    }
+    check(cudaMemcpy(d->variants, s->variants, sizeof(s->variants), cudaMemcpyHostToDevice));
+    for (unsigned target : {1, 7, 64}) {
+      for (unsigned modes : {0b110u, 0b101u}) {
+        check(cudaMemset(d->y, 0xff, sizeof(d->y)));
+        void *args[]{&d, &target, &modes};
+        check(cudaLaunchCooperativeKernel(reinterpret_cast<void *>(launch), W, Config::threads,
+                                          args, bytes));
+        check(cudaMemcpy(s.get(), d, sizeof(State), cudaMemcpyDeviceToHost));
+        for (int b = 0; b < B; ++b)
+          for (int r = 0; r < H; ++r) {
+            float sum = 0;
+            for (int j = 0; j < K; ++j) {
+              float gate = (s->ids[b * K + j] + 1) * float(b + 1) / 16;
+              T h = T(gate / (1 + expf(-gate)) * 2 * gate);
+              sum += s->weights[b * K + j] * float(h) * (1 + r % 2);
+            }
+            if (s->y[b][r].raw() != T(sum).raw()) {
+              fprintf(stderr, "B=%d row=%d target=%u got=%g expected=%g\n", b, r, target,
+                      float(s->y[b][r]), float(T(sum)));
+              return 1;
+            }
           }
-          if (s->y[b][r].raw() != T(sum).raw()) {
-            fprintf(stderr, "B=%d row=%d target=%u got=%g expected=%g\n", b, r, target,
-                    float(s->y[b][r]), float(T(sum)));
-            return 1;
-          }
-        }
+      }
     }
   }
   check(cudaFree(d));

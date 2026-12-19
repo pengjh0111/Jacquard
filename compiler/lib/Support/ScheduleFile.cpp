@@ -36,6 +36,7 @@ std::string scheduleSchema() {
                    "runtime.worker.spin",
                    "runtime.debug.timeout_ms",
                    "runtime.ready.scan_limit",
+                   "runtime.ablation.strategy",
                    "runtime.ablation.capability_masks"})
     fields.push_back(key);
   return llvm::formatv("{0:2}\n", llvm::json::Value(llvm::json::Object{

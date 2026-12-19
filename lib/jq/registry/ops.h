@@ -23,5 +23,5 @@ using Operations = OpList<
     l2::xform::EpiSwiGLUStore<cutlass::bfloat16_t, 64, 8>, l2::xform::EpiStoreF32<64, 8>,
     l2::route::RouterRows<cutlass::bfloat16_t>, l2::route::TopkSelect<16, 32>,
     l2::xform::EpiWeightedSlot<64, 1, 8>, l2::route::CombineUnit<cutlass::bfloat16_t>,
-    l2::ctrl::ExpertBinding, l1::Counters>;
+    l2::mem::Permute, l2::ctrl::ExpertBinding, l1::Counters>;
 } // namespace jq::reg

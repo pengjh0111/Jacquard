@@ -131,6 +131,8 @@ struct Bootstrap {
     auto block = local / rows, row = local % rows;
     auto v = params.byCount[valid];
     v.width = sharedWidth;
+    v.strategy = Strategy::stream;
+    v.states = 1;
     unsigned offset = block * sharedWidth;
     auto cost =
         Cost(pages) * (down ? v.pageCost[1] : v.pageCost[0]) + (down ? v.fixed[1] : v.fixed[0]);
@@ -160,7 +162,7 @@ struct Bootstrap {
   };
   __device__ BlockCuts cuts(unsigned projection, Variant v) const {
     auto m = params.shape;
-    return {(projection ? m.rows[1] : m.rows[0]) / v.states,
+    return {(projection ? m.rows[1] : m.rows[0]) / (projection ? 1 : v.states),
             (projection ? m.pages[1] : m.pages[0]),
             (projection ? v.pageCost[1] : v.pageCost[0]),
             (projection ? v.fixed[1] : v.fixed[0]),
@@ -321,6 +323,10 @@ struct Bootstrap {
     unsigned i = lineFor(id), p = i / params.experts, e = i % params.experts;
     unsigned count = counts[e];
     auto v = params.byCount[count];
+    if (p) {
+      v.states = 1;
+      v.strategy = Strategy::stream;
+    }
     auto c = cuts(p, v);
     auto prev = i ? lines[i - 1] : LinePrefix{};
     auto rel = id - prev.leases;

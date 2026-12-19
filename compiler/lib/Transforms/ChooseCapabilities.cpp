@@ -71,6 +71,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto targetRows = num(policy, "target_rows", 1, UINT16_MAX),
          sigma = num(policy, "sigma", 0, 1 << 16);
     auto spin = num(policy, "spin", 0), prefix = num(policy, "prefix_pages", 0);
+    auto residentWidth = num(policy, "resident_width");
+    auto outerWidth = num(policy, "outer_width");
     auto timeout = num(root.getAs<DictionaryAttr>("debug"), "timeout_ms");
     auto pdl = policy.getAs<BoolAttr>("pdl");
     if (!problem.empty())
@@ -104,13 +106,25 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       return a;
     };
     Array variants, compiled, lookup;
-    int64_t last = 0;
+    int64_t last = 0, outer = 0, resident = 0;
     for (auto n : widths) {
       variants.push_back(Object{{"N", n}, {"S", 1}});
+      if (n <= outerWidth)
+        outer = n;
+      if (n <= residentWidth)
+        resident = n;
+      if (n <= outerWidth)
+        variants.push_back(Object{{"N", n}, {"S", 2}});
       compiled.push_back(n);
       if (last < b) {
         last = n == widths.back() ? b : std::min(n, b);
-        lookup.push_back(Object{{"end", last}, {"width", n}});
+        auto strategy = n <= residentWidth ? "resident" : n <= outerWidth ? "outer" : "permute";
+        lookup.push_back(Object{{"end", last},
+                                {"width", n},
+                                {"kind", strategy},
+                                {"outer_width", outer},
+                                {"resident_width", resident},
+                                {"S", n > residentWidth && n <= outerWidth ? 2 : 1}});
       }
     }
     auto price = std::max(h / pageK * prices[0] + fixed[0], i / pageK * prices[1] + fixed[1]);
@@ -135,6 +149,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                 {"mma_mask", int64_t(mask)},
                 {"slots", slots},
                 {"activation_bytes", slots * widths.back() * pageK * 2},
+                {"resident_bytes", residentWidth * h * 2},
                 {"reserved_slots", depth},
                 {"reserved_activation", depth},
                 {"mma_inflight", inflight}};
@@ -145,9 +160,9 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                                      {"max_parts", maxParts}}},
                    {"modes", Array{std::move(mode)}},
                    {"variants", std::move(variants)},
-                   {"strategies", Array{"stream"}},
+                   {"strategies", Array{"stream", "outer", "resident", "permute"}},
                    {"entries", Array{Object{{"end", b}, {"widths", std::move(compiled)}}}},
-                   {"pool", Object{{"depth", depth}, {"slot_bytes", target->mma.m * pageK * 2}}},
+                   {"pool", Object{{"depth", depth}, {"slot_bytes", target->mma.m * pageK * 4}}},
                    {"ready", Object{{"capacity", active}, {"scan_limit", active}}},
                    {"controllers", 0},
                    {"cluster", 1},
@@ -168,7 +183,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                    {"worker", Object{{"spin", spin}}},
                    {"debug", Object{{"timeout_ms", timeout}}},
                    {"ready", Object{{"scan_limit", active}}},
-                   {"ablation", Object{{"capability_masks", uniform(threads / warpSize, 255)}}}};
+                   {"ablation", Object{{"strategy", "auto"},
+                                       {"capability_masks", uniform(threads / warpSize, 255)}}}};
     Capabilities cfg{};
     cfg.document = Object{{"schema", 2},
                           {"device", device->key()},

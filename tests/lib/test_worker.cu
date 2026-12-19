@@ -81,11 +81,14 @@ __global__ void run(const CUtensorMap *map, const T *x, float *y, const unsigned
       s = broadcast<jq::threadsPerGroup>(mail[group * jq::warpsPerGroup], group + 1, choose);
     } while (!s.found);
     jq::l2::mma::MmaStep<T, 64, 1, width> math;
-    ops.execute<2, 1>(math, s.item, wp, ap, weights[0], wBytes, act[0], aBytes, [&]() {
-      auto extra = queues.select(capability(WorkKind::wload), 2, eligible);
-      if (extra.found)
-        issue(extra);
-    });
+    ops.execute<2, 1>(
+        math, s.item, wp, ap, weights[0], wBytes, act[0], aBytes,
+        [&]() {
+          auto extra = queues.select(capability(WorkKind::wload), 2, eligible);
+          if (extra.found)
+            issue(extra);
+        },
+        false);
     jq::l2::xform::EpiStoreF32<64, width>::run(math.acc[0], 0, y, 64, jq::Dense{0}, width, 0, 64);
     if (threadIdx.x % jq::threadsPerGroup == 0)
       atomicExch(&finished, 1u);

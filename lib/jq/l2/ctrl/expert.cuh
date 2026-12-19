@@ -1,6 +1,7 @@
 #pragma once
 #include "jq/l2/ctrl/dispatch.cuh"
 #include "jq/l2/mem/gather_rows.cuh"
+#include "jq/l2/mem/permute.cuh"
 #include "jq/l2/mem/tma_page.cuh"
 #include "jq/l2/mem/tma_rows.cuh"
 #include "jq/l2/mma/mma_step.cuh"
@@ -18,6 +19,9 @@ template <class T> struct ExpertData {
   const CUtensorMap *up, *down, *hidden;
   route::CombineUnit<T> combine;
   unsigned hBase, cutBase;
+  T *packed = nullptr;
+  const CUtensorMap *packedMap = nullptr;
+  unsigned permuteDone = 0;
   T *sharedH = nullptr;
   float *sharedOut = nullptr;
   const CUtensorMap *sharedUp = nullptr, *sharedDown = nullptr, *sharedHidden = nullptr;
@@ -31,6 +35,7 @@ template <class Config> struct ExpertStorage {
   unsigned winners[Config::threads / threadsPerGroup];
   alignas(1024) uint8_t w[Config::slots * Config::weightBytes];
   alignas(1024) uint8_t a[Config::actSlots * Config::actBytes];
+  alignas(1024) uint8_t resident[Config::residentBytes];
   __device__ void init(DispatchContext context) {
     weight.init(Config::slots);
     activation.init(Config::actSlots, warpSize);
@@ -70,6 +75,8 @@ template <class C> struct Expert {
     return sm.dispatch.select(
         mask, scan, sm.weight, sm.activation, C::reserve, C::reserveAct, [&](Item item) {
           bool ready = !item.target || context.counters.ready(data.hBase + item.event, item.target);
+          if (sm.dispatch.fragment(item).lease.variant.strategy == Strategy::permute)
+            ready = context.counters.ready(data.permuteDone + item.expert, 1);
 #ifdef JQ_KERNEL_TRACE
           blocked |= !ready;
 #endif
@@ -100,12 +107,22 @@ template <class C> struct Expert {
   template <int N> __device__ __forceinline__ void aload(Selection job) {
     static_assert(C::actBytes >= N * C::pageK * sizeof(T));
     auto &l = sm.dispatch.fragment(job.item).lease;
+    if (l.variant.strategy == Strategy::resident) {
+      for (unsigned page = 0; page < l.pages; ++page)
+        mem::GatherRows<T, N, bk>::template issue<panels>(
+            sm.resident + page * N * C::pageK * sizeof(T), data.x, C::hidden, CsrTokens{pairs(l)},
+            l.count, page, &sm.dispatch.residentFull);
+      return;
+    }
     auto dst = sm.a + job.ticket.slot * C::actBytes;
     auto bar = sm.activation.full + job.ticket.slot;
     if (l.projection) {
       mem::TmaRows<T, N, C::pageK>::issue(
           dst, (shared(l) ? data.sharedHidden : data.hidden) + l.count - 1, bar, l.offset,
           job.item.page * C::pageK, l.count);
+    } else if (l.variant.strategy == Strategy::permute) {
+      mem::TmaRows<T, N, C::pageK>::issue(dst, data.packedMap + l.count - 1, bar, l.offset,
+                                          job.item.page * C::pageK, l.count);
     } else if (shared(l)) {
       mem::GatherRows<T, N, bk>::template issue<panels>(
           dst, data.x, C::hidden, Dense{int(l.offset)}, l.count, job.item.page, bar);
@@ -124,8 +141,10 @@ template <class C> struct Expert {
       log.chain(fragment);
     unsigned group = threadIdx.x / threadsPerGroup, barrier = group + 1;
     mma::MmaStep<T, rows, S, N> math;
+    bool resident = l.variant.strategy == Strategy::resident;
     sm.dispatch.pages(item).template execute<C::inflight, panels>(
-        math, item, sm.weight, sm.activation, sm.w, C::weightBytes, sm.a, C::actBytes, help
+        math, item, sm.weight, sm.activation, sm.w, C::weightBytes, resident ? sm.resident : sm.a,
+        resident ? N * C::pageK * sizeof(T) : C::actBytes, help, resident
 #ifdef JQ_KERNEL_TRACE
         ,
         *trace
@@ -178,6 +197,27 @@ template <class C> struct Expert {
     }
   }
 
+  __device__ __forceinline__ void load(Selection request) {
+    C::visit(request.item.variant, [&]<int N, int S>() { wload<S>(request); });
+  }
+
+  // Keep every specialization of the call operator inline, including
+  // the widest accumulators when all activation strategies are enabled.
+  template <class Log> struct ChainJob {
+    Expert *self;
+    Selection job;
+    Log log;
+    unsigned mask;
+    template <int N, int S> __device__ __forceinline__ void operator()() {
+      self->template chain<N, S>(job, log, [&]() {
+        if (mask & capability(WorkKind::wload)) {
+          auto extra = self->select(capability(WorkKind::wload));
+          if (extra.found)
+            self->load(extra);
+        }
+      });
+    }
+  };
   // The mode supplies executor shape. Both forms acquire work through
   // select(). One election covers the whole decision including shutdown.
   template <int Threads, class Log>
@@ -229,19 +269,8 @@ template <class C> struct Expert {
       trace->dispatch = clock64() - trace->cycle;
       bool useful = true;
 #endif
-      auto load = [&](Selection request) {
-        C::visit(request.item.variant, [&]<int N, int S>() { wload<S>(request); });
-      };
       if constexpr (Threads == threadsPerGroup) {
-        C::visit(job.item.variant, [&]<int N, int S>() {
-          chain<N, S>(job, log, [&]() {
-            if (mask & capability(WorkKind::wload)) {
-              auto extra = select(capability(WorkKind::wload));
-              if (extra.found)
-                load(extra);
-            }
-          });
-        });
+        C::visit(job.item.variant, ChainJob<Log>{this, job, log, mask});
       } else {
         switch (job.item.kind) {
         case WorkKind::wload:
@@ -251,6 +280,13 @@ template <class C> struct Expert {
         case WorkKind::aload:
           C::visit(job.item.variant, [&]<int N, int S>() { aload<N>(job); });
           break;
+        case WorkKind::permute: {
+          auto &l = sm.dispatch.fragment(job.item).lease;
+          mem::Permute::run<C::hidden>(data.packed + l.offset * C::hidden, data.x,
+                                       CsrTokens{pairs(l)}, context.bootstrap.counts[l.expert],
+                                       context.counters, data.permuteDone + l.expert);
+          break;
+        }
         case WorkKind::combine: {
           auto &fragment = sm.dispatch.fragment(job.item);
           auto &l = fragment.lease;

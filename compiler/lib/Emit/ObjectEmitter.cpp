@@ -69,7 +69,7 @@ struct Generator {
     bytes = layout->getAttrOfType<IntegerAttr>("bytes").getInt();
     auto events = (*first.getOps<sched::Events>().begin()).getRanges();
     std::string executor;
-    SmallVector<int64_t> widths;
+    SmallVector<std::pair<int64_t, int64_t>> widths;
     json::Array types;
     for (auto code : config.getBody().front().getOps<Opcode>()) {
       auto type = config.lookupSymbol<WorkType>(code.getWorktype());
@@ -79,7 +79,7 @@ struct Generator {
       if (type.getKind() == WorkKind::control)
         executor = string(impl, "cpp").str();
       if (type.getKind() == WorkKind::chain)
-        widths.push_back(integer(type.getParams(), "N"));
+        widths.emplace_back(integer(type.getParams(), "N"), integer(type.getParams(), "S"));
       types.push_back(json::Object{{"name", stringifyWorkKind(type.getKind())},
                                    {"id", int64_t(code.getCode())},
                                    {"executor", stringifyExecutor(type.getExecutor())}});
@@ -147,7 +147,7 @@ struct Generator {
     constant("smem", c.smem);
     constant("pdl", c.pdl);
     constant("prefix", c.prefix);
-    constexpr int64_t logWords = 22;
+    constexpr int64_t logWords = 23;
     constant("logWords", logWords);
     constant("leaseCount", lcount);
     constant("spin", Capabilities::Spin);
@@ -170,12 +170,16 @@ struct Generator {
     for (auto key : {"generation", "leases", "progress", "pairs", "targets", "partials", "events"})
       constant(key, offset(workspace, key));
     constant("logits", std::max<int64_t>(0, offset(workspace, "logits")));
+    constant("packed", offset(workspace, "packed"));
+    constant("permuteDone", offset(events, "permute_done"));
+    constant("residentBytes", c.residentBytes);
     constant("h", offset(workspace, "hidden"));
     constant("slotsBase", offset(workspace, "slots"));
     out << "template<class F> __device__ __forceinline__ static void visit(unsigned code,F "
            "fn){switch(code){\n";
-    for (auto n : widths)
-      out << "case " << n / 8 << ":fn.template operator()<" << n << ",1>();break;\n";
+    for (auto [n, states] : widths)
+      out << "case " << n / 8 + 64 * (states - 1) << ":fn.template operator()<" << n << ","
+          << states << ">();break;\n";
     out << "default:__trap();}}\n};\nusing Executor=" << executor << "<Config>;\n" << workerLoop;
     launches.push_back(json::Object{{"name", "jq_moe"},
                                     {"grid", c.workers},
@@ -247,6 +251,9 @@ struct Generator {
                 array({offset(workspace, experts == tile::Experts::routed ? "hidden" : "shared_h"),
                        dim(schema::Bmax) * (experts == tile::Experts::routed ? dim(schema::K) : 1),
                        int64_t(contract.getRows() / 2), 64, c.maxWidth}));
+      activationMaps.push_back(
+          array({offset(workspace, "packed"), dim(schema::Bmax) * dim(schema::K), dim(schema::H),
+                 64, c.maxWidth}));
       writer.attribute("activation_maps", std::move(activationMaps));
       writer.attribute("debug", debug);
       writer.attribute(schema::trace, bool(trace));

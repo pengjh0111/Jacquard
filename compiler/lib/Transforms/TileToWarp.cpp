@@ -66,7 +66,7 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       auto name = stringifyWorkKind(kind).str() + std::to_string(index);
       auto attrs = NamedAttrList(params);
       if (n)
-        attrs.set("strategy", b.getStringAttr("stream"));
+        attrs.set("strategy", b.getStringAttr("table"));
       createOp<WorkType>(b, loc,
                          {sym(name), named("kind", WorkKindAttr::get(ctx, kind)),
                           named("executor", ExecutorAttr::get(ctx, executor)),
@@ -86,9 +86,13 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     for (auto index : {"token", "pair"})
       add(WorkKind::aload, Executor::warp, "jq_warp.fill.act",
           {dtype, num("BK_bytes", panelBytes), str("index", index)});
-    for (auto n : c.widths)
+    add(WorkKind::permute, Executor::warp, "jq_warp.permute");
+    for (auto &v : *c.document.getObject("compile")->getArray("variants")) {
+      auto n = *v.getAsObject()->getInteger("N");
+      auto states = *v.getAsObject()->getInteger("S");
       add(WorkKind::chain, Executor::warpgroup, "jq_warp.step",
-          {dtype, num("M", target->mma.m), num("N", n), num("S", 1)}, n);
+          {dtype, num("M", target->mma.m), num("N", n), num("S", states)}, n * states);
+    }
     add(WorkKind::combine, Executor::warp, "jq_warp.reduce.combine", {dtype});
     add(WorkKind::control, Executor::warp, "jq_warp.worker");
     if (!problem.empty())
@@ -96,17 +100,19 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     createOp<Pool>(b, loc,
                    {num("slot_bytes", c.slotBytes), num("max_slots", c.slots),
                     num("page_activation", c.actBytes),
-                    num("fixed_bytes", c.smem - c.slots * c.slotBytes - c.actBytes * c.actSlots)});
+                    num("fixed_bytes", c.smem - c.slots * c.slotBytes - c.actBytes * c.actSlots -
+                                           c.residentBytes)});
     SmallVector<Attribute> allowed;
     mma.push_back(load);
     for (int g = 0; g < c.groups; ++g)
       allowed.push_back(b.getArrayAttr(c.mmaMask & (1 << g) ? mma : simt));
-    createOp<Mode>(
-        b, loc,
-        {sym("initial"), named("caps", b.getDenseI64ArrayAttr(c.caps)),
-         named("allowed", b.getArrayAttr(allowed)), num("slots", c.slots),
-         num("activation_bytes", c.actBytes * c.actSlots), num("reserved_slots", c.reserve),
-         num("reserved_activation", c.reserveAct * c.actBytes), num("mma_inflight", c.inflight)});
+    createOp<Mode>(b, loc,
+                   {sym("initial"), named("caps", b.getDenseI64ArrayAttr(c.caps)),
+                    named("allowed", b.getArrayAttr(allowed)), num("slots", c.slots),
+                    num("activation_bytes", c.actBytes * c.actSlots + c.residentBytes),
+                    num("reserved_slots", c.reserve),
+                    num("reserved_activation", c.reserveAct * c.actBytes),
+                    num("mma_inflight", c.inflight)});
     SmallVector<Attribute> deps;
     auto place = [&](FlatSymbolRefAttr source) {
       createOp<StaticLease>(b, loc,
