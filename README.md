@@ -1,16 +1,73 @@
-# Jacquard
+<p align="center">
+  <img src="docs/assets/jacquard.svg" alt="A woven J" width="104" height="104">
+</p>
+<h1 align="center">Jacquard</h1>
+<p align="center"><strong>One mixture-of-experts layer in one persistent CUDA kernel.</strong></p>
+<p align="center">
+  <a href="docs/plan/technical_plan_v4.md">Technical plan</a> ·
+  <a href="docs/plan/todo_v4.md">Roadmap</a> ·
+  <a href="reports/m5/REPORT.md">M5 progress</a> ·
+  <a href="reports/m4.6/results/comparison.md">Benchmarks</a>
+</p>
 
-Jacquard compiles one mixture-of-experts layer into a single persistent GPU megakernel.
-Its MLIR pipeline lowers a PyTorch export through graph, tile, warp, and scheduling IR,
-then emits CUDA C++ that instantiates the Jacquard warp-level library.
+Jacquard is a research compiler for **MoE decoding on NVIDIA Hopper**.
+It fuses routing, top-k selection, routed and optional shared experts,
+and the weighted sum in a single GPU launch. You can also supply expert
+IDs and weights directly to measure the expert computation in isolation.
+
+## Why schedule after routing?
+
+Take eight tokens that each choose two of four experts. One decode step
+might send **4, 4, 4, 4** tokens to the experts. The next might send
+**8, 8, 0, 0**. Both steps have 16 assignments. The second reads only
+two sets of expert weights and reuses each set twice as much.
+
+The **v4 design**, under development in M5, uses those counts to decide
+how to load activations and divide work. A *lease* is a contiguous range
+of matrix work for one expert, projection and token block. It can change
+owners until its first weight page is issued.
+
+![Eight tokens visit four experts six, five, three and two times. A controller moves an unstarted lease from SM A to SM B. Local workers can run a matrix chain once both inputs are loaded.](docs/assets/scheduling.svg)
+
+| When | Who decides | Decision |
+|---|---|---|
+| After top-k | Each streaming multiprocessor (SM) | Derive the same initial ownership map from expert counts and expand local leases. |
+| As SMs report progress | A dedicated thread block (CTA) | Move unstarted leases if the predicted completion time improves. |
+| When an executor is free | A local warp or group of four warps | Pick ready work that fits its register budget and available page slots. |
+
+A single thread can issue a weight transfer. Four warps cooperate on a
+matrix multiply chain. The compiler supplies the legal variants and cost
+tables. The device can then choose between streaming activation rows,
+reusing them across row blocks, keeping them in shared memory or packing
+them for contiguous transfers. Split results are combined in a fixed
+order so that moving work preserves the arithmetic.
+
+## From a layer to a kernel
+
+1. **Describe the layer.** Start from a [layer specification](specs),
+   a `JqMoEBlock` or a PyTorch export.
+2. **Compile.** Four [MLIR dialects](compiler/include/jq/Dialect) describe
+   the graph, tiles, warp operations and scheduled memory layout.
+   The compiler emits CUDA C++ that instantiates [jq-lib](lib/jq).
+3. **Run and inspect.** The [Python engine](python/jacquard/runtime.py)
+   binds packed weights, reuses workspace and supports CUDA graph replay.
+   Inspect the resolved schedule, export a device plan or record a trace.
+
+**Measured baseline.** [M4.6](reports/m4.6/REPORT.md) uses fixed warp
+assignments. Its default configuration trailed the fastest eligible
+baseline in all 300 comparisons across five workloads. The
+[trace breakdown](reports/m4.6/results/diagnostics.md) shows where time
+went into operand waits and uneven SM finish times. The [M5 experiments](reports/m5/REPORT.md#experiments)
+will measure the three scheduling decisions separately. M5 targets BF16
+on one GPU. Expert parallelism, low-bit formats, a second GPU architecture
+and framework integration are later milestones.
 
 ## Build and test
 
-Use Linux x86-64 with CUDA 12.4 or newer, GCC 11–13, CMake 3.28 or newer, Ninja, and
-Python 3.10 or newer. Activate an environment with CUDA-enabled PyTorch 2.6 or newer,
-NumPy 1.26 or newer, and PyYAML 6.0 or newer. Install `scikit-build-core>=0.10` and
-`clang-format` before building. The check script installs the pinned development extra,
-including Transformers and safetensors, with build isolation disabled.
+Use Linux x86-64, CUDA 12.4+, GCC 11–13, CMake 3.28+, Ninja and Python
+3.10+. Activate an environment with CUDA-enabled PyTorch 2.6+, NumPy
+1.26+, PyYAML 6.0+, scikit-build-core 0.10+ and clang-format. The check
+script installs the pinned development dependencies without build isolation.
 
 ```sh
 git submodule update --init --recursive
@@ -18,13 +75,33 @@ scripts/build_llvm.sh
 scripts/check.sh
 ```
 
-Run `scripts/build_llvm.sh --force` after changing the pinned LLVM revision.
-The GPU tests default to `cuda:0`. Set `JQ_TEST_DEVICE` to select a different device, or
-`JQ_QWEN3_30B_A3B_PATH` to include the local Qwen3 checkpoint test.
+Use `scripts/build_llvm.sh --force` after changing the pinned LLVM revision.
+GPU tests default to `cuda:0`. Set `JQ_TEST_DEVICE` to change devices or
+`JQ_QWEN3_30B_A3B_PATH` to include the optional local checkpoint test.
+Compilation requires a matching [device calibration](docs/calibration.md).
+Pass a custom profile with `jacquard.compile(spec, calibration=path)`.
 
-Each compiled bucket has its own entry point. Compilation requires a matching
-[device calibration](docs/calibration.md). To calibrate a new device, build the probes
-with `scripts/build.sh`, then run the command in the missing-profile diagnostic.
-Run `scripts/build.sh` again to install the profile, or pass its path to
-`jacquard.compile(..., calibration=path)`. See [the design](docs/design.md) for
-the pass order, command queues, workspace ownership and trace format.
+## Run one layer
+
+From the repository root, run a small BF16 layer with random weights.
+The example needs a calibrated GPU and no checkpoint.
+
+```python
+import torch
+import jacquard as jq
+from jacquard.runtime import weights_from_block
+
+spec = jq.MoESpec.from_json("specs/synthetic.json")
+block = jq.JqMoEBlock.random(spec, device="cuda:0", seed=7)
+artifact = jq.compile(spec)
+engine = jq.Engine(artifact)
+engine.set_layer(0, weights_from_block(block, artifact.manifest))
+
+x = torch.randn(17, spec.hidden, device="cuda:0", dtype=torch.bfloat16)
+valid = torch.tensor([len(x)], device=x.device, dtype=torch.int32)
+y, ids, weights = engine.forward(0, x, valid)
+print(y.shape, ids.shape, weights.shape)
+```
+
+See the [implementation notes](docs/design.md), [schedule reference](docs/schedule.md)
+and [benchmark protocol](docs/benchmarking.md) for details.

@@ -42,13 +42,19 @@ Read docs/design.md before changing any interface.
 12. Decisions. Record every choice a prompt leaves open at the time it is made, in the
     milestone report under Decisions and in docs/design.md under Decisions, in the format
     defined by the active prompt.
-13. Schedules. Every scheduling decision (configuration, static placement, runtime
-    partition, command order, claims, cache policy) lives in the schedule. Passes, the
-    emitter and jq-lib read decisions from it and never choose. Only the schedule
-    chooser reads policy thresholds.
+13. Schedules. Every scheduling parameter (capability set, register modes, pool sizes,
+    controller count, runtime tables, thresholds and ablation switches) lives in the
+    schedule. Runtime decisions are made only by the device scheduling functions in
+    jq-lib (bootstrap, controller loop, worker selection) from those parameters.
+    Passes, the emitter and all other jq-lib code read decisions and never choose.
+    Only the capability chooser reads policy thresholds.
 14. Baselines. Performance comparisons follow docs/benchmarking.md: same device, same
     data, CUDA graphs, tuned baseline configurations, recorded versions and an output
     check before timing.
+15. No warp roles. Code never selects a kind of work by comparing a warp or warpgroup
+    index. Work items carry capability requirements; executors take items through the
+    worker selection function and capability masks. Index comparisons are allowed only
+    to elect a leader or a lane within one item.
 
 ## Milestone reports
 

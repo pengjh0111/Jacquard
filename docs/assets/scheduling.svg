@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="322" viewBox="0 0 960 322" role="img" aria-labelledby="title desc">
+  <title id="title">Three decisions inside the Jacquard v4 kernel</title>
+  <desc id="desc">Eight tokens each choose two experts. Counts of six, five, three and two determine initial leases. A controller moves an unstarted lease between SMs. Local workers select ready loads and matrix operations.</desc>
+  <defs>
+    <path id="six" stroke-width="19" stroke-dasharray="19 5" d="M0 0H144"/>
+    <path id="arrow" fill="none" stroke-width="2.5" d="M0 0h26m-8-8 8 8-8 8"/>
+  </defs>
+  <rect width="960" height="322" rx="20" fill="#0c1c30"/>
+  <path d="M318 26V132m0 48v116M642 26V132m0 48v116" stroke="#304358"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#f2f7fe">
+    <g fill="#50debf" font-weight="bold" font-size="14" letter-spacing="2">
+      <text x="30" y="39">01   BOOTSTRAP</text>
+      <text x="351" y="39">02   CONTROLLER</text>
+      <text x="675" y="39">03   LOCAL WORKERS</text>
+    </g>
+    <g font-size="21" font-weight="bold">
+      <text x="29" y="73">Count expert visits</text>
+      <text x="350" y="73">Move a lease</text>
+      <text x="674" y="73">Pick ready work</text>
+    </g>
+    <g font-size="16" fill="#c5d6ea">
+      <text x="30" y="119">E0</text><text x="30" y="151">E1</text>
+      <text x="30" y="183">E2</text><text x="30" y="215">E3</text>
+      <text x="349" y="125">SM A</text><text x="349" y="207">SM B</text>
+      <text x="674" y="127">Weight page</text><text x="674" y="168">Activation</text>
+      <text x="674" y="209">MMA chain</text>
+    </g>
+    <g stroke="#304358">
+      <use href="#six" x="70" y="114" stroke="#50debf"/>
+      <use href="#six" x="70" y="146"/><use href="#six" x="70" y="178"/><use href="#six" x="70" y="210"/>
+    </g>
+    <path d="M70 146h120M70 178h72M70 210h48" stroke="#50debf" stroke-width="19" stroke-dasharray="19 5"/>
+    <g font-size="17" font-weight="bold">
+      <text x="238" y="120">6</text><text x="238" y="152">5</text>
+      <text x="238" y="184">3</text><text x="238" y="216">2</text>
+    </g>
+    <g stroke="#a7bfd5"><use href="#arrow" x="305" y="156"/><use href="#arrow" x="629" y="156"/></g>
+    <path d="M408 120H544M408 202H498" stroke="#20a9a8" stroke-width="30" stroke-dasharray="39 7"/>
+    <rect x="546" y="105" width="39" height="30" rx="2" stroke="#ffb65a" stroke-dasharray="5 4" fill="none"/>
+    <path d="M565 141v8q0 12-12 12h-17q-12 0-12 12v6m-7-7 7 7 7-7" stroke="#ffb65a" stroke-width="2.5" fill="none"/>
+    <rect x="504" y="187" width="39" height="30" rx="2" fill="#ffb65a"/>
+    <g font-size="15" font-weight="bold" text-anchor="middle" fill="#0c1c30">
+      <rect x="805" y="105" width="122" height="32" rx="6" fill="#50debf"/>
+      <rect x="805" y="146" width="122" height="32" rx="6" fill="#50debf"/>
+      <rect x="805" y="187" width="122" height="32" rx="6" fill="#ffb65a"/>
+      <text x="866" y="126">Loaded</text><text x="866" y="167">Loaded</text><text x="866" y="208">Run next</text>
+    </g>
+    <g font-size="16" fill="#c5d6ea">
+      <text x="30" y="264">8 tokens × 2 choices</text><text x="30" y="287">Each SM derives its share.</text>
+      <text x="350" y="264">SM B will finish earlier.</text><text x="350" y="287">Only unstarted work moves.</text>
+      <text x="674" y="264">Both inputs are ready.</text><text x="674" y="287">Four warps issue the chain.</text>
+    </g>
+  </g>
+</svg>
