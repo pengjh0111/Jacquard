@@ -127,8 +127,12 @@ struct Bootstrap {
   };
   __device__ BlockCuts cuts(unsigned projection, Variant v) const {
     auto m = params.shape;
-    return {m.rows[projection] / v.states, m.pages[projection], v.pageCost[projection],
-            v.fixed[projection],           params.target,       params.sigma};
+    return {(projection ? m.rows[1] : m.rows[0]) / v.states,
+            (projection ? m.pages[1] : m.pages[0]),
+            (projection ? v.pageCost[1] : v.pageCost[0]),
+            (projection ? v.fixed[1] : v.fixed[0]),
+            params.target,
+            params.sigma};
   }
   template <class Visitor>
   __device__ static void forStatic(const StaticLease *table, unsigned size, unsigned owner,

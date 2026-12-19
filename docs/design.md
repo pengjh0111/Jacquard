@@ -1447,3 +1447,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_dispatch uses bootstrap on device, runs the control item concurrently with consumers, and checks per-page coverage and completion under reordered finishes. The bounded queue handles intervals longer than its storage.
   - Impact: M6 will need to merge arrivals in key order with the interval. M7 changes slot sizes and therefore the number of admissible windows.
   - Commit: [lib] expand lease intervals into bounded local work
+
+- M5-D11 Address hidden rows and merge slots independently
+  - Where: Prompt 4 §§4.7 and 5.3, lib/jq/l2/ctrl/expert.cuh. The address mapping is an implementation choice.
+  - Options: Pad each expert's hidden matrix or pack it densely and pad only the merge area.
+  - Choice: Use the compact offset from bootstrap for hidden rows and their completion counters. Use one descriptor per actual live height for reads. Pad the merge address space by up to one vector minus one token per expert. Maintain one reduction target per output token and combine in choice order.
+  - Evidence: The token list test admits different orderings. Addressing by the original pair ID preserves choice order in the final sum. A partial final vector cannot overwrite another expert's partials with this padding. In test_expert the first build indexed local shape and price arrays dynamically. Explicit projection field selection and a mode mask removed the observed stack frame while retaining one outstanding WGMMA group (see the WP6c test results).
+  - Impact: M6 must keep compact positions distinct from source-token positions. M7 can use the same reduction order for FP32 partials.
+  - Commit: [lib] run routed projections with the lease dispatcher

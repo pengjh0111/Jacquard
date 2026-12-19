@@ -1,0 +1,154 @@
+#include "harness.cuh"
+#include "jq/l2/ctrl/expert.cuh"
+#include "jq/l2/route/topk_select.cuh"
+#include <memory>
+
+namespace {
+using namespace jq::l2::ctrl;
+using T = cutlass::bfloat16_t;
+constexpr unsigned B = 17, K = 2, E = 3, H = 256, I = 128, W = 4, N = 8;
+struct Config {
+  using Element = T;
+  static constexpr int capacity = 2, depth = 2, reserve = 2, reserveAct = 2, inflight = 1,
+                       slots = 6, actSlots = 6;
+  static constexpr int topK = K, hidden = H, intermediate = I, maxTokens = B, maxWidth = N,
+                       maxParts = 4;
+  static constexpr int threads = 384, pageK = 64, weightBytes = 64 * pageK * 2,
+                       actBytes = N * pageK * 2;
+  static constexpr int upRows = 2 * I / 64, downRows = H / 64;
+  template <class F> __device__ static void visit(unsigned code, F call) {
+    if (code != N / 8)
+      __trap();
+    call.template operator()<N, 1>();
+  }
+};
+constexpr unsigned hBase = E + 2, cutBase = hBase + B * K,
+                   combineBase = cutBase + B * K * (Config::upRows + Config::downRows),
+                   departure = combineBase + B * Config::downRows;
+struct State {
+  alignas(128) T up[E][2 * I][H], down[E][H][I], x[B][H], h[B * K][I], y[B][H];
+  CUtensorMap maps[2 + N];
+  float
+      partials[(B * K + E * (N - 1)) * (Config::upRows + Config::downRows) * 64 * Config::maxParts];
+  float slots[B * K][H], weights[B * K];
+  int ids[B * K];
+  unsigned counters[departure + 1], pairs[E * B], targets[B], load[W], generation;
+  uint64_t leases[B * K * (Config::upRows + Config::downRows) * Config::maxParts];
+  Variant variants[B + 1];
+  jq::l1::Progress progress[W];
+};
+struct Log {
+  __device__ void start(const Lease &) {}
+  __device__ void complete(const Lease &) {}
+};
+__global__ __launch_bounds__(Config::threads) void launch(State *s, unsigned target,
+                                                          unsigned groupMask) {
+  extern __shared__ __align__(1024) unsigned char mem[];
+  auto &store = *reinterpret_cast<ExpertStorage<Config> *>(mem);
+  __shared__ LinePrefix lines[2 * E];
+  __shared__ Cost limits[W], scratch[Config::threads / jq::warpSize];
+  jq::l1::Counters counters{s->counters};
+  jq::l2::route::TokenLists lists{s->counters, s->pairs, B, counters, E};
+  auto warp = threadIdx.x / jq::warpSize;
+  for (unsigned b = blockIdx.x + W * warp; b < B; b += W * (Config::threads / jq::warpSize)) {
+    jq::l2::route::TopkSelect<16, 32>::select<float, 1, false>(nullptr, s->ids, s->weights, b,
+                                                               b + 1, B, B, E, K, false, lists);
+  }
+  while (!counters.ready(E, B)) {
+  }
+  Bootstrap boot{{s->variants,
+                  s->load,
+                  {{Config::upRows, Config::downRows}, {H / 64, I / 64}},
+                  E,
+                  W,
+                  target,
+                  0,
+                  0},
+                 s->counters,
+                 lines,
+                 limits,
+                 scratch};
+  boot.build();
+  DispatchContext context{
+      boot, {s->leases, s->generation}, s->progress + blockIdx.x, counters, E + 1, blockIdx.x};
+  if (!threadIdx.x)
+    store.init(context);
+  __syncthreads();
+  jq::l2::route::CombineUnit<T> combine{
+      s->ids, s->slots[0], nullptr, s->y[0], s->targets, counters, combineBase, H, K, B, B, 1, 64};
+  ExpertData<T> data{s->x[0], s->h[0],     s->pairs,    s->weights, s->slots[0], s->partials,
+                     s->maps, s->maps + 1, s->maps + 2, combine,    hBase,       cutBase};
+  Expert<Config> executor{data, context, store, Config::capacity};
+  if (groupMask & (1u << (threadIdx.x / jq::threadsPerGroup)))
+    executor.run<jq::threadsPerGroup>(~0u, 16, Log{});
+  else
+    executor.run<jq::warpSize>(~0u, 16, Log{});
+  counters.resetLastCTA(departure, W, &s->generation, s->leases, std::size(s->leases));
+}
+void encode(CUtensorMap &map, T *base, unsigned rows, unsigned cols, unsigned n) {
+  cuuint64_t dim[]{cols, rows}, stride[]{cols * sizeof(T)};
+  cuuint32_t box[]{64, n}, elem[]{1, 1};
+  if (cuTensorMapEncodeTiled(&map, CU_TENSOR_MAP_DATA_TYPE_BFLOAT16, 2, base, dim, stride, box,
+                             elem, CU_TENSOR_MAP_INTERLEAVE_NONE, CU_TENSOR_MAP_SWIZZLE_128B,
+                             CU_TENSOR_MAP_L2_PROMOTION_NONE,
+                             CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE) != CUDA_SUCCESS)
+    std::exit(1);
+}
+} // namespace
+int main() {
+  selectDevice();
+  State *d;
+  check(cudaMalloc(&d, sizeof(State)));
+  auto s = std::make_unique<State>();
+  encode(s->maps[0], d->up[0][0], 2 * I * E, H, 64);
+  encode(s->maps[1], d->down[0][0], H * E, I, 64);
+  for (int i = 1; i <= N; ++i)
+    encode(s->maps[1 + i], d->h[0], B * K, I, i);
+  s->generation = 1;
+  for (auto &v : s->variants)
+    v = {N, 1, Strategy::stream, {1, 1}, {0, 0}};
+  for (int e = 0; e < E; ++e) {
+    for (int r = 0; r < 2 * I; ++r)
+      for (int k = 0; k < H; ++k)
+        s->up[e][r][k] = T(float((e + 1) * (1 + (r / 8) % 2)) / H);
+    for (int r = 0; r < H; ++r)
+      for (int k = 0; k < I; ++k)
+        s->down[e][r][k] = T(float(1 + r % 2) / I);
+  }
+  for (int b = 0; b < B; ++b) {
+    s->targets[b] = K;
+    for (int k = 0; k < H; ++k)
+      s->x[b][k] = T(float(b + 1) / 16);
+    for (int j = 0; j < K; ++j) {
+      s->ids[b * K + j] = (b + j) % E;
+      s->weights[b * K + j] = j ? 0.25f : 0.75f;
+    }
+  }
+  check(cudaMemcpy(d, s.get(), sizeof(State), cudaMemcpyHostToDevice));
+  constexpr unsigned bytes = sizeof(ExpertStorage<Config>);
+  check(cudaFuncSetAttribute(launch, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes));
+  for (unsigned target : {1, 7, 64}) {
+    for (unsigned modes : {0b110u, 0b101u}) {
+      check(cudaMemset(d->y, 0xff, sizeof(d->y)));
+      void *args[]{&d, &target, &modes};
+      check(cudaLaunchCooperativeKernel(reinterpret_cast<void *>(launch), W, Config::threads, args,
+                                        bytes));
+      check(cudaMemcpy(s.get(), d, sizeof(State), cudaMemcpyDeviceToHost));
+      for (int b = 0; b < B; ++b)
+        for (int r = 0; r < H; ++r) {
+          float sum = 0;
+          for (int j = 0; j < K; ++j) {
+            float gate = (s->ids[b * K + j] + 1) * float(b + 1) / 16;
+            T h = T(gate / (1 + expf(-gate)) * 2 * gate);
+            sum += s->weights[b * K + j] * float(h) * (1 + r % 2);
+          }
+          if (s->y[b][r].raw() != T(sum).raw()) {
+            fprintf(stderr, "B=%d row=%d target=%u got=%g expected=%g\n", b, r, target,
+                    float(s->y[b][r]), float(T(sum)));
+            return 1;
+          }
+        }
+    }
+  }
+  check(cudaFree(d));
+}

@@ -117,6 +117,14 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 will need to merge arrivals in key order with the interval. M7 changes slot sizes and therefore the number of admissible windows.
   - Commit: [lib] expand lease intervals into bounded local work
 
+- M5-D11 Address hidden rows and merge slots independently
+  - Where: Prompt 4 §§4.7 and 5.3, lib/jq/l2/ctrl/expert.cuh. The address mapping is an implementation choice.
+  - Options: Pad each expert's hidden matrix or pack it densely and pad only the merge area.
+  - Choice: Use the compact offset from bootstrap for hidden rows and their completion counters. Use one descriptor per actual live height for reads. Pad the merge address space by up to one vector minus one token per expert. Maintain one reduction target per output token and combine in choice order.
+  - Evidence: The token list test admits different orderings. Addressing by the original pair ID preserves choice order in the final sum. A partial final vector cannot overwrite another expert's partials with this padding. In test_expert the first build indexed local shape and price arrays dynamically. Explicit projection field selection and a mode mask removed the observed stack frame while retaining one outstanding WGMMA group (see the WP6c test results).
+  - Impact: M6 must keep compact positions distinct from source-token positions. M7 can use the same reduction order for FP32 partials.
+  - Commit: [lib] run routed projections with the lease dispatcher
+
 ## Deviations
 
 WP2 measurements ran in parallel with independent WP3–WP5 gates.
@@ -182,6 +190,18 @@ Only the integration build can establish production behavior.
 WP6b test_dispatch passed 16 CTest repetitions with four target costs,
 a partial final token block and one inactive expert. The test checks
 issue, completion and coverage without computing assignments on the host.
+
+WP6c test_expert passed 20 consecutive repeats. It uses a cooperative
+launch, three target costs, two executor masks, compact BF16 hidden
+rows and FP32 partials. Before every launch it poisons the output
+and compares every resulting BF16 bit pattern with a host reference.
+The initial standalone nvcc invocation also targeted generic SM90
+without WGMMA support. Use the architecture-specific CMake target.
+Before the D11 indexing change the kernel reported 88 bytes of stack.
+Afterwards it reports no stack or spills. Inspect with
+`ninja -C build test_expert` and
+`cuobjdump -sass build/tests/lib/test_expert | grep DEPBAR`.
+The compiler and Engine have yet to switch to this executor.
 
 The final counts require the WP13 clean build. The optional checkpoint
 test depends on a local checkpoint.
@@ -264,3 +284,4 @@ use remains unconfirmed.
 | WP2b | [reports] archive the clean reference and register probe results | See commit body |
 | WP6a | [lib] select typed work and retire shared operand pages | See commit body |
 | WP6b | [lib] expand lease intervals into bounded local work | See commit body |
+| WP6c | [lib] run routed projections with the lease dispatcher | See commit body |

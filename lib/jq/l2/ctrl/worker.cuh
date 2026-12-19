@@ -15,7 +15,7 @@ constexpr unsigned capability(WorkKind kind) { return 1u << unsigned(kind); }
 struct Selection {
   Item item;
   Ticket ticket;
-  bool found;
+  bool found, stop;
 };
 
 // One elected thread chooses for an executor. The broadcast is also a
