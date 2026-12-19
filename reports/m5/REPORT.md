@@ -23,7 +23,7 @@ M4.6 measurements describe the reference only.
 | M5.10 | Last-arrival reduction | WP4 | Pending |
 | M5.11 | Issue horizon and reserved capacity | WP4, WP6 | Pending |
 | M5.12 | Activation strategies | WP7 | Pending |
-| M5.13 | Register feasibility | WP2 | Pending |
+| M5.13 | Register feasibility | WP2 | Probe built, clean measurement pending |
 | M5.14 | Register modes | WP8 | Pending |
 | M5.15 | Capability chooser | WP6, WP10 | Pending |
 | M5.16 | Schedule v2 | WP6, WP10 | Pending |
@@ -40,6 +40,14 @@ rules and illustrates the design in the README. No execution change.
 
 ## Decisions
 
+- M5-D01 Preserve both register transitions in one loop
+  - Where: Prompt 4 §9.1 and §9.3, bench/probe/p12_reconf.cu and lib/jq/l1/reconfigure.cuh. The code layout and timing boundaries are implementation choices.
+  - Options: Join the paths after selecting the cap, or enclose the wide chain within a statically bounded region. Restrict changes to startup if the probe fails.
+  - Choice: Use a template per cap and a common medium-cap region. Each participating group decreases its limit if needed, meets at a counted barrier, increases if needed, then meets again. Use the unaligned form of barrier.sync because the groups can reach distinct instructions. Derive the medium limit by rounding the equal allocation down to a register quantum. Transfer one rounded quarter of that limit to each wide group from the light group.
+  - Evidence: The joined prototype produced C7507 and no register changes in SASS. The bounded probe checks both WGMMA widths, all four allocation instructions, initial register use, spills, stack, diagnostic codes and each output element. E3 records the clean repeat. Switch time starts at the last warp arrival and ends at the last departure. Arrival spread is reported separately.
+  - Impact: The protocol accepts a participant count so M6 transfers can run outside a transitioning group. M7 must validate each new accumulator and conversion region against its caps. A clean probe alone cannot verify the eventual worker loop.
+  - Commit: [bench] verify persistent warpgroup register transitions
+
 ## Deviations
 
 Prompt 4 §16 stages the replacement of the existing execution path in
@@ -47,6 +55,13 @@ WP6. Rules 13 and 15 are the target contract for that replacement.
 The M4.6 reference still contains fixed roles and per-size schedules.
 
 ## Test results
+
+A prototype built for both generic and architecture-specific CUDA targets
+failed on the generic target because it lacks WGMMA. The probe now compiles
+only for the architecture named by the target. A joined register path failed
+the instruction check with C7507. A single-warp timing prototype included
+the wait for the wider groups in the switch interval. D01 separates the
+two intervals. None of those trials supplies a reported latency.
 
 The final counts require the WP13 clean build. The optional checkpoint
 test depends on a local checkpoint.
@@ -92,3 +107,4 @@ test depends on a local checkpoint.
 | Package | Commit | scripts/check.sh |
 |---|---|---|
 | WP1 | [docs] introduce the v4 design and M5 execution contract | See commit body |
+| WP2a | [bench] verify persistent warpgroup register transitions | See commit body |

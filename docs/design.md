@@ -1371,3 +1371,13 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: The W2 layer spans 4.6 GiB. Plain deserialization copied this input for every method and round. A byte comparison of all 17 first-layer tensors on W1 through W5 passed.
   - Impact: The timing interval and M5 fields are unchanged.
   - Commit: this change
+
+### M5 decisions
+
+- M5-D01 Preserve both register transitions in one loop
+  - Where: Prompt 4 §9.1 and §9.3, bench/probe/p12_reconf.cu and lib/jq/l1/reconfigure.cuh. The code layout and timing boundaries are implementation choices.
+  - Options: Join the paths after selecting the cap, or enclose the wide chain within a statically bounded region. Restrict changes to startup if the probe fails.
+  - Choice: Use a template per cap and a common medium-cap region. Each participating group decreases its limit if needed, meets at a counted barrier, increases if needed, then meets again. Use the unaligned form of barrier.sync because the groups can reach distinct instructions. Derive the medium limit by rounding the equal allocation down to a register quantum. Transfer one rounded quarter of that limit to each wide group from the light group.
+  - Evidence: The joined prototype produced C7507 and no register changes in SASS. The bounded probe checks both WGMMA widths, all four allocation instructions, initial register use, spills, stack, diagnostic codes and each output element. E3 records the clean repeat. Switch time starts at the last warp arrival and ends at the last departure. Arrival spread is reported separately.
+  - Impact: The protocol accepts a participant count so M6 transfers can run outside a transitioning group. M7 must validate each new accumulator and conversion region against its caps. A clean probe alone cannot verify the eventual worker loop.
+  - Commit: [bench] verify persistent warpgroup register transitions
