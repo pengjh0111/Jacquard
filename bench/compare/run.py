@@ -16,7 +16,7 @@ from jqbench import bandwidth, env, routing, sol
 from jqbench.engines import routed
 
 from .inventory import inventory
-from .workloads import ROOT, SPECS, transfer
+from .workloads import ROOT, SPECS
 
 sys.path.insert(0, str(ROOT / "tests"))
 from checks import assert_close_to_reference
@@ -133,7 +133,6 @@ class Dataset:
             traffic = {k: mean(row[k] for row in points) for k in traffic}
         traffic["partial_bytes_per_split"] = 2 * b * spec.num_experts * 4 if internal else 0
         job = dict(
-            bucket=jq.bucket_for(b, spec.buckets),
             data=str(path),
             spec=str(SPECS[self.key]),
             layers=layers,
@@ -255,7 +254,7 @@ def benchmark(args, key, workers, stamp):
                 if not path.exists():
                     checks[method].append(dict(tokens=b, error=f"missing {path.name}"))
                     continue
-                cfg = transfer(json.loads(path.read_text()), "uniform")
+                cfg = json.loads(path.read_text())
             row = admit(worker, method, ds, b, "uniform", cfg)
             if cfg:
                 row["schedule_source"] = source
@@ -282,7 +281,7 @@ def benchmark(args, key, workers, stamp):
                         file = ROOT / "bench" / "schedules" / key / f"b{b}_{route}.json"
                         if not file.exists():
                             continue
-                        schedule = transfer(json.loads(file.read_text()), dist)
+                        schedule = json.loads(file.read_text())
                     if dist == "natural" or schedule:
                         validations[m] = admit(worker, m, ds, b, dist, schedule)
                         if "error" in validations[m]:

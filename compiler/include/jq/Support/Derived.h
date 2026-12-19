@@ -2,7 +2,6 @@
 #define JQ_SUPPORT_DERIVED_H
 
 #include "jq/Support/DeviceInfo.h"
-#include "jq/Support/Policy.h"
 #include "mlir/IR/Types.h"
 
 namespace jq {
@@ -20,12 +19,6 @@ struct LayerShape {
   llvm::Error validate() const;
 };
 
-struct RegisterBudget {
-  bool realloc;
-  int64_t producerRegs, computeRegs, threads;
-  static llvm::Expected<RegisterBudget> get(const TargetSpec &, const Policy &);
-  int64_t width(const TargetSpec &, const Policy &, int64_t states) const;
-};
 } // namespace jq
 
 #endif

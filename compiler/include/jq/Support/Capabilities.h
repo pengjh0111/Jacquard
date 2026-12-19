@@ -1,6 +1,7 @@
 #pragma once
 #include "jq/Dialect/Tile/Tile.h"
 #include "jq/Support/DeviceInfo.h"
+#include "mlir/IR/BuiltinOps.h"
 #include "llvm/Support/JSON.h"
 
 namespace jq {
@@ -10,7 +11,7 @@ struct Capabilities {
   enum Header { Spin, Scan, Timeout, Sigma, Phi, Masks };
   int64_t workers, maxTokens, groups, threads, mmaMask, pageK, inflight, depth, active, slots,
       actSlots, reserve, reserveAct, slotBytes, actBytes, maxWidth, maxParts, prefix, smem,
-      registers, timeout;
+      registers, timeout, traceRecords;
   bool pdl;
   std::vector<int64_t> widths, caps;
   std::vector<uint32_t> words;
@@ -21,6 +22,7 @@ struct Capabilities {
   std::string binary() const;
   llvm::Error patch(llvm::StringRef file, bool runtimeOnly);
   llvm::Error validate();
+  static llvm::Expected<Capabilities> from(mlir::ModuleOp module);
   static llvm::Expected<Capabilities> read(llvm::StringRef text);
 };
 } // namespace jq

@@ -1,0 +1,143 @@
+#pragma once
+#include "llvm/ADT/StringRef.h"
+namespace jq {
+inline constexpr llvm::StringLiteral workerLoop = R"cuda(
+struct LeaseLog {
+  uint64_t *words;
+  __device__ void chain(const Fragment &f){
+    if (!words)return;
+    auto &l=f.lease;
+    auto row=words+Config::logWords*l.id;
+    if(f.row==l.begin/l.pages){
+      row[16]=l0::globaltimer_ns();
+      row[17]=f.part.target;
+    }
+    if(f.last)row[18]=f.part.target;
+  }
+  __device__ void publish(const Lease &l){
+    if(words)atomicMax(reinterpret_cast<unsigned long long*>(words+Config::logWords*l.id+19),l0::globaltimer_ns());
+  }
+  __device__ void start(const Lease &l){
+    if(!words)return;
+    auto row=words+Config::logWords*l.id;
+    row[0]=l.id;
+    atomicAdd(reinterpret_cast<unsigned long long*>(row+20),1ull);
+    row[21]=l.variant.states;
+    row[1]=l.owner;
+    row[2]=blockIdx.x;
+    row[3]=l.projection;
+    row[4]=l.expert;
+    row[5]=l.block;
+    row[6]=l.begin;
+    row[7]=l.end;
+    row[8]=l.rows;
+    row[9]=l.pages;
+    row[10]=l.count;
+    row[11]=l.offset;
+    row[12]=l.cost;
+    row[13]=l.variant.width;
+    row[14]=l0::globaltimer_ns();
+  }
+  __device__ void complete(const Lease &l){
+    if(words)words[Config::logWords*l.id+15]=l0::globaltimer_ns();
+  }
+};
+struct Storage {
+  LinePrefix lines[2*Config::experts];
+  Cost limits[Config::workers],scratch[Config::threads/warpSize];
+  union {
+    Opening<Config> opening;
+    ExpertStorage<Config> experts;
+  };
+};
+static_assert(sizeof(Storage)<=Config::smem);
+using C=Config;
+template<class U> __device__ U *address(KernelParams p,uint64_t offset){
+  return reinterpret_cast<U*>(p.workspace+offset);
+}
+extern "C" __global__ __launch_bounds__(C::threads) void jq_moe(KernelParams p){
+  extern __shared__ __align__(1024) unsigned char storage[];
+  auto &sm=*reinterpret_cast<Storage*>(storage);
+#ifdef JQ_KERNEL_TRACE
+  auto entered=l0::globaltimer_ns();
+#endif
+  Opening<C>::prefetch(p);
+  if constexpr(C::pdl)l0::wait_dependency();
+  auto *rt=reinterpret_cast<const unsigned*>(p.schedule);
+#ifdef JQ_KERNEL_TRACE
+  TraceWriter trace{address<TraceRecord>(p,C::trace)+(blockIdx.x*C::threads+threadIdx.x)/warpSize*(C::traceRecords+1),C::traceRecords};
+  if(threadIdx.x%warpSize==0)*reinterpret_cast<unsigned*>(trace.shard)=0;
+  if(!threadIdx.x){trace.begin=entered;trace.cycle=clock64();trace.emit(8);}
+  trace.mark(9);
+#endif
+  auto *generation=address<unsigned>(p,C::generation);
+  auto epoch=*generation;
+  auto mask=rt[C::masks+threadIdx.x/warpSize];
+  auto scan=rt[C::scan];
+  int valid=*p.valid_tokens;
+  auto *pairs=address<unsigned>(p,C::pairs);
+  auto *targets=address<unsigned>(p,C::targets);
+  l1::Counters events{address<unsigned>(p,C::events)};
+#ifdef JQ_KERNEL_DEBUG
+  DebugState debug{p.debug,uint64_t(rt[C::timeout])*1000000};
+  if(valid<0||valid>p.tokens)
+    debug.fail(FailureKind::validTokens,0,p.tokens,valid,l0::globaltimer_ns());
+#endif
+  sm.opening.run(p,events,address<float>(p,C::logits),pairs,targets,mask,scan,valid
+#ifdef JQ_KERNEL_TRACE
+    ,trace
+#endif
+    );
+  Bootstrap boot{{reinterpret_cast<const Variant*>(rt+C::variants),rt+C::loads,
+    {{C::upRows,C::downRows},{C::hidden/C::pageK,C::intermediate/C::pageK}},
+    C::experts,C::workers,rt[C::leaseTarget+valid],rt[C::sigma],rt[C::phi]},
+    events.base+C::counts,sm.lines,sm.limits,sm.scratch,2*C::sharedIntermediate/64,C::sharedIntermediate/C::pageK,unsigned(valid),C::maxWidth};
+  boot.build();
+#ifdef JQ_KERNEL_TRACE
+  trace.mark(12);
+#endif
+  auto *leases=address<uint64_t>(p,C::leases);
+  DispatchContext context{boot,{leases,epoch?epoch:1},address<l1::Progress>(p,C::progress)+blockIdx.x,
+      events,C::globalDone,blockIdx.x};
+  auto *plan=reinterpret_cast<uint64_t*>(p.plan);
+  if(!threadIdx.x){
+    sm.experts.init(context);
+    if(plan&&!blockIdx.x)*plan=boot.staticCount()+sm.lines[2*C::experts-1].leases;
+  }
+  __syncthreads();
+  auto *slots=address<float>(p,C::slotsBase);
+  auto *shared=C::sharedIntermediate?address<float>(p,C::sharedOut):nullptr;
+  route::CombineUnit<T> combine{p.topk_ids,slots,shared,static_cast<T*>(p.out),targets,events,
+     C::combine,C::hidden,C::topK,p.tokens,valid,1,64};
+  auto *maps=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0))+C::numWeights*p.layer;
+  ExpertData<T> data{static_cast<const T*>(p.x),address<T>(p,C::h),pairs,p.topk_weights,slots,
+     address<float>(p,C::partials),maps+C::up,maps+C::down,p.tmaps,combine,C::hDone,C::cut};
+  if constexpr(C::sharedIntermediate){
+    data.sharedH=address<T>(p,C::sharedH);
+    data.sharedOut=shared;
+    data.sharedUp=maps+C::sharedUp;
+    data.sharedDown=maps+C::sharedDown;
+    data.sharedHidden=p.tmaps+C::maxWidth;
+  }
+  Executor executor{data,context,sm.experts,scan};
+  LeaseLog log{plan?plan+1:nullptr};
+#ifdef JQ_KERNEL_TRACE
+  executor.trace=&trace;
+#endif
+#ifdef JQ_KERNEL_DEBUG
+  executor.debug=debug;
+#endif
+  if(C::mmaMask & (1u<<(threadIdx.x/threadsPerGroup))){
+    unsigned groupMask=mask;
+    for(unsigned w=0;w<warpsPerGroup;++w)
+      groupMask&=rt[C::masks+threadIdx.x/threadsPerGroup*warpsPerGroup+w];
+    executor.run<threadsPerGroup>(groupMask,rt[C::spin],log);
+  }
+  else
+    executor.run<warpSize>(mask,rt[C::spin],log);
+  events.resetLastCTA(C::departure,C::workers,generation,leases,C::leaseCount);
+  if constexpr(C::pdl)l0::launch_dependents();
+}
+} // namespace jq::generated
+)cuda";
+}

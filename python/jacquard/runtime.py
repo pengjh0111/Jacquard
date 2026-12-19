@@ -2,8 +2,6 @@
 
 import json
 import tempfile
-from bisect import bisect_left
-from collections.abc import Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -22,13 +20,6 @@ from .spec import DType, SpecError
 
 class DeviceError(RuntimeError):
     """The launched device program reported an error."""
-
-
-def bucket_for(tokens: int, buckets: Sequence[int]) -> int:
-    index = bisect_left(buckets, tokens)
-    if tokens < 0 or index == len(buckets):
-        raise SpecError(f"no compiled bucket for {tokens} tokens in {tuple(buckets)}")
-    return buckets[index]
 
 
 def weights_from_block(block: JqMoEBlock, manifest: dict[str, Any]) -> dict[str, Tensor]:
@@ -50,7 +41,7 @@ class Engine:
         layer = manifest["layer"]
         self._schedule = artifact.schedule
         data = bytearray((artifact.dir / "runtime.bin").read_bytes())
-        if len(data) != sum(k["runtime"]["bytes"] for k in manifest["kernels"]):
+        if len(data) != manifest["runtime_bytes"]:
             raise SpecError("runtime.bin size differs from manifest")
         self._table = torch.frombuffer(data, dtype=torch.uint8).to(self.device)
         self._handle = _C.create_engine(
@@ -64,11 +55,12 @@ class Engine:
                     k["pdl"],
                     k["cluster"],
                     k["nonportable"],
+                    *k["interval"],
                 )
                 for k in manifest["kernels"]
             ],
             manifest["device"]["num_sms"],
-            manifest["buckets"],
+            manifest["plan_bytes"],
             manifest["workspace"]["bytes"],
             manifest["activation_maps"],
             len(manifest["weights"]),
@@ -83,21 +75,17 @@ class Engine:
             self._table,
         )
 
-    def runtime_schedule(self, bucket: int) -> dict[str, Any]:
-        if str(bucket) not in self._schedule["buckets"]:
-            raise SpecError(f"unknown schedule bucket {bucket}")
-        return deepcopy(self._schedule["buckets"][str(bucket)]["runtime"])
+    def runtime_schedule(self) -> dict[str, Any]:
+        return deepcopy(self._schedule["runtime"])
 
-    def set_runtime_schedule(self, bucket: int, runtime: dict[str, Any]) -> None:
-        """Validate and update one bucket on the caller's current CUDA stream."""
+    def set_runtime_schedule(self, runtime: dict[str, Any]) -> None:
+        """Validate and update the device table without moving graph arguments."""
         with tempfile.TemporaryDirectory(prefix="jq-runtime-") as name:
             directory = Path(name)
             path = directory / "schedule.json"
             path.write_text(json.dumps(self._schedule))
             update = directory / "update.json"
-            update.write_text(
-                json.dumps({"buckets": {str(bucket): {"runtime": runtime}}}, allow_nan=False)
-            )
+            update.write_text(json.dumps({"runtime": runtime}, allow_nan=False))
             _run(
                 [
                     str(package_dir() / "bin" / "jq-compile"),
@@ -109,11 +97,12 @@ class Engine:
                 ]
             )
             resolved = json.loads(path.read_text())
-            layout = resolved["buckets"][str(bucket)]["derived"]["runtime"]
-            offset, size = layout["offset"], layout["bytes"]
             data = bytearray((directory / "runtime.bin").read_bytes())
-            src = torch.frombuffer(data, dtype=torch.uint8, offset=offset, count=size).pin_memory()
-            self._table.narrow(0, offset, size).copy_(src, non_blocking=True)
+            if len(data) != self._table.numel():
+                raise SpecError("schedule update changed the device table size")
+            self._table.copy_(
+                torch.frombuffer(data, dtype=torch.uint8).pin_memory(), non_blocking=True
+            )
             self._schedule = resolved
 
     def __del__(self):
@@ -160,36 +149,31 @@ class Engine:
             self._handle, layer, hidden, topk_ids, topk_weights, valid_tokens
         )
 
-    def dump_plan(self, bucket: int, routing: dict[str, Any]) -> dict[str, Any]:
-        """Run a layer and decode its device queues. Supply hidden, valid_tokens,
+    def dump_plan(self, tokens: int, routing: dict[str, Any]) -> dict[str, Any]:
+        """Run a layer and decode its lease log. Supply hidden, valid_tokens,
         optional layer and, for external routing, topk_ids and topk_weights.
         """
         from .tools.plancheck import decode
 
         manifest = self.artifact.manifest
-        if not (manifest["debug"] or manifest["trace"]):
-            raise DeviceError("Engine.dump_plan requires a debug or trace artifact")
         x = routing["hidden"]
-        if len(x) != bucket or str(bucket) not in self._schedule["buckets"]:
-            raise SpecError(f"invalid plan bucket {bucket} for {len(x)} tokens")
+        if len(x) != tokens:
+            raise SpecError(f"expected {tokens} tokens, got {len(x)}")
         valid = routing["valid_tokens"]
         count = int(valid.item())
-        if not 0 <= count <= bucket:
-            raise SpecError(f"invalid valid_tokens {count} for bucket {bucket}")
+        if not 0 <= count <= tokens:
+            raise SpecError(f"invalid valid_tokens {count} for length {tokens}")
         external = manifest["layer"]["mode"] == "external"
         ids = routing["topk_ids"] if external else x
         weights = routing["topk_weights"] if external else x
         snapshot, output, selected = _C.dump_plan(
             self._handle, routing.get("layer", 0), x, valid, ids, weights
         )
-        kernel = manifest["kernels"][manifest["buckets"].index(bucket)]
-        schedule = self._schedule["buckets"][str(bucket)]
-        streams = {
-            key: _C.read_trace(self._handle, *schedule["derived"]["workspace"][key]).numpy()
-            for key in ("commands", "weight_fills", "act_fills", "tickets")
-            if key in schedule["derived"]["workspace"]
-        }
-        plan = decode(snapshot.cpu().numpy(), kernel, schedule, streams)
+        size = int(snapshot[:8].view(torch.int64).item())
+        used = 8 * (1 + size * manifest["lease_words"])
+        if size < 0 or used > snapshot.numel():
+            raise DeviceError(f"invalid lease count {size}")
+        plan = decode(snapshot[:used].cpu().numpy(), manifest)
         plan["ids"] = selected[:count].tolist()
         plan["output"] = output
         return plan

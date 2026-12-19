@@ -124,6 +124,12 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
     return err;
   return validate();
 }
+llvm::Expected<Capabilities> Capabilities::from(mlir::ModuleOp module) {
+  auto doc = module->getAttrOfType<mlir::StringAttr>("jq.capabilities");
+  if (!doc)
+    return invalid("jq.capabilities", "missing jq-choose-capabilities");
+  return read(doc.getValue());
+}
 llvm::Expected<Capabilities> Capabilities::read(StringRef text) {
   auto value = j::parse(text);
   if (!value)
@@ -146,6 +152,7 @@ llvm::Error Capabilities::validate() {
   auto kernel = compile.child("kernel"), pool = compile.child("pool"),
        ready = compile.child("ready");
   auto tables = runtime.child("tables");
+  traceRecords = compile.number("trace_records", 1, 1 << 20);
   workers = limits.number("workers", 1);
   maxTokens = limits.number("max_tokens", 1, UINT16_MAX);
   auto inner = limits.number("intermediate", 1);
@@ -201,7 +208,7 @@ llvm::Error Capabilities::validate() {
     if (cap % step || cap != registers)
       mode.fail("caps", Twine("single-mode cap must equal launch allocation ") + Twine(registers));
   mmaMask = mode.number("mma_mask", 1, (1 << groups) - 2);
-  inflight = mode.number("mma_inflight", 1, 7);
+  inflight = mode.number("mma_inflight", 1, 2);
   depth = pool.number("depth", inflight + 1, 64);
   reserve = mode.number("reserved_slots", inflight + 1, 63);
   reserveAct = mode.number("reserved_activation", inflight + 1, 63);
@@ -242,24 +249,27 @@ llvm::Error Capabilities::validate() {
   if (!message.empty())
     return invalid("validation", message);
   auto bit = [](warp::WorkKind kind) { return 1u << unsigned(kind); };
-  unsigned allowed = 0;
+  unsigned allowed = 0, opening = 0;
   bool chain = false;
   for (int g = 0; g < groups; ++g) {
     unsigned all = ~0u;
     for (int w = 0; w < warpsPerGroup; ++w) {
       unsigned bits = mask[g * warpsPerGroup + w];
       all &= bits;
+      opening |= bits;
       if (!(mmaMask & (1 << g)))
         allowed |= bits;
     }
     if (mmaMask & (1 << g))
       chain |= bool(all & bit(warp::WorkKind::chain));
   }
-  unsigned required =
-      bit(warp::WorkKind::wload) | bit(warp::WorkKind::aload) | bit(warp::WorkKind::control);
+  unsigned required = bit(warp::WorkKind::wload) | bit(warp::WorkKind::aload) |
+                      bit(warp::WorkKind::combine) | bit(warp::WorkKind::control);
+  if (!(opening & bit(warp::WorkKind::select)) || !(opening & bit(warp::WorkKind::route)))
+    return invalid("runtime.ablation.capability_masks", "missing opening executor");
   if (!chain || (allowed & required) != required)
     return invalid("runtime.ablation.capability_masks",
-                   "missing complete chain group or load/control executor");
+                   "missing complete chain group or load/combine/control executor");
   words.clear();
   for (auto n : {spin, scan, timeout, sigma, phi})
     words.push_back(n);

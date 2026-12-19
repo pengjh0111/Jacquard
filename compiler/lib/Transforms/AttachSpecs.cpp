@@ -1,6 +1,5 @@
 #include "jq/Support/Calibration.h"
 #include "jq/Support/DeviceInfo.h"
-#include "jq/Support/Policy.h"
 #include "jq/Support/SpecFiles.h"
 #include "jq/Transforms/Passes.h"
 

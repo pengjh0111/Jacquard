@@ -11,19 +11,19 @@
 namespace jq::runtime {
 using Outputs = std::tuple<at::Tensor, at::Tensor, at::Tensor>;
 
-using LaunchSpec = std::tuple<std::string, int, int, int, bool, int, bool>;
+using LaunchSpec = std::tuple<std::string, int, int, int, bool, int, bool, int, int>;
 struct Launch {
   CUfunction function;
   int grid, threads, smem;
   bool pdl;
-  int cluster;
+  int cluster, first, last;
   CUlaunchConfig config(CUlaunchAttribute (&attrs)[3], CUstream stream) const;
 };
 struct Engine {
-  Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
-         std::vector<int64_t> buckets, int64_t bytes, std::vector<std::array<int64_t, 5>> maps,
-         int weights, int hidden, int k, at::ScalarType dtype, bool external, bool debug,
-         int layers, int device, std::array<int, 2> capability);
+  Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms, int64_t planBytes,
+         int64_t bytes, std::vector<std::array<int64_t, 5>> maps, int weights, int hidden, int k,
+         at::ScalarType dtype, bool external, bool debug, int layers, int device,
+         std::array<int, 2> capability);
   ~Engine();
 
   int64_t activationMaps = 0;
@@ -41,7 +41,7 @@ struct Engine {
   int numWeights, hidden, k, layers, device;
   bool external;
   at::ScalarType dtype;
-  std::vector<int64_t> buckets;
+  int64_t planBytes;
   at::Tensor workspace, descriptors, addresses, schedule;
   std::vector<at::Tensor> owners;
 };

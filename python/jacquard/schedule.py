@@ -21,23 +21,12 @@ def save(schedule: dict[str, Any], path: str | Path) -> None:
 
 
 def override(base: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
-    """Apply dotted paths to a copy, dropping derived layouts affected by edits."""
+    """Apply dotted paths to a copy of a schedule v2 document."""
     result = deepcopy(base)
     for path, value in changes.items():
         keys = path.split(".")
-        if keys[0] in ("compile", "runtime"):
-            keys.insert(0, "all")
-        if keys[0] == "all" and "buckets" in result:
-            targets = list(result["buckets"].values())
-            targets.append(result.setdefault("all", {}))
-            keys = keys[1:]
-        else:
-            targets = [result]
-        for target in targets:
-            for name in keys[:-1]:
-                target = target.setdefault(name, {})
-            target[keys[-1]] = deepcopy(value)
-    if changes:
-        for bucket in result.get("buckets", {}).values():
-            bucket.pop("derived", None)
+        target = result
+        for name in keys[:-1]:
+            target = target.setdefault(name, {})
+        target[keys[-1]] = deepcopy(value)
     return result

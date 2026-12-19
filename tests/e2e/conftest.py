@@ -12,7 +12,6 @@ SPECS = {
     name: jq.MoESpec.from_json(SPEC_DIR / f"{filename}.json")
     for name, filename in (
         ("qwen3", "qwen3_30b_a3b"),
-        ("small_f16", "small_f16"),
         ("synthetic", "synthetic"),
         ("shared_ext", "shared_ext"),
     )
@@ -63,7 +62,7 @@ def build_engine(device):
                     usage = kernel["resources"]
                     assert usage["spill_store_bytes"] == usage["spill_load_bytes"] == 0, (
                         name,
-                        kernel["bucket"],
+                        kernel["interval"],
                         usage,
                     )
         engine = jq.Engine(artifacts[artifact_key], device=device.index)

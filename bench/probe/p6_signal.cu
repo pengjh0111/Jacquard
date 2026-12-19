@@ -46,7 +46,8 @@ __global__ void ping(int *roles, unsigned *flags, int sleep, Sample *sample, Wat
   for (unsigned i = 1; i <= rounds; ++i) {
     if (r) {
       if (sleep < 0)
-        events.wait(mine, i);
+        while (!events.ready(mine, i)) {
+        }
       else if (!poll(flags + mine, i, sleep, w))
         return;
     }
@@ -56,7 +57,8 @@ __global__ void ping(int *roles, unsigned *flags, int sleep, Sample *sample, Wat
       st_release_gpu(flags + peer, i);
     if (!r) {
       if (sleep < 0)
-        events.wait(mine, i);
+        while (!events.ready(mine, i)) {
+        }
       else if (!poll(flags + mine, i, sleep, w))
         return;
     }

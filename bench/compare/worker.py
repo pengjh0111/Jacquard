@@ -28,33 +28,31 @@ from jqbench.timing import time_calls
 
 @lru_cache(maxsize=32)
 def compile_artifact(path, external, schedule):
-    from dataclasses import replace
-
     import jacquard as jq
     from jqbench.engines import routed
 
     spec = jq.MoESpec.from_json(Path(path))
-    options = {}
-    if schedule:
-        b, cfg = json.loads(schedule)
-        spec = replace(spec, buckets=(b,))
-        options["schedule"] = {"all": cfg}
-    return jq.compile(routed(spec, "external" if external else "internal"), **options)
+    return jq.compile(
+        routed(spec, "external" if external else "internal"),
+        schedule=json.loads(schedule) if schedule else None,
+    )
 
 
 def jacquard(job, data, meta):
     import jacquard as jq
 
     external = "ids" in data
-    b = job["bucket"]
+    b = len(data["x"])
+    if job["method"] in ("jq-m1.5", "jq-m4"):
+        b = jq.bucket_for(b, jq.MoESpec.from_json(Path(job["spec"])).buckets)
     schedule = job.get("schedule")
-    key = json.dumps([b, schedule], sort_keys=True) if schedule else None
+    key = json.dumps(schedule, sort_keys=True) if schedule else None
     artifact = compile_artifact(job["spec"], external, key)
     engine = jq.Engine(artifact, num_layers=job["layers"])
     meta["source"] = "manual" if schedule else "default"
     if hasattr(artifact, "schedule"):
-        cfg = artifact.schedule["buckets"][str(b)]
-        meta["splits"] = cfg["compile"]["prologue"]["router"]["splits"]
+        cfg = artifact.schedule
+        meta["splits"] = cfg["compile"]["route"]["splits"]
     elif not external and job["method"] == "jq-m1.5":
         # M1.5 exports one kernel. Its FP32 partials span [splits, Bmax, E].
         manifest = artifact.manifest

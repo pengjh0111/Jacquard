@@ -31,13 +31,17 @@ __global__ void combine(Data *d) {
     for (int s = 0; s < 2; ++s)
       for (float &v : acc[s])
         v = float(j + s + 1);
-    owners = jq::l2::xform::EpiWeightedSlot<64, 2, 8>::run(acc, {0, pairs, k}, valid - (j == 1), 0,
-                                                           d->weights, d->slots, unit, 1, []() {});
+    jq::l2::xform::EpiWeightedSlot<64, 2, 8>::run(acc, {0, pairs, k}, valid - (j == 1), 0,
+                                                  d->weights, d->slots, h);
   } else {
     for (int i = threadIdx.x; i < valid * h; i += blockDim.x)
       d->shared[i] = 0.5f;
-    owners = unit.arrive(jq::Dense{0}, valid, 0, 1);
   }
+  __syncthreads();
+  if (threadIdx.x >= jq::warpSize)
+    return;
+  owners = j < k ? unit.arrive(jq::CsrTokens{{0, pairs, k}}, valid - (j == 1), 0)
+                 : unit.arrive(jq::Dense{0}, valid, 0);
   if (threadIdx.x % 32 == 0)
     atomicAdd(&d->owners, owners);
 }

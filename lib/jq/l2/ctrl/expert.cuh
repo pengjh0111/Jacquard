@@ -18,6 +18,9 @@ template <class T> struct ExpertData {
   const CUtensorMap *up, *down, *hidden;
   route::CombineUnit<T> combine;
   unsigned hBase, cutBase;
+  T *sharedH = nullptr;
+  float *sharedOut = nullptr;
+  const CUtensorMap *sharedUp = nullptr, *sharedDown = nullptr, *sharedHidden = nullptr;
 };
 
 template <class Config> struct ExpertStorage {
@@ -35,12 +38,27 @@ template <class Config> struct ExpertStorage {
   }
 };
 
+struct ExpertBinding {
+  static constexpr reg::OpTraits kTraits{.name = "worker",
+                                         .cls = "ctrl",
+                                         .header = "jq/l2/ctrl/expert.cuh",
+                                         .cpp = "jq::l2::ctrl::Expert",
+                                         .implements = "jq_warp.worker",
+                                         .templ = "Config"};
+};
 template <class C> struct Expert {
   using T = typename C::Element;
   ExpertData<T> data;
   DispatchContext context;
   ExpertStorage<C> &sm;
   unsigned scan;
+#ifdef JQ_KERNEL_TRACE
+  TraceWriter *trace;
+  bool blocked = false;
+#endif
+#ifdef JQ_KERNEL_DEBUG
+  DebugState debug;
+#endif
   static constexpr int rows = 64, bk = swizzleSpanBytes / sizeof(T), panels = C::pageK / bk;
   static_assert(C::pageK % bk == 0);
   static_assert(C::reserve >= C::inflight + 1 && C::reserveAct >= C::inflight + 1);
@@ -51,10 +69,17 @@ template <class C> struct Expert {
   __device__ __forceinline__ Selection select(unsigned mask) {
     return sm.dispatch.select(
         mask, scan, sm.weight, sm.activation, C::reserve, C::reserveAct, [&](Item item) {
-          return !item.target || context.counters.ready(data.hBase + item.event, item.target);
+          bool ready = !item.target || context.counters.ready(data.hBase + item.event, item.target);
+#ifdef JQ_KERNEL_TRACE
+          blocked |= !ready;
+#endif
+          return ready;
         });
   }
 
+  __device__ bool shared(const Lease &l) const {
+    return C::sharedIntermediate && l.expert == context.bootstrap.params.experts;
+  }
   __device__ CsrPairs pairs(const Lease &l) {
     return {int(l.expert * C::maxTokens + l.block * l.variant.width), data.pairs, C::topK};
   }
@@ -63,10 +88,13 @@ template <class C> struct Expert {
     auto item = job.item;
     auto t = job.ticket;
     auto &l = sm.dispatch.fragment(item).lease;
+    auto map = l.projection ? data.down : data.up;
+    if (shared(l))
+      map = l.projection ? data.sharedDown : data.sharedUp;
     auto bar = sm.weight.expect(t, S * rows * C::pageK * sizeof(T));
     mem::TmaPage<T, rows * S, C::pageK>::template issue<rows>(
-        sm.w + t.slot * C::weightBytes, l.projection ? data.down : data.up, bar,
-        (int(item.expert) * l.rows + item.row) * rows * S, item.page * C::pageK);
+        sm.w + t.slot * C::weightBytes, map, bar,
+        ((shared(l) ? 0 : int(item.expert)) * l.rows + item.row) * rows * S, item.page * C::pageK);
   }
 
   template <int N> __device__ __forceinline__ void aload(Selection job) {
@@ -75,23 +103,34 @@ template <class C> struct Expert {
     auto dst = sm.a + job.ticket.slot * C::actBytes;
     auto bar = sm.activation.full + job.ticket.slot;
     if (l.projection) {
-      mem::TmaRows<T, N, C::pageK>::issue(dst, data.hidden + l.count - 1, bar, l.offset,
-                                          job.item.page * C::pageK, l.count);
+      mem::TmaRows<T, N, C::pageK>::issue(
+          dst, (shared(l) ? data.sharedHidden : data.hidden) + l.count - 1, bar, l.offset,
+          job.item.page * C::pageK, l.count);
+    } else if (shared(l)) {
+      mem::GatherRows<T, N, bk>::template issue<panels>(
+          dst, data.x, C::hidden, Dense{int(l.offset)}, l.count, job.item.page, bar);
     } else {
       mem::GatherRows<T, N, bk>::template issue<panels>(dst, data.x, C::hidden, CsrTokens{pairs(l)},
                                                         l.count, job.item.page, bar);
     }
   }
 
-  template <int N, int S, class Help>
-  __device__ __forceinline__ void chain(Selection job, Help help) {
+  template <int N, int S, class Log, class Help>
+  __device__ __forceinline__ void chain(Selection job, Log log, Help help) {
     auto item = job.item;
     auto &fragment = sm.dispatch.fragment(item);
     auto &l = fragment.lease;
+    if (!(threadIdx.x % threadsPerGroup))
+      log.chain(fragment);
     unsigned group = threadIdx.x / threadsPerGroup, barrier = group + 1;
     mma::MmaStep<T, rows, S, N> math;
     sm.dispatch.pages(item).template execute<C::inflight, panels>(
-        math, item, sm.weight, sm.activation, sm.w, C::weightBytes, sm.a, C::actBytes, help);
+        math, item, sm.weight, sm.activation, sm.w, C::weightBytes, sm.a, C::actBytes, help
+#ifdef JQ_KERNEL_TRACE
+        ,
+        *trace
+#endif
+    );
     bool tail = true;
     if (fragment.part.target > 1) {
       // Each compact block starts at a distinct token offset. Add a
@@ -105,21 +144,38 @@ template <class C> struct Expert {
     }
     if (tail) {
       if (!l.projection) {
-        xform::EpiSwiGLUStore<T, rows, N>::finish(math.acc, data.h, C::intermediate,
+        int ld = C::intermediate;
+        if constexpr (C::sharedIntermediate)
+          if (shared(l))
+            ld = C::sharedIntermediate;
+        xform::EpiSwiGLUStore<T, rows, N>::finish(math.acc, shared(l) ? data.sharedH : data.h, ld,
                                                   Dense{int(l.offset)}, l.count, item.row);
         // Publish ordinary stores to the async proxy before the h event.
         asm volatile("fence.proxy.async.global;" ::: "memory");
         l0::named_bar_sync(barrier, threadsPerGroup);
-        if (threadIdx.x % threadsPerGroup == 0)
-          context.counters.arrive_last(data.hBase + l.offset, 1, l.rows);
+        if (threadIdx.x % threadsPerGroup == 0) {
+          log.publish(l);
+          context.counters.arrive_last(data.hBase + item.event, 1, l.rows);
+        }
+      } else if (shared(l)) {
+        Dense dense{int(l.offset)};
+        for (int s = 0; s < S; ++s)
+          xform::EpiStoreF32<rows, N>::run(math.acc[s], s, data.sharedOut, C::hidden, dense,
+                                           l.count, item.row * S * rows, C::hidden);
+
       } else {
         xform::EpiWeightedSlot<rows, S, N>::run(math.acc, pairs(l), l.count, item.row, data.weights,
-                                                data.slots, data.combine, barrier, []() {});
+                                                data.slots, C::hidden);
       }
     }
     l0::named_bar_sync(barrier, threadsPerGroup);
-    if (threadIdx.x % threadsPerGroup == 0)
-      fragment.finish();
+    if (threadIdx.x % threadsPerGroup == 0) {
+      if (tail && l.projection) {
+        item.kind = WorkKind::combine;
+        sm.dispatch.enqueue(item);
+      } else
+        fragment.finish();
+    }
   }
 
   // The mode supplies executor shape. Both forms acquire work through
@@ -128,7 +184,8 @@ template <class C> struct Expert {
   __device__ __forceinline__ void run(unsigned mask, unsigned spin, Log log) {
     unsigned barrier = threadIdx.x / threadsPerGroup + 1;
     auto &mail = sm.mail[(threadIdx.x / Threads) * (Threads / warpSize)];
-    unsigned total = context.bootstrap.lines[2 * context.bootstrap.params.experts - 1].leases;
+    unsigned total = context.bootstrap.staticCount() +
+                     context.bootstrap.lines[2 * context.bootstrap.params.experts - 1].leases;
     auto choose = [&]() {
       if (context.counters.ready(context.globalDone, total)) {
         Selection stop{};
@@ -138,20 +195,46 @@ template <class C> struct Expert {
       constexpr auto chainMask = capability(WorkKind::chain);
       return select(mask & (Threads == threadsPerGroup ? chainMask : ~chainMask));
     };
+#ifdef JQ_KERNEL_DEBUG
+    auto begin = l0::globaltimer_ns();
+#endif
     while (true) {
+#ifdef JQ_KERNEL_DEBUG
+      auto now = l0::globaltimer_ns();
+      if (now - begin > debug.timeoutNs && !(threadIdx.x % Threads)) {
+        auto count = l0::ld_acquire_gpu(context.counters.base + context.globalDone);
+        debug.fail(FailureKind::event, context.globalDone, total, count, now);
+      }
+#endif
+#ifdef JQ_KERNEL_TRACE
+      trace->start();
+      blocked = false;
+#endif
       auto job = broadcast<Threads>(mail, barrier, choose);
-      if (job.stop)
+      if (job.stop) {
+#ifdef JQ_KERNEL_TRACE
+        if (!(threadIdx.x % Threads))
+          trace->emit(13, {}, Threads / warpSize);
+#endif
         break;
+      }
       if (!job.found) {
         __nanosleep(spin);
+#ifdef JQ_KERNEL_TRACE
+        (blocked ? trace->event : trace->idle) += clock64() - trace->cycle;
+#endif
         continue;
       }
+#ifdef JQ_KERNEL_TRACE
+      trace->dispatch = clock64() - trace->cycle;
+      bool useful = true;
+#endif
       auto load = [&](Selection request) {
         C::visit(request.item.variant, [&]<int N, int S>() { wload<S>(request); });
       };
       if constexpr (Threads == threadsPerGroup) {
         C::visit(job.item.variant, [&]<int N, int S>() {
-          chain<N, S>(job, [&]() {
+          chain<N, S>(job, log, [&]() {
             if (mask & capability(WorkKind::wload)) {
               auto extra = select(capability(WorkKind::wload));
               if (extra.found)
@@ -168,14 +251,52 @@ template <class C> struct Expert {
         case WorkKind::aload:
           C::visit(job.item.variant, [&]<int N, int S>() { aload<N>(job); });
           break;
-        case WorkKind::control:
+        case WorkKind::combine: {
+          auto &fragment = sm.dispatch.fragment(job.item);
+          auto &l = fragment.lease;
+          if (shared(l))
+            data.combine.arrive(Dense{int(l.offset)}, l.count, job.item.row);
+          else
+            data.combine.arrive(CsrTokens{pairs(l)}, l.count, job.item.row);
+          __syncwarp();
           if (!(threadIdx.x % warpSize))
-            sm.dispatch.control(context, job.item, log);
+            fragment.finish();
+          break;
+        }
+        case WorkKind::control:
+          if (!(threadIdx.x % warpSize)) {
+#ifdef JQ_KERNEL_TRACE
+            useful =
+#endif
+                sm.dispatch.control(context, job.item, log);
+#ifdef JQ_KERNEL_DEBUG
+            if (debug.record) {
+              auto &s = debug.record[blockIdx.x + 1];
+              s.head = sm.dispatch.head;
+              s.tail = sm.dispatch.tail;
+              s.next = sm.dispatch.next;
+              s.end = sm.dispatch.end;
+              s.weights = sm.weight.available;
+              s.activation = sm.activation.available;
+              s.issued = sm.dispatch.issued;
+              s.completed = sm.dispatch.completed;
+              s.magic = 1;
+            }
+#endif
+          }
           break;
         default:
           __trap();
         }
       }
+#ifdef JQ_KERNEL_TRACE
+      if (!(threadIdx.x % Threads)) {
+        if (useful)
+          trace->emit(unsigned(job.item.kind), job.item, Threads / warpSize);
+        else
+          trace->idle += clock64() - trace->cycle;
+      }
+#endif
     }
   }
 };

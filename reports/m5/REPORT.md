@@ -11,27 +11,27 @@ M4.6 measurements describe the reference only.
 
 | TODO | Scope | Package | Status and revision |
 |---|---|---|---|
-| M5.1 | Warp IR and legality | WP3 | New IR checked, old operations removed at WP6 cutover |
-| M5.2 | Pools, ready work and local queues | WP4 | Device primitive tested, integration at WP6 |
-| M5.3 | Worker loop and selection | WP6 | Device selection and page retirement in progress |
-| M5.4 | Count and publish routes | WP5 | Device test passed, worker integration pending |
-| M5.5 | Bootstrap | WP5 | Device test passed, worker integration pending |
-| M5.6 | Static leases and prefetch | WP5 | Static descriptors and prefetch only |
-| M5.7 | Ownership and inboxes | WP4 | Device primitive tested, integration at WP6 |
+| M5.1 | Warp IR and legality | WP3 | Integrated at WP6e |
+| M5.2 | Pools, ready work and local queues | WP4 | Integrated at WP6e |
+| M5.3 | Worker loop and selection | WP6 | Worker kernel and selection integrated at WP6e |
+| M5.4 | Count and publish routes | WP5 | Integrated at WP6e |
+| M5.5 | Bootstrap | WP5 | Integrated at WP6e |
+| M5.6 | Static leases and prefetch | WP5 | Round-robin shared leases and L2 prefix at WP6e, timing gap below |
+| M5.7 | Ownership and inboxes | WP4 | Ownership integrated at WP6e, inbox use pending WP9 |
 | M5.8 | Progress and controller | WP4, WP9 | Progress record tested, controller pending |
-| M5.9 | Completion and generation | WP4 | Device primitive tested, integration at WP6 |
-| M5.10 | Last-arrival reduction | WP4 | Device primitive tested, integration at WP6 |
-| M5.11 | Issue horizon and reserved capacity | WP4, WP6 | Reservation tested, issue cursor integration pending |
+| M5.9 | Completion and generation | WP4 | Integrated at WP6e |
+| M5.10 | Last-arrival reduction | WP4 | Integrated at WP6e |
+| M5.11 | Issue horizon and reserved capacity | WP4, WP6 | Reserved windows in WP6e, migration horizon pending WP9 |
 | M5.12 | Activation strategies | WP7 | Pending |
 | M5.13 | Register feasibility | WP2 | Feasible on 1818e41, see E3 |
 | M5.14 | Register modes | WP8 | Pending |
-| M5.15 | Capability chooser | WP6, WP10 | Initial pass in WP6d, pipeline integration pending |
+| M5.15 | Capability chooser | WP6, WP10 | Initial policy chooser integrated at WP6e |
 | M5.16 | Schedule v2 | WP6, WP10 | Initial single-mode fields in WP6d |
-| M5.17 | Layout and emission | WP6 | Pending |
-| M5.18 | Engine and observability | WP6 | Pending |
+| M5.17 | Layout and emission | WP6 | Single entry with maximum workspace at WP6e |
+| M5.18 | Engine and observability | WP6 | Engine, plan and item trace in WP6e. Controller records pending |
 | M5.19 | Cost model and integer tables | WP11 | Pending |
 | M5.20 | Device calibration | WP11 | Pending |
-| M5.21 | Remove displaced mechanisms | WP6, WP12 | Pending |
+| M5.21 | Remove displaced mechanisms | WP6, WP12 | Execution cutover WP6e, final audit pending |
 | M5.22 | Correctness and robustness | WP13 | Pending |
 | M5.23 | Measurements and acceptance | WP14 | Pending |
 
@@ -133,7 +133,51 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 can reuse the count lookup. M7 needs its own prices and legal shape menu. Neither extension needs a host allocator.
   - Commit: [compiler] choose and validate a single capability set
 
+- M5-D13 Bind typed workers once and allocate the maximum live range
+  - Where: Prompt 4 §§10.3–11, TileToWarp, WarpWorkers, WarpToSched and WorkerLoop.h. The binding and storage representation are implementation choices.
+  - Options: Reconstruct implicit handler positions from names, or bind registry implementations to typed work and emit their variant sets. Size intermediate storage per call or for the largest legal input.
+  - Choice: Work types reference registry symbols. Opcodes reference work types. Typed contract attributes determine weight indices. The configuration and kernel store only the entry interval. The workspace holds event ranges, compact hidden rows, cut storage and a generation word with fixed addresses throughout graph replay. The engine accepts exact input lengths within the compiled interval.
+  - Evidence: The lease dispatcher and routed projection tests run on the same jq-lib templates. The lit pipeline checks the bindings, entry interval and nonoverlapping ranges. The runtime checks residency on the loaded kernel.
+  - Impact: M6 must bound total received pairs when sizing the workspace. M7 supplies different weight layouts through the same registry.
+  - Commit: [compiler] lower worker capabilities to one persistent entry
+
+- M5-D14 Hand off the last part to a combine warp
+  - Where: Prompt 4 §§4.7, 5.2 and 11, unmarked space in queue ownership and log layout.
+  - Options: Distribute one ready item per token or one per completed down-projection fragment.
+  - Choice: The final chain publishes one combine item after the warpgroup store barrier. Its consumer owns the frame until all top-k sums triggered by the fragment have finished. This bounds combine queue occupancy by the active frame count. Lease logs distinguish issue, first-row chain execution, pre-release publication of hidden rows and retirement. Record both endpoint cut targets and count issuances independently in the requested snapshot.
+  - Evidence: test_combine_unit covers missing and shared contributions. test_plan_matrix checks row and token coverage and the hidden dependency against the device log. The negative cases in test_reject_corrupt_log alter an actual record.
+  - Impact: M6 can extend the completion dependency at this handoff. M7 can reuse the same queue for FP32 contributions to BF16 output.
+  - Commit: [compiler] lower worker capabilities to one persistent entry
+
+- M5-D15 Collect observations outside the production build
+  - Where: Prompt 4 §§5.5 and 11, unmarked layout choices for diagnostics and trace.
+  - Options: Device printf on timeout or mapped snapshots. A global append queue or one bounded shard per elected warp.
+  - Choice: Keep the latest per-SM control snapshot in mapped debug memory. Record trace intervals per executor with the number of participating warps. Accumulate unsuccessful selections until the next item or exit. The trace reports selection and operand waits in cycles and execution intervals in global timer nanoseconds. Use the last useful operation before global exit for the completion tail.
+  - Evidence: In the WP6e debug build ptxas reported C7510 at the printf call. The driver rejected that binary. With mapped records the debug and item-trace tests pass, including a check against the IDs in the lease log.
+  - Impact: M6 can add movement events to the same stream. M7 can record dequantization as an item. The record layout is independent of the weight dtype.
+  - Commit: [compiler] lower worker capabilities to one persistent entry
+
 ## Deviations
+
+WP6e replaces the original executable path, the v1 schedules and the
+obsolete manual search. The comparison driver uses actual lengths for
+v2 and only pads inputs to older isolated baselines. The new manual
+files are due in WP10. The original calibration readers remain until WP11.
+The graph and tile still carry the input length list for the maximum
+workspace dimension. The worker compiler does not specialize by length.
+
+WP6e starts shared work after selection. It charges the actual static
+load in bootstrap, but cannot overlap the opening with shared computation
+while opening and expert queues share storage. Only L2 prefetch is early.
+The single-mode chooser uses GEMV with one split. MMA route, additional
+modes and activation strategies are pending. The initial selector keeps
+MMA groups intact between chains until the E3 comparison. Trace counts
+unsuccessful control polls as idle and includes helper weight issues in
+chain time. The first-row timestamp and last pre-release timestamp test
+the hidden dependency. Neither measures propagation latency. The
+debug timeout covers the selection loop, with per-SM control snapshots.
+A warp stalled inside a barrier still needs the independent WP13 watchdog.
+No latency inference is made from development runs.
 
 The WP6d intermediate chooser is independently invocable in jq-opt.
 It has the initial single-mode, streaming, GEMV-only scope and integer
@@ -162,6 +206,19 @@ WP6. Rules 13 and 15 are the target contract for that replacement.
 The M4.6 reference still contains fixed roles and per-size schedules.
 
 ## Test results
+
+WP6e migrated the e2e matrix to actual lengths and both routing sources.
+The initial lit run still invoked removed passes in 14 tests. A second
+run exposed workspace naming assumptions in the rename case. The
+updated tests check typed operations and the emitted entry, with explicit
+rejection on targets lacking WGMMA. A trace build initially missed the
+warp size declaration. Adding the Derived header fixed the build.
+The debug driver rejected C7510 as described in D15. The revised
+debug and traced kernel tests passed. The synthetic, W1 and shared
+smoke runs used a preliminary tolerance and are excluded from acceptance.
+The formal tests use tests/checks.py without changing either tolerance.
+The optional checkpoint import is skipped when JQ_QWEN3_30B_A3B_PATH
+is unset.
 
 A prototype built for both generic and architecture-specific CUDA targets
 failed on the generic target because it lacks WGMMA. The probe now compiles
@@ -302,6 +359,7 @@ use remains unconfirmed.
 | WP5 | [lib] publish token lists and derive leases from route counts | a5fe4bf passed in 1593 s |
 | WP2b | [reports] archive the clean reference and register probe results | f3f082d passed in 1594 s |
 | WP6a | [lib] select typed work and retire shared operand pages | 4c31798 passed in 1697 s |
-| WP6b | [lib] expand lease intervals into bounded local work | See commit body |
-| WP6c | [lib] run routed projections with the lease dispatcher | See commit body |
-| WP6d | [compiler] choose and validate a single capability set | See commit body |
+| WP6b | [lib] expand lease intervals into bounded local work | 8b3b89b passed in 1548 s |
+| WP6c | [lib] run routed projections with the lease dispatcher | 6a5b3f4 passed in 1613 s |
+| WP6d | [compiler] choose and validate a single capability set | 0a7b604 passed in 1680 s |
+| WP6e | [compiler] lower worker capabilities to one persistent entry | See commit body |

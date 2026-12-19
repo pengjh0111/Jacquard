@@ -38,18 +38,15 @@ def ChooseCapabilities : Pass<"jq-choose-capabilities", "::mlir::ModuleOp"> {
   let summary = "Select worker capabilities and generate device lookup tables";
   let options = [Option<"schedule", "schedule", "std::string", "\"\"", "Schedule overrides">];
 }
-def ChooseSchedule : Pass<"jq-choose-schedule", "::mlir::ModuleOp"> {
-  let summary = "Choose a schedule for each token bucket";
-}
 def TileToWarp : Pass<"jq-tile-to-warp", "::mlir::ModuleOp"> {
-  let summary = "Bind contractions to object lines and warp resources";
+  let summary = "Bind contractions to lease lines and worker capabilities";
   let dependentDialects = ["::jq::warp::JqWarpDialect"];
 }
-def WarpRoles : Pass<"jq-warp-roles", "::mlir::ModuleOp"> {
-  let summary = "Assign register budgets, opcodes and handler variants to each role";
+def WarpWorkers : Pass<"jq-warp-workers", "::mlir::ModuleOp"> {
+  let summary = "Bind typed work to worker dispatch entries";
 }
 def WarpToSched : Pass<"jq-warp-to-sched", "::mlir::ModuleOp"> {
-  let summary = "Place static commands and allocate kernel storage";
+  let summary = "Allocate the workspace and shared memory for a kernel entry";
   let dependentDialects = ["::jq::sched::JqSchedDialect"];
   let options = [Option<"trace", "trace", "bool", "false", "Allocate trace records">];
 }

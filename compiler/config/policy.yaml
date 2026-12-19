@@ -1,37 +1,7 @@
-# Rule input. M5 replaces the automatic split ceiling and form threshold.
-router: {max_splits: 8, gemv_max_tokens: 4}
-prologue: {router: {form: auto, splits: 0}}
-warps:
-  compute_wgs: 2
-  producer_regs: 128
-  # M5 replaces this register split for combined routing and shared experts.
-  shared_router_producer_regs: 120
-  compute_reserve_regs: 56
-align: {smem: 1024, workspace: 256}
 debug: {timeout_ms: 2000}
-trace: {records_per_warp: 4096}
-# M5 replaces fixed object policies with synthesis.
-combine: {token_block: 16}
-ring: {page_k: [64, 128, 256], min_depth: 2, act_depth: [2, 3]}
-# Rule input. M5 replaces the rule for in-flight groups.
-runtime: {blocks: uniform}
-# Rule input. M5 sets the receive allocation per compute group.
-cuts: {receive_slots: 0}
-kernel:
-  widths: auto
-  mma_inflight: 1
-  pair: 0
-  depth: 0
-  act: {warps: 1, mode: {w13: stream, w2: stream}}
-select: {replicate_max_tokens: 4, task_tokens: 16}
-states: {per_wg: 1}
-act: {pair_min_n: 128}
-cluster: {size: 2}
-fixup: {sigma_cta: 1, sigma_cluster: 1, sigma_global: 1, push_max_bytes: 8192}
-sharing: {order: spatial}
-prefix: {pages: 0, ring: false}
 # WP6 launch policy. WP11 replaces the initial prices with calibrated tables.
 capabilities:
+  trace_records: 8192
   groups: 3
   mma_groups: 2
   widths: [8, 16, 32, 64]

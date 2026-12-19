@@ -16,38 +16,8 @@ struct Counters {
                                          .templ = ""};
 
   uint32_t *base;
-#ifdef JQ_KERNEL_DEBUG
-  DebugState *debug = nullptr;
-#endif
-#ifdef JQ_KERNEL_TRACE
-  uint32_t *waitCycles = nullptr;
-#endif
-
   __device__ __forceinline__ bool ready(uint32_t index, uint32_t target) const {
     return l0::ld_acquire_gpu(base + index) >= target;
-  }
-
-  __device__ __forceinline__ void wait(uint32_t index, uint32_t target) const {
-#ifdef JQ_KERNEL_TRACE
-    auto start = clock64();
-#endif
-#ifdef JQ_KERNEL_DEBUG
-    uint64_t begin = l0::globaltimer_ns();
-#endif
-    [[maybe_unused]] uint32_t observed;
-    while ((observed = l0::ld_acquire_gpu(base + index)) < target) {
-#ifdef JQ_KERNEL_DEBUG
-      if (debug) {
-        auto now = l0::globaltimer_ns();
-        if (now - begin > debug->timeoutNs)
-          debug->fail(FailureKind::event, index, target, observed, now);
-      }
-#endif
-    }
-#ifdef JQ_KERNEL_TRACE
-    if (waitCycles)
-      *waitCycles += clock64() - start;
-#endif
   }
 
   __device__ __forceinline__ void notify(uint32_t index, uint32_t count = 1) const {
@@ -80,7 +50,7 @@ struct Counters {
             leases[i] = 0;
         __syncthreads();
         if (!threadIdx.x)
-          *generation = epoch == UINT32_MAX ? 1 : epoch + 1;
+          *generation = epoch == UINT32_MAX ? 1 : (epoch ? epoch : 1) + 1;
       }
       for (uint32_t index = threadIdx.x; index <= doneIndex; index += blockDim.x)
         base[index] = 0;

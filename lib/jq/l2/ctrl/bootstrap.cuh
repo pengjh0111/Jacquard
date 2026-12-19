@@ -110,13 +110,46 @@ struct Bootstrap {
   LinePrefix *lines;
   Cost *limits;
   Cost *scratch;
+  unsigned sharedRows = 0, sharedPages = 0, valid = 0, sharedWidth = 0;
+  __device__ unsigned staticCount() const {
+    return sharedRows
+               ? ((valid + sharedWidth - 1) / sharedWidth) * (sharedRows + params.shape.rows[1])
+               : 0;
+  }
+  __device__ Lease create(unsigned id) const {
+    unsigned size = staticCount();
+    if (id >= size) {
+      auto lease = describe(id - size);
+      lease.id = id;
+      return lease;
+    }
+    unsigned blocks = (valid + sharedWidth - 1) / sharedWidth;
+    unsigned down = id >= blocks * sharedRows;
+    auto local = id - down * blocks * sharedRows;
+    auto rows = down ? params.shape.rows[1] : sharedRows;
+    auto pages = down ? sharedPages : params.shape.pages[0];
+    auto block = local / rows, row = local % rows;
+    auto v = params.byCount[valid];
+    v.width = sharedWidth;
+    unsigned offset = block * sharedWidth;
+    auto cost =
+        Cost(pages) * (down ? v.pageCost[1] : v.pageCost[0]) + (down ? v.fixed[1] : v.fixed[0]);
+    return {id,
+            id % params.workers,
+            down,
+            params.experts,
+            block,
+            row,
+            row * pages,
+            (row + 1) * pages,
+            rows,
+            pages,
+            min(valid - offset, sharedWidth),
+            offset,
+            cost,
+            v};
+  }
 
-  // Static leases precede the routed ID space. Their costs are already
-  // included in params.load by the placement table generator.
-  struct StaticLease {
-    unsigned owner, projection, block, row, rows;
-    Cost cost;
-  };
   struct Prefetch {
     const char *base;
     unsigned bytes;
@@ -133,13 +166,6 @@ struct Bootstrap {
             (projection ? v.fixed[1] : v.fixed[0]),
             params.target,
             params.sigma};
-  }
-  template <class Visitor>
-  __device__ static void forStatic(const StaticLease *table, unsigned size, unsigned owner,
-                                   Visitor visit) {
-    for (unsigned i = 0; i < size; ++i)
-      if (table[i].owner == owner)
-        visit(i, table[i]);
   }
   // All warp leaders exchange their totals in one shared array.
   __device__ Cost scan(Cost value, Cost &total) const {
@@ -217,6 +243,16 @@ struct Bootstrap {
     __syncthreads();
     Cost total = start(assigned());
     Cost load = threadIdx.x < params.workers ? params.load[threadIdx.x] : 0;
+    if (sharedRows && threadIdx.x < params.workers) {
+      auto owned = [&](unsigned n) {
+        return (n + params.workers - 1 - threadIdx.x) / params.workers;
+      };
+      auto v = params.byCount[valid];
+      auto up = owned(sharedRows * ((valid + sharedWidth - 1) / sharedWidth));
+      auto down = owned(staticCount()) - up;
+      load += up * (Cost(params.shape.pages[0]) * v.pageCost[0] + v.fixed[0]);
+      load += down * (Cost(sharedPages) * v.pageCost[1] + v.fixed[1]);
+    }
     // A worker whose initial load exceeds the mean cannot receive
     // work. Remove those workers and recompute the mean on the rest.
     bool active = threadIdx.x < params.workers;

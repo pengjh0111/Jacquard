@@ -3,9 +3,10 @@
 // RUN: diff -r %t.a %t.b
 // RUN: FileCheck %s --input-file=%t.a/kernel.cu
 
-// CHECK: namespace b1
-// CHECK: inline constexpr int Grid = 4;
-// CHECK: __device__ const int offsets[] = {0, 2, 4, 6, 8};
-// CHECK: __device__ const Entry table[]
-// CHECK: __launch_bounds__(384, 1) void jq_moe_b1
-// CHECK: __launch_bounds__(384, 1) void jq_moe_b256
+// CHECK: struct Config
+// CHECK: using Executor=jq::l2::ctrl::Expert<Config>
+// CHECK: void jq_moe(KernelParams p)
+// CHECK: boot.build()
+// CHECK: executor.run<threadsPerGroup>
+// CHECK: executor.run<warpSize>
+// CHECK: events.resetLastCTA

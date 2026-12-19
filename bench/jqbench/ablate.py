@@ -20,8 +20,6 @@ def cases(grid: dict) -> Iterator[tuple[str, dict]]:
     base = grid.get("base", {})
     if isinstance(base, str):
         base = jq.schedule.load(base)
-    if "all" in base:
-        base = base["all"]
     if set(base) - {"runtime", "compile"}:
         raise ValueError("expected compile and runtime in base schedule")
     yield "base", base
@@ -29,10 +27,10 @@ def cases(grid: dict) -> Iterator[tuple[str, dict]]:
         for value in values:
             yield (
                 f"{field}={json.dumps(value)}",
-                jq.schedule.override({"all": base}, {field: value})["all"],
+                jq.schedule.override(base, {field: value}),
             )
     for name, changes in grid.get("configs", {}).items():
-        yield name, jq.schedule.override({"all": base}, changes)["all"]
+        yield name, jq.schedule.override(base, changes)
 
 
 def profile(engine: jq.Engine, spec: jq.MoESpec, b: int, dist: str, reps: int) -> dict:
@@ -45,7 +43,6 @@ def profile(engine: jq.Engine, spec: jq.MoESpec, b: int, dist: str, reps: int) -
         weights = torch.full(ids.shape, 1 / k, device="cuda")
         call = partial(engine.forward_routed, 0, x, ids, weights, valid)
     manifest = engine.artifact.manifest
-    kernel = manifest["kernels"][manifest["buckets"].index(b)]
     samples = []
     for _ in range(5):
         call()
@@ -53,35 +50,19 @@ def profile(engine: jq.Engine, spec: jq.MoESpec, b: int, dist: str, reps: int) -
         call()
         records = engine.read_trace()
         stats = trace.summarize(records, manifest)
-        mark = {}
-        for item in manifest["markers"]:
-            part = records["t_begin"][records["kind"] == item["id"]]
-            if len(part):
-                mark[item["name"]] = int(part.min())
-        start = mark.get("entry", mark["x_ready"])
-        times = {key: value - start for key, value in mark.items()}
-        times["first_expert"] = stats["first_expert_ns"] - start
-        times["planning"] = times["plan_done"] - times["ids_visible"]
         samples.append(
             {
-                **{
-                    key: stats[key]
-                    for key in ("operand_wait", "weight_wait", "act_wait", "fill", "imbalance")
-                },
-                **{f"{k}_ns": v for k, v in times.items()},
+                "tail_fraction": stats["tail_fraction"],
+                **{f"{key}_ns": v for key, v in stats["first_ns"].items()},
             }
         )
-    prediction = compare(records, manifest, engine.artifact.schedule)
-    prediction.pop("commands", None)
-    prediction.pop("workers", None)
-    prediction.pop("bounds", None)
+    args = dict(hidden=x, valid_tokens=valid)
+    if dist != "natural":
+        args.update(topk_ids=ids, topk_weights=weights)
+    forecast = compare(engine.dump_plan(b, args))
     return {
-        "prediction": prediction,
+        "maximum_cost": forecast["maximum_cost"],
         "samples": reps,
-        "geometry": {
-            k: kernel[k]
-            for k in ("smem_bytes", "states", "variants", "act_group", "page_k", "depth", "groups")
-        },
         **{key: median(row[key] for row in samples if key in row) for key in samples[0]},
     }
 
@@ -130,7 +111,7 @@ def main() -> None:
     args.out.parent.mkdir(exist_ok=True, parents=True)
     with args.out.open("w") as raw, args.out.with_suffix(".md").open("w") as table:
         print(
-            "| Case | Route | B | Median µs | Wait | Fill |\n|---|---|---:|---:|---:|---:|",
+            "| Case | Route | B | Median µs | Tail | First chain ns |\n|---|---|---:|---:|---:|---:|",
             file=table,
         )
         for point in measure(grid, rate):
@@ -149,7 +130,7 @@ def main() -> None:
                 print(
                     label,
                     f"{point['latency_us']['median']:.2f} | "
-                    f"{summary['operand_wait']:.2%} | {summary['fill']:.2%} |",
+                    f"{summary['tail_fraction']:.2%} | {summary['chain_ns']:.0f} |",
                     file=table,
                 )
 

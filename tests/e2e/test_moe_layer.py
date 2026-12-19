@@ -12,9 +12,9 @@ from jqbench.routing import make_ids
 
 def inputs(block, valid, device, skew=False, seed=121):
     spec = block.spec
-    bucket = jq.bucket_for(valid, spec.buckets)
+    length = max(valid, 1)
     gen = torch.Generator(device=device).manual_seed(seed)
-    x = torch.full((bucket, spec.hidden), float("nan"), dtype=block.jq_w13.dtype, device=device)
+    x = torch.full((length, spec.hidden), float("nan"), dtype=block.jq_w13.dtype, device=device)
     x[:valid].normal_(generator=gen)
     if skew:
         x[:valid, 0] = 5
@@ -45,7 +45,6 @@ def check_internal(result, x, block, valid):
 @pytest.mark.parametrize(
     ("name", "valid"),
     [("qwen3", n) for n in (1, 7, 64, 100, 256, 300, 512, 1000, 1024)]
-    + [("small_f16", n) for n in (1, 7, 64)]
     + [("synthetic", n) for n in (1, 2, 7, 64, 100, 300)],
 )
 def test_internal(build_engine, device, name, valid, skew):
@@ -80,14 +79,16 @@ def test_external(build_engine, device, valid, routing):
 
 
 def test_multichain(build_engine, device):
-    engine, block = build_engine("qwen3", True, buckets=(64,), overrides={"kernel.widths": (8, 16)})
+    engine, block = build_engine(
+        "qwen3", True, buckets=(64,), overrides={"capabilities.widths": (8, 16)}
+    )
     x, count = inputs(block, 64, device, True)
     check_internal(engine.forward(0, x, count), x, block, 64)
 
 
 def test_no_arrivals(device):
     spec = replace(
-        SPECS["small_f16"],
+        SPECS["synthetic"],
         routing=jq.Routing(jq.RoutingMode.external, 4),
         buckets=(64,),
     )
@@ -103,41 +104,8 @@ def test_no_arrivals(device):
 
 
 def test_debug(build_engine, device):
-    engine, block = build_engine("small_f16", debug=True)
+    engine, block = build_engine("synthetic", debug=True)
     x, count = inputs(block, 7, device)
     result = engine.forward(0, x, count)
     engine.synchronize()
     check_internal(result, x, block, 7)
-
-
-def test_trace(build_engine, device, tmp_path):
-    import json
-
-    from jacquard.tools.trace import to_chrome
-
-    engine, block = build_engine("small_f16", trace=True)
-    x, count = inputs(block, 7, device)
-    engine.forward(0, x, count)
-    records = engine.read_trace()
-    manifest = engine.artifact.manifest
-    assert records.size > 0
-    index = manifest["buckets"].index(len(x))
-    assert set(records["config"]) == {index}
-    kernel = manifest["kernels"][index]
-    markers = {m["name"]: m["id"] for m in manifest["markers"]}
-    kinds = {item["id"] for item in kernel["opcodes"]}
-    assert set(records["kind"].tolist()) <= kinds | set(markers.values())
-    conditional = {"claim_start", "claim_ticket", "worker_forecast"}
-    assert {v for k, v in markers.items() if k not in conditional} <= set(records["kind"])
-    steps = {o["id"] for o in kernel["opcodes"] if o["action"] == "step"}
-    assert {r["line"] for r in records if r["kind"] in steps} == {
-        line["id"] for line in kernel["lines"]
-    }
-    plans = records[records["kind"] == markers["plan_done"]]
-    assert sorted(plans["sm"]) == list(range(kernel["grid"]))
-    waits = [records[f"wait_{what}_cycles"] for what in ("weight", "act", "event")]
-    assert (sum(waits) <= records["cycles"]).all()
-    assert all(wait.any() for wait in waits[:2])
-    path = tmp_path / "timeline.json"
-    to_chrome(records, manifest, path)
-    assert len(json.loads(path.read_text())["traceEvents"]) == len(records)

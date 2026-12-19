@@ -13,7 +13,8 @@ def test_cuda_graph(build_engine, device):
             result = engine.forward(0, x, count)
         for valid in (1, 33, 64):
             replacement, replacement_count = inputs(block, valid, device, seed=valid)
-            x.copy_(replacement)
+            x.fill_(float("nan"))
+            x[:valid].copy_(replacement)
             count.copy_(replacement_count)
             graph.replay()
             check_internal(result, x, block, valid)

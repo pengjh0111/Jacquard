@@ -12,7 +12,7 @@ struct Config {
   static constexpr int capacity = 2, depth = 2, reserve = 2, reserveAct = 2, inflight = 1,
                        slots = 6, actSlots = 6;
   static constexpr int topK = K, hidden = H, intermediate = I, maxTokens = B, maxWidth = N,
-                       maxParts = 4;
+                       maxParts = 4, sharedIntermediate = 0;
   static constexpr int threads = 384, pageK = 64, weightBytes = 64 * pageK * 2,
                        actBytes = N * pageK * 2;
   static constexpr int upRows = 2 * I / 64, downRows = H / 64;
@@ -38,6 +38,8 @@ struct State {
   jq::l1::Progress progress[W];
 };
 struct Log {
+  __device__ void chain(const Fragment &) {}
+  __device__ void publish(const Lease &) {}
   __device__ void start(const Lease &) {}
   __device__ void complete(const Lease &) {}
 };

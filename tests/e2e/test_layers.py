@@ -4,7 +4,7 @@ from test_moe_layer import check_internal, inputs
 
 
 def test_layer_descriptors(build_engine, device):
-    cached, first = build_engine("small_f16")
+    cached, first = build_engine("synthetic")
     engine = jq.Engine(cached.artifact, device=device.index, num_layers=2)
     blocks = [first, jq.JqMoEBlock.random(first.spec, device, seed=14)]
     for layer, block in enumerate(blocks):

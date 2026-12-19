@@ -32,7 +32,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
   WorkQueues<Capacity> queues;
   l1::Leases local;
   unsigned ids[Capacity];
-  unsigned next, end, issued, completed;
+  unsigned next, end, issued, completed, nextStatic, staticEnd, stride;
   Cost doneCost;
   unsigned head, tail;
   Lease current;
@@ -52,11 +52,14 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
   __device__ void init(DispatchContext c) {
     queues.init();
     local = {ids, Capacity, 0, 0, 0, 0};
-    next = c.bootstrap.boundary(c.owner);
-    end = c.bootstrap.boundary(c.owner + 1);
+    nextStatic = c.owner;
+    staticEnd = c.bootstrap.staticCount();
+    stride = c.bootstrap.params.workers;
+    next = staticEnd + c.bootstrap.boundary(c.owner);
+    end = staticEnd + c.bootstrap.boundary(c.owner + 1);
     issued = completed = head = tail = 0;
     doneCost = 0;
-    c.progress->publish(0, 0, 0, next == end);
+    c.progress->publish(0, 0, 0, nextStatic >= staticEnd && next == end);
     Item item{};
     item.kind = WorkKind::control;
     enqueue(item);
@@ -75,7 +78,8 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
         ++completed;
         log.complete(f.lease);
         c.progress->publish(doneCost, completed, issued,
-                            issued == completed && next == end && local.issue == local.size);
+                            issued == completed && nextStatic >= staticEnd && next == end &&
+                                local.issue == local.size);
         c.counters.notify(c.globalDone);
       }
       Ref(head).store(++first, cuda::memory_order_release);
@@ -88,6 +92,12 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     if (local.issue != local.size)
       return;
     local.size = local.issue = local.expand = 0;
+    while (nextStatic < staticEnd && local.size < Capacity) {
+      local.ids[local.size++] = nextStatic;
+      nextStatic += stride;
+    }
+    if (local.size)
+      return;
     auto n = min(end - next, Capacity);
     for (unsigned i = 0; i < n; ++i)
       local.ids[i] = next++;
@@ -99,7 +109,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     if (local.issue == local.size)
       return false;
     auto id = local.ids[local.issue++];
-    auto lease = c.bootstrap.describe(id);
+    auto lease = c.bootstrap.create(id);
     auto initial = lease.owner == c.bootstrap.params.workers ? c.table.unassigned()
                                                              : c.table.grant(lease.owner);
     if (!c.table.issue(id, initial, c.owner)) {
@@ -114,16 +124,19 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     return true;
   }
 
-  template <class Log> __device__ void control(DispatchContext c, Item controlItem, Log log) {
+  template <class Log> __device__ bool control(DispatchContext c, Item controlItem, Log log) {
+    auto before = oldest();
+    bool expanded = false;
     retire(c, log);
     if (tail - oldest() < Capacity && (local.expand < local.issue || start(c, log))) {
+      expanded = true;
       auto &l = current;
       auto &f = frames[tail % Capacity];
       auto row = local.page / l.pages;
       auto stop = min((row + 1) * l.pages, l.end);
       auto cuts = c.bootstrap.cuts(l.projection, l.variant);
       f = {l,
-           cuts.parts(row, l.local),
+           l.id < staticEnd ? Part{0, 1} : cuts.parts(row, l.local),
            row,
            local.page % l.pages,
            stop - local.page,
@@ -142,8 +155,13 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
       item.page = f.page;
       item.pages = f.pages;
       item.variant = l.variant.width / 8;
-      item.event = l.offset;
-      item.target = l.projection ? c.bootstrap.params.shape.rows[0] / l.variant.states : 0;
+      item.event =
+          l.offset +
+          (l.id < staticEnd ? c.bootstrap.lines[c.bootstrap.params.experts - 1].tokens : 0u);
+      item.target = l.projection
+                        ? (l.id < staticEnd ? c.bootstrap.sharedRows
+                                            : c.bootstrap.params.shape.rows[0] / l.variant.states)
+                        : 0;
       item.kind = WorkKind::wload;
       enqueue(item);
       item.kind = WorkKind::aload;
@@ -151,7 +169,9 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
       item.kind = WorkKind::chain;
       enqueue(item);
     }
+    bool progress = expanded || before != oldest();
     enqueue(controlItem);
+    return progress;
   }
 
   template <class W, class A, class Dependencies>

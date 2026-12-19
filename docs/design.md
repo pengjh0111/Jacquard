@@ -1463,3 +1463,27 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: tests/lit/warp/choose_capabilities.mlir uses synthetic calibration. A fixed table length for a compiled entry allows CUDA graph replay at a stable address.
   - Impact: M6 can reuse the count lookup. M7 needs its own prices and legal shape menu. Neither extension needs a host allocator.
   - Commit: [compiler] choose and validate a single capability set
+
+- M5-D13 Bind typed workers once and allocate the maximum live range
+  - Where: Prompt 4 §§10.3–11, TileToWarp, WarpWorkers, WarpToSched and WorkerLoop.h. The binding and storage representation are implementation choices.
+  - Options: Reconstruct implicit handler positions from names, or bind registry implementations to typed work and emit their variant sets. Size intermediate storage per call or for the largest legal input.
+  - Choice: Work types reference registry symbols. Opcodes reference work types. Typed contract attributes determine weight indices. The configuration and kernel store only the entry interval. The workspace holds event ranges, compact hidden rows, cut storage and a generation word with fixed addresses throughout graph replay. The engine accepts exact input lengths within the compiled interval.
+  - Evidence: The lease dispatcher and routed projection tests run on the same jq-lib templates. The lit pipeline checks the bindings, entry interval and nonoverlapping ranges. The runtime checks residency on the loaded kernel.
+  - Impact: M6 must bound total received pairs when sizing the workspace. M7 supplies different weight layouts through the same registry.
+  - Commit: [compiler] lower worker capabilities to one persistent entry
+
+- M5-D14 Hand off the last part to a combine warp
+  - Where: Prompt 4 §§4.7, 5.2 and 11, unmarked space in queue ownership and log layout.
+  - Options: Distribute one ready item per token or one per completed down-projection fragment.
+  - Choice: The final chain publishes one combine item after the warpgroup store barrier. Its consumer owns the frame until all top-k sums triggered by the fragment have finished. This bounds combine queue occupancy by the active frame count. Lease logs distinguish issue, first-row chain execution, pre-release publication of hidden rows and retirement. Record both endpoint cut targets and count issuances independently in the requested snapshot.
+  - Evidence: test_combine_unit covers missing and shared contributions. test_plan_matrix checks row and token coverage and the hidden dependency against the device log. The negative cases in test_reject_corrupt_log alter an actual record.
+  - Impact: M6 can extend the completion dependency at this handoff. M7 can reuse the same queue for FP32 contributions to BF16 output.
+  - Commit: [compiler] lower worker capabilities to one persistent entry
+
+- M5-D15 Collect observations outside the production build
+  - Where: Prompt 4 §§5.5 and 11, unmarked layout choices for diagnostics and trace.
+  - Options: Device printf on timeout or mapped snapshots. A global append queue or one bounded shard per elected warp.
+  - Choice: Keep the latest per-SM control snapshot in mapped debug memory. Record trace intervals per executor with the number of participating warps. Accumulate unsuccessful selections until the next item or exit. The trace reports selection and operand waits in cycles and execution intervals in global timer nanoseconds. Use the last useful operation before global exit for the completion tail.
+  - Evidence: In the WP6e debug build ptxas reported C7510 at the printf call. The driver rejected that binary. With mapped records the debug and item-trace tests pass, including a check against the IDs in the lease log.
+  - Impact: M6 can add movement events to the same stream. M7 can record dequantization as an item. The record layout is independent of the weight dtype.
+  - Commit: [compiler] lower worker capabilities to one persistent entry

@@ -10,6 +10,8 @@ enum class FailureKind : uint32_t { barrier = 1, event, routeId, validTokens };
 struct DebugRecord {
   uint32_t magic, kind, sm, warp, task_kind, task_seq, index, target, observed, pad;
   uint64_t time_ns;
+  uint64_t weights, activation;
+  uint32_t head, tail, next, end, issued, completed;
 };
 
 struct KernelParams {
@@ -22,7 +24,7 @@ struct KernelParams {
   const CUtensorMap *tmaps;
   DebugRecord *debug;
   int32_t layer;
-  int32_t bucket;
+  int32_t tokens;
   const void *const *weights = nullptr;
   const int32_t *schedule = nullptr;
   uint8_t *plan = nullptr;

@@ -63,34 +63,11 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
     lists.publish();
   }
 
-  // Each warp in the compute group processes a strided subset of this
-  // token range. Only the designated replica exports the ABI results.
-  template <class Logits, bool Replica, int Splits>
-  __device__ __forceinline__ static void unit(const float *partials, int32_t *ids, float *weights,
-                                              int32_t *localIds, float *localWeights, bool writer,
-                                              int begin, int end, int bucket, int valid, int stride,
-                                              int experts, int topK, bool renorm) {
-    for (int b = begin + threadIdx.x / warpSize % warpsPerGroup; b < end; b += warpsPerGroup) {
-      run<Logits, Splits>(partials, Replica ? localIds : ids, Replica ? localWeights : weights, b,
-                          bucket, valid, stride, experts, topK, renorm);
-      if constexpr (Replica) {
-        __syncwarp();
-        int lane = threadIdx.x % warpSize;
-        if (writer && lane < topK && b < bucket) {
-          int p = b * topK + lane;
-          ids[p] = localIds[p];
-          weights[p] = localWeights[p];
-        }
-      }
-    }
-    __syncwarp();
-  }
-
   template <class Logits, int Splits>
   __device__ __forceinline__ static void run(const float *partials, int32_t *ids, float *weights,
-                                             int b, int bucket, int valid, int stride, int experts,
+                                             int b, int length, int valid, int stride, int experts,
                                              int topK, bool renorm) {
-    if (b >= bucket)
+    if (b >= length)
       return;
     int lane = threadIdx.x % warpSize;
     ids += static_cast<int64_t>(b) * topK;

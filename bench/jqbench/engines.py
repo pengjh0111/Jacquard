@@ -40,7 +40,7 @@ def jacquard(
 ) -> tuple[jq.Engine, torch.cuda.Stream]:
     spec = routed(spec, mode)
     device = torch.cuda.current_device()
-    compile_fields = None if schedule is None else {"all": {"compile": schedule.get("compile", {})}}
+    compile_fields = None if schedule is None else {"compile": schedule.get("compile", {})}
     artifact = _compile(
         spec, yaml.safe_dump(overrides), trace, device, yaml.safe_dump(compile_fields)
     )
@@ -48,22 +48,21 @@ def jacquard(
     with torch.cuda.stream(stream):
         engine = jq.Engine(artifact, device=device, num_layers=layers)
         if schedule and schedule.get("runtime"):
-            for bucket in spec.buckets:
-                engine.set_runtime_schedule(bucket, schedule["runtime"])
+            engine.set_runtime_schedule(schedule["runtime"])
         for i in range(layers):
             block = jq.JqMoEBlock.random(spec, device="cuda", seed=i)
             engine.set_layer(i, weights_from_block(block, artifact.manifest))
     return engine, stream
 
 
-def inputs(spec: jq.MoESpec, bucket: int) -> tuple[torch.Tensor, torch.Tensor]:
+def inputs(spec: jq.MoESpec, length: int) -> tuple[torch.Tensor, torch.Tensor]:
     gen = torch.Generator(device="cuda").manual_seed(42)
     return (
         torch.randn(
-            (bucket, spec.hidden),
+            (length, spec.hidden),
             generator=gen,
             device="cuda",
             dtype=TORCH_DTYPES[spec.dtype],
         ),
-        torch.tensor(bucket, device="cuda", dtype=torch.int32),
+        torch.tensor(length, device="cuda", dtype=torch.int32),
     )

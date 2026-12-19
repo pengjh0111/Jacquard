@@ -1,45 +1,140 @@
-#include "jq/Dialect/Graph/Graph.h"
-#include "jq/Dialect/Tile/Tile.h"
 #include "jq/Dialect/Warp/Warp.h"
+#include "jq/Support/Capabilities.h"
 #include "jq/Support/Derived.h"
 #include "jq/Support/IR.h"
 #include "jq/Support/OpRegistry.h"
 #include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
-
 using namespace mlir;
-
 namespace jq {
 #define GEN_PASS_DEF_TILETOWARP
 #include "jq/Transforms/Passes.h.inc"
-
-llvm::Error lowerObjects(tile::Layer, DictionaryAttr, OpRegistry &);
 namespace {
+using namespace warp;
 class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
-public:
   void runOnOperation() override {
-    if (auto error = run()) {
-      getOperation().emitError() << "jq-tile-to-warp: " << llvm::toString(std::move(error));
+    if (auto err = lower()) {
+      getOperation().emitError("jq-tile-to-warp: ") << llvm::toString(std::move(err));
       signalPassFailure();
     }
   }
-
-private:
-  llvm::Error run() {
+  llvm::Error lower() {
     auto module = getOperation();
-    auto targetAttr = module->getAttrOfType<DictionaryAttr>("jq.target");
-    auto target = TargetSpec::read(targetAttr, "jq.target");
+    auto attr = module->getAttrOfType<DictionaryAttr>("jq.target");
+    auto target = TargetSpec::read(attr, "jq.target");
     if (!target)
       return target.takeError();
-    auto schedule = module->getAttrOfType<DictionaryAttr>("jq.schedule");
-    if (!schedule || !schedule.getAs<DictionaryAttr>("buckets"))
-      return llvm::createStringError("missing jq.schedule from jq-choose-schedule");
-    auto ops = module->getAttrOfType<ArrayAttr>("jq.ops");
-    for (auto layer : module.getOps<tile::Layer>()) {
-      OpRegistry registry(ops, targetAttr, *target);
-      if (auto error = lowerObjects(layer, schedule, registry))
-        return error;
+    auto cfg = Capabilities::from(module);
+    if (!cfg)
+      return cfg.takeError();
+    auto &c = *cfg;
+    auto *limits = c.document.getObject("limits");
+    auto layer = *module.getOps<tile::Layer>().begin();
+    OpRegistry registry(module->getAttrOfType<ArrayAttr>("jq.ops"), attr, *target);
+    auto ctx = &getContext();
+    OpBuilder b(ctx);
+    auto loc = layer.getLoc();
+    b.setInsertionPointToEnd(&layer.getBody().front());
+    auto named = [&](StringRef k, Attribute v) { return b.getNamedAttr(k, v); };
+    auto num = [&](StringRef k, int64_t v) { return named(k, b.getI64IntegerAttr(v)); };
+    auto str = [&](StringRef k, StringRef v) { return named(k, b.getStringAttr(v)); };
+    auto sym = [&](StringRef name) { return str("sym_name", name); };
+    auto ref = [&](StringRef name) { return FlatSymbolRefAttr::get(ctx, name); };
+    auto config = createOp<Config>(
+        b, loc,
+        {sym("workers"), num("warps", c.threads / warpSize), num("threads", c.threads),
+         num("warpgroups", c.groups), num("register_pool", *limits->getInteger("registers")),
+         num("smem_limit", *limits->getInteger("smem")),
+         named("choices", b.getDictionaryAttr({num("page_k", c.pageK)}))},
+        {}, {}, true);
+    b.setInsertionPointToEnd(&config.getBody().front());
+    SmallVector<Attribute> simt, mma;
+    int64_t index = 0;
+    std::string problem;
+    auto add = [&](WorkKind kind, Executor executor, StringRef micro,
+                   ArrayRef<NamedAttribute> params = {}, int64_t n = 0) {
+      bool select = kind == WorkKind::select;
+      auto impl =
+          registry.select(micro, params, {}, select ? integer(layer.getDims(), schema::K) : 0,
+                          select ? integer(layer.getDims(), schema::E) : 0);
+      if (!impl) {
+        auto msg = llvm::toString(impl.takeError());
+        if (problem.empty())
+          problem = msg;
+        return ref("unresolved");
+      }
+      auto name = stringifyWorkKind(kind).str() + std::to_string(index);
+      auto attrs = NamedAttrList(params);
+      if (n)
+        attrs.set("strategy", b.getStringAttr("stream"));
+      createOp<WorkType>(b, loc,
+                         {sym(name), named("kind", WorkKindAttr::get(ctx, kind)),
+                          named("executor", ExecutorAttr::get(ctx, executor)),
+                          num("regs", std::max<int64_t>(1, n / 2)), num("smem", 0),
+                          named("impl", ref(string(*impl, "name"))), num("cost_index", index++),
+                          named("params", attrs.getDictionary(ctx))});
+      auto id = ref(name);
+      (executor == Executor::warpgroup ? mma : simt).push_back(id);
+      return id;
+    };
+    auto dtype = str("T", "bf16");
+    if (layer.getMode() == graph::Mode::internal)
+      add(WorkKind::route, Executor::warp, "jq_warp.router.rows", {dtype});
+    add(WorkKind::select, Executor::warp, "jq_warp.select");
+    auto load = add(WorkKind::wload, Executor::thread, "jq_warp.fill.weight",
+                    {dtype, num("Rows", target->mma.m), num("PageK", c.pageK)});
+    for (auto index : {"token", "pair"})
+      add(WorkKind::aload, Executor::warp, "jq_warp.fill.act",
+          {dtype, num("BK_bytes", panelBytes), str("index", index)});
+    for (auto n : c.widths)
+      add(WorkKind::chain, Executor::warpgroup, "jq_warp.step",
+          {dtype, num("M", target->mma.m), num("N", n), num("S", 1)}, n);
+    add(WorkKind::combine, Executor::warp, "jq_warp.reduce.combine", {dtype});
+    add(WorkKind::control, Executor::warp, "jq_warp.worker");
+    if (!problem.empty())
+      return llvm::createStringError("%s", problem.c_str());
+    createOp<Pool>(b, loc,
+                   {num("slot_bytes", c.slotBytes), num("max_slots", c.slots),
+                    num("page_activation", c.actBytes),
+                    num("fixed_bytes", c.smem - c.slots * c.slotBytes - c.actBytes * c.actSlots)});
+    SmallVector<Attribute> allowed;
+    mma.push_back(load);
+    for (int g = 0; g < c.groups; ++g)
+      allowed.push_back(b.getArrayAttr(c.mmaMask & (1 << g) ? mma : simt));
+    createOp<Mode>(
+        b, loc,
+        {sym("initial"), named("caps", b.getDenseI64ArrayAttr(c.caps)),
+         named("allowed", b.getArrayAttr(allowed)), num("slots", c.slots),
+         num("activation_bytes", c.actBytes * c.actSlots), num("reserved_slots", c.reserve),
+         num("reserved_activation", c.reserveAct * c.actBytes), num("mma_inflight", c.inflight)});
+    SmallVector<Attribute> deps;
+    auto place = [&](FlatSymbolRefAttr source) {
+      createOp<StaticLease>(b, loc,
+                            {named("source", source),
+                             named("placement", b.getDictionaryAttr({num("workers", c.workers)}))});
+    };
+    if (c.prefix)
+      place(load);
+    for (bool shared : {true, false}) {
+      if (shared && !layer.getDims().get(schema::Is))
+        continue;
+      for (auto projection : {Projection::w13, Projection::w2}) {
+        auto name = (shared ? "static_" : "routed_") + stringifyProjection(projection).str();
+        NamedAttrList attrs({sym(name), named("projection", ProjectionAttr::get(ctx, projection)),
+                             named("after", b.getArrayAttr(deps)),
+                             num("split_index", c.targetOffset()),
+                             num("snap_index", Capabilities::Sigma)});
+        if (shared)
+          attrs.append("is_static", b.getUnitAttr());
+        createOp<LeaseLine>(b, loc, attrs.getAttrs());
+        if (shared)
+          place(ref(name));
+        deps.assign(1, ref(name));
+      }
     }
+    createOp<Controller>(b, loc,
+                         {num("count", 0), num("table_index", Capabilities::Phi),
+                          num("phi", c.words[Capabilities::Phi])});
     return llvm::Error::success();
   }
 };

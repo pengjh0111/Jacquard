@@ -20,11 +20,11 @@ template <class T> struct CombineUnit {
   T *out;
   const uint32_t *targets;
   l1::Counters counters;
-  int base, hidden, k, bucket, valid, tokens, width;
+  int base, hidden, k, length, valid, tokens, width;
 
   __device__ __forceinline__ void sum(int block, int tile) const {
     int lane = threadIdx.x % warpSize;
-    for (int t = block * tokens; t < min((block + 1) * tokens, bucket); ++t) {
+    for (int t = block * tokens; t < min((block + 1) * tokens, length); ++t) {
       for (int h = tile * width + lane; h < min(hidden, (tile + 1) * width); h += warpSize) {
         float value = 0;
         auto index = int64_t(t) * hidden + h;
@@ -42,15 +42,10 @@ template <class T> struct CombineUnit {
     }
   }
 
-  // After the WG store fence, exactly one warp contributes each contiguous
-  // run of tokens from this block. CSR order is increasing in pair number.
-  template <class Rows>
-  __device__ __forceinline__ int arrive(Rows rows, int len, int tile, int barrier) const {
-    l0::named_bar_sync(barrier, threadsPerGroup);
+  template <class Rows> __device__ __forceinline__ int arrive(Rows rows, int len, int tile) const {
     int lane = threadIdx.x % warpSize;
-    int warp = threadIdx.x / warpSize % warpsPerGroup;
     int completed = 0;
-    for (int first = warp; first < len; first += warpsPerGroup) {
+    for (int first = 0; first < len; ++first) {
       int block = rows.row(first) / tokens;
       if (first && rows.row(first - 1) / tokens == block)
         continue;

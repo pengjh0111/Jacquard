@@ -1,4 +1,5 @@
 #pragma once
+#include "jq/common/trace.cuh"
 #include "jq/common/types.cuh"
 #include "jq/l0/fence.cuh"
 #include "jq/l0/sync.cuh"
@@ -123,8 +124,12 @@ template <int Depth> struct Operands {
 
   template <int Inflight, int Panels, class Math, class W, class A, class Help>
   __device__ __forceinline__ void execute(Math &math, Item item, W &w, A &a, uint8_t *weight,
-                                          unsigned wBytes, uint8_t *act, unsigned aBytes,
-                                          Help help) {
+                                          unsigned wBytes, uint8_t *act, unsigned aBytes, Help help
+#ifdef JQ_KERNEL_TRACE
+                                          ,
+                                          TraceWriter &trace
+#endif
+  ) {
     static_assert(Inflight > 0 && Inflight < Depth);
     bool leader = threadIdx.x % threadsPerGroup == 0;
     auto release = [&](unsigned page) {
@@ -141,8 +146,18 @@ template <int Depth> struct Operands {
     unsigned end = item.page + item.pages;
 #pragma unroll 1
     for (unsigned i = item.page; i < end; ++i) {
+#ifdef JQ_KERNEL_TRACE
+      auto start = clock64();
+#endif
       auto ws = weights.wait(w, i);
+#ifdef JQ_KERNEL_TRACE
+      auto middle = clock64();
+      trace.weight += middle - start;
+#endif
       auto as = activations.wait(a, i);
+#ifdef JQ_KERNEL_TRACE
+      trace.activation += clock64() - middle;
+#endif
       l0::fence_proxy_async_shared();
       math.template step<Panels>(weight + ws * wBytes, act + as * aBytes);
       l0::wgmma_wait<Inflight>();

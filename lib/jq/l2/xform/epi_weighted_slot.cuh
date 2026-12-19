@@ -15,11 +15,9 @@ template <int M, int S, int N> struct EpiWeightedSlot {
       .params = R"({"M":[64],"S":[1,2],"N":{"min":8,"max":256,"step":8}})",
       .implements = "jq_warp.finish.weighted_slot",
       .templ = "M,S,N"};
-  template <class T, class Finished>
-  __device__ __forceinline__ static int run(const float (&acc)[S][M * N / threadsPerGroup],
-                                            CsrPairs rows, int len, int tile, const float *weights,
-                                            float *slots, const route::CombineUnit<T> &combine,
-                                            int barrier, Finished finished) {
+  __device__ __forceinline__ static void run(const float (&acc)[S][M * N / threadsPerGroup],
+                                             CsrPairs rows, int len, int tile, const float *weights,
+                                             float *slots, int hidden) {
     auto lane = AccumulatorLane::get();
 #pragma unroll
     for (int j = 0; j < N / 8; ++j) {
@@ -35,14 +33,12 @@ template <int M, int S, int N> struct EpiWeightedSlot {
 #pragma unroll
           for (int r = 0; r < 2; ++r) {
             int h = (tile * S + s) * M + lane.row + 8 * r;
-            if (h < combine.hidden)
-              slots[int64_t(pair) * combine.hidden + h] = weight * acc[s][j * 4 + t + 2 * r];
+            if (h < hidden)
+              slots[int64_t(pair) * hidden + h] = weight * acc[s][j * 4 + t + 2 * r];
           }
         }
       }
     }
-    finished();
-    return combine.arrive(CsrTokens{rows}, len, tile, barrier);
   }
 };
 } // namespace jq::l2::xform

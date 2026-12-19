@@ -36,21 +36,20 @@ PYBIND11_MODULE(_C, module) {
     values["driver_version"] = std::to_string(driver);
     return values;
   });
-  module.def("create_engine", [](const py::bytes &cubin, std::vector<LaunchSpec> specs, int sms,
-                                 std::vector<int64_t> buckets, int64_t bytes,
-                                 std::vector<std::array<int64_t, 5>> maps, int weights, int hidden,
-                                 int k, at::ScalarType dtype, bool external, bool debug, int layers,
-                                 int device, std::array<int, 2> capability,
-                                 const at::Tensor &schedule) {
-    auto engine = std::make_shared<Engine>(
-        std::string(cubin), std::move(specs), sms, std::move(buckets), bytes, std::move(maps),
-        weights, hidden, k, dtype, external, debug, layers, device, capability);
-    TORCH_CHECK(schedule.is_cuda() && schedule.get_device() == device && schedule.is_contiguous() &&
-                    schedule.scalar_type() == at::kByte,
-                "invalid schedule tensor");
-    engine->schedule = schedule;
-    return addEngine(std::move(engine));
-  });
+  module.def("create_engine",
+             [](const py::bytes &cubin, std::vector<LaunchSpec> specs, int sms, int64_t planBytes,
+                int64_t bytes, std::vector<std::array<int64_t, 5>> maps, int weights, int hidden,
+                int k, at::ScalarType dtype, bool external, bool debug, int layers, int device,
+                std::array<int, 2> capability, const at::Tensor &schedule) {
+               auto engine = std::make_shared<Engine>(
+                   std::string(cubin), std::move(specs), sms, planBytes, bytes, std::move(maps),
+                   weights, hidden, k, dtype, external, debug, layers, device, capability);
+               TORCH_CHECK(schedule.is_cuda() && schedule.get_device() == device &&
+                               schedule.is_contiguous() && schedule.scalar_type() == at::kByte,
+                           "invalid schedule tensor");
+               engine->schedule = schedule;
+               return addEngine(std::move(engine));
+             });
   module.def("set_layer_weight",
              [](int64_t handle, int layer, int index, const at::Tensor &tensor, int bk, int bm) {
                engineFor(handle)->setWeight(layer, index, tensor, bk, bm);
@@ -89,6 +88,21 @@ PYBIND11_MODULE(_C, module) {
     else
       result["observed"] = record->observed;
     result["time_ns"] = record->time_ns;
+    py::list workers;
+    for (int i = 0; i < engine->launches.front().grid; ++i) {
+      auto &s = record[1 + i];
+      if (!s.magic)
+        continue;
+      py::dict snapshot;
+      snapshot["sm"] = i;
+      snapshot["frames"] = py::make_tuple(s.head, s.tail);
+      snapshot["leases"] = py::make_tuple(s.next, s.end);
+      snapshot["free_slots"] = py::make_tuple(s.weights, s.activation);
+      snapshot["issued"] = s.issued;
+      snapshot["completed"] = s.completed;
+      workers.append(snapshot);
+    }
+    result["workers"] = workers;
     return result;
   });
   module.def("dump_plan",

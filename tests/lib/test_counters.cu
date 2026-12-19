@@ -11,7 +11,8 @@ __global__ void relay(uint32_t *counters, int *result) {
   if (threadIdx.x == 0) {
     unsigned block = blockIdx.x;
     if (block != 0)
-      events.wait(block - 1, 1);
+      while (!events.ready(block - 1, 1)) {
+      }
     result[block] = block == 0 ? 1 : result[block - 1] + 1;
     events.notify(block);
     if (events.arrive_last(grid, 2, grid * 2))

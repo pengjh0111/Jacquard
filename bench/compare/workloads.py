@@ -9,15 +9,3 @@ SPECS = {
         strict=True,
     )
 }
-
-
-def transfer(schedule: dict, dist: str) -> dict:
-    """External input has no router or SELECT. Use its required neutral encodings."""
-    from copy import deepcopy
-
-    result = deepcopy(schedule)
-    if dist != "natural":
-        prologue = result["compile"]["prologue"]
-        prologue["router"].update(form="mma", splits=1)
-        prologue["select"]["placement"] = "distributed"
-    return result

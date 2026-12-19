@@ -54,12 +54,12 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
   checkTensor(x, "hidden", device, dtype);
   TORCH_CHECK(x.dim() == 2 && x.size(1) == hidden &&
                   reinterpret_cast<uintptr_t>(x.data_ptr()) % 16 == 0,
-              "jacquard hidden must have shape [bucket, ", hidden, "] and 16-byte alignment, got ",
+              "jacquard hidden must have shape [tokens, ", hidden, "] and 16-byte alignment, got ",
               x.sizes());
   int64_t bp = x.size(0);
-  auto bucket = std::find(buckets.begin(), buckets.end(), bp);
-  TORCH_CHECK(bucket != buckets.end(), "jacquard hidden token dimension ", bp,
-              " is not a compiled bucket");
+  auto entry = std::find_if(launches.begin(), launches.end(),
+                            [bp](const auto &e) { return e.first <= bp && bp <= e.last; });
+  TORCH_CHECK(entry != launches.end(), "jacquard token dimension ", bp, " outside entry intervals");
   checkTensor(valid, "valid_tokens", device, at::kInt);
   TORCH_CHECK(valid.numel() == 1, "jacquard valid_tokens expected one element, got ",
               valid.sizes());
@@ -89,12 +89,12 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
                       reinterpret_cast<const CUtensorMap *>(descriptors.data_ptr()),
                       debugDevice,
                       static_cast<int>(layer),
-                      static_cast<int>(bucket - buckets.begin()),
+                      static_cast<int>(bp),
                       reinterpret_cast<const void *const *>(addresses.data_ptr()),
                       reinterpret_cast<const int32_t *>(schedule.data_ptr())};
-  const auto &launch = launches[params.bucket];
+  const auto &launch = *entry;
   if (plan) {
-    *plan = at::zeros({launch.grid, launch.smem}, x.options().dtype(at::kByte));
+    *plan = at::zeros({planBytes}, x.options().dtype(at::kByte));
     params.plan = plan->data_ptr<uint8_t>();
   }
   void *args[]{&params};

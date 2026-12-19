@@ -29,6 +29,9 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto target = TargetSpec::read(module->getAttrOfType<DictionaryAttr>("jq.target"), "jq.target");
     if (!target)
       return target.takeError();
+    if (target->mma.family != "warpgroup_async")
+      return llvm::createStringError("missing WGMMA, target mma.family=%s",
+                                     target->mma.family.c_str());
     if (!target->regs.realloc)
       return llvm::createStringError("target lacks regs.realloc");
     auto root = module->getAttrOfType<DictionaryAttr>("jq.policy");
@@ -135,7 +138,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                 {"reserved_slots", depth},
                 {"reserved_activation", depth},
                 {"mma_inflight", inflight}};
-    Object compile{{"kernel", Object{{"warpgroups", groups},
+    Object compile{{"trace_records", num(policy, "trace_records", 1, 1 << 20)},
+                   {"kernel", Object{{"warpgroups", groups},
                                      {"threads", threads},
                                      {"page_k", pageK},
                                      {"max_parts", maxParts}}},
@@ -151,6 +155,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                    {"route", Object{{"form", "gemv"}, {"splits", 1}}},
                    {"static", Object{{"placement", "round_robin"}}},
                    {"prefix", Object{{"pages", prefix}}}};
+    if (!problem.empty())
+      return llvm::createStringError("%s", problem.c_str());
     Object tables{{"page_cost", Array{prices[0], prices[1]}},
                   {"chain_fixed", Array{fixed[0], fixed[1]}},
                   {"strategy", std::move(lookup)},

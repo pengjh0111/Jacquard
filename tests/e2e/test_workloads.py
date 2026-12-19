@@ -17,7 +17,7 @@ def test_workload(name, mode, device):
         usage = kernel["resources"]
         assert usage["spill_store_bytes"] == usage["spill_load_bytes"] == 0, (
             name,
-            kernel["bucket"],
+            kernel["interval"],
             usage,
         )
     block = jq.JqMoEBlock.random(spec, device, seed=13)

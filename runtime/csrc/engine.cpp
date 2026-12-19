@@ -23,15 +23,13 @@ void checkRuntime(cudaError_t result, const char *api) {
   TORCH_CHECK(result == cudaSuccess, "jacquard ", api, " failed: ", cudaGetErrorString(result));
 }
 
-Engine::Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
-               std::vector<int64_t> buckets, int64_t bytes,
-               std::vector<std::array<int64_t, 5>> maps, int weights, int hidden, int k,
-               at::ScalarType dtype, bool external, bool debug, int layers, int device,
+Engine::Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms, int64_t planBytes,
+               int64_t bytes, std::vector<std::array<int64_t, 5>> maps, int weights, int hidden,
+               int k, at::ScalarType dtype, bool external, bool debug, int layers, int device,
                std::array<int, 2> capability)
     : numWeights(weights), hidden(hidden), k(k), layers(layers), device(device), external(external),
-      dtype(dtype), buckets(std::move(buckets)) {
-  TORCH_CHECK(!specs.empty() && specs.size() == this->buckets.size() && bytes > 0 && weights > 0 &&
-                  layers > 0,
+      dtype(dtype), planBytes(planBytes) {
+  TORCH_CHECK(!specs.empty() && planBytes > 0 && bytes > 0 && weights > 0 && layers > 0,
               "jacquard create_engine invalid manifest allocation parameters");
   TORCH_CHECK(dtype == at::kBFloat16 || dtype == at::kHalf, "jacquard unsupported dtype ", dtype);
   c10::cuda::CUDAGuard guard(device);
@@ -62,8 +60,10 @@ Engine::Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
   owners.resize(static_cast<size_t>(layers) * weights);
   try {
     checkDriver(cuModuleLoadData(&module, cubin.data()), "cuModuleLoadData");
-    for (auto &[kernel, grid, threads, smem, pdl, cluster, nonportable] : specs) {
+    for (auto &[kernel, grid, threads, smem, pdl, cluster, nonportable, first, last] : specs) {
       TORCH_CHECK(grid > 0 && threads > 0 && smem > 0, "jacquard invalid dimensions for ", kernel);
+      TORCH_CHECK(first == (launches.empty() ? 1 : launches.back().last + 1) && last >= first,
+                  "invalid entry interval ", first, "..", last);
       CUfunction function = nullptr;
       checkDriver(cuModuleGetFunction(&function, module, kernel.c_str()), "cuModuleGetFunction");
       checkDriver(
@@ -75,7 +75,8 @@ Engine::Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
         checkDriver(
             cuFuncSetAttribute(function, CU_FUNC_ATTRIBUTE_NON_PORTABLE_CLUSTER_SIZE_ALLOWED, 1),
             "cuFuncSetAttribute(nonportable cluster)");
-      auto &launch = launches.emplace_back(Launch{function, grid, threads, smem, pdl, cluster});
+      auto &launch =
+          launches.emplace_back(Launch{function, grid, threads, smem, pdl, cluster, first, last});
       CUlaunchAttribute attrs[3]{};
       auto config = launch.config(attrs, nullptr);
       int active = 0;
@@ -85,10 +86,10 @@ Engine::Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
                   " below requested ", grid / cluster);
     }
     if (debug) {
-      checkRuntime(cudaHostAlloc(reinterpret_cast<void **>(&debugHost), sizeof(*debugHost),
-                                 cudaHostAllocMapped),
+      checkRuntime(cudaHostAlloc(reinterpret_cast<void **>(&debugHost),
+                                 sizeof(*debugHost) * (sms + 1), cudaHostAllocMapped),
                    "cudaHostAlloc");
-      *debugHost = {};
+      std::fill_n(debugHost, sms + 1, DebugRecord{});
       checkRuntime(cudaHostGetDevicePointer(reinterpret_cast<void **>(&debugDevice), debugHost, 0),
                    "cudaHostGetDevicePointer");
     }

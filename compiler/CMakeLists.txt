@@ -20,7 +20,6 @@ add_library(jq-compiler STATIC
     lib/Support/OpRegistry.cpp
     lib/Support/Derived.cpp
     lib/Support/ScheduleFile.cpp
-    lib/Support/RuntimeTables.cpp
     lib/Support/CostModel.cpp
     lib/Support/SpecFiles.cpp
     lib/Support/Specs.cpp
@@ -32,10 +31,11 @@ add_library(jq-compiler STATIC
     lib/Transforms/TileDecompose.cpp
     lib/Support/Capabilities.cpp
     lib/Transforms/ChooseCapabilities.cpp
-    lib/Transforms/ChooseSchedule.cpp
+
     lib/Transforms/TileToWarp.cpp
-    lib/Transforms/ObjectLowering.cpp
-    lib/Transforms/WarpRoles.cpp
+    lib/Transforms/WarpWorkers.cpp
+
+
     lib/Transforms/WarpToSched.cpp)
 add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen JqTileIncGen JqWarpIncGen JqSchedIncGen)
 target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass MLIRFuncDialect)

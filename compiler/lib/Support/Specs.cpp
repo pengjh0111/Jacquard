@@ -1,5 +1,4 @@
 #include "jq/Support/DeviceInfo.h"
-#include "jq/Support/Policy.h"
 #include "mlir/IR/BuiltinAttributes.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/MathExtras.h"
@@ -317,67 +316,6 @@ llvm::Error DeviceInfo::verify(const TargetSpec &target, llvm::StringRef source)
           source.str().c_str(), (long long)size, (long long)count, (long long)numSms,
           (long long)target.clusterMax);
   return llvm::Error::success();
-}
-
-llvm::Expected<Policy> Policy::read(DictionaryAttr attrs, llvm::StringRef source) {
-  Reader root(attrs, source);
-  Policy policy{};
-  auto router = root.child("router");
-  auto prologue = root.child("prologue").child("router");
-  policy.router = {router.number("max_splits"), router.number("gemv_max_tokens", 0),
-                   prologue.number("splits", 0), prologue.text("form", {"auto", "gemv", "mma"})};
-  auto ring = root.child("ring");
-  policy.ring = {ring.numbers("page_k"), ring.number("min_depth"), ring.series("act_depth")};
-  auto kernel = root.child("kernel");
-  policy.widths = kernel.widths();
-  policy.fit = root.child("runtime").text("blocks", {"uniform", "fit"}) == "fit";
-  policy.pair = kernel.number("pair", 0);
-  kernel.check(policy.pair <= 2, "pair", "expected automatic (0), 1 or 2");
-  policy.depth = kernel.number("depth", 0);
-  auto act = kernel.child("act");
-  policy.actWarps = act.number("warps");
-  act.check(policy.actWarps <= 2, "warps", "expected one or two activation warps");
-  auto mode = act.child("mode");
-  policy.residentUp = mode.text("w13", {"stream", "resident"}) == "resident";
-  policy.residentDown = mode.text("w2", {"stream", "resident"}) == "resident";
-  policy.mmaInflight = kernel.number("mma_inflight");
-  kernel.check(policy.mmaInflight <= 2, "mma_inflight", "expected 1 or 2");
-  ring.check(llvm::any_of(policy.ring.actDepth, [&](int64_t d) { return d > policy.mmaInflight; }),
-             "act_depth", "must exceed kernel.mma_inflight");
-  auto select = root.child("select");
-  policy.select = {select.number("replicate_max_tokens", 0), select.number("task_tokens")};
-  auto states = root.child("states");
-  policy.states = states.series("per_wg");
-  states.check(llvm::all_of(policy.states, [](auto n) { return n == 1 || n == 2; }), "per_wg",
-               "expected one or two states");
-  auto fixup = root.child("fixup");
-  policy.snapCta = fixup.threshold("sigma_cta");
-  policy.snapCluster = fixup.threshold("sigma_cluster");
-  policy.snapGlobal = fixup.threshold("sigma_global");
-  auto cuts = root.child("cuts");
-  policy.receiveSlots = cuts.number("receive_slots", 0);
-  cuts.check(policy.receiveSlots <= 1, "receive_slots", "expected zero or one per group");
-  policy.pushMax = fixup.number("push_max_bytes", 0);
-  fixup.check(policy.pushMax <= INT32_MAX, "push_max_bytes", "exceeds signed byte count");
-  policy.temporal = root.child("sharing").choices("order", true);
-  auto prefix = root.child("prefix");
-  policy.prefixPages = prefix.number("pages", 0);
-  policy.prefixRing = prefix.choices("ring", false);
-  prefix.check(policy.prefixPages <= UINT16_MAX, "pages", "exceeds command range");
-  policy.clusterSize = root.child("cluster").number("size");
-  policy.pairMin = root.child("act").number("pair_min_n");
-  auto warps = root.child("warps");
-  policy.warps = {warps.number("compute_wgs"), warps.number("producer_regs"),
-                  warps.number("compute_reserve_regs", 0),
-                  warps.number("shared_router_producer_regs")};
-  auto align = root.child("align");
-  policy.align = {align.number("smem"), align.number("workspace")};
-  align.check(llvm::isPowerOf2_64(policy.align.smem), "smem", "expected power of two");
-  align.check(llvm::isPowerOf2_64(policy.align.workspace), "workspace", "expected power of two");
-  policy.combineBlock = root.child("combine").number("token_block");
-  policy.timeoutMs = root.child("debug").number("timeout_ms");
-  policy.recordsPerWarp = root.child("trace").number("records_per_warp");
-  return root.finish(std::move(policy));
 }
 
 std::string DeviceInfo::key() const {
