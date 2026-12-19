@@ -8,7 +8,6 @@ template <int M, int S, int N> struct EpiWeightedSlot {
   static constexpr reg::OpTraits kTraits{
       .name = "epi_weighted_slot",
       .cls = "xform",
-      .role = "compute",
       .header = "jq/l2/xform/epi_weighted_slot.cuh",
       .cpp = "jq::l2::xform::EpiWeightedSlot",
       .requirements = R"({"mma.family":"warpgroup_async"})",

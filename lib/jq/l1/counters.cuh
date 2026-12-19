@@ -9,7 +9,6 @@ namespace jq::l1 {
 struct Counters {
   static constexpr reg::OpTraits kTraits{.name = "counters",
                                          .cls = "sync",
-                                         .role = "compute",
                                          .header = "jq/l1/counters.cuh",
                                          .cpp = "jq::l1::Counters",
                                          .implements = "jq_warp.counter",

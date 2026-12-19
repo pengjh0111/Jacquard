@@ -27,7 +27,6 @@ cl::opt<bool> runtimeOnly("runtime-only",
                           cl::desc("Update runtime fields of an existing artifact"));
 cl::opt<bool> trace("trace", cl::desc("Allocate and emit trace records"));
 cl::opt<std::string> schedule("schedule", cl::desc("Schedule overrides"));
-cl::opt<std::string> chooser("chooser", cl::init("rule"));
 cl::opt<bool> dumpIr("dump-ir", cl::desc("Write the IR after each pass"));
 
 } // namespace
@@ -44,10 +43,6 @@ int main(int argc, char **argv) {
   cl::getRegisteredOptions().erase("debug");
   cl::opt<bool> debug("debug", cl::desc("Emit the debug configuration"));
   cl::ParseCommandLineOptions(argc, argv, "Jacquard MoE compiler\n");
-  if (chooser != "rule") {
-    llvm::errs() << "unknown chooser " << chooser << "\n";
-    return 1;
-  }
   if (runtimeOnly) {
     if (auto err = jq::updateRuntime(output, schedule)) {
       llvm::errs() << "jq-compile: " << llvm::toString(std::move(err)) << "\n";

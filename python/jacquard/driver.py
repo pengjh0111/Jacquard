@@ -82,7 +82,6 @@ def compile(
     device: int = 0,
     policy_overrides: dict[str, Any] | None = None,
     schedule: str | Path | dict[str, Any] | None = None,
-    chooser: str = "rule",
     calibration: str | None = None,
     debug: bool = False,
     trace: bool = False,
@@ -118,7 +117,7 @@ def compile(
     )
     tuning = load_policy(pkg / "data" / "policy.yaml", policy_overrides)
     (directory / "policy.yaml").write_text(yaml.safe_dump(tuning))
-    dev_options = ["--chooser", chooser]
+    dev_options: list[str] = []
     if schedule is not None:
         if isinstance(schedule, dict):
             override_file = directory / "overrides.json"

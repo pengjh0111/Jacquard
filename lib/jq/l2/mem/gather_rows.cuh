@@ -10,7 +10,6 @@ template <class T, int N, int BK> struct GatherRows {
   static constexpr reg::OpTraits kTraits{
       .name = "gather_rows",
       .cls = "mem",
-      .role = "memory",
       .header = "jq/l2/mem/gather_rows.cuh",
       .cpp = "jq::l2::mem::GatherRows",
       .requirements = R"json({"copy.cp_async":true})json",

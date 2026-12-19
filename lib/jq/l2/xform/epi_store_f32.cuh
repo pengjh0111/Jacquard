@@ -21,7 +21,6 @@ struct AccumulatorLane {
 template <int BMw, int N> struct EpiStoreF32 {
   static constexpr reg::OpTraits kTraits{.name = "epi_store_f32",
                                          .cls = "xform",
-                                         .role = "compute",
                                          .header = "jq/l2/xform/epi_store_f32.cuh",
                                          .cpp = "jq::l2::xform::EpiStoreF32",
                                          .requirements =

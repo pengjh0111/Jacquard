@@ -10,7 +10,6 @@ template <class T, int M, int S, int N> struct MmaStep {
   static constexpr reg::OpTraits kTraits{
       .name = "mma_step",
       .cls = "mma",
-      .role = "compute",
       .header = "jq/l2/mma/mma_step.cuh",
       .cpp = "jq::l2::mma::MmaStep",
       .requirements = R"({"mma.family":"warpgroup_async"})",

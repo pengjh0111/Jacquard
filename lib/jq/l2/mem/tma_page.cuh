@@ -9,7 +9,6 @@ template <class T, int Rows, int PageK> struct TmaPage {
   static constexpr reg::OpTraits kTraits{
       .name = "tma_page",
       .cls = "mem",
-      .role = "weight",
       .header = "jq/l2/mem/tma_page.cuh",
       .cpp = "jq::l2::mem::TmaPage",
       .requirements = R"({"copy.tma":true})",

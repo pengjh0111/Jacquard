@@ -9,7 +9,6 @@ template <class T, int BMw, int N> struct EpiSwiGLUStore {
   static constexpr reg::OpTraits kTraits{
       .name = "epi_swiglu_store",
       .cls = "xform",
-      .role = "compute",
       .header = "jq/l2/xform/epi_swiglu_store.cuh",
       .cpp = "jq::l2::xform::EpiSwiGLUStore",
       .requirements = R"json({"mma.family":"warpgroup_async"})json",

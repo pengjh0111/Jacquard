@@ -16,8 +16,8 @@ with each result.
 | W5 | DeepSeek-V2-Lite | 2048 | 1408 | 64 | 6 | no | 2816 |
 
 Use the powers of two from 1 through 1024 and the additional valid lengths
-3, 24, 200 and 700. Jacquard pads to its first covering bucket. Other
-implementations process the valid length. Generate canonical weights, input
+3, 24, 200 and 700. M5 processes the actual length. Historical engines that require
+padding receive their first covering length and the same valid count. Generate canonical weights, input
 and routes once per workload, length, distribution and seed. Keep the cache
 outside Git. Each worker reads the same files and converts the weights to its
 own layout before timing. Load only one workload at a time. Use fresh route

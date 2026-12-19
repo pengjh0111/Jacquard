@@ -4,7 +4,6 @@
 #include "jq/l0/fence.cuh"
 #include "jq/l0/reduce.cuh"
 #include "jq/l1/counters.cuh"
-#include <random>
 using namespace probe;
 namespace {
 constexpr int rounds = 1000;
@@ -30,7 +29,7 @@ __global__ void ping(int *roles, unsigned *flags, int sleep, Sample *sample, Wat
   if (r < 0)
     return;
   if (threadIdx.x == 32 && sleep < 0) {
-    // l1::Counters::wait has no cancellable API. Bound the entire exchange from a
+    // The device poll has no cancellation point. Bound the entire exchange from a
     // second warp and unblock both endpoints if either one stops advancing.
     if (!w.flag(flags + 64 + r, 1, 4096)) {
       st_release_gpu(flags, rounds);
@@ -112,38 +111,6 @@ __global__ void signal(int mode, Sample *log, Watch w) {
   cluster_arrive();
   cluster_wait();
 }
-struct Contention {
-  int *roles;
-  unsigned *data;
-  unsigned *work;
-  Sample *log;
-  int m, layout;
-  bool acquire, claim;
-  Watch w;
-};
-__global__ void contend(Contention x) {
-  int id = x.roles[sm_id()];
-  if (id < 0 || threadIdx.x)
-    return;
-  auto *gate = x.data + max(128u, gridDim.x) * 32;
-  atom_add_acq_rel_gpu(gate, 1);
-  if (!x.w.flag(gate, x.m))
-    return;
-  unsigned state = id + 11, sink = 0;
-  auto t = globaltimer_ns();
-  auto c = clock64();
-  for (int i = 0; i < rounds; i++) {
-    state ^= state << 13;
-    state ^= state >> 17;
-    state ^= state << 5;
-    unsigned line = x.layout == 1 ? state % 128 : x.layout == 2 ? cluster_id() : 0;
-    auto ptr = x.data + line * 32;
-    auto index = x.acquire ? atom_add_acq_rel_gpu(ptr, 1) : atom_add_relaxed_gpu(ptr, 1);
-    sink += x.claim ? ld_cg(x.work + index) : index;
-  }
-  Tick cost = clock64() - c;
-  x.log[id] = {t, globaltimer_ns(), cost, sink};
-}
 __global__ void interference(int *roles, int k, int sleep, unsigned *flag, Sample *log,
                              Traffic bg) {
   extern __shared__ __align__(1024) unsigned char ring[];
@@ -175,12 +142,9 @@ int main(int argc, char **argv) {
   return program(argc, argv, [](Device &d, auto handle) {
     opt_in(ping, d.one);
     opt_in(signal, d.one);
-    opt_in(contend, d.one);
     opt_in(interference, d.one);
     Streamer bg(d);
-    constexpr int probeLines = 4096;
-    Buffer<unsigned> flags((std::max(128, d.sms) + probeLines) * 32 + 1), work(d.sms * rounds);
-    work.zero();
+    Buffer<unsigned> flags(2 * 32 + 2);
     Buffer<Sample> log(d.sms);
     handle([&](Args &args) {
       int test = args.num("q"), delay = args.num("sleep");
@@ -213,37 +177,6 @@ int main(int argc, char **argv) {
         result.add("ns", stats(ns)).add("event_us", stats(time));
         if (test == 2)
           result.add("cycles", stats(cycles));
-      } else if (test == 3) {
-        int m = args.num("m"), layout = args.num("layout");
-        bool acquire = args.num("acquire"), claim = args.num("claim");
-        for (int i = 0; i < m; i++)
-          map.assign(d.ids[i], i);
-        // Offset only the counter array and the untimed start gate. The work array
-        // and the issuing SM stay fixed throughout a process.
-        int line = args.num("line_offset", 0);
-        if (line < 0 || line >= probeLines)
-          throw std::runtime_error("p6_signal line_offset out of range: " + std::to_string(line));
-        Contention x{map.upload(), flags.p + line * 32, work.p, log.p, m, layout, acquire, claim,
-                     d.watch};
-        auto time = d.measure(
-            [&]() {
-              check(Launch(d.sms, 32, d.one, layout == 2 ? 2 : 0, true).launch(contend, x));
-            },
-            [&]() { flags.zero(); },
-            [&](int) {
-              Tick lo = ~Tick(0), hi = 0;
-              for (auto s : log.read(m)) {
-                lo = std::min(lo, s.begin);
-                hi = std::max(hi, s.end);
-                cycles.push_back(double(s.cycles) / rounds);
-                ns.push_back(double(s.end - s.begin) / rounds);
-              }
-              bw.push_back(double(rounds) * m * 1e9 / (hi - lo));
-            });
-        result.add("ops_s", stats(bw))
-            .add("cycles_op", stats(cycles))
-            .add("ns_op", stats(ns))
-            .add("event_us", stats(time));
       } else if (test == 4) {
         int k = args.num("k");
         for (int i = 0; i <= k; i++)

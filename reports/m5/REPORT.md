@@ -31,7 +31,7 @@ M4.6 measurements describe the reference only.
 | M5.18 | Engine and observability | WP6 | Engine, plan and item trace in WP6e. WP9 adds completion samples, migration and grant records |
 | M5.19 | Cost model and integer tables | WP11 | Aggregate forecasts and device prices at WP11b, D24–D26 |
 | M5.20 | Device calibration | WP11 | Schema 4 and H800 device data at WP11a–b, D23 |
-| M5.21 | Remove displaced mechanisms | WP6, WP12 | Execution cutover WP6e, final audit pending |
+| M5.21 | Remove displaced mechanisms | WP6, WP12 | Execution cutover WP6e and audit WP12, D27 |
 | M5.22 | Correctness and robustness | WP13 | Pending |
 | M5.23 | Measurements and acceptance | WP14 | Pending |
 
@@ -248,7 +248,25 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 may add a transport term to the same forecast. M7 needs its own price tables but can reuse the diagnostic layout.
   - Commit: [compiler] price capabilities from measured work and routing demand
 
+
+- M5-D27 Keep input length lists at the frontend boundary
+  - Where: Prompt 4 §13, unmarked scope of the removal audit and §3 unchanged graph and tile IR.
+  - Options: Change the public layer specification and upstream IR or retain their length list and delete executable per-length selection.
+  - Choice: Keep the input list for compatibility with the specified graph and tile dialects and experiment grids. Use its maximum for workspace capacity. Delete the unused operation role metadata, old selection switch and obsolete ticket measurement. Label historical decisions by replacement area.
+  - Evidence: The removal audit lists the remaining input, benchmark and historical references. The engine chooses only a capability entry interval. The entry test launches unlisted input lengths on both sides of a split.
+  - Impact: M6 can reuse the same length bound. M7 needs capability entries for any new format, with no change to the public length list.
+  - Commit: [docs] document worker progress and remove obsolete role metadata
+
 ## Deviations
+
+WP12 keeps the public length list in MoESpec and the unchanged
+graph and tile dialects as required by §3. Their field names also
+appear in tests and benchmark grids. The comparison worker adapts
+older engines inside isolated installations. The schedule reader
+rejects the old schema. The obsolete rule-only chooser argument
+was removed from both drivers. Earlier decisions remain as historical
+evidence. See the removal audit under Self-check.
+
 
 WP11b uses a bounded menu and two register allocations. Only the
 opening form, per-count strategy, width, S, entry partition and runtime
@@ -374,6 +392,9 @@ WP6. Rules 13 and 15 are the target contract for that replacement.
 The M4.6 reference still contains fixed roles and per-size schedules.
 
 ## Test results
+
+The WP12 probe build found one stale registration after removal of
+the contention measurement. Removing the registration restored the build.
 
 The first WP11b gate stopped after the missing-calibration fixture hit
 the earlier dtype rejection. The test now uses the supported synthetic
@@ -595,6 +616,226 @@ use remains unconfirmed.
     and `cmp ../Jacquard_TODO_v4.md docs/plan/todo_v4.md` compare the inputs.
     `git diff --exit-code 0df8dd6 -- docs/plan/*v3.md` checks the prior plan.
 
+### 8. Removal audit at WP12
+
+The following is the full output before the WP13 additions.
+
+```text
+git grep -nE 'RoleKind|QueueKind|Warp_Action|ActionAttr|RoleLoops|WarpRoles|jq-warp-roles|ChooseSchedule|jq-choose-schedule|PlanLines|plan_lines|waterfill|commands\.cuh|ring\.cuh|state_transfer|jq_moe_b|static_program|jq_warp\.(role|ring|queue|line)|\bclaim|\bbucket' -- . ':!reports' ':!docs/plan'
+bench/README.md:12:The specification supplies the default mode and buckets. Use `--mode external` with
+bench/README.md:14:Limit the measurement with `--buckets 1,64,256`. Repeat `--set KEY=VALUE` to override
+bench/README.md:39:  "buckets": [1, 16, 64],
+bench/calibrate/jqcalibrate/production.py:210:                            end=max(spec.buckets),
+bench/compare/run.py:324:                            buckets=len(ranked),
+bench/compare/tune.py:46:    for b in sorted(spec["buckets"] + [3, 24, 200, 700]):
+bench/compare/worker.py:47:        b = jq.bucket_for(b, jq.MoESpec.from_json(Path(job["spec"])).buckets)
+bench/compare/worker.py:60:        stride = max(manifest["buckets"]) * manifest["layer"]["experts"] * 4
+bench/compare/worker.py:66:        # M4 exposes the split count in each generated bucket namespace.
+bench/compare/worker.py:70:            raise ValueError(f"M4 kernel lacks bucket {b}")
+bench/compare/worker.py:74:            raise ValueError(f"M4 kernel lacks Splits for bucket {b}")
+bench/jqbench/ablate.py:72:    buckets = grid.get("buckets", list(spec.buckets))
+bench/jqbench/ablate.py:74:        spec = replace(spec, buckets=tuple(buckets))
+bench/jqbench/ablate.py:80:                result = latency.measure(spec, mode, buckets, dist, {}, bw, schedule=overrides)
+bench/jqbench/ablate.py:83:                for b in buckets:
+bench/jqbench/ablate.py:84:                    yield dict(config, bucket=b, status="invalid", error=str(exc))
+bench/jqbench/ablate.py:88:                    b = row["bucket"]
+bench/jqbench/ablate.py:125:            label = f"| {point['case']} | {point['routing']} | {point['bucket']} |"
+bench/jqbench/latency.py:19:def _case(engine, spec, bucket, dist, bandwidth_bps, trace):
+bench/jqbench/latency.py:20:    x, valid = engines.inputs(spec, bucket)
+bench/jqbench/latency.py:28:            ids = routing.make_ids(dist, bucket, spec.num_experts, k, layer).cuda()
+bench/jqbench/latency.py:42:        "bucket": bucket,
+bench/jqbench/latency.py:43:        "valid": bucket,
+bench/jqbench/latency.py:58:    buckets: list[int],
+bench/jqbench/latency.py:89:    for bucket in buckets:
+bench/jqbench/latency.py:94:                layers, row = _case(engine, spec, bucket, dist, bandwidth_bps, trace)
+bench/jqbench/latency.py:98:                raise ValueError(f"unstable layer count for bucket {bucket}: {seen}")
+bench/jqbench/latency.py:101:        config["layers"][str(bucket)] = layers
+bench/jqbench/latency.py:121:    parser.add_argument("--buckets")
+bench/jqbench/latency.py:132:    buckets = list(map(int, args.buckets.split(","))) if args.buckets else list(spec.buckets)
+bench/jqbench/latency.py:154:        measure(spec, mode, buckets, dist, overrides, bw, args.trace, fused)
+bench/jqbench/sweep.py:28:            run = latency.measure(spec, grid["mode"], grid["buckets"], dist, overrides, bw)
+bench/jqbench/sweep.py:30:                bucket = row["bucket"]
+bench/jqbench/sweep.py:31:                layers = run["config"]["layers"][str(bucket)]
+bench/jqbench/sweep.py:33:                cases.setdefault((dist, bucket), {})[name] = row["latency_us"]["median"]
+bench/jqbench/sweep.py:37:    for (dist, bucket), times in cases.items():
+bench/jqbench/sweep.py:39:        best.append(dict(routing=dist, bucket=bucket, config=winner, median_us=times[winner]))
+compiler/include/jq/Dialect/Tile/Tile.td:12:                       JqGraph_ModeAttr:$mode, DenseI64ArrayAttr:$buckets);
+compiler/include/jq/Support/Derived.h:18:  llvm::ArrayRef<int64_t> buckets;
+compiler/lib/Dialect/Tile/Tile.cpp:93:    return emitOpError("expected increasing positive buckets ending at Bmax");
+compiler/lib/Support/Derived.cpp:20:  if (buckets.empty())
+compiler/lib/Support/Derived.cpp:21:    return llvm::createStringError("jq.buckets is empty");
+compiler/lib/Transforms/GraphToTile.cpp:50:                        num(schema::Bmax, shape.buckets.back())});
+compiler/lib/Transforms/GraphToTile.cpp:58:                                        named("buckets", b.getDenseI64ArrayAttr(shape.buckets))},
+compiler/lib/Transforms/GraphToTile.cpp:195:    auto buckets = module->getAttrOfType<DenseI64ArrayAttr>("jq.buckets");
+compiler/lib/Transforms/GraphToTile.cpp:196:    if (!buckets || buckets.empty() || buckets[0] < 1 ||
+compiler/lib/Transforms/GraphToTile.cpp:197:        std::adjacent_find(buckets.asArrayRef().begin(), buckets.asArrayRef().end(),
+compiler/lib/Transforms/GraphToTile.cpp:198:                           std::greater_equal<>()) != buckets.asArrayRef().end())
+compiler/lib/Transforms/GraphToTile.cpp:199:      return llvm::createStringError("jq.buckets must be positive and strictly increasing");
+compiler/lib/Transforms/GraphToTile.cpp:213:          x.getElementType(), buckets.asArrayRef()};
+docs/design.md:342:  - Where: §§7.2–7.4, lib/jq/l1/commands.cuh
+docs/design.md:350:  - Where: §§7.4 and 7.6, lib/jq/l1/ring.cuh and counters.cuh
+docs/design.md:406:  - Where: §8.1, lib/jq/l2/ctrl/plan_lines.cuh
+docs/design.md:409:  - Evidence: test_plan_lines compares every rank with a host partition on both group sizes, two expert counts, five token counts and four distributions. ptxas reports zero stack bytes for this kernel. For 1024 tokens at top-8 the pair vector takes 32768 bytes.
+docs/design.md:463:  - Options: One universal kernel or a separate configuration and function per bucket. Two or three compute groups.
+docs/design.md:464:  - Choice: Specialize per bucket in M3. Use two compute groups by default and dedicate the fourth producer warp to selection. Keep the requested three-group choice for unpaired configurations.
+docs/design.md:466:  - Impact: M4 can reuse per-bucket function selection. M5 must replace the policy thresholds.
+docs/design.md:495:  - Options: Force split-K or bound scalar dots to the smallest buckets
+docs/design.md:520:  - Choice: Use one by default. Accept a scalar or one value per bucket.
+docs/design.md:528:  - Choice: Pair at a bucket width of at least 128. Require a legal paired menu on every contraction.
+docs/design.md:537:  - Evidence: test_plan_lines checks actual intervals. The compiler rejects capacity beyond the fill index range.
+docs/design.md:543:  - Options: Separate per-role arrays or rank offsets into a command stream. Per-bucket workspace or common high-water layout.
+docs/design.md:544:  - Choice: Index an immutable table with grid plus one rank offsets. Store select owners separately. Allocate counters at offset zero and size the shared workspace for the largest bucket and largest split count.
+docs/design.md:545:  - Evidence: sched/objects.mlir checks table bounds, shared counts, split tails and workspace ranges. Common offsets prevent stale counters after a bucket change.
+docs/design.md:550:  - Where: §§7.7 and 8.2, ObjectEmitter.cpp and RoleLoops.h
+docs/design.md:561:  - Evidence: test_tma_page checks both single and double boxes. Per-bucket state counts need not agree.
+docs/design.md:566:  - Where: §7.7, RoleLoops.h and manifest
+docs/design.md:573:- M3-D39 Per-bucket launch ABI
+docs/design.md:575:  - Options: One function pointer for all buckets or a lookup table of functions
+docs/design.md:576:  - Choice: Resolve one function and its PDL flag per bucket on engine creation. Upload a parallel address table for GEMV and prefetch at set_layer time.
+docs/design.md:590:  - Where: §7.7, trace.cuh and RoleLoops.h
+docs/design.md:593:  - Evidence: test_trace failed on the first integrated run with a wait exceeding the measured interval. It passes with unchanged assertions after moving the start. This limits compilations to 256 bucket entries.
+docs/design.md:608:  - Choice: Run all cases at every commit. Reuse the benchmark distribution generator in tests, add missing whole blocks, repeated byte comparisons, dynamic non-bucket sizes and an empty package calibration search.
+docs/design.md:614:  - Where: §§7.7 and 15.2, trace.cuh, RoleLoops.h, ObjectEmitter.cpp and trace.py
+docs/design.md:624:  - Choice: Reject missing config, mismatched block size or bucket, malformed spans, overlaps and counter arrays outside the workspace allocation. Check offsets by division to avoid integer overflow.
+docs/design.md:632:  - Choice: Rebuild 422210a separately and run the same jqbench latency cases. Add a separate single-call trace for each M3 bucket and routing, and use 30 calls per B=1 case to measure the producer lead on matching coordinates.
+docs/design.md:646:  - Where: §15.2 E3, bench/probe/p6_signal.cu and e3_calibration/claims.py
+docs/design.md:649:  - Evidence: The original M3 claim median differed by more than 10 percent from M2 P6. A sweep within a single allocation can bound address sensitivity. Historical physical addresses are unavailable.
+docs/design.md:672:  - Where: §§9.2–9.3, lib/jq/l1/state_transfer.cuh and docs/plan/todo_v3.md
+docs/design.md:675:  - Evidence: test_state_transfer repeated bit comparisons across all three scopes. No config requests other register allocations within a kernel.
+docs/design.md:680:  - Where: §§9.2 and 11, plan_lines.cuh and partial.cuh
+docs/design.md:683:  - Evidence: test_plan_lines compares page coverage on all distributions. test_partial uses a cancellation case that distinguishes the order. The scratch test initially misaligned its float4 slot and passed after 16-byte alignment.
+docs/design.md:715:  - Evidence: M2 K11 includes 8 KiB. Forced trace and test_state_transfer distinguish the scopes. No optimality claim.
+docs/design.md:723:  - Evidence: test_partial, test_plan_lines and forced trace on Qwen3. Sharing a ring across workers with unequal page intervals would release unconsumed slots.
+docs/design.md:728:  - Where: §§9.2 and 10.2, plan_lines.cuh and partial.cuh
+docs/design.md:731:  - Evidence: test_plan_lines reconstructs the compressed temporal order and inactive assignment. Static owners can be in cyclic order relative to consumers. A blocking send before regular commands could deadlock.
+docs/design.md:736:  - Where: §10.1, policy.yaml and PlanLines
+docs/design.md:737:  - Options: Spatial or temporal reuse per bucket.
+docs/design.md:738:  - Choice: Default to spatial to preserve the original ordering. Accept one entry per bucket as well. Within paired activation groups, temporal order traverses token blocks within a row pair. Weight fills use evict_last for reused experts and the prefetched first row, otherwise evict_first.
+docs/design.md:739:  - Evidence: test_plan_lines checks the temporal page order. M2 K17 measured L2 hints on weight streams. No measurement establishes a preferred activation hint, so activation gathers retain their default.
+docs/design.md:744:  - Where: §10.2, policy.yaml and RoleLoops.h
+docs/design.md:755:  - Evidence: Forced skew execution and test_plan_lines. Shared memory accounts for all slots including inactive assignments.
+docs/design.md:770:  - Choice: Use five configurations for both synthetic internal distributions and the five external Qwen3 distributions. Include both large buckets. Require explicit move and DROP trace evidence at B=1. Check order and repeatability on every case. Keep the complete suite in check.sh.
+docs/design.md:776:  - Where: §9.2 and §10.2, plan_lines.cuh, partial.cuh and RoleLoops.h
+docs/design.md:779:  - Evidence: test_plan_lines compares seed recipients to observed owners. Scratch trace and reference checks passed for skewed Qwen3 with temporal order, ring prefixes and simultaneous cuts at valid counts 1, 7, 64 and 1000.
+docs/design.md:787:  - Evidence: The all-same distribution guarantees repeated pages in both large buckets. Measurement-only scripts avoid checking product outputs.
+docs/design.md:803:  - Evidence: M4 E1, results/e1_activation.json. The two-run means of graph medians, default/hinted microseconds at B=1,64,1024, were 56.15/55.64, 1177.19/1224.18, 2737.76/2770.51. The paired order controls some timing drift. This run uses two layers and three buckets.
+docs/design.md:804:  - Impact: M5 may revisit per-bucket hints. Weight cache policy is independent.
+docs/design.md:837:  - Evidence: The old trace format lacks separate activation and weight counters. M1.5 covers buckets through 256. No measurement yet.
+docs/design.md:838:  - Impact: M5 can reuse the common graph boundary. Historical comparisons stop at the last supported bucket.
+docs/design.md:842:  - Where: §3 and §18.1 WP3, RoleLoops.h and mma_step.cuh
+docs/design.md:858:  - Where: §4.1, lib/jq/l2/mem/gather_rows.cuh and RoleLoops.h
+docs/design.md:876:  - Choice: Create one bank per hidden matrix shared across all layers and buckets. Index by live rows. A partial transfer explicitly clears the suffix, with all lanes contributing to the full barrier. Keep hardware out-of-bounds fill at the matrix boundary.
+docs/design.md:882:  - Where: §§4.4–4.5, plan_lines.cuh and RoleLoops.h
+docs/design.md:922:  - Where: §4.2, RoleLoops.h and ObjectLowering.cpp
+docs/design.md:930:  - Where: §6, plan_lines.cuh and RoleLoops.h
+docs/design.md:933:  - Evidence: test_plan_lines checks stable CSR for four distributions. The second activation warp can also be a planner. One full extra ID array would double the largest CSR allocation. E2 and E3 measure planning time. The two-warp alternative was not benchmarked.
+docs/design.md:938:  - Where: §6, commands.cuh and plan_lines.cuh
+docs/design.md:946:  - Where: §7.1–7.2, Geometry.h and plan_lines.cuh
+docs/design.md:986:  - Where: §8, plan_lines.cuh and partial.cuh
+docs/design.md:996:  - Choice: First move selection into jq-choose-schedule. Preserve the existing per-config projection to keep emitted bytes comparable. Carry register allocations and layout parameters with each bucket.
+docs/design.md:997:  - Evidence: WarpRoles previously recomputed register allocations and WarpToSched consulted the original prefix policy across buckets. The four-spec migration check covers both consumers.
+docs/design.md:1013:  - Evidence: Both registry entries accept only a 128-byte panel. The layer has one combine op but schedules can request distinct combine sizes per bucket.
+docs/design.md:1014:  - Impact: M5 sets combine.tokens and per-bucket registers directly. Panel alignment is a physical constraint.
+docs/design.md:1020:  - Choice: Keep one byte tensor per engine. Use an ordered copy of the encoded bucket slice on the current stream. Reserve global partial storage for all runtime thresholds.
+docs/design.md:1029:  - Evidence: The zero-spill gate exposed repeated boundary calculation in PlanLines and Partial. The B=256 handler also retained seed exchange code with a zero prefix. Both paths use the same worker endpoints.
+docs/design.md:1132:ahead of this command. Static work cannot wait for a claim (I4).
+docs/design.md:1133:Once static work drains, the least unissued ticket can be claimed.
+docs/design.md:1157:  - Options: Recycle entries or use a statically bounded claim area
+docs/design.md:1159:  - Evidence: Any stream can own the entire domain under explicit initial loads. Removing whole experts from the static domain frees at least one slot per claimed row. Lookahead changes publication time only.
+docs/design.md:1160:  - Impact: M5 selects phi and lookahead. Initial claim legality uses unpaired streaming rows without ring seeds to preserve single-writer handoff.
+docs/design.md:1164:The claim pool contains complete rows. Its W2 suffix starts at or before
+docs/design.md:1176:wait command. Even if one worker claims every pooled row, its complete
+docs/design.md:1189:  - Options: Infer command size from the bucket or record the issued command
+docs/design.md:1191:  - Evidence: Cut fragments can have different lengths in one bucket. A separate finish interval makes the fixed and finish contributions observable on complete rows.
+docs/design.md:1222:  - Choice: Retain per-bucket nanosecond estimates in derived, including the four planner cases. Encode the runtime table from the selected case with an integer scale that leaves room for rounding. Equal pages uses normalized prices. Cost mode uses measured estimates unless an explicit table overrides them.
+docs/design.md:1238:  - Choice: Run natural input with internal routing and use the external entry for controlled distributions. Use the same compiled claims configuration for every runtime variation. Compare identical routes to the first uncut result. Use the seven nonzero linear forms on three bits for a pairwise array of eight compile and runtime configurations.
+docs/design.md:1239:  - Evidence: Device snapshots include commands, fills and pool membership. Runtime updates preserve the compiled bucket geometry.
+docs/design.md:1287:  - Evidence: M4.5 E3 shows that pairing helps on large W1 batches and that forcing resident mode has a cost. The planner requires independent workers for claims.
+docs/design.md:1327:  - Evidence: The old sender waited on a larger page key. test_partial exercises two preceding fragments and test_state_transfer exercises all three scopes. See the single-writer proof in docs/design.md.
+docs/design.md:1339:- M4.6-D36 Model the publication of claimed work
+docs/design.md:1341:  - Options: Model completed rows only or introduce a ticket node before each claimed row
+docs/design.md:1343:  - Evidence: RoleLoops.h issues the first ticket after static work, then conditionally publishes the next fill before the current event wait. test_plan_matrix exercises both lookahead settings.
+docs/design.md:1355:- M4.6-D38 Read per-bucket router splits for M4
+docs/design.md:1358:  - Choice: Read Splits from the exact M4 kernel.cu bucket namespace and fail if absent.
+docs/design.md:1359:  - Evidence: ObjectEmitter emits Splits per bucket. The installed M4 artifact reports one at B=1,2,4 and 32 at B=8 and above. All eleven powers of two passed the router and output checks.
+docs/design.md:1507:  - Evidence: Starting with the b192a7c worker and adding the WP8 switching protocol, the thread-only declaration gave C7508 and no transition instructions. The explicit count retained both allocation and both deallocation sites in cuobjdump. The original seven-variant trial had 52 bytes of spill stores and 320 bytes of loads. Restricting the menu to single-state widths through 32 and two-state widths through 16 removed both in the synthetic internal trial. Reproduce by compiling tests/lit/Inputs/internal.mlir with the four-SM lit fixture, changing the two width fields in policy and inspecting nvcc -Xptxas=-v and cuobjdump -sass on the generated kernel. This is a resource decision, with no latency claim.
+docs/schedule.md:145:| claims fractions and lookahead | one unassigned fraction, controller horizon and inboxes |
+python/jacquard/driver.py:81:    buckets: Sequence[int] | None = None,
+python/jacquard/driver.py:91:        if buckets is None:
+python/jacquard/driver.py:92:            raise SpecError("compile ExportedProgram requires explicit token buckets")
+python/jacquard/driver.py:95:        if buckets is not None:
+python/jacquard/driver.py:96:            raise SpecError("compile takes buckets from the MoESpec for a JqMoEBlock or MoESpec")
+python/jacquard/driver.py:99:        buckets = block.spec.buckets
+python/jacquard/driver.py:101:    ir = to_graph_ir(program, buckets)
+python/jacquard/frontend/export.py:19:    tokens = torch.export.Dim("tokens", min=2, max=max(3, spec.buckets[-1]))
+python/jacquard/frontend/hf.py:17:    block: "Qwen3MoeSparseMoeBlock", buckets: Sequence[int] | None = None
+python/jacquard/frontend/hf.py:23:    args = {} if buckets is None else {"buckets": tuple(buckets)}
+python/jacquard/frontend/importer.py:37:def to_graph_ir(ep: ExportedProgram, buckets: Sequence[int]) -> str:
+python/jacquard/frontend/importer.py:138:    bucket_text = ", ".join(str(i) for i in buckets)
+python/jacquard/frontend/importer.py:140:        f"module attributes {{jq.buckets = array<i64: {bucket_text}>}} {{",
+python/jacquard/spec.py:66:    buckets: tuple[int, ...] = (1, 2, 4, 8, 16, 32, 64, 128, 256)
+python/jacquard/spec.py:96:        if not self.buckets:
+python/jacquard/spec.py:97:            raise SpecError(f"MoESpec.buckets must be nonempty, got {self.buckets!r}")
+python/jacquard/spec.py:98:        for bucket in self.buckets:
+python/jacquard/spec.py:99:            _positive("buckets entry", bucket)
+python/jacquard/spec.py:100:        if any(left >= right for left, right in zip(self.buckets, self.buckets[1:], strict=False)):
+python/jacquard/spec.py:101:            raise SpecError(f"MoESpec.buckets must be strictly increasing, got {self.buckets!r}")
+python/jacquard/spec.py:125:            if "buckets" in data:
+python/jacquard/spec.py:126:                data["buckets"] = tuple(data["buckets"])
+specs/deepseek_v2_lite.json:17:  "buckets": [
+specs/mixtral_8x7b.json:15:  "buckets": [
+specs/olmoe_1b_7b.json:15:  "buckets": [
+specs/qwen3_235b_a22b.json:15:  "buckets": [
+specs/qwen3_30b_a3b.json:15:  "buckets": [
+specs/shared_ext.json:17:  "buckets": [
+specs/small_f16.json:15:  "buckets": [
+specs/synthetic.json:15:  "buckets": [
+tests/e2e/conftest.py:32:    def build(name, skew=False, *, buckets=None, overrides=None, debug=False, trace=False):
+tests/e2e/conftest.py:33:        key = (name, skew, buckets, tuple(sorted((overrides or {}).items())), debug, trace)
+tests/e2e/conftest.py:39:        if buckets is not None:
+tests/e2e/conftest.py:42:            spec = replace(spec, buckets=buckets)
+tests/e2e/conftest.py:46:        artifact_key = (name, buckets, key[3], debug, trace)
+tests/e2e/conftest.py:51:                options["buckets"] = spec.buckets
+tests/e2e/conftest.py:60:            if not (overrides or debug or trace or buckets):
+tests/e2e/test_cuda_graph.py:7:        engine, block = build_engine("qwen3", buckets=(64,))
+tests/e2e/test_entries.py:18:            "entries": [{"end": 8, "widths": [8]}, {"end": max(spec.buckets), "widths": [16, 32]}]
+tests/e2e/test_entries.py:24:                        "end": max(spec.buckets),
+tests/e2e/test_entries.py:32:                        "end": max(spec.buckets),
+tests/e2e/test_entries.py:51:    assert [k["interval"] for k in artifact.manifest["kernels"]] == [[1, 8], [9, max(spec.buckets)]]
+tests/e2e/test_moe_layer.py:83:        "qwen3", True, buckets=(64,), overrides={"capabilities.widths": (8, 16)}
+tests/e2e/test_moe_layer.py:93:        buckets=(64,),
+tests/lit/Inputs/external.mlir:1:module attributes {jq.buckets = array<i64: 1, 16, 128>} {
+tests/lit/Inputs/internal.mlir:1:module attributes {jq.buckets = array<i64: 1, 2, 4, 8, 16, 32, 64, 128, 256>} {
+tests/lit/Inputs/small_f16.mlir:1:module attributes {jq.buckets = array<i64: 1, 8, 64>} {
+tests/lit/Inputs/synthetic.mlir:1:module attributes {jq.buckets = array<i64: 1, 3, 17, 64, 300>} {
+tests/lit/tile/verify.mlir:13:// BUCKET: expected increasing positive buckets
+tests/lit/warp/choose_capabilities.mlir:4:// RUN: echo '{"schema":1,"buckets":{}}' > %t.json
+tests/lit/warp/choose_capabilities.mlir:15:// OLD: schedule v2 schema: unknown schema value, expected version 2, first unknown field buckets
+tests/python/test_frontend.py:24:            buckets=(1,),
+tests/python/test_frontend.py:30:    ir = to_graph_ir(export(jq.JqMoEBlock.meta(spec)), spec.buckets)
+tests/python/test_frontend.py:40:    assert to_graph_ir(export(jq.JqMoEBlock.meta(spec)), spec.buckets) == expected.read_text()
+tests/python/test_spec.py:22:        ({"buckets": ()}, "buckets"),
+tests/python/test_spec.py:23:        ({"buckets": (0, 1)}, "buckets"),
+tests/python/test_spec.py:24:        ({"buckets": (1, 4, 4)}, "buckets"),
+```
+
+All retained matches are covered by these groups.
+
+* `specs/`, `python/jacquard/`, Derived, GraphToTile and Tile keep
+  the public input lengths, graph metadata and tile attributes from
+  §3. The obsolete trace index count limit was removed. The lit
+  inputs, verification cases and frontend tests exercise this metadata.
+* `tests/e2e/` varies input bounds and checks actual lengths within
+  the same compiled entry. The capability lit cases test entry selection
+  and old file rejection.
+* `bench/compare/worker.py` inspects a historical engine in its own
+  Python process. Other comparison, calibration and jqbench references
+  are input lengths, grid arguments and output column labels. The bench
+  README documents the same grid.
+* `docs/design.md` retains earlier decisions verbatim under the
+  supersession table. The migration table in `docs/schedule.md`
+  identifies the former ticket parameter. Neither installs a handler.
+
 ## Commits
 
 | Package | Commit | scripts/check.sh |
@@ -616,3 +857,4 @@ use remains unconfirmed.
 | WP10 | [compiler] partition capability entries and validate schedule v2 | 5cad2f0 passed in 1990 s |
 | WP11a | [bench] calibrate worker execution and control primitives | d4f3f7a passed in 1960 s |
 | WP11b | [compiler] price capabilities from measured work and routing demand | See commit body |
+| WP12 | [docs] document worker progress and remove obsolete role metadata | See commit body |

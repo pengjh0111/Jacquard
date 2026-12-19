@@ -12,8 +12,8 @@ int main(int argc, char **argv) {
   const char *separator = "";
   for (const auto &op : jq::reg::Operations::traits) {
     file << separator << "  {\"name\":\"" << op.name << "\",\"cls\":\"" << op.cls
-         << "\",\"role\":\"" << op.role << "\",\"header\":\"" << op.header << "\",\"cpp\":\""
-         << op.cpp << "\",\"requires\":" << op.requirements << ",\"params\":" << op.params;
+         << "\",\"header\":\"" << op.header << "\",\"cpp\":\"" << op.cpp
+         << "\",\"requires\":" << op.requirements << ",\"params\":" << op.params;
     file << ",\"implements\":\"" << op.implements << "\",\"priority\":" << op.priority
          << ",\"template\":[";
     auto names = op.templ;

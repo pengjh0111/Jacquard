@@ -1,168 +1,216 @@
 # Jacquard design
 
-Jacquard lowers a single MoE layer to a set of specialized GPU entry points. One
-forward call selects one persistent cooperative kernel. The public API accepts a
-`MoESpec`, a `JqMoEBlock` or an exported program with explicit buckets. The input
-and weights use BF16 or F16. Accumulation uses FP32. The supported layers have
-internal softmax top-k or external routing, SwiGLU and an optional shared expert.
+Jacquard compiles one BF16 mixture-of-experts layer into a persistent
+cooperative kernel on one GPU. Routing can be internal (softmax and
+top-k) or external (IDs and weights). Routed experts and the optional
+shared expert use SwiGLU. Each call has one launch. The layer input
+sets a maximum token count for storage, while actual token counts
+determine how much work each expert needs.
 
 ## Compiler pipeline
 
-The frontend exports real and meta blocks through the same two custom operations.
-The importer maps parameters by their exported signature, checks graph structure and
-emits dynamic token dimensions. Runtime code never executes the reference operations.
+The frontend exports real and meta blocks through the same operations.
+The importer maps parameters by signature, checks graph structure and
+emits dynamic token dimensions. Reference operations run only in tests
+and benchmark admission.
 
-| Pass | Input and result |
+| Pass | Responsibility |
 |---|---|
-| `jq-attach-specs` | Attach the target, queried device, policy, registry and device-matched cost profile. Reject missing evidence and incompatible devices. |
-| `jq-graph-normalize` | Fold linked router and expert operations or external expert inputs to one layer. |
-| `jq-graph-layout` | Interleave gate and up rows by the accumulator row-pair stride and assign row-major layout to the other weights. |
-| `jq-graph-to-tile` | Build a whole program with buffers, contractions, selection, planning and combination. A contraction identifies its activation index space, weight shape and finish operation. |
-| `jq-tile-events` | Match writes to reads, deriving counter scopes, contributions and targets. The two outputs feeding a shared combine unit use one counter. |
-| `jq-tile-decompose` | Enumerate legal options using target capabilities, the device, the layer and policy. Set `JQ_DEBUG=1` to inspect rejections. |
-| `jq-tile-to-warp` | Select one option per bucket and contraction. Bind object operations through the registry and allocate private or paired rings, queues, lines and static programs. |
-| `jq-warp-roles` | Assign register budgets and the reachable opcode and token-width sets. Record dropped widths and the estimated handler footprint. |
-| `jq-warp-to-sched` | Compute per-rank static offsets and commands, select owners, line constants, counter indices, workspace and shared-memory ranges. |
-| `jq-emit-cuda` | Emit tables, role loops and inline jq-lib calls in CUDA C++ plus the runtime manifest. |
+| jq-attach-specs | Attach target, queried device, policy, registry and calibration path |
+| jq-graph-normalize | Normalize internal and external routing into a layer |
+| jq-graph-layout | Interleave gate and up rows and assign weight layouts |
+| jq-graph-to-tile | Materialize buffers, contractions, selection and combination |
+| jq-tile-events | Derive producer and consumer relations |
+| jq-tile-decompose | Build the legal menu of MMA shapes and activation strategies |
+| jq-choose-capabilities | Read prices and policy, select capabilities, expand runtime tables and validate overrides |
+| jq-tile-to-warp | Bind work types, register modes, pools, lease lines, static work and controller |
+| jq-warp-workers | Connect work kinds and handler instantiations |
+| jq-warp-to-sched | Size workspace, shared memory, events and launch intervals |
+| jq-emit-cuda | Instantiate the jq-lib worker, write the manifest, schedules and compile report |
 
-`jq-opt` exposes the passes individually. `jq-compile --dump-ir` records the intermediate
-forms. The Python driver runs nvcc for the manifest architecture and saves diagnostics
-in `ptxas.log`. WGMMA serialization diagnostics C7509 and C7510 fail compilation.
+The chooser combines the [measured costs](calibration.md) with a
+closed-form estimate of expert demand. Device code alone decides
+ownership. The legal resource checks are independent of calibration.
+A [v2 schedule](schedule.md) records both compiled capabilities and
+runtime decisions that can be changed by updating tables. The
+instruction budget can partition the variant list into disjoint sets.
+Each entry covers a contiguous interval of possible input lengths
+and has a strategy for every expert count through the storage limit.
 
-### Capability and selection inputs
+## Launch and workspace
 
-`targets/*.yaml` supplies ISA limits and the provenance of each capability. A feature
-must be both present and documented or verified to pass `TargetSpec::has`. The device
-profile records queried clocks, limits, cooperative support and occupancy at maximum
-opt-in shared memory. The smaller architectural and device limit bounds allocations.
-The l0 compile-time macros describe instruction availability. The compiler applies
-the additional evidence check before selecting a mechanism.
+The engine loads each entry and checks active cluster capacity with
+the real function, CTA dimensions and dynamic shared memory. A call
+chooses the interval containing the input tensor length. The device
+valid-token scalar can be smaller, including during graph replay.
+Invalid rows are zeroed. The workspace and runtime table have stable
+addresses. Serialize invocations, table updates and graph replays
+using stream order or events. Capturing two engines gives each an
+independent workspace.
 
-Only the cost model reads the measured values described in [calibration.md](calibration.md).
-Supply `calibration=` to `jacquard.compile` or install a profile with a matching device key.
-The ring selector compares calibrated per-SM throughput at full load. It evaluates only
-page widths that divide all K dimensions and the router split length, and accounts for
-every weight ring in the in-flight byte count. The variant selector limits powers of two
-by register capacity and bucket size, then removes intermediate widths until the
-estimated code fits. The planner rounds a token count up to a retained width.
-A missing implementation, impossible budget or missing profile is a compilation error.
+A CTA can prefetch router weights and the configured expert prefix
+before waiting for its predecessor. Reads and writes of the workspace
+follow that wait. One CTA is launched per SM, including an optional
+controller at the end of the grid. Logical worker IDs are CTA ranks.
+No physical SM placement order is assumed.
 
-### Registry and schedules
+The engine allocates initialized storage once. Lease states contain a
+32-bit invocation generation, two state bits and a 30-bit owner. A stale
+word denotes the bootstrap grant or an unassigned suffix entry. The
+last departing CTA resets event and mailbox counters, advances the
+generation and clears lease words only at generation wrap. Zero denotes
+fresh storage. The next invocation uses generation one. Plan logging
+uses a separate tensor allocated only for a diagnostic call.
 
-The build extracts `ops.json` from jq-lib traits. Registry selection uses the
-micro-operation, required capabilities, parameter domains and widths. Priority and
-lexicographic tie-breaking select one eligible implementation. The compiler consumes
-header names, template parameters and C++ symbols from that file. IR references use
-symbol resolution and typed attributes. Symbols do not select behavior.
+## Three levels of scheduling
 
-The configuration for bucket B assigns the first warpgroup to control, weight,
-activation and auxiliary roles. Each later warpgroup consumes an independent stream
-of 32-byte commands. A command records an operation, variant, flags, contraction ID,
-expert, token block, row, page range, length, offset and wait/target/notification
-fields. A four-byte fill entry refers to the immutable command and its ring.
-Release publication of a queue tail makes the initialized entry visible to acquire
-readers. Static work and dynamic work use the same queues. Slot reuse requires all
-consumer groups to release the empty barrier. The producers use nonblocking empty
-checks across rings and test activation readiness before issuing dependent gathers.
-A blocked activation never prevents an independent weight issue.
+**Opening.** A local queue supplies router and selection work to
+eligible executors. Internal routing publishes split FP32 logits.
+Selection writes the chosen weights, increments each expert count
+and stores the flattened token and choice index at the returned
+position. External routing skips absent choices. All CTAs acquire
+the select completion count before consuming the lists. The controller
+participates in this opening.
 
-## Runtime
+**Bootstrap.** Each CTA scans the same integer prices and counts.
+An expert count selects width, adjacent row count and activation
+strategy. The sorted lines begin with shared work and continue with
+all routed up projections followed by all routed down projections.
+Within a line the order is expert, token block, row and page. A lease
+covers a contiguous interval in one token block. Row cuts repeat
+across the expert's blocks. The static load includes shared work
+distributed cyclically. Iterative elimination excludes workers whose
+initial loads exceed the current level. A prefix of the remaining
+capacity assigns each lease by its starting cost. Binary search
+locates a worker's interval. Bootstrap::create is the materialization
+point for both static and routed leases. The controller uses this same
+device function to price candidate moves.
 
-The manifest describes weight bindings and two-dimensional TMA maps, shared workspace,
-and one launch record per bucket. The engine retains packed tensors, device pointers
-and tensor maps for each layer. It loads all specialized functions once, chooses the
-bucket by the input row count and launches on the current CUDA stream. The caller
-serializes eager calls and graph replays on the same engine through stream order or
-events. They share one workspace. A last-CTA protocol clears counters after use.
+**Control.** Each worker publishes cost, issued and retired counts,
+timestamp and idle state. These relaxed snapshots inform a filtered
+service rate. One controller can move an unissued suffix lease when
+the estimated delay exceeds hysteresis and the proposed handoff
+improves the pair's finish time. It protects the configured issue
+horizon and reserves inbox space for the unassigned suffix. Only
+successful ownership changes publish inbox entries. A recipient
+accepts increasing keys beyond its existing interval. Transfers have
+one hop. The unassigned suffix is distributed in key order to workers
+below the remaining-cost threshold.
 
-1. Initialize the queues and barriers. With PDL enabled, trigger dependents at entry,
-   prefetch router rows before the dependency wait and read the inputs after that wait.
-2. Publish shared-expert and router work. Small internal batches use warp dot products.
-   Larger ones use split-K MMA. Auxiliary warps reduce the partial logits in split
-   order, round before softmax and break ties by expert index. A replicated selection
-   writes local routing data on each CTA and exports one copy. Distributed selection
-   publishes a counter per valid task. External IDs and weights bypass selection.
-3. One control warp per CTA constructs the CSR lists, skipping missing pairs and
-   padding. The flat index is token times top-k plus choice. Both hidden rows and
-   output slots retain this index. All CTAs derive identical expert counts and
-   integer work boundaries. Each CTA emits only its assigned commands. M5 replaces
-   equal-byte partitioning and fixed policy thresholds with costed decisions.
-4. Each compute group holds its FP32 states in registers across a sequence of pages.
-   The gate epilogue writes the activation type. One counter per expert gates the
-   dependent projection. A shared activation ring serves paired adjacent row tiles.
-   The weight producer can issue ahead of an activation dependency.
-5. Each down projection publishes weighted FP32 slots. Shared rows add a separate
-   contribution. An acquire-release increment elects the last contributor for each
-   token-block and row-tile unit. It sums slots in top-k order and adds the shared
-   row before rounding once. The planner assigns units with no contributions to
-   fixed ranks for zeroing. The final contributor also clears padding within a unit.
+**Local dispatch.** One control item expands leases into bounded
+frames. Each frame describes a chain fragment within one row.
+A work item carries a kind, lease, key, coordinates, variant and
+dependency data. The mode sets the executor size. A group elects a
+leader to select and broadcast its chain. Independent warps select
+loads, packing, combination and control items. A weight transfer
+needs only the selected warp's leader. A group's capability is the
+intersection of its warp masks. An executing chain can also issue a
+weight page between MMA steps. The same selector enforces the masks
+in fixed-assignment experiments.
 
-### Cluster launch and occupancy
+## Operands and completion
 
-Each record in `kernels` describes a specialized `jq_moe_b<bucket>` entry with
-grid, cluster size, threads, dynamic shared bytes and PDL status. The compiler uses
-the device snapshot for the chosen cluster size. Loading the engine checks
-the resident cluster count again for each actual function, using its launch
-configuration. A request for more clusters than the reported occupancy fails
-before execution. Cooperative launch, the cluster dimension and enabled PDL
-use the same attribute list during capture and eager execution. All buckets
-share workspace sized for the largest requirement.
+A weight or activation request acquires a slot with its current
+phase and publishes a ticket in the frame's bounded window. The
+transaction barrier records completion separately. Each chain commits
+one group per page. Waiting for at most K outstanding groups permits
+release of page i−K. At the end the group drains and releases its
+remaining tickets. There is no named rendezvous on every expert page.
+The accumulator fence precedes the variable-length MMA loop.
 
-A worker's logical rank is the cluster index times the cluster size plus its
-rank within that cluster. The compute group number selects a subinterval of
-this rank's work. No assignment depends on the placement of blocks on physical SMs.
+The up projection can gather scattered token rows per page, share a
+page across adjacent rows, hold a complete block in dedicated storage
+or pack contiguous rows for two-dimensional TMA. The first lease
+schedules packing. A different resident block requires retirement of
+prior readers. Down projections always read compact hidden rows via
+TMA. A proxy fence precedes publication of ordinary stores to the
+asynchronous reader.
 
-### Cuts and state transfer
+Partial results have disjoint global FP32 slots. Only the final
+arrival sums them and performs the epilogue. The up epilogue publishes
+one hidden-row completion. The down epilogue publishes routed weighted
+slots or shared output and queues combination. The last combine
+arrival sums valid choices and adds any shared result. Lease completion
+includes the final frame's combination work. The global counter
+therefore covers all output writes.
 
-`PlanLines` splits the page interval first among CTAs and then among their compute
-groups. Each tentative boundary uses the threshold for its scope. Distances
-strictly below the Q16 threshold times the number of pages in a row snap to
-the nearest boundary, with ties advancing. The prefix maximum of the two
-inter-CTA boundary sequences keeps boundaries ordered when thresholds differ.
-Equal boundaries give an empty interval. The per-group boundaries stay within
-their CTA. The default thresholds align ordinary work to rows. Zero permits
-a cut at any page. M5 replaces these static rules.
+A register change stops expansion and drains live frames. The current
+modes share physical storage and change all groups together. Groups
+give up registers before a counted rendezvous. Increases follow the
+rendezvous and a second barrier precedes use. The stream allocation
+returns to the launch allocation on exit from its region. The compile
+driver rejects unsafe assembler diagnostics.
 
-The group with the last page owns finish. It accumulates its own fragment
-first and adds the other fragments in increasing K order. The same rule
-applies before either SwiGLU or weighting. One receiving payload slot per
-group supports local and remote pushes. The receiver grants credit and
-acknowledges consumption with separate barriers. A sender in the same CTA
-uses shared stores. A cluster sender uses asynchronous remote stores with
-a transaction count. One eligible remote sender uses this path per row,
-with prefix priority and otherwise the last nonempty remote interval.
-Other senders, including those over the push limit, publish disjoint
-global slots using release and acquire counters. A same-worker prefix
-uses its own local slot without a blocking credit exchange.
+## Progress argument
 
-Cut configurations have independent activation rings. Receiving storage may
-use up to half of available CTA shared memory. The compiler reduces the width
-bound to fit this reservation before evaluating ring candidates. Prefix and
-ordinary handoffs share the receiving payload, with separate barrier state.
-Each warpgroup changes its register allocation at role entry only.
+Assume cooperative residency, eventual scheduling of eligible warps,
+eventual completion of issued memory transactions and fair acquisition
+of the short queue locks. No bound on these hardware latencies follows
+from the argument.
 
-### Weight reuse and prefixes
+1. **P1, key order.** Each worker issues its static sequence, then its
+   routed interval, then increasing inbox keys. Only unissued work
+   can leave. The controller never sends an earlier key to a worker.
+   Ties between ready frames follow local expansion order. A down
+   chain's hidden producer and an expert's packing operation occur
+   at smaller keys or in the first frame itself.
+2. **P2, start conditions.** A failed readiness check leaves the item
+   queued. A chain requires the first weight and activation, plus the
+   hidden or packing event where applicable. Its later waits refer
+   only to its own operand tickets.
+3. **P3, last arrival.** A nonfinal partial or combine contributor
+   releases its frame without waiting for peers. The final arrival
+   reads already published slots.
+4. **P4, ownership.** Device-scope acquire-release CAS linearizes
+   grants, issue and completion. A stale observation cannot authorize
+   a second issue. Release publication of the inbox follows the
+   successful ownership change. An acquire reader sees the ID. The
+   controller retains enough free grant slots for the remaining pool.
+   No CTA exits before global completion.
+5. **P5, selection.** Each sorted queue offers the first eligible
+   item within the scan limit. Its head is always examined. The
+   number of higher-priority requests per live frame is finite.
+   A page cursor waits for the consumer to retire its previous ticket
+   before reusing the same window position.
+6. **P6, capacity.** Ordinary requests cannot deplete the oldest
+   frame's reserved operand windows. Their depth exceeds the number
+   of outstanding groups. A chain can issue its next page before
+   retiring its oldest ticket. The shared layout also bounds the
+   other live windows. A pending register switch waits for frames
+   to drain before changing allocations.
 
-`sharing.order` accepts a scalar or a value per bucket. Spatial order traverses
-all row tiles for each token block of the expert. Temporal order traverses
-token blocks within a row tile or a pair of tiles with a shared activation.
-The weight warp requests evict-last for reused pages and for the prefetched
-first row tile. Other weight pages request evict-first. Activation gathers
-use the ordinary cp.async cache behavior.
+Consider the least unfinished key. Earlier dependencies have completed.
+If it is in the unassigned suffix, the assigned prefix has drained,
+so a worker with inbox space can accept the next grant. A migration
+cannot repeat. The owning worker reaches the key by retiring its
+finite earlier prefix. Reserved slots and independent load executors
+supply the first operands and subsequent pages. Selection, retirement
+and final combination then advance the least unfinished key. Induction
+over the finite set completes the call. This argument concerns the
+implemented single-controller, bounded-window protocol.
 
-`prefix.pages` defaults to zero. A positive count assigns each W13 expert
-to a rank in round-robin order. With `prefix.ring` disabled the producer
-issues a strided L2 prefetch over the rows ahead of the input dependency.
-With the ring enabled, it stages the first pages in dedicated slots.
-This option accepts a scalar or one flag per bucket. The prefix must leave
-a suffix for the first row tile. The planner removes the assigned pages from
-the first tile of each active expert and records the compressed endpoints.
-It emits DROP for unselected experts. Active prefix work immediately precedes
-ordinary work on its expert, so blocking sends preserve the same expert
-order everywhere. Transfer trace entries encode the sending and receiving
-workers. M5 replaces the choice of prefix, order and transfer thresholds.
+## Determinism
 
-### Tracing
+Each choice has a unique output slot. Expert token list order may vary.
+Counts and prices are identical across CTAs, and every token block of
+the same expert repeats the same row boundaries. Changing a token's
+list position changes the lane or block computing it, while each
+column uses the same arithmetic. Ownership, issue timing and packing
+preserve the page sequence. FP32 parts sum in increasing part number,
+including the final contributor in its own position. Combination sums
+in top-k choice order and adds the shared result last. A different
+width or split pattern can change the reduction groups. Width-only
+experiments and the numerical oracle address that case separately.
+
+## Observability
+
+The optional item trace records global timestamps and wait cycles by
+executor. Its finite per-warp buffer rejects overflow. Tail is latest
+minus median worker finish divided by the layer duration. The
+controller is excluded from the worker population. A separate plan
+snapshot records issue, first chain, publication, completion, transfers,
+mode changes and progress. The plan checker tests coverage, dependencies
+and ownership without computing a host assignment.
 
 ### Router arithmetic and conformance
 
@@ -195,76 +243,24 @@ linear summation, two divisions, exponential rounding and the selected
 sum. Tests compare expert outputs using the actual selected IDs and
 weights, at unchanged expert tolerances.
 
-### Operand retirement
-
-One [WGMMA operation](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#asynchronous-warpgroup-level-matrix-instructions-wgmma-mma)
-uses descriptors for the whole warpgroup. All four warps execute the same
-instructions and commit all panels of page i together. Under the PTX
-[wait group rule](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#asynchronous-warpgroup-level-matrix-instructions-wgmma-wait-group)
-at most the K newest committed groups can remain pending after the wait.
-The older collective operations have completed their shared operand reads.
-Consequently a single leader that has executed the wait can signal empty
-for page i − K. This depends on collective completion, without assuming
-that the wait synchronizes arbitrary scalar accesses across warps.
-
-A separate FIFO cursor advances on each release. Each weight slot expects
-one arrival and each activation slot one per consuming group. Issuing the
-next page needs at least K + 1 streaming slots. A final zero wait retires
-the last min(K, pages) slots before the accumulator is used by the epilogue.
-
-Each issuing lane contributes one
-[deferred arrival](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-cp-async-mbarrier-arrive)
-after the last panel. The full barrier starts with the issuing thread count.
-The arrival orders that thread's earlier copies. The consumer waits for the
-complete phase and executes a CTA shared proxy fence before WGMMA, as required
-for [different memory proxies](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#proxies).
-A producer fence immediately after issue would precede copy completion.
-
-The gated projection stores row n at CSR offset + n. The second projection
-uses one contiguous TMA read per panel. Its tensor maps occupy the leading
-part of the descriptor array, followed by the layer-specific weight maps.
-The activation_maps manifest lists workspace offset, rows, columns, panel
-width and maximum box height per matrix. Shared expert rows remain dense.
-The weighted result uses the original flattened pair from the CSR list.
-
-The 48-byte trace record contains start and end timestamps, CTA rank, warp, opcode,
-width exponent, bucket index, sequence, contraction ID, valid length, elapsed cycles, weight, activation
-and event wait cycles. The entry marker precedes setup. The manifest maps codes and contraction IDs. On the first
-down-weight and ready observations the two 16-bit coordinate fields hold expert
-and compute-group IDs. The ready marker denotes return from the consumer wait.
-Trace mode waits for the first page completion on the producer to timestamp it.
-This additional wait affects traced timing. Use the ordinary build for latency.
-
-## Probes
-
-The CUDA targets in `bench/probe` use `JQ_LIB_TEST_ARCH`. A normal build compiles the programs without running them. A device-only build needs the CUDA toolkit, CMake, Ninja and the CUTLASS submodule. It does not configure MLIR or torch. Running drivers requires the repository Python development environment.
-
-```sh
-cmake -G Ninja -S . -B build -DJQ_DEVICE_ONLY=ON -DJQ_LIB_TEST_ARCH=90a
-cmake --build build --verbose > /tmp/jq-probe-build.log 2>&1
-ctest --test-dir build/tests/lib --output-on-failure
-export JQ_PROBE_BUILD_LOG=/tmp/jq-probe-build.log
-export JQ_BENCH_DEVICE=0
-```
-
-Use an empty build directory when switching build modes. Keep the verbose log of the compilation, including ptxas diagnostics. The dispatch driver reads it for resource measurements. The binaries accept key=value arguments. For example, `build/bench/probe/p1_topology device=0 test=coverage cs=4 kb=200 policy=0` measures one coverage case. A batch uses `batch=1` with one space-separated case per input line. The common controls are device, warmup, reps and timeout_us. Each process emits a device JSON line followed by one line per case.
-
-Run drivers from the repository root. P1 checks all visible devices. P7 runs L3 first. P2 and P7 repeat their selected comparisons on up to two additional visible devices. The following sequence assumes a clean measurement checkout without existing M2 outputs and stages the inputs outside Git so one driver cannot change the next driver's stamp.
-
-```sh
-set -euo pipefail
-export JQ_PROBE_INPUT="$(mktemp -d)"
-for probe in p1_topology p7_l2 p2_pages p3_remote_read p4_state_move p5_reduce p6_signal p8_dispatch p9_plan isa_matrix
-do
-  "reports/m2/experiments/$probe/run.sh"
-  mv reports/m2/results/*.json "$JQ_PROBE_INPUT/"
-done
-mv "$JQ_PROBE_INPUT"/*.json reports/m2/results/
-```
-
-For a rerun after publication, use the code commit on the first line of `reports/m2/check.log` in a separate worktree. The four top-level JSON fields are stamp, device, config and rows. Each row records its coordinates and status. A timeout includes the waiter and observed and expected state. A profiler diagnostic belongs to the separate ncu row. Tensor bandwidth uses decimal GB/s and TB/s. Storage sizes use powers of two. All experiment grids and postprocessing reside in the corresponding run.sh and in `bench/probe/driver.py` and `topology.py`.
-
 ## Decisions
+
+### How to read historical decisions
+
+The M3 through M4.6 entries below retain their original wording.
+Use this crosswalk for superseded mechanisms. Earlier arithmetic
+and benchmark admission conventions still apply.
+
+| Historical choice | M5 replacement |
+|---|---|
+| Per-size launch ABI and variant pruning, M3-D09, D15, D25, D39, D47 and M4.6-D35 | M5-D12, D13, D21, D24 and D25 |
+| Fixed producers, private operand storage and pairing, M3-D26–28, M4.5-D08, D10, D15 and D21–23 | M5-D02–04, D09, D16–18 |
+| Router ownership and planning publication, M3-D17, M4.5-D13–17 and M4.6-D07–14 | M5-D07, D08, D10 and D22 |
+| Cut ownership and cluster transfers, M4-D01–12 and M4.6-D34 | M5-D06, D11 and D14 |
+| Tail tickets and publication, M3-D48 and M4.6-D15, D36 | M5-D05 and D19 |
+| Original schedule and search, M4.6-D01–05, D21 and D28–30 | M5-D12, D21, D24 and D27 |
+| Dispatch, work prices, forecast and trace accounting, M4.5-D03, D19–20 and M4.6-D17–19, D22, D31–32 | M5-D15, D23, D24 and D26 |
+
 
 Decisions for previous releases remain in their milestone reports.
 
@@ -1575,3 +1571,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: The plan checker sums costs by logged original owner and checks the predicted delta including shared work. This check requires no host scheduler. A per-CTA serial forecast trial increased register pressure and spilled in shared_ext. Moving the diagnostic writes before controller branching and distributing them across one CTA removed spills in the resource sweep.
   - Impact: M6 may add a transport term to the same forecast. M7 needs its own price tables but can reuse the diagnostic layout.
   - Commit: [compiler] price capabilities from measured work and routing demand
+
+- M5-D27 Keep input length lists at the frontend boundary
+  - Where: Prompt 4 §13, unmarked scope of the removal audit and §3 unchanged graph and tile IR.
+  - Options: Change the public layer specification and upstream IR or retain their length list and delete executable per-length selection.
+  - Choice: Keep the input list for compatibility with the specified graph and tile dialects and experiment grids. Use its maximum for workspace capacity. Delete the unused operation role metadata, old selection switch and obsolete ticket measurement. Label historical decisions by replacement area.
+  - Evidence: The removal audit lists the remaining input, benchmark and historical references. The engine chooses only a capability entry interval. The entry test launches unlisted input lengths on both sides of a split.
+  - Impact: M6 can reuse the same length bound. M7 needs capability entries for any new format, with no change to the public length list.
+  - Commit: [docs] document worker progress and remove obsolete role metadata

@@ -8,7 +8,6 @@ namespace jq::l2::route {
 template <class T> struct CombineUnit {
   static constexpr reg::OpTraits kTraits{.name = "combine_unit",
                                          .cls = "route",
-                                         .role = "compute",
                                          .header = "jq/l2/route/combine_unit.cuh",
                                          .cpp = "jq::l2::route::CombineUnit",
                                          .params = R"({"T":["bf16","f16"]})",

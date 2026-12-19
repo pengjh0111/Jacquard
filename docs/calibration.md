@@ -66,7 +66,7 @@ observations after warmup. The select counter is released before the
 last select trace is written. A negative hop measures overlap between
 publication and logging. The total uses independent endpoint timestamps.
 Dispatch includes broadcast and instrumentation. SASS size is measured
-on a traced entry. No latency claim follows from an instrumented build.
+on a traced entry. Measure latency separately on an uninstrumented build.
 
 The unit regression fits medians over four page counts and clips negative
 coefficients to zero. R² is recomputed after clipping. The step estimator

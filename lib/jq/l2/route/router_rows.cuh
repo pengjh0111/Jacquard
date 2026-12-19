@@ -8,7 +8,6 @@ namespace jq::l2::route {
 template <class T> struct RouterRows {
   static constexpr reg::OpTraits kTraits{.name = "router_rows",
                                          .cls = "route",
-                                         .role = "compute",
                                          .header = "jq/l2/route/router_rows.cuh",
                                          .cpp = "jq::l2::route::RouterRows",
                                          .params = R"({"T":["bf16","f16"]})",

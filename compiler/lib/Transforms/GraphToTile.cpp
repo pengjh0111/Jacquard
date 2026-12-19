@@ -197,8 +197,6 @@ private:
         std::adjacent_find(buckets.asArrayRef().begin(), buckets.asArrayRef().end(),
                            std::greater_equal<>()) != buckets.asArrayRef().end())
       return llvm::createStringError("jq.buckets must be positive and strictly increasing");
-    if (buckets.size() > UINT8_MAX + 1)
-      return llvm::createStringError("bucket count exceeds trace configuration index");
     for (auto func : llvm::make_early_inc_range(module.getOps<func::FuncOp>())) {
       auto layers = func.getOps<graph::MoeLayer>();
       if (!llvm::hasSingleElement(layers))

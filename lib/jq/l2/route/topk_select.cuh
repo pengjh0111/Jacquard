@@ -38,7 +38,6 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
   static constexpr reg::OpTraits kTraits{
       .name = "topk_select",
       .cls = "route",
-      .role = "compute",
       .header = "jq/l2/route/topk_select.cuh",
       .cpp = "jq::l2::route::TopkSelect",
       .requirements = R"json({})json",
