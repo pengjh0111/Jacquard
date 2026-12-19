@@ -92,7 +92,8 @@ using C=Config;
 template<class U> __device__ U *address(KernelParams p,uint64_t offset){
   return reinterpret_cast<U*>(p.workspace+offset);
 }
-extern "C" __global__ __launch_bounds__(C::threads,1) void jq_moe(KernelParams p){
+extern "C" __global__ __launch_bounds__(C::threads,1) void )cuda";
+inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
   extern __shared__ __align__(1024) unsigned char storage[];
   auto &sm=*reinterpret_cast<Storage*>(storage);
 #ifdef JQ_KERNEL_TRACE
@@ -128,7 +129,7 @@ extern "C" __global__ __launch_bounds__(C::threads,1) void jq_moe(KernelParams p
   Bootstrap boot{{reinterpret_cast<const Variant*>(rt+C::variants),rt+C::loads,
     {{C::upRows,C::downRows},{C::hidden/C::pageK,C::intermediate/C::pageK}},
     C::experts,C::workers,rt[C::leaseTarget+valid],rt[C::sigma],rt[C::phi]},
-    events.base+C::counts,sm.lines,sm.limits,sm.scratch,2*C::sharedIntermediate/64,C::sharedIntermediate/C::pageK,unsigned(valid),C::maxWidth};
+    events.base+C::counts,sm.lines,sm.limits,sm.scratch,2*C::sharedIntermediate/64,C::sharedIntermediate/C::pageK,unsigned(valid),C::sharedWidth};
   boot.build();
 #ifdef JQ_KERNEL_TRACE
   trace.mark(12);
@@ -201,4 +202,4 @@ extern "C" __global__ __launch_bounds__(C::threads,1) void jq_moe(KernelParams p
 }
 } // namespace jq::generated
 )cuda";
-}
+} // namespace jq

@@ -109,8 +109,22 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
   auto *patch = parsed->getAsObject();
   if (!patch)
     return invalid(file, "expected an object");
-  if (patch->get("schema") && patch->getInteger("schema") != 2)
-    return invalid("schema", "unknown schema value, expected version 2");
+  if (patch->get("schema") && patch->getInteger("schema") != 2) {
+    StringRef first = "schema";
+    size_t pos = StringRef::npos;
+    for (auto &[name, v] : *patch) {
+      StringRef key = name;
+      if (document.get(key))
+        continue;
+      auto at = (*bytes)->getBuffer().find(("\"" + key + "\"").str());
+      if (at < pos) {
+        pos = at;
+        first = key;
+      }
+    }
+    return invalid("schema",
+                   "unknown schema value, expected version 2, first unknown field " + first);
+  }
   for (auto &[name, v] : *patch) {
     StringRef key = name;
     if (key == "runtime" || (!runtimeOnly && key == "compile"))
@@ -178,8 +192,12 @@ llvm::Error Capabilities::validate() {
     kernel.fail("page_k", "must divide both dimensions");
 
   compile.number("cluster", 1, 1);
-  compile.child("route").literal("form", "gemv");
-  compile.child("route").number("splits", 1, 1);
+  auto route = compile.child("route");
+  auto form = route.obj ? route.obj->getString("form") : std::nullopt;
+  if (!form || (*form != "gemv" && *form != "mma"))
+    return invalid("compile.route.form", "expected gemv or mma");
+  routeMma = *form == "mma";
+  splits = route.number("splits", 1, std::min<int64_t>(8, hidden / pageK));
   compile.child("static").literal("placement", "round_robin");
   prefix = compile.child("prefix").number("pages", 0, hidden / pageK);
   auto flag = compile.obj ? compile.obj->getBoolean("pdl") : std::nullopt;
@@ -216,11 +234,19 @@ llvm::Error Capabilities::validate() {
   auto forced = ablation.obj ? ablation.obj->getString("strategy") : std::nullopt;
   if (!forced || (*forced != "auto" && !llvm::is_contained(names, *forced)))
     ablation.fail("strategy", "expected auto, stream, resident, outer or permute");
-  compile.array("entries", 1);
-  auto entry = compile.at("entries", 0, 2);
-  entry.number("end", maxTokens, maxTokens);
-  if (entry.numbers("widths", widths.size(), 1, INT32_MAX) != widths)
-    entry.fail("widths", "must cover compiled variants");
+  entries.clear();
+  std::vector<int64_t> covered;
+  int64_t begin = 1;
+  for (unsigned i = 0; i < compile.array("entries").size(); ++i) {
+    auto entry = compile.at("entries", i, 2);
+    auto end = entry.number("end", begin, maxTokens);
+    auto subset = entry.numbers("widths", 0, 1, INT32_MAX);
+    covered.insert(covered.end(), subset.begin(), subset.end());
+    entries.push_back({begin, end, std::move(subset)});
+    begin = end + 1;
+  }
+  if (covered != widths || begin != maxTokens + 1)
+    return invalid("compile.entries", "must partition compiled widths and cover all token counts");
   auto &modeSet = compile.array("modes");
   if (modeSet.size() > 2)
     return invalid("compile.modes", "expected compute and optional stream mode");
@@ -292,7 +318,7 @@ llvm::Error Capabilities::validate() {
   auto sigma = tables.number("sigma", 0, 1 << 16);
   auto phi = runtime.number("phi", 0, controllers ? 1 << 16 : 0);
   auto control = runtime.child("control");
-  auto migrate = ablation.obj->getBoolean("migrate");
+  auto migrate = ablation.obj ? ablation.obj->getBoolean("migrate") : std::nullopt;
   if (!migrate)
     return invalid("runtime.ablation.migrate", "expected boolean");
   auto maxBlocks = std::min(maxTokens * limits.number("top_k", 1, 32),
@@ -302,12 +328,13 @@ llvm::Error Capabilities::validate() {
     return invalid("compile.inbox.capacity", "insufficient space for unassigned leases");
   auto load = tables.numbers("static_load", grid, 0, INT32_MAX);
   auto prices = tables.numbers("page_cost", 2, 1, INT32_MAX);
+  auto merge = tables.numbers("merge_cost", 2, 0, INT32_MAX);
   auto fixedCosts = tables.numbers("chain_fixed", 2, 0, INT32_MAX);
   if (!message.empty())
     return invalid("validation", message);
   auto bit = [](warp::WorkKind kind) { return 1u << unsigned(kind); };
   unsigned allowed = 0, opening = 0;
-  bool chain = false;
+  bool chain = false, routeGroup = false;
   for (int g = 0; g < groups; ++g) {
     unsigned all = ~0u;
     for (int w = 0; w < warpsPerGroup; ++w) {
@@ -317,6 +344,7 @@ llvm::Error Capabilities::validate() {
       if (!(mmaMask & (1 << g)))
         allowed |= bits;
     }
+    routeGroup |= bool(all & bit(warp::WorkKind::route));
     if (mmaMask & (1 << g))
       chain |= bool(all & bit(warp::WorkKind::chain));
   }
@@ -325,6 +353,8 @@ llvm::Error Capabilities::validate() {
                       bit(warp::WorkKind::control);
   if (!(opening & bit(warp::WorkKind::select)) || !(opening & bit(warp::WorkKind::route)))
     return invalid("runtime.ablation.capability_masks", "missing opening executor");
+  if (routeMma && !routeGroup)
+    return invalid("runtime.ablation.capability_masks", "missing complete route group");
   if (!chain || (allowed & required) != required)
     return invalid("runtime.ablation.capability_masks",
                    "missing complete chain group or load/combine/control executor");
@@ -332,7 +362,7 @@ llvm::Error Capabilities::validate() {
   auto cost = tables.number("reconf");
   auto factor = runtime.number("mode_hysteresis");
   auto lookahead = runtime.number("mode_lookahead", 1, active);
-  auto modeName = ablation.obj->getString("mode");
+  auto modeName = ablation.obj ? ablation.obj->getString("mode") : std::nullopt;
   if (!modeName || (*modeName != "auto" && *modeName != "compute" && *modeName != "stream"))
     return invalid("runtime.ablation.mode", "expected auto, compute or stream");
   if (streamCaps.empty() &&
@@ -346,29 +376,44 @@ llvm::Error Capabilities::validate() {
     words.push_back(n);
   words.insert(words.end(), mask.begin(), mask.end());
   words.insert(words.end(), load.begin(), load.begin() + workers);
+  size_t segment = 0;
   auto expand = [&](Reader parent, StringRef field, auto append) {
     auto &array = parent.array(field);
     int64_t previous = 0;
     for (unsigned i = 0; i < array.size(); ++i) {
+      if (field == "strategy" && previous == maxTokens) {
+        previous = 0;
+        if (++segment >= entries.size()) {
+          parent.fail(field, "too many entry tables");
+          break;
+        }
+      }
       auto range = parent.at(field, i, field == "strategy" ? 6 : 2);
       auto end = range.number("end", previous + 1, maxTokens);
       if (!message.empty())
         break;
-      append(range, end - previous + (i == 0));
+      append(range, end - previous + (previous == 0));
       previous = end;
     }
-    if (previous != maxTokens)
+    if (previous != maxTokens || (field == "strategy" && segment + 1 != entries.size()))
       parent.fail(field, "missing coverage through max_tokens");
   };
+  // Amortized merge surcharge per row. Folding it into the fixed term
+  // preserves the exact integer cost coordinates used by bootstrap.
+  for (unsigned p = 0; p < 2; ++p)
+    fixedCosts[p] += merge[p];
   auto row = std::max(hidden / pageK * prices[0] + fixedCosts[0],
                       inner / pageK * prices[1] + fixedCosts[1]);
+  if (row > INT32_MAX)
+    return invalid("runtime.tables.chain_fixed", "row cost overflows the lease target");
   expand(tables, "lease_target", [&](Reader range, int64_t length) {
     auto cost = range.number("cost", row, INT32_MAX);
     words.insert(words.end(), length, uint32_t(cost));
   });
   expand(tables, "strategy", [&](Reader range, int64_t length) {
     auto n = range.number("width", 1, maxWidth);
-    if (!llvm::is_contained(widths, n))
+    auto &subset = entries[segment].widths;
+    if (!llvm::is_contained(subset, n))
       range.fail("width", Twine("uncompiled width ") + Twine(n));
     auto type = range.obj->getString("kind");
     if (!type || !llvm::is_contained(names, *type)) {
@@ -382,11 +427,12 @@ llvm::Error Capabilities::validate() {
       range.fail("width", "resident tile exceeds resident_bytes");
     if (*type == "outer" && !llvm::is_contained(outerWidths, n))
       range.fail("width", "no S=2 variant");
-    auto resident = range.number("resident_width", 1, maxWidth);
-    auto outer = range.number("outer_width", 1, maxWidth);
-    if (!llvm::is_contained(widths, resident) || resident * hidden * 2 > residentBytes)
+    auto resident = range.number("resident_width", 0, maxWidth);
+    auto outer = range.number("outer_width", 0, maxWidth);
+    if (resident &&
+        (!llvm::is_contained(subset, resident) || resident * hidden * 2 > residentBytes))
       range.fail("resident_width", "not compiled or exceeds resident_bytes");
-    if (!llvm::is_contained(outerWidths, outer))
+    if (outer && (!llvm::is_contained(subset, outer) || !llvm::is_contained(outerWidths, outer)))
       range.fail("outer_width", "not compiled for S=2");
     if (*forced != "auto") {
       type = *forced;
@@ -395,6 +441,8 @@ llvm::Error Capabilities::validate() {
         n = resident;
       if (*type == "outer")
         n = outer;
+      if (!n)
+        range.fail("kind", "forced strategy unavailable in entry");
     }
     auto strategy = std::distance(std::begin(names), llvm::find(names, *type));
     for (int64_t i = 0; i < length; ++i)

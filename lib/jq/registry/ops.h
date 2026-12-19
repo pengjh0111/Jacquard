@@ -4,6 +4,7 @@
 #include "jq/l2/mem/tma_page.cuh"
 #include "jq/l2/mem/tma_rows.cuh"
 #include "jq/l2/mma/mma_step.cuh"
+#include "jq/l2/route/router_mma.cuh"
 #include "jq/l2/route/router_rows.cuh"
 #include "jq/l2/route/topk_select.cuh"
 #include "jq/l2/xform/epi_store_f32.cuh"
@@ -21,7 +22,8 @@ using Operations = OpList<
     l2::mma::MmaStep<cutlass::bfloat16_t, 64, 1, 8>, l2::mem::TmaPage<cutlass::bfloat16_t, 64, 64>,
     l2::mem::GatherRows<cutlass::bfloat16_t, 8, 64>, l2::mem::TmaRows<cutlass::bfloat16_t, 8, 64>,
     l2::xform::EpiSwiGLUStore<cutlass::bfloat16_t, 64, 8>, l2::xform::EpiStoreF32<64, 8>,
-    l2::route::RouterRows<cutlass::bfloat16_t>, l2::route::TopkSelect<16, 32>,
-    l2::xform::EpiWeightedSlot<64, 1, 8>, l2::route::CombineUnit<cutlass::bfloat16_t>,
-    l2::mem::Permute, l2::ctrl::ExpertBinding, l1::Counters>;
+    l2::route::RouterMma<cutlass::bfloat16_t>, l2::route::RouterRows<cutlass::bfloat16_t>,
+    l2::route::TopkSelect<16, 32>, l2::xform::EpiWeightedSlot<64, 1, 8>,
+    l2::route::CombineUnit<cutlass::bfloat16_t>, l2::mem::Permute, l2::ctrl::ExpertBinding,
+    l1::Counters>;
 } // namespace jq::reg

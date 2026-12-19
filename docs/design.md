@@ -1527,3 +1527,19 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_stress exercises ownership races while inflating the time between selection and execution. One live frame only needs its own window and the spare page verified by P6.
   - Impact: M6 and M7 can exercise asynchronous arrivals and new item kinds with the same injection point.
   - Commit: [lib] migrate unissued leases from a cooperative controller
+
+- M5-D21 Partition widths into contiguous entry intervals
+  - Where: Prompt 4 §§10.1–10.5, unmarked entry construction and representation.
+  - Options: Search all partitions or grow each interval through the last complete width that fits. Allow repeated handlers or keep disjoint sets.
+  - Choice: Price the whole set of states of each width together, in width order. End a nonfinal interval at its largest width. Give each entry a separate count-indexed strategy sequence in runtime.bin, including its own forced widths. Zero denotes an unavailable forced width. The maximum tensor map extent and workspace remain common to the layer.
+  - Evidence: lit/emit/entries.mlir uses the synthetic dispatch grid to force two entries and compares all emitted files after import. test_distinct_entries exercises both sides of the boundary and rejects an unavailable resident override.
+  - Impact: M6 retains one input layout for locally counted tokens. M7 needs dispatch data for the new item implementations. WP11 replaces the provisional variant scores.
+  - Commit: [compiler] partition capability entries and validate schedule v2
+
+- M5-D22 Assign router splits before selecting executors
+  - Where: Prompt 4 §6.1, unmarked implementation of router tile assignment.
+  - Options: Enqueue every row or enqueue bounded strided work with a deterministic split number.
+  - Choice: A route item owns a strided subset of one split. GEMV uses a warp. MMA uses all four warps of an eligible group, two alternating panels, and one tile of eight tokens. Select reduces the splits in increasing order. Shared memory for the router aliases worker storage after opening.
+  - Evidence: test_router_mma uses nonmultiples of the expert and token tile sizes and an uneven page split. test_split_router checks both handlers with two splits and three input sizes. Plan logging and ordinary calls agree.
+  - Impact: M6 can supply external routes through the same select operation. M7 can keep the BF16 router independent of expert weights.
+  - Commit: [compiler] partition capability entries and validate schedule v2

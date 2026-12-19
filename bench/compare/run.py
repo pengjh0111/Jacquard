@@ -250,7 +250,13 @@ def benchmark(args, key, workers, stamp):
                     if method.endswith("-natural")
                     else ("uniform" if key == "W1" else "hot:8")
                 )
-                path = ROOT / "bench" / "schedules" / key / f"b{b}_{source}.json"
+                path = (
+                    ROOT
+                    / "bench"
+                    / "schedules"
+                    / key
+                    / ("internal.json" if source == "natural" else "external.json")
+                )
                 if not path.exists():
                     checks[method].append(dict(tokens=b, error=f"missing {path.name}"))
                     continue
@@ -278,7 +284,13 @@ def benchmark(args, key, workers, stamp):
                         continue
                     if m.startswith("jq-manual"):
                         route = "natural" if m.endswith("-natural") else dist
-                        file = ROOT / "bench" / "schedules" / key / f"b{b}_{route}.json"
+                        file = (
+                            ROOT
+                            / "bench"
+                            / "schedules"
+                            / key
+                            / ("internal.json" if route == "natural" else "external.json")
+                        )
                         if not file.exists():
                             continue
                         schedule = json.loads(file.read_text())

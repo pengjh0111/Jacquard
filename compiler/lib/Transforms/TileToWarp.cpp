@@ -79,7 +79,8 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     };
     auto dtype = str("T", "bf16");
     if (layer.getMode() == graph::Mode::internal)
-      add(WorkKind::route, Executor::warp, "jq_warp.router.rows", {dtype});
+      add(WorkKind::route, c.routeMma ? Executor::warpgroup : Executor::warp,
+          c.routeMma ? "jq_warp.router.mma" : "jq_warp.router.rows", {dtype});
     add(WorkKind::select, Executor::warp, "jq_warp.select");
     auto load = add(WorkKind::wload, Executor::thread, "jq_warp.fill.weight",
                     {dtype, num("Rows", target->mma.m), num("PageK", c.pageK)});

@@ -14,6 +14,7 @@ capabilities:
   control_rate: 65536
   groups: 3
   mma_groups: 2
+  code_budget: 1048576
   widths: [8, 16, 32]
   mode_delta_steps: 1
   mode_threshold: 32
@@ -29,6 +30,7 @@ capabilities:
   max_parts: 2
   spin: 32
   page_cost: [1, 1]
+  merge_cost: [0, 0]
   chain_fixed: [0, 0]
   target_rows: 1
   sigma: 0

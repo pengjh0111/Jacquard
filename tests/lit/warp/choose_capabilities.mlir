@@ -12,7 +12,7 @@
 // CHECK: jq.capabilities =
 // CHECK-SAME: mma_mask
 // CHECK-SAME: lease_target
-// OLD: schedule v2 schema: unknown schema value
+// OLD: schedule v2 schema: unknown schema value, expected version 2, first unknown field buckets
 // POOL: runtime.phi
 // COUNT: runtime.tables.strategy: missing coverage
 // MASK: runtime.ablation.capability_masks: missing complete chain group
@@ -34,3 +34,15 @@
 // RUN: echo '{"runtime":{"control":{"hysteresis":[{"end":1,"ns":0}]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=HYSTERESIS
 // HYSTERESIS: runtime.control.hysteresis: missing coverage
+// RUN: echo '{"compile":{"entries":[{"end":256,"widths":[8,16]}]}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=ENTRY
+// ENTRY: compile.entries: must partition
+// RUN: echo '{"compile":{"route":{"form":"mma"}},"runtime":{"ablation":{"capability_masks":[255,254,254,254,254,254,254,254,254,254,254,254]}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=GROUP
+// GROUP: missing complete route group
+// RUN: echo '{"compile":{"route":{"splits":0}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=SPLITS
+// SPLITS: compile.route.splits
+// RUN: echo '{"runtime":{"tables":{"merge_cost":[-1,0]}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=MERGE
+// MERGE: runtime.tables.merge_cost

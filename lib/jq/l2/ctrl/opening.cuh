@@ -1,6 +1,7 @@
 #pragma once
 #include "jq/l0/control.cuh"
 #include "jq/l2/ctrl/expert.cuh"
+#include "jq/l2/route/router_mma.cuh"
 #include "jq/l2/route/router_rows.cuh"
 #include "jq/l2/route/topk_select.cuh"
 
@@ -11,6 +12,8 @@ template <class C> struct Opening {
   WorkQueues<units> queue;
   Selection mail[units];
   unsigned remaining;
+  unsigned masks[units];
+  route::RouterMma<T> panels[C::internal && C::routeMma ? C::threads / threadsPerGroup : 1];
 
   __device__ static void prefetch(KernelParams p) {
     unsigned index = threadIdx.x + blockIdx.x * blockDim.x;
@@ -37,6 +40,11 @@ template <class C> struct Opening {
                                         TraceWriter &trace
 #endif
   ) {
+    constexpr int threads = Kind == WorkKind::route && C::routeMma ? threadsPerGroup : warpSize;
+    if constexpr (threads == threadsPerGroup) {
+      if (!(threadIdx.x % warpSize))
+        masks[threadIdx.x / warpSize] = mask;
+    }
     if (!threadIdx.x) {
       queue.init();
       remaining = size;
@@ -48,11 +56,16 @@ template <class C> struct Opening {
       }
     }
     __syncthreads();
+    auto group = threadIdx.x / threads;
+    if constexpr (threads == threadsPerGroup) {
+      for (unsigned i = 0; i < warpsPerGroup; ++i)
+        mask &= masks[group * warpsPerGroup + i];
+    }
     while (true) {
 #ifdef JQ_KERNEL_TRACE
       trace.start();
 #endif
-      auto s = broadcast<warpSize>(mail[threadIdx.x / warpSize], 0, [&]() {
+      auto s = broadcast<threads>(mail[group], group + 1, [&]() {
         Selection job{};
         if (!atomicAdd(&remaining, 0u))
           job.stop = true;
@@ -68,11 +81,14 @@ template <class C> struct Opening {
 #endif
         run(unsigned(s.item.key));
 #ifdef JQ_KERNEL_TRACE
-        if (threadIdx.x % warpSize == 0)
-          trace.emit(unsigned(Kind), s.item);
+        if (threadIdx.x % threads == 0)
+          trace.emit(unsigned(Kind), s.item, threads / warpSize);
 #endif
-        __syncwarp();
-        if (threadIdx.x % warpSize == 0)
+        if constexpr (threads == warpSize)
+          __syncwarp();
+        else
+          l0::named_bar_sync(group + 1, threads);
+        if (threadIdx.x % threads == 0)
           atomicSub(&remaining, 1u);
       }
     }
@@ -95,8 +111,20 @@ template <class C> struct Opening {
       stage<WorkKind::route>(
           mask, scan, units,
           [&](unsigned i) {
-            route::RouterRows<T>::run(x, router, logits, C::hidden, C::experts, valid, 0,
-                                      C::experts, blockIdx.x + i * gridDim.x, gridDim.x * units);
+            auto index = blockIdx.x + i * gridDim.x;
+            auto split = index % C::splits;
+            auto work = index / C::splits;
+            auto workers = (gridDim.x * units + C::splits - 1 - split) / C::splits;
+            if constexpr (C::routeMma) {
+              auto group = threadIdx.x / threadsPerGroup;
+              panels[group].run(x, router, logits, C::hidden, C::experts, valid, p.tokens, split,
+                                C::splits, work, workers, group + 1);
+            } else {
+              route::RouterRows<T>::run(x, router, logits + split * p.tokens * C::experts,
+                                        C::hidden, C::experts, valid, 0, C::experts, work, workers,
+                                        C::hidden * split / C::splits,
+                                        C::hidden * (split + 1) / C::splits);
+            }
           }
 #ifdef JQ_KERNEL_TRACE
           ,
@@ -135,7 +163,7 @@ template <class C> struct Opening {
             if ((!assigned && !C::sharedIntermediate) || token >= valid)
               for (unsigned h = lane; h < C::hidden; h += warpSize)
                 static_cast<T *>(p.out)[token * C::hidden + h] = T(0.f);
-            route::TopkSelect<16, 32>::template select<typename C::Logit, 1, C::internal>(
+            route::TopkSelect<16, 32>::template select<typename C::Logit, C::splits, C::internal>(
                 logits, ids, weights, token, token + 1, valid, p.tokens, C::experts, C::topK,
                 C::renorm, lists);
           }

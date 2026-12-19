@@ -1,0 +1,21 @@
+{
+  "schema": 2,
+  "compile": {
+    "controllers": 1,
+    "route": {
+      "form": "gemv",
+      "splits": 1
+    }
+  },
+  "runtime": {
+    "phi": 0,
+    "control": {
+      "horizon": 0
+    },
+    "ablation": {
+      "migrate": true,
+      "strategy": "stream",
+      "mode": "compute"
+    }
+  }
+}

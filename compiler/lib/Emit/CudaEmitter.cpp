@@ -73,11 +73,13 @@ struct EmitCuda : impl::EmitCudaBase<EmitCuda> {
       module.emitError() << llvm::toString(cfg.takeError());
       return signalPassFailure();
     }
-    if (auto error = writeArtifacts(outDir.getValue(),
-                                    {{"runtime.bin", cfg->binary()},
-                                     {"schedule.json", cfg->dump()},
-                                     {"kernel.cu", std::move(artifacts->source)},
-                                     {"manifest.json", std::move(artifacts->manifest)}})) {
+    if (auto error = writeArtifacts(
+            outDir.getValue(),
+            {{"runtime.bin", cfg->binary()},
+             {"schedule.json", cfg->dump()},
+             {"compile_report.json", module->getAttrOfType<StringAttr>("jq.compile_report").str()},
+             {"kernel.cu", std::move(artifacts->source)},
+             {"manifest.json", std::move(artifacts->manifest)}})) {
       getOperation().emitError() << "jq-emit-cuda: " << llvm::toString(std::move(error));
       signalPassFailure();
     }

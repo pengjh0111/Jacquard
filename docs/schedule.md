@@ -1,132 +1,146 @@
-# Schedule schema 1
+# Schedule v2
 
-Use `jq-compile --chooser rule --schedule file.json` or pass a dictionary
-or path as `schedule=` to `jacquard.compile`. The compiler applies `all`
-first and then `buckets.<B>`. Each entry accepts nested compile and runtime
-objects. The artifact exposes the resolved schedule through
-`Artifact.schedule`. Use `jacquard.schedule.override` with dotted paths
-to edit a copy and discard stale derived layouts.
+A schedule describes the capabilities of a single BF16 layer. The
+compiler chooses the available kernels. The device assigns the work
+after observing how many tokens selected each expert.
 
-The optional device key and structural spec string must match the export.
-Each supplied derived object must match the computed grid, capacity,
-shared and workspace ranges and width lookup exactly. Ranges contain byte
-offset and byte length. Width lookup starts at length one.
+```python
+import jacquard as jq
 
-The compiler defines the fields in `jq-compile --print-schedule-schema`.
-All defaults below are rule inputs for M5 to replace. See M4.5 E3 for
-mechanism comparisons, E4 for register limits and E5 for page and dispatch
-measurements. Layout alignment comes from align.smem and align.workspace.
-Debug and trace storage use debug.timeout_ms and trace.records_per_warp.
-Both activation registry entries require SWIZZLE_128B panels.
+artifact = jq.compile(spec, schedule={"compile": {"controllers": 1}})
+engine = jq.Engine(artifact)
+edited = jq.schedule.override(artifact.schedule, {"runtime.control.horizon": 0})
+engine.set_runtime_schedule(edited["runtime"])
+```
 
-| Path | Type | Domain | Reader | Rule input |
-|---|---|---|---|---|
-| `compile.kernel.cluster` | integer | resident cluster size | launch | cluster.size |
-| `compile.kernel.groups` | integer | 2 or 3 | roles | warps.compute_wgs |
-| `compile.kernel.states` | integer | 1 or 2 | step | states.per_wg |
-| `compile.kernel.registers.producer` | integer | setmaxnreg | roles | warps.producer_regs or warps.shared_router_producer_regs |
-| `compile.kernel.registers.compute` | integer | setmaxnreg | roles | RegisterBudget and warps.compute_reserve_regs for width |
-| `compile.kernel.pair` | integer | 1 or 2 | activation | kernel.pair or act.pair_min_n |
-| `compile.kernel.page_k` | integer | panel multiple | ring | ring.page_k candidates |
-| `compile.kernel.depth` | integer | greater than mma_inflight | ring | kernel.depth or ring.min_depth and free bytes |
-| `compile.kernel.widths` | array | increasing multiples of 8 through 256 | dispatch | kernel.widths or power-of-two candidates priced by unit and dispatch |
-| `compile.kernel.mma_inflight` | integer | 1 or 2 | step | kernel.mma_inflight |
-| `compile.kernel.act.mode.w13` | enum | stream or resident | activation | kernel.act.mode.w13 |
-| `compile.kernel.act.mode.w2` | enum | stream or resident | activation | kernel.act.mode.w2 |
-| `compile.kernel.act.depth` | integer | greater than mma_inflight | ring | ring.act_depth candidates |
-| `compile.kernel.act.warps` | integer | 1 or 2 | roles | kernel.act.warps |
-| `compile.kernel.pdl` | boolean | supported by target | launch | launch.pdl capability |
-| `compile.prologue.router.form` | enum | gemv or mma | router | prologue.router.form or router.gemv_max_tokens |
-| `compile.prologue.router.splits` | integer | divisor of pages | router | prologue.router.splits or largest divisor through router.max_splits |
-| `compile.prologue.select.placement` | enum | distributed or replicated | select | select.replicate_max_tokens |
-| `compile.prologue.select.tokens_per_unit` | integer | positive | select | select.task_tokens |
-| `compile.combine.tokens` | integer | positive | combine | combine.token_block |
-| `compile.static.placement` | enum | round_robin, packed, lpt or explicit | static | round_robin |
-| `compile.static.workers` | integer | 1 through worker count | static | all |
-| `compile.static.explicit` | array | distributed unit owners | static | empty |
-| `compile.prefix.assignment` | assignment | modulo or array by expert | prefix | modulo |
-| `compile.prefix.form` | enum | none or l2 or ring | prefix | prefix.ring and prefix.pages |
-| `compile.prefix.pages` | integer | nonnegative | prefix | prefix.pages |
-| `compile.cuts.receive_slots` | integer | 0 or 1 per group per projection | handoff | cuts.receive_slots |
-| `runtime.partition.rule` | enum | equal_pages or cost | plan | equal_pages |
-| `runtime.partition.costs` | costs | derived or unsigned charges | plan | derived |
-| `runtime.partition.static_load` | costs | derived or unsigned worker loads | plan | derived |
-| `runtime.cuts.channels.cta` | boolean | enabled | division | true |
-| `runtime.cuts.channels.cluster` | boolean | enabled | division | true |
-| `runtime.cuts.channels.global` | boolean | enabled | division | true |
-| `runtime.snap.cta` | number | [0,1] | division | fixup.sigma_cta |
-| `runtime.snap.cluster` | number | [0,1] | division | fixup.sigma_cluster |
-| `runtime.snap.global` | number | [0,1] | division | fixup.sigma_global |
-| `runtime.cuts.push_max_bytes` | integer | nonnegative | handoff | fixup.push_max_bytes |
-| `runtime.traversal` | enum | spatial or temporal | plan | sharing.order |
-| `compile.claims.enabled` | boolean | stream, pair 1, no ring seed | claim | false |
-| `runtime.claims.phi.w13` | number | [0,1) Q16 | claim | zero |
-| `runtime.claims.phi.w2` | number | [0,1) Q16 | claim | zero |
-| `runtime.claims.lookahead` | integer | 0 or 1 | claim | zero |
-| `runtime.cache.router.weight` | enum | normal, first, last, reuse | fill | first |
-| `runtime.cache.router.act` | enum | normal, first, last | fill | normal |
-| `runtime.cache.shared_w13.weight` | enum | normal, first, last, reuse | fill | first |
-| `runtime.cache.shared_w13.act` | enum | normal, first, last | fill | normal |
-| `runtime.cache.shared_w2.weight` | enum | normal, first, last, reuse | fill | first |
-| `runtime.cache.shared_w2.act` | enum | normal, first, last | fill | normal |
-| `runtime.cache.w13.weight` | enum | normal, first, last, reuse | fill | reuse |
-| `runtime.cache.w13.act` | enum | normal, first, last | fill | normal |
-| `runtime.cache.w2.weight` | enum | normal, first, last, reuse | fill | reuse |
-| `runtime.cache.w2.act` | enum | normal, first, last | fill | normal |
-| `runtime.order` | enum | phase or merged | plan | phase |
-| `runtime.expert_order` | enum | id or count_desc | plan | id preserves M4.5 order |
-| `runtime.blocks` | enum | uniform or fit | plan | runtime.blocks |
+Pass a dictionary or a JSON path. Objects merge recursively and arrays
+replace the whole array. Use `jq-compile --schedule FILE` to apply the
+same patch at the command line. The resolved `schedule.json` includes
+`schema` (2), `device` and `limits`. These identify the target, available
+resources and layer dimensions. They must match on import. Version 1
+files are rejected. The compiler also writes `compile_report.json`
+with the entry size estimates, dispatch cycles, modes and tables.
 
-The cluster must be resident, pair must divide groups, and the initial
-whole register quanta must cover all producer and compute groups.
-Accumulation must leave registers free for control. The selected page
-divides each contract. Both streaming depths exceed the in-flight count.
-The aligned sum of the rings, runtime tables, planning scratch, optional resident, replica, receive
-and seed areas must fit both device and target. Local cuts require a
-receive slot. A ring prefix leaves at least one ordinary page. GEMV uses
-one split. External routes use one split and no replica.
+## Field reference
 
-Use `jq-compile --runtime-only --out-dir DIR --schedule changes.json`
-to patch an artifact. It validates compile fields against schedule.json and
-writes schedule.json and runtime.bin. The manifest and derived.runtime
-give the byte offset and length of each bucket and relative field offsets.
-The control warp copies the selected bucket into shared memory.
+`jq-compile --print-schedule-schema` lists the paths below. Integers are
+nonnegative unless marked signed. Runtime tables are packed into
+`runtime.bin` as 32-bit words. A table update validates the entire
+schedule before copying to the original device address on the current
+stream. Order updates and graph launches on the same stream or with
+events. The engine owns one workspace.
 
-`engine.set_runtime_schedule(bucket, changes)` accepts a partial runtime
-object and updates that engine on the current stream. Replay graphs on
-that stream or establish stream ordering before replay. The device buffer
-address stays fixed. `engine.runtime_schedule(bucket)` returns a copy.
-Separate engines can use different values for the same compiled artifact.
+| Path | Type and domain | Reader | Default source |
+|---|---|---|---|
+| `compile.kernel.warpgroups` | integer ≥2 within CTA limit | worker layout | groups |
+| `compile.kernel.threads` | integer, 128 per group | launch | group count |
+| `compile.kernel.page_k` | integer, one 128-byte BF16 panel | TMA descriptors | page_k |
+| `compile.kernel.max_parts` | integer 2–8 | partial storage | max_parts |
+| `compile.modes` | one balanced mode and optionally one stream mode | register protocol | device pool, mode_delta_steps |
+| `compile.pool.depth` | integer, inflight + 1 through 64 | operand window | inflight |
+| `compile.pool.slot_bytes` | integer, two 64-row BF16 tiles | page pool | panel geometry |
+| `compile.variants` | ordered array of N and S | chain dispatch | legal width menu and policy widths |
+| `compile.strategies` | ordered list stream, outer, resident, permute | strategy decoder | activation menu |
+| `compile.entries` | ordered array of end and widths | launch, variant visitor | dispatch SASS estimate and code_budget |
+| `compile.controllers` | integer 0 or 1, leave a worker | grid | controllers |
+| `compile.inbox.capacity` | positive grants per worker per invocation | mailboxes | inbox_capacity |
+| `compile.cluster` | integer 1 | launch | one CTA per SM |
+| `compile.pdl` | supported boolean | launch and device wait | pdl |
+| `compile.route.form` | gemv or mma | opening | gemv |
+| `compile.route.splits` | integer 1–8, no more than hidden panels | opening and select | one |
+| `compile.static.placement` | round_robin | shared expert bootstrap | cyclic key ownership |
+| `compile.prefix.pages` | integer through number of hidden panels | L2 prefetch | prefix_pages |
+| `compile.ready.capacity` | integer 1–64, subject to P6 | dispatch frames | active |
+| `compile.ready.scan_limit` | integer 1 through capacity | validation | capacity |
+| `compile.trace_records` | integer 1–1048576 per warp | trace storage | trace_records |
+| `runtime.tables.page_cost` | two positive integers per page | bootstrap | page_cost |
+| `runtime.tables.chain_fixed` | two integers per chain | bootstrap | chain_fixed |
+| `runtime.tables.merge_cost` | two integers, amortized merge cost per row | bootstrap fixed term | merge_cost |
+| `runtime.tables.strategy` | expert count ranges per entry | bootstrap | width, resident_width, outer_width |
+| `runtime.tables.lease_target` | batch ranges with positive cost | bootstrap | largest row price times target_rows |
+| `runtime.tables.sigma` | Q16 fraction of a row | cut snapping | sigma |
+| `runtime.tables.static_load` | integer per grid CTA, controller suffix ignored | initial load balancing | zeros plus actual shared work |
+| `runtime.tables.mode` | signed benefit for each variant in order | mode selection | mode_gain and mode_threshold |
+| `runtime.tables.reconf` | integer switching cost | mode selection | mode_cost |
+| `runtime.mode_lookahead` | integer 1 through capacity | local mode selection | mode_lookahead |
+| `runtime.mode_hysteresis` | Q16 multiplier | mode selection | mode_hysteresis |
+| `runtime.control.hysteresis` | batch ranges with ns | migration threshold | control_hysteresis |
+| `runtime.control.alpha` | Q16 fraction greater than zero | measured speed filter | control_alpha |
+| `runtime.control.move_limit` | integer migrations per round | controller | control_move_limit |
+| `runtime.control.horizon` | integer leases protected after issue cursor | controller | control_horizon |
+| `runtime.control.pool_threshold` | positive remaining cost | suffix grant | control_pool_threshold |
+| `runtime.control.spin` | integer ns | controller loop | control_spin |
+| `runtime.control.initial_rate` | positive Q16 cost units per ns | forecast | control_rate |
+| `runtime.control.min_time` | positive ns | forecast sample filter | control_min_time |
+| `runtime.phi` | Q16 fraction, zero without controller | unassigned suffix | zero |
+| `runtime.worker.spin` | integer ns | idle worker | spin |
+| `runtime.ready.scan_limit` | integer 1 through compile limit | selection | capacity |
+| `runtime.ablation.migrate` | boolean | controller | true |
+| `runtime.ablation.strategy` | auto or a compiled strategy | strategy expansion | auto |
+| `runtime.ablation.mode` | auto, compute or available stream | mode selection | auto |
+| `runtime.ablation.capability_masks` | one byte value per warp | worker selection | all bits set |
+| `runtime.debug.timeout_ms` | positive integer ms | debug watchdog | debug.timeout_ms |
+| `runtime.debug.delay_ns` | integer 0–1000000 ns | debug item delay | zero |
 
-The `derived` setting resolves to integer arrays in `derived.costs` and
-`derived.static_load`. The cost rule uses calibrated prices. Equal pages
-uses unit page prices and ignores initial loads. The compiler stores
-`charges_ns`, `static_work` and four ready times in nanoseconds. The
-`ready_ns` order is equal pages then cost, each with phase then merged.
-The load is the larger of static work and ready time. Conversion rounds
-up to multiples of `cost_unit_ns`. Explicit arrays use those units.
+### Geometry and resources
 
-The cost rule consumes integer charges in a flat array. The first five
-words are CTA, cluster and global transfer costs, then W13 and W2 command
-costs. For W13 and then W2, append one triple for each compiled width in
-ascending order. Each triple gives the subsequent page cost, first page
-cost and finish cost. First refers to token block zero of that expert.
-Page costs must be positive. Static loads are ordered by CTA then by
-worker within the CTA. The compiler checks the worst case of all rows
-assigned to one worker with the largest starting load. A disabled
-boundary channel forces snapping even at zero sigma.
+N is a power of two in the target menu. S is one or two. A width
+starts with S=1 and may add S=2 for the up projection. An entry
+covers batch sizes after the preceding inclusive end, starting at one.
+The final end must equal max_tokens. Concatenating the width subsets
+must reproduce the increasing list of S=1 widths. Entries share the
+workspace, activation descriptors and launch geometry.
 
-Queue capacity bounds all static commands and all routed rows, including
-waits, prefixes and END. Command and fill storage follows the common
-workspace buffers. Shared tails publish completed entries to the CTA.
-Cost plans report each line's total, minimum feasible water level,
-starting loads and predicted ends in the per-CTA prediction list.
+A mode has per-group `caps` in registers per thread, a group bitset
+`mma_mask`, `slots`, `activation_bytes`, `resident_bytes`,
+`reserved_slots`, `reserved_activation` in slots and `mma_inflight`
+of one or two. Caps are aligned to the target quantum. The stream
+mode conserves their sum. Both modes use the same storage and MMA
+group mask. Preserve at least one operand window for the oldest
+work and a spare page. For multiple live frames the validator also
+reserves a full window for each frame.
 
-Use `engine.dump_plan(bucket, routing)` outside graph capture with a
-`debug=True` or `trace=True` build. The routing
-dictionary contains the same device tensors as forward, keyed by `hidden`
-and `valid_tokens`, plus `topk_ids` and `topk_weights` in external mode.
-The optional `layer` is zero by default. The call runs the kernel, returns
-its output tensor and copies each CTA's published queues and boundaries to
-the host. Pass the result to `jacquard.tools.plancheck.check` to validate
-coverage, CSR counts, queue termination, fills and boundary agreement.
+Capability bits from low to high are route, select, wload, aload,
+permute, chain, combine and control. A group item needs all four
+warps to allow its kind. At least one group must accept chain work.
+Independent warps together must cover all transfers, combine and
+control. MMA routing needs a complete route group in the opening.
+
+### Tables and units
+
+Cost pairs are ordered w13, w2. Bootstrap adds the fixed and amortized
+merge terms once per row. The target must cover the most expensive row.
+Q16 uses a denominator of 65536. Fractions include both endpoints
+unless restricted in the table. The suffix size rounds down. The
+compiler checks the worst-case suffix against total inbox capacity.
+
+Each range has an inclusive `end` and starts one past its predecessor.
+End at max_tokens, even for short entries. The zero case shares the
+first value. Batch tables have one sequence. The strategy table has
+one sequence per entry in entry order, each indexed by the number
+of tokens at a single expert. Specify `width`, `S`, `kind`,
+`resident_width` and `outer_width`. Only outer uses S=2. A forced
+width of zero makes that override unavailable. Runtime overrides
+cannot enable missing handlers.
+
+## Where the M4.6 fields went
+
+| Former setting | v2 destination |
+|---|---|
+| all and per-length patches | one compile object, one runtime object and entry intervals |
+| kernel cluster, groups, page_k, pdl | cluster, kernel.warpgroups, kernel.page_k, pdl |
+| kernel states, widths, pair | variants, entries and the outer strategy |
+| producer and compute registers, mma_inflight | mode caps and mma_inflight |
+| kernel depth, act.depth, act.warps | pool depth, mode activation storage, capability masks |
+| act.mode for w13 and w2 | expert strategy table for w13, contiguous TMA for w2 |
+| prologue router form and splits | route form and splits |
+| select placement and tokens_per_unit | distributed opening items |
+| combine tokens | final arrival in token and output row order |
+| static placement, workers and explicit owners | round-robin static leases over the worker grid |
+| prefix assignment, form and pages | distributed L2 prefix pages |
+| cuts receive_slots, channels and push_max_bytes | last arrival over global partial slots |
+| partition rule, costs and static_load | integer page, fixed, merge, target and static load tables |
+| snap thresholds for CTA, cluster and global | one sigma |
+| traversal, order, expert_order and blocks | immutable key order and width per expert count |
+| claims fractions and lookahead | one unassigned fraction, controller horizon and inboxes |
+| per-projection weight and activation cache hints | implicit access policy, evict-last for packed activations |

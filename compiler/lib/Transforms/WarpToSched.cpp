@@ -67,75 +67,80 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
       auto attr = [&](StringRef k, Attribute v) { return b.getNamedAttr(k, v); };
       auto n = [&](StringRef k, int64_t v) { return attr(k, b.getI64IntegerAttr(v)); };
       auto text = [&](StringRef k, StringRef v) { return attr(k, b.getStringAttr(v)); };
-      auto kernel = createOp<sched::Kernel>(
-          b, loc,
-          {text("sym_name", "jq_moe"),
-           attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())),
-           n("grid", c.workers + c.controllers), n("threads", c.threads), n("smem_bytes", c.smem),
-           attr("interval", b.getDenseI64ArrayAttr({1, c.maxTokens})),
-           attr("static_placement", sched::StaticPlacementAttr::get(
-                                        &getContext(), sched::StaticPlacement::round_robin)),
-           text("target_name", target->name), text("nvcc_arch", target->nvccArch),
-           attr("compute_capability", b.getDenseI64ArrayAttr(target->capability))},
-          {}, {}, true);
-      b.setInsertionPointToEnd(&kernel.getBody().front());
-      auto dim = [&](StringRef k) {
-        auto v = layer.getDims().getAs<IntegerAttr>(k);
-        return v ? v.getInt() : 0;
-      };
-      auto h = dim(schema::H), i = dim(schema::I), e = dim(schema::E), k = dim(schema::K),
-           batch = c.maxTokens, pairs = k * batch;
-      auto rows = (2 * i + h) / target->mma.m;
-      if (h > UINT16_MAX || i > UINT16_MAX || e > UINT16_MAX || k > 32 || batch > UINT16_MAX ||
-          pairs * rows * c.maxParts > INT32_MAX) {
-        layer.emitError("dimensions exceed worker descriptor or lease index range");
-        return signalPassFailure();
+      for (auto [idx, entry] : llvm::enumerate(c.entries)) {
+        b.setInsertionPointToEnd(&layer.getBody().front());
+        auto name = idx ? "jq_moe_" + std::to_string(idx) : "jq_moe";
+        auto kernel = createOp<sched::Kernel>(
+            b, loc,
+            {text("sym_name", name),
+             attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())),
+             n("grid", c.workers + c.controllers), n("threads", c.threads), n("smem_bytes", c.smem),
+             attr("interval", b.getDenseI64ArrayAttr({entry.first, entry.last})),
+             attr("static_placement", sched::StaticPlacementAttr::get(
+                                          &getContext(), sched::StaticPlacement::round_robin)),
+             text("target_name", target->name), text("nvcc_arch", target->nvccArch),
+             attr("compute_capability", b.getDenseI64ArrayAttr(target->capability))},
+            {}, {}, true);
+        b.setInsertionPointToEnd(&kernel.getBody().front());
+        auto dim = [&](StringRef k) {
+          auto v = layer.getDims().getAs<IntegerAttr>(k);
+          return v ? v.getInt() : 0;
+        };
+        auto h = dim(schema::H), i = dim(schema::I), e = dim(schema::E), k = dim(schema::K),
+             batch = c.maxTokens, pairs = k * batch;
+        auto rows = (2 * i + h) / target->mma.m;
+        if (h > UINT16_MAX || i > UINT16_MAX || e > UINT16_MAX || k > 32 || batch > UINT16_MAX ||
+            pairs * rows * c.maxParts > INT32_MAX) {
+          layer.emitError("dimensions exceed worker descriptor or lease index range");
+          return signalPassFailure();
+        }
+        Layout events(b), workspace(b), smem(b);
+        events.add("counts", e);
+        events.add("logits_done", 1);
+        events.add("select_done", 1);
+        events.add("global_done", 1);
+        events.add("workers_ready", 1);
+        if (c.controllers) {
+          events.add("mail", 2 * c.workers);
+          workspace.add("inboxes", 4 * c.workers * c.inbox, 16);
+        }
+        events.add("permute_done", e);
+        events.add("h", pairs + (dim(schema::Is) ? batch : 0));
+        events.add("cut", pairs * rows);
+        events.add("combine", batch * h / target->mma.m);
+        events.add("departure", 1);
+        auto leaseCount = pairs * rows * c.maxParts +
+                          (dim(schema::Is) ? batch * (2 * dim(schema::Is) + h) / 64 : 0);
+        workspace.add("generation", 4);
+        workspace.add("leases", 8 * leaseCount, 8);
+        workspace.add("progress", 64 * c.workers, 64);
+        workspace.add("pairs", 4 * batch * e, 16);
+        workspace.add("targets", 4 * batch);
+        if (layer.getMode() == graph::Mode::internal)
+          workspace.add("logits", 4 * batch * e * c.splits, 16);
+        workspace.add("packed", 2 * pairs * h, 128);
+        workspace.add("hidden", 2 * pairs * i, 128);
+        if (dim(schema::Is)) {
+          workspace.add("shared_h", 2 * batch * dim(schema::Is), 128);
+          workspace.add("shared_out", 4 * batch * h, 128);
+        }
+        workspace.add("slots", 4 * pairs * h, 16);
+        workspace.add("partials", 4 * (pairs + e * (c.maxWidth - 1)) * (2 * i + h) * c.maxParts,
+                      128);
+        workspace.add(schema::events, 4 * events.bytes(), 16);
+        if (trace)
+          workspace.add(
+              schema::trace,
+              64 * (1 + c.traceRecords) * (c.workers + c.controllers) * (c.threads / warpSize), 64);
+        smem.add("metadata",
+                 c.smem - c.slots * c.slotBytes - c.actSlots * c.actBytes - c.residentBytes);
+        smem.add("pages", c.slots * c.slotBytes);
+        smem.add("activation", c.actSlots * c.actBytes + c.residentBytes);
+        createOp<sched::Events>(b, loc, {attr("ranges", events.attr())});
+        createOp<sched::Workspace>(
+            b, loc, {attr("ranges", workspace.attr()), n("bytes", workspace.bytes())});
+        createOp<sched::Smem>(b, loc, {attr("ranges", smem.attr())});
       }
-      Layout events(b), workspace(b), smem(b);
-      events.add("counts", e);
-      events.add("logits_done", 1);
-      events.add("select_done", 1);
-      events.add("global_done", 1);
-      events.add("workers_ready", 1);
-      if (c.controllers) {
-        events.add("mail", 2 * c.workers);
-        workspace.add("inboxes", 4 * c.workers * c.inbox, 16);
-      }
-      events.add("permute_done", e);
-      events.add("h", pairs + (dim(schema::Is) ? batch : 0));
-      events.add("cut", pairs * rows);
-      events.add("combine", batch * h / target->mma.m);
-      events.add("departure", 1);
-      auto leaseCount = pairs * rows * c.maxParts +
-                        (dim(schema::Is) ? batch * (2 * dim(schema::Is) + h) / 64 : 0);
-      workspace.add("generation", 4);
-      workspace.add("leases", 8 * leaseCount, 8);
-      workspace.add("progress", 64 * c.workers, 64);
-      workspace.add("pairs", 4 * batch * e, 16);
-      workspace.add("targets", 4 * batch);
-      if (layer.getMode() == graph::Mode::internal)
-        workspace.add("logits", 4 * batch * e, 16);
-      workspace.add("packed", 2 * pairs * h, 128);
-      workspace.add("hidden", 2 * pairs * i, 128);
-      if (dim(schema::Is)) {
-        workspace.add("shared_h", 2 * batch * dim(schema::Is), 128);
-        workspace.add("shared_out", 4 * batch * h, 128);
-      }
-      workspace.add("slots", 4 * pairs * h, 16);
-      workspace.add("partials", 4 * (pairs + e * (c.maxWidth - 1)) * (2 * i + h) * c.maxParts, 128);
-      workspace.add(schema::events, 4 * events.bytes(), 16);
-      if (trace)
-        workspace.add(
-            schema::trace,
-            64 * (1 + c.traceRecords) * (c.workers + c.controllers) * (c.threads / warpSize), 64);
-      smem.add("metadata",
-               c.smem - c.slots * c.slotBytes - c.actSlots * c.actBytes - c.residentBytes);
-      smem.add("pages", c.slots * c.slotBytes);
-      smem.add("activation", c.actSlots * c.actBytes + c.residentBytes);
-      createOp<sched::Events>(b, loc, {attr("ranges", events.attr())});
-      createOp<sched::Workspace>(b, loc,
-                                 {attr("ranges", workspace.attr()), n("bytes", workspace.bytes())});
-      createOp<sched::Smem>(b, loc, {attr("ranges", smem.attr())});
     }
   }
 };

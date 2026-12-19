@@ -43,6 +43,7 @@ std::string scheduleSchema() {
                    "runtime.ablation.mode",
                    "runtime.tables.page_cost",
                    "runtime.tables.chain_fixed",
+                   "runtime.tables.merge_cost",
                    "runtime.tables.strategy",
                    "runtime.tables.lease_target",
                    "runtime.tables.sigma",

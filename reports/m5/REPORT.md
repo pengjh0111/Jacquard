@@ -25,9 +25,9 @@ M4.6 measurements describe the reference only.
 | M5.12 | Activation strategies | WP7 | Four strategies in one entry, M5-D16 |
 | M5.13 | Register feasibility | WP2 | Feasible on 1818e41, see E3 |
 | M5.14 | Register modes | WP8 | Runtime transitions in WP8, M5-D17 and D18 |
-| M5.15 | Capability chooser | WP6, WP10 | Initial policy chooser integrated at WP6e |
-| M5.16 | Schedule v2 | WP6, WP10 | Initial single-mode fields in WP6d |
-| M5.17 | Layout and emission | WP6 | Single entry with maximum workspace at WP6e |
+| M5.15 | Capability chooser | WP6, WP10 | Variant menus and entry budget at WP10, costs pending WP11 |
+| M5.16 | Schedule v2 | WP6, WP10 | Fields, docs and schema test at WP10 |
+| M5.17 | Layout and emission | WP6 | Shared workspace and entry intervals at WP10 |
 | M5.18 | Engine and observability | WP6 | Engine, plan and item trace in WP6e. WP9 adds completion samples, migration and grant records |
 | M5.19 | Cost model and integer tables | WP11 | Pending |
 | M5.20 | Device calibration | WP11 | Pending |
@@ -197,7 +197,34 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 and M7 can exercise asynchronous arrivals and new item kinds with the same injection point.
   - Commit: [lib] migrate unissued leases from a cooperative controller
 
+- M5-D21 Partition widths into contiguous entry intervals
+  - Where: Prompt 4 §§10.1–10.5, unmarked entry construction and representation.
+  - Options: Search all partitions or grow each interval through the last complete width that fits. Allow repeated handlers or keep disjoint sets.
+  - Choice: Price the whole set of states of each width together, in width order. End a nonfinal interval at its largest width. Give each entry a separate count-indexed strategy sequence in runtime.bin, including its own forced widths. Zero denotes an unavailable forced width. The maximum tensor map extent and workspace remain common to the layer.
+  - Evidence: lit/emit/entries.mlir uses the synthetic dispatch grid to force two entries and compares all emitted files after import. test_distinct_entries exercises both sides of the boundary and rejects an unavailable resident override.
+  - Impact: M6 retains one input layout for locally counted tokens. M7 needs dispatch data for the new item implementations. WP11 replaces the provisional variant scores.
+  - Commit: [compiler] partition capability entries and validate schedule v2
+
+- M5-D22 Assign router splits before selecting executors
+  - Where: Prompt 4 §6.1, unmarked implementation of router tile assignment.
+  - Options: Enqueue every row or enqueue bounded strided work with a deterministic split number.
+  - Choice: A route item owns a strided subset of one split. GEMV uses a warp. MMA uses all four warps of an eligible group, two alternating panels, and one tile of eight tokens. Select reduces the splits in increasing order. Shared memory for the router aliases worker storage after opening.
+  - Evidence: test_router_mma uses nonmultiples of the expert and token tile sizes and an uneven page split. test_split_router checks both handlers with two splits and three input sizes. Plan logging and ordinary calls agree.
+  - Impact: M6 can supply external routes through the same select operation. M7 can keep the BF16 router independent of expert weights.
+  - Commit: [compiler] partition capability entries and validate schedule v2
+
 ## Deviations
+
+WP10 uses the existing dispatch grid until WP11. Its compile report
+contains code size and entry cost estimates. Layer predictions await
+the new calibration. The merge price is an amortized fixed term per
+row. The chooser requires the complete activation menu. Shared leases
+use cyclic placement. The new W1–W5 v2 comparison files are controls,
+one per route source and workload. No manual tuning result is implied.
+The MMA opening uses a dedicated two-panel staging area, with a
+warpgroup rendezvous per router panel. This does not affect the
+expert chain retirement protocol.
+
 
 WP9 supports zero or one controller, one CTA per cluster. Migration
 requires a key greater than all keys already assigned to the recipient.
@@ -280,6 +307,16 @@ WP6. Rules 13 and 15 are the target contract for that replacement.
 The M4.6 reference still contains fixed roles and per-size schedules.
 
 ## Test results
+
+WP10 passed 23 lit cases and the schedule field test during development.
+The multi-entry and both split-router e2e cases passed. The independent
+MMA test also passed. The first standalone WP9 stress invocation ran
+past its 700 s shell limit. Two diagnostic runs with periodic progress
+output were stopped after confirming repeated forward progress with
+and without suppressing redundant debug snapshots. The original
+snapshots remain enabled. Neither diagnostic run counts as a stress
+pass. The full gate runs both routes without that shell limit.
+
 
 WP8 passed 22 lit, 31 CUDA and 187 Python tests. Only the optional
 checkpoint test was skipped. WP9 development runs of test_controller
@@ -473,3 +510,4 @@ use remains unconfirmed.
 | WP7 | [lib] dispatch activation strategies by expert count | b192a7c passed in 538 s |
 | WP8 | [lib] switch register budgets at drained lease boundaries | f8dfd83 passed in 907 s |
 | WP9 | [lib] migrate unissued leases from a cooperative controller | See commit body |
+| WP10 | [compiler] partition capability entries and validate schedule v2 | See commit body |

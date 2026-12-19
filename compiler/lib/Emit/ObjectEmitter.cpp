@@ -59,8 +59,8 @@ struct Generator {
       return cfg.takeError();
     auto &c = *cfg;
     auto kernels = layer.getOps<sched::Kernel>();
-    if (!llvm::hasSingleElement(kernels))
-      return llvm::createStringError("jq-emit: expected one persistent entry");
+    if (std::distance(kernels.begin(), kernels.end()) != int64_t(c.entries.size()))
+      return llvm::createStringError("jq-emit: entry count disagrees with schedule");
 
     auto first = *kernels.begin();
     auto config = layer.lookupSymbol<Config>(first.getConfig());
@@ -87,125 +87,136 @@ struct Generator {
     if (executor.empty() || widths.empty())
       return llvm::createStringError("jq-emit: missing worker dispatch binding");
     auto lcount = workspace.getAs<DenseI64ArrayAttr>("leases")[1] / 8;
-    out << "#include <jq/l2/ctrl/controller.cuh>\n#include <jq/l2/ctrl/opening.cuh>\nnamespace "
-           "jq::generated {\nusing namespace "
-           "l2;\nusing namespace l2::ctrl;\nusing T = "
-        << typeName(layer.getDtype()) << ";\nstruct Config {\nusing Element=T;\n";
-    auto constant = [&](StringRef name, int64_t value) {
-      out << "static constexpr " << (value > INT32_MAX ? "uint64_t" : "int") << " " << name << "="
-          << value << ";\n";
-    };
-    constant("hidden", dim(schema::H));
-    constant("intermediate", dim(schema::I));
-    constant("experts", dim(schema::E));
-    constant("topK", dim(schema::K));
-    constant("upRows", 2 * dim(schema::I) / 64);
-    constant("downRows", dim(schema::H) / 64);
-    constant("internal", layer.getMode() == graph::Mode::internal);
-    constant("numWeights", weights.size());
-    int router = 0, sharedUp = 0, sharedDown = 0;
-    bool renorm = false;
-    StringRef logit = "float";
-    for (auto s : layer.getOps<tile::Select>()) {
-      renorm = s.getRenorm();
-      logit = s.getLogitsDtype().isBF16() ? "cutlass::bfloat16_t" : "float";
-    }
-    out << "using Logit=" << logit << ";\n";
-    constant("renorm", renorm);
-    for (auto contract : layer.getOps<tile::Contract>()) {
-      int index = weights.lookup(contract.getWeights());
-      if (contract.getEpilogue() == tile::Finish::logits)
-        router = index;
-      else if (contract.getExperts() == tile::Experts::routed)
-        constant(contract.getEpilogue() == tile::Finish::swiglu ? "up" : "down", index);
-      else if (contract.getEpilogue() == tile::Finish::swiglu)
-        sharedUp = index;
-      else
-        sharedDown = index;
-    }
-    constant("sharedIntermediate", dim(schema::Is));
-    constant("sharedUp", sharedUp);
-    constant("sharedDown", sharedDown);
-    constant("sharedH", std::max<int64_t>(0, offset(workspace, "shared_h")));
-    constant("sharedOut", std::max<int64_t>(0, offset(workspace, "shared_out")));
-    constant("router", router);
-    constant("maxTokens", c.maxTokens);
-    constant("maxParts", c.maxParts);
-    constant("maxWidth", c.maxWidth);
-    constant("inflight", c.inflight);
-    constant("slots", c.slots);
-    constant("actSlots", c.actSlots);
-    constant("actBytes", c.actBytes);
-    constant("weightBytes", c.slotBytes);
-    constant("threads", c.threads);
-    constant("workers", c.workers);
-    constant("controllers", c.controllers);
-    constant("controlParams", c.controlOffset());
-    constant("inboxCapacity", c.inbox);
-    constant("workersReady", offset(events, "workers_ready"));
-    constant("mail", std::max<int64_t>(0, offset(events, "mail")));
-    constant("inboxes", std::max<int64_t>(0, offset(workspace, "inboxes")));
-    constant("reserve", c.reserve);
-    constant("reserveAct", c.reserveAct);
-    constant("pageK", c.pageK);
-    constant("depth", c.depth);
-    constant("capacity", c.active);
-    constant("mmaMask", c.mmaMask);
-    constant("initialCap", c.registers);
-    constant("lowCap", c.lowCap);
-    constant("highCap", c.highCap);
-    constant("dual", !c.streamCaps.empty());
-    constant("switchBarrier", 15);
-    constant("modeTable", c.modesOffset());
-    constant("smem", c.smem);
-    constant("pdl", c.pdl);
-    constant("prefix", c.prefix);
     constexpr int64_t logWords = 35;
-    constant("logWords", logWords);
-    constant("leaseCount", lcount);
-    constant("spin", Capabilities::Spin);
-    constant("timeout", Capabilities::Timeout);
-    constant("delay", Capabilities::Delay);
-    constant("trace", std::max<int64_t>(0, offset(workspace, schema::trace)));
-    constant("traceRecords", c.traceRecords);
-    constant("scan", Capabilities::Scan);
-    constant("masks", Capabilities::Masks);
-    constant("sigma", Capabilities::Sigma);
-    constant("phi", Capabilities::Phi);
-    constant("variants", c.variantOffset());
-    constant("loads", c.loadsOffset());
-    constant("leaseTarget", c.targetOffset());
-    for (auto key : {"counts", "combine", "departure", "cut"})
-      constant(key, offset(events, key));
-    constant("logitsDone", offset(events, "logits_done"));
-    constant("selectDone", offset(events, "select_done"));
-    constant("globalDone", offset(events, "global_done"));
-    constant("hDone", offset(events, "h"));
-    for (auto key : {"generation", "leases", "progress", "pairs", "targets", "partials", "events"})
-      constant(key, offset(workspace, key));
-    constant("logits", std::max<int64_t>(0, offset(workspace, "logits")));
-    constant("packed", offset(workspace, "packed"));
-    constant("permuteDone", offset(events, "permute_done"));
-    constant("residentBytes", c.residentBytes);
-    constant("h", offset(workspace, "hidden"));
-    constant("slotsBase", offset(workspace, "slots"));
-    out << "template<class F> __device__ __forceinline__ static void visit(unsigned code,F "
-           "fn){switch(code){\n";
-    for (auto [n, states] : widths)
-      out << "case " << n / 8 + 64 * (states - 1) << ":fn.template operator()<" << n << ","
-          << states << ">();break;\n";
-    out << "default:__trap();}}\n};\nusing Executor=" << executor << "<Config>;\n" << workerLoop;
-    launches.push_back(json::Object{{"name", "jq_moe"},
-                                    {"grid", c.workers + c.controllers},
-                                    {"workers", c.workers},
-                                    {"inbox_capacity", c.inbox},
-                                    {"threads", c.threads},
-                                    {"smem_bytes", c.smem},
-                                    {"pdl", c.pdl},
-                                    {"interval", array(first.getInterval())},
-                                    {"cluster", 1},
-                                    {"nonportable", false},
-                                    {"opcodes", std::move(types)}});
+    for (auto [idx, kernel] : llvm::enumerate(kernels)) {
+      auto &entry = c.entries[idx];
+      out << "#include <jq/l2/ctrl/controller.cuh>\n#include <jq/l2/ctrl/opening.cuh>\nnamespace "
+             "jq::generated"
+          << idx
+          << " {\nusing namespace "
+             "l2;\nusing namespace l2::ctrl;\nusing T = "
+          << typeName(layer.getDtype()) << ";\nstruct Config {\nusing Element=T;\n";
+      auto constant = [&](StringRef name, int64_t value) {
+        out << "static constexpr " << (value > INT32_MAX ? "uint64_t" : "int") << " " << name << "="
+            << value << ";\n";
+      };
+      constant("hidden", dim(schema::H));
+      constant("intermediate", dim(schema::I));
+      constant("experts", dim(schema::E));
+      constant("topK", dim(schema::K));
+      constant("upRows", 2 * dim(schema::I) / 64);
+      constant("downRows", dim(schema::H) / 64);
+      constant("internal", layer.getMode() == graph::Mode::internal);
+      constant("numWeights", weights.size());
+      int router = 0, sharedUp = 0, sharedDown = 0;
+      bool renorm = false;
+      StringRef logit = "float";
+      for (auto s : layer.getOps<tile::Select>()) {
+        renorm = s.getRenorm();
+        logit = s.getLogitsDtype().isBF16() ? "cutlass::bfloat16_t" : "float";
+      }
+      out << "using Logit=" << logit << ";\n";
+      constant("renorm", renorm);
+      for (auto contract : layer.getOps<tile::Contract>()) {
+        int index = weights.lookup(contract.getWeights());
+        if (contract.getEpilogue() == tile::Finish::logits)
+          router = index;
+        else if (contract.getExperts() == tile::Experts::routed)
+          constant(contract.getEpilogue() == tile::Finish::swiglu ? "up" : "down", index);
+        else if (contract.getEpilogue() == tile::Finish::swiglu)
+          sharedUp = index;
+        else
+          sharedDown = index;
+      }
+      constant("sharedIntermediate", dim(schema::Is));
+      constant("sharedUp", sharedUp);
+      constant("sharedDown", sharedDown);
+      constant("sharedH", std::max<int64_t>(0, offset(workspace, "shared_h")));
+      constant("sharedOut", std::max<int64_t>(0, offset(workspace, "shared_out")));
+      constant("router", router);
+      constant("routeMma", c.routeMma);
+      constant("splits", c.splits);
+      constant("maxTokens", c.maxTokens);
+      constant("maxParts", c.maxParts);
+      constant("maxWidth", c.maxWidth);
+      constant("inflight", c.inflight);
+      constant("slots", c.slots);
+      constant("actSlots", c.actSlots);
+      constant("actBytes", c.actBytes);
+      constant("weightBytes", c.slotBytes);
+      constant("threads", c.threads);
+      constant("workers", c.workers);
+      constant("controllers", c.controllers);
+      constant("controlParams", c.controlOffset());
+      constant("inboxCapacity", c.inbox);
+      constant("workersReady", offset(events, "workers_ready"));
+      constant("mail", std::max<int64_t>(0, offset(events, "mail")));
+      constant("inboxes", std::max<int64_t>(0, offset(workspace, "inboxes")));
+      constant("reserve", c.reserve);
+      constant("reserveAct", c.reserveAct);
+      constant("pageK", c.pageK);
+      constant("depth", c.depth);
+      constant("capacity", c.active);
+      constant("mmaMask", c.mmaMask);
+      constant("initialCap", c.registers);
+      constant("lowCap", c.lowCap);
+      constant("highCap", c.highCap);
+      constant("dual", !c.streamCaps.empty());
+      constant("switchBarrier", 15);
+      constant("modeTable", c.modesOffset());
+      constant("smem", c.smem);
+      constant("pdl", c.pdl);
+      constant("prefix", c.prefix);
+      constant("sharedWidth", entry.widths.back());
+      constant("logWords", logWords);
+      constant("leaseCount", lcount);
+      constant("spin", Capabilities::Spin);
+      constant("timeout", Capabilities::Timeout);
+      constant("delay", Capabilities::Delay);
+      constant("trace", std::max<int64_t>(0, offset(workspace, schema::trace)));
+      constant("traceRecords", c.traceRecords);
+      constant("scan", Capabilities::Scan);
+      constant("masks", Capabilities::Masks);
+      constant("sigma", Capabilities::Sigma);
+      constant("phi", Capabilities::Phi);
+      constant("variants", c.variantOffset() + idx * (c.maxTokens + 1) * 5);
+      constant("loads", c.loadsOffset());
+      constant("leaseTarget", c.targetOffset());
+      for (auto key : {"counts", "combine", "departure", "cut"})
+        constant(key, offset(events, key));
+      constant("logitsDone", offset(events, "logits_done"));
+      constant("selectDone", offset(events, "select_done"));
+      constant("globalDone", offset(events, "global_done"));
+      constant("hDone", offset(events, "h"));
+      for (auto key :
+           {"generation", "leases", "progress", "pairs", "targets", "partials", "events"})
+        constant(key, offset(workspace, key));
+      constant("logits", std::max<int64_t>(0, offset(workspace, "logits")));
+      constant("packed", offset(workspace, "packed"));
+      constant("permuteDone", offset(events, "permute_done"));
+      constant("residentBytes", c.residentBytes);
+      constant("h", offset(workspace, "hidden"));
+      constant("slotsBase", offset(workspace, "slots"));
+      out << "template<class F> __device__ __forceinline__ static void visit(unsigned code,F "
+             "fn){switch(code){\n";
+      for (auto [n, states] : widths)
+        if (llvm::is_contained(entry.widths, n))
+          out << "case " << n / 8 + 64 * (states - 1) << ":fn.template operator()<" << n << ","
+              << states << ">();break;\n";
+      out << "default:__trap();}}\n};\nusing Executor=" << executor << "<Config>;\n"
+          << workerLoop << kernel.getSymName() << workerBody;
+      launches.push_back(json::Object{{"name", kernel.getSymName()},
+                                      {"grid", c.workers + c.controllers},
+                                      {"workers", c.workers},
+                                      {"inbox_capacity", c.inbox},
+                                      {"threads", c.threads},
+                                      {"smem_bytes", c.smem},
+                                      {"pdl", c.pdl},
+                                      {"interval", array(kernel.getInterval())},
+                                      {"cluster", 1},
+                                      {"nonportable", false},
+                                      {"opcodes", json::Array(types)}});
+    }
     json::Array inputs, outputs, params;
     for (auto buf : layer.getOps<tile::Buffer>()) {
       if (auto abi = buf.getAbi())

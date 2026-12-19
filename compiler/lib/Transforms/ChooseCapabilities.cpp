@@ -1,8 +1,10 @@
 #include "jq/Support/Capabilities.h"
+#include "jq/Support/CostModel.h"
 #include "jq/Support/Derived.h"
 #include "jq/Support/IR.h"
 #include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
+#include "llvm/Support/FormatVariadic.h"
 
 using namespace mlir;
 namespace jq {
@@ -64,7 +66,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       return result;
     };
     auto widths = array("widths", 1), prices = array("page_cost", 1),
-         fixed = array("chain_fixed", 0);
+         fixed = array("chain_fixed", 0), merge = array("merge_cost", 0);
     auto groups = num(policy, "groups", 2, 15), mma = num(policy, "mma_groups", 1, groups - 1);
     auto inflight = num(policy, "inflight", 1, 7), active = num(policy, "active", 1, 64);
     auto maxParts = num(policy, "max_parts", 2, 8), pageK = num(policy, "page_k", 1, UINT16_MAX);
@@ -77,9 +79,9 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto pdl = policy.getAs<BoolAttr>("pdl");
     if (!problem.empty())
       return llvm::createStringError("%s", problem.c_str());
-    if (prices.size() != 2 || fixed.size() != 2 || !pdl)
+    if (prices.size() != 2 || fixed.size() != 2 || merge.size() != 2 || !pdl)
       return llvm::createStringError(
-          "expected two page_cost and chain_fixed values and a pdl boolean");
+          "expected two page_cost and chain_fixed and merge_cost values and a pdl boolean");
     auto layers = module.getOps<tile::Layer>();
     if (!llvm::hasSingleElement(layers))
       return llvm::createStringError("expected one layer");
@@ -105,19 +107,28 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         a.push_back(x);
       return a;
     };
-    Array variants, compiled, lookup;
-    int64_t last = 0, outer = 0, resident = 0;
-    for (auto n : widths) {
-      variants.push_back(Object{{"N", n}, {"S", 1}});
-      if (n <= outerWidth)
-        outer = n;
-      if (n <= residentWidth)
-        resident = n;
-      if (n <= outerWidth)
-        variants.push_back(Object{{"N", n}, {"S", 2}});
-      compiled.push_back(n);
-      if (last < b) {
-        last = n == widths.back() ? b : std::min(n, b);
+    auto calibration = module->getAttrOfType<StringAttr>("jq.calibration");
+    if (!calibration)
+      return llvm::createStringError("missing dispatch calibration");
+    auto model = CostModel::parse(calibration.getValue());
+    if (!model)
+      return model.takeError();
+    auto budget = num(policy, "code_budget");
+    Array variants, entries, lookup;
+    int64_t first = 0;
+    auto flush = [&](unsigned stop) {
+      Array compiled;
+      int64_t last = 0, outer = 0, resident = 0;
+      for (unsigned j = first; j < stop; ++j) {
+        auto n = widths[j];
+        compiled.push_back(n);
+        if (n <= outerWidth)
+          outer = n;
+        if (n <= residentWidth)
+          resident = n;
+        if (last >= b)
+          continue;
+        last = j + 1 == stop ? b : std::min(n, b);
         auto strategy = n <= residentWidth ? "resident" : n <= outerWidth ? "outer" : "permute";
         lookup.push_back(Object{{"end", last},
                                 {"width", n},
@@ -126,8 +137,49 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                                 {"resident_width", resident},
                                 {"S", n > residentWidth && n <= outerWidth ? 2 : 1}});
       }
+      entries.push_back(Object{{"end", stop == widths.size() ? b : widths[stop - 1]},
+                               {"widths", std::move(compiled)}});
+      first = stop;
+    };
+    int64_t count = 0;
+    for (unsigned j = 0; j < widths.size(); ++j) {
+      auto n = widths[j];
+      auto added = n <= outerWidth ? 2 : 1;
+      for (int states = 1; states <= added; ++states) {
+        for (auto c : layer.getOps<tile::Contract>()) {
+          if (c.getExperts() != tile::Experts::routed ||
+              (states > 1 && c.getEpilogue() != tile::Finish::swiglu))
+            continue;
+          if (!llvm::any_of(c.getMenuAttr().getAsRange<tile::OptionAttr>(), [&](auto opt) {
+                return opt.getMaxN() == n && opt.getStates() == states && opt.getActGroup() == 1;
+              }))
+            return llvm::createStringError("no legal menu entry for N=%lld S=%d", (long long)n,
+                                           states);
+          if (c.getEpilogue() == tile::Finish::swiglu) {
+            auto available = c->getAttrOfType<ArrayAttr>("strategies");
+            if (!available || available.size() != 4)
+              return llvm::createStringError("incomplete activation menu");
+          }
+        }
+        variants.push_back(Object{{"N", n}, {"S", states}});
+      }
+      auto size = model->dispatchBytes(count + added);
+      if (!size)
+        return size.takeError();
+      if (*size > budget) {
+        auto minimum = model->dispatchBytes(added);
+        if (!minimum)
+          return minimum.takeError();
+        if (!count || *minimum > budget || widths[j - 1] >= b)
+          return llvm::createStringError("code_budget cannot cover the variant set");
+        flush(j);
+        count = 0;
+      }
+      count += added;
     }
-    auto price = std::max(h / pageK * prices[0] + fixed[0], i / pageK * prices[1] + fixed[1]);
+    flush(widths.size());
+    auto price = std::max(h / pageK * prices[0] + fixed[0] + merge[0],
+                          i / pageK * prices[1] + fixed[1] + merge[1]);
     if (price > INT32_MAX / targetRows)
       return llvm::createStringError("lease_target exceeds 32-bit cost range");
     Object limits{{"workers", workers},
@@ -191,7 +243,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                    {"modes", std::move(modes)},
                    {"variants", std::move(variants)},
                    {"strategies", Array{"stream", "outer", "resident", "permute"}},
-                   {"entries", Array{Object{{"end", b}, {"widths", std::move(compiled)}}}},
+                   {"entries", std::move(entries)},
                    {"pool", Object{{"depth", depth}, {"slot_bytes", target->mma.m * pageK * 4}}},
                    {"ready", Object{{"capacity", active}, {"scan_limit", active}}},
                    {"controllers", num(policy, "controllers", 0, 1)},
@@ -207,6 +259,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                   {"reconf", cost},
                   {"page_cost", Array{prices[0], prices[1]}},
                   {"chain_fixed", Array{fixed[0], fixed[1]}},
+                  {"merge_cost", Array{merge[0], merge[1]}},
                   {"strategy", std::move(lookup)},
                   {"lease_target", Array{Object{{"end", b}, {"cost", price * targetRows}}}},
                   {"static_load", uniform(workers, 0)},
@@ -234,6 +287,31 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto input = module->getAttrOfType<StringAttr>("jq.schedule_file");
     if (auto err = cfg.patch(input ? input.getValue() : StringRef(schedule.getValue()), false))
       return err;
+    auto *compiled = cfg.document.getObject("compile");
+    Array report;
+    for (auto &entry : cfg.entries) {
+      int64_t count = entry.widths.size();
+      for (auto n : entry.widths)
+        count += llvm::is_contained(cfg.outerWidths, n);
+      auto bytes = model->dispatchBytes(count);
+      if (!bytes)
+        return bytes.takeError();
+      auto cycles = model->dispatchPenalty(count, *bytes);
+      if (!cycles)
+        return cycles.takeError();
+      report.push_back(Object{{"first", entry.first},
+                              {"last", entry.last},
+                              {"variants", count},
+                              {"sass_bytes", *bytes},
+                              {"dispatch_cycles", *cycles}});
+    }
+    Object summary{{"entries", std::move(report)},
+                   {"variants", *compiled->get("variants")},
+                   {"modes", *compiled->get("modes")},
+                   {"tables", *cfg.document.getObject("runtime")->get("tables")}};
+    module->setAttr("jq.compile_report",
+                    StringAttr::get(&getContext(),
+                                    llvm::formatv("{0:2}\n", j::Value(std::move(summary))).str()));
     module->setAttr("jq.capabilities", StringAttr::get(&getContext(), cfg.dump()));
     return llvm::Error::success();
   }

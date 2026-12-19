@@ -40,6 +40,21 @@ class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
           c.setOrdersAttr(ArrayAttr::get(
               ctx, {OrderAttr::get(ctx, Order::spatial), OrderAttr::get(ctx, Order::temporal)}));
           if (c.getEpilogue() == Finish::swiglu) {
+            SmallVector<Attribute> strategies;
+            auto strategy = [&](StringRef name) {
+              strategies.push_back(StringAttr::get(ctx, name));
+            };
+            if (t->has({"copy.cp_async"})) {
+              strategy("stream");
+              if (c.getRows() % (2 * t->mma.m) == 0)
+                strategy("outer");
+              if (t->mma.n.min * c.getDepth() * 2 <=
+                  std::min(t->smemPerCtaMax, d->smemPerBlockOptin))
+                strategy("resident");
+            }
+            if (t->has({"copy.tma"}))
+              strategy("permute");
+            c->setAttr("strategies", ArrayAttr::get(ctx, strategies));
             SmallVector<Attribute> modes{PrefixAttr::get(ctx, Prefix::none)};
             if (t->has({"copy.bulk_prefetch_l2"}) && t->has({"copy.cache_hint"}))
               modes.push_back(PrefixAttr::get(ctx, Prefix::l2));
@@ -98,13 +113,15 @@ class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
               skip("one panel exceeds shared memory");
               continue;
             }
-            add(router   ? Form::mma_splitk
-                : routed ? Form::line
-                         : Form::static_,
-                states, width, group);
-            if (routed)
-              menu.push_back(
-                  OptionAttr::get(&getContext(), Form::line, states, width, group, Cut::page));
+            for (int64_t n = width; n >= t->mma.n.min; n /= 2) {
+              add(router   ? Form::mma_splitk
+                  : routed ? Form::line
+                           : Form::static_,
+                  states, n, group);
+              if (routed)
+                menu.push_back(
+                    OptionAttr::get(&getContext(), Form::line, states, n, group, Cut::page));
+            }
           }
         if (menu.empty())
           return llvm::createStringError("no legal decomposition for @%s",

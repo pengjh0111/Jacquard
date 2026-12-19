@@ -14,9 +14,15 @@ struct Capabilities {
       registers, timeout, traceRecords, residentBytes;
   std::vector<int64_t> outerWidths, streamCaps;
   int64_t lowCap, highCap, controllers, inbox;
+  struct Entry {
+    int64_t first, last;
+    std::vector<int64_t> widths;
+  };
+  std::vector<Entry> entries;
   int64_t controlOffset() const { return modesOffset() + 4 + 128; }
-  int64_t modesOffset() const { return variantOffset() + (maxTokens + 1) * 5; }
-  bool pdl;
+  int64_t modesOffset() const { return variantOffset() + (maxTokens + 1) * 5 * entries.size(); }
+  int64_t splits;
+  bool pdl, routeMma;
   std::vector<int64_t> widths, caps;
   std::vector<uint32_t> words;
   int64_t loadsOffset() const { return Masks + threads / 32; }

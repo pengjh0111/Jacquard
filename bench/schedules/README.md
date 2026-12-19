@@ -1,7 +1,8 @@
-# Schedule files
+# Schedule inputs
 
-Comparison inputs use schedule schema 2. A file can supply compile and
-runtime overrides. The compiler resolves them against the workload and
-rejects unavailable variants and incomplete tables. The reference v1
-files and their search driver remain available at revision 0df8dd6.
-The WP10 capability chooser will generate the v2 comparison inputs.
+Run `PYTHONPATH=bench python bench/schedules/generate.py` at the
+repository root. Each workload has an internal and an external v2
+patch for comparison. Both hold the activation strategy and register
+mode fixed. The external patch also enables migration. These examples
+are controls and have no tuning or performance claim. Each applies
+across the full batch range. E1 acceptance uses the default chooser.
