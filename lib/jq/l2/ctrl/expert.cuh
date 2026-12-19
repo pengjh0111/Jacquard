@@ -63,6 +63,7 @@ template <class C> struct Expert {
 #endif
 #ifdef JQ_KERNEL_DEBUG
   DebugState debug;
+  unsigned delay = 0;
 #endif
   static constexpr int rows = 64, bk = swizzleSpanBytes / sizeof(T), panels = C::pageK / bk;
   static_assert(C::pageK % bk == 0);
@@ -265,6 +266,15 @@ template <class C> struct Expert {
 #endif
         continue;
       }
+#ifdef JQ_KERNEL_DEBUG
+      if (delay) {
+        unsigned seed = unsigned(clock64()) ^ unsigned(job.item.key) ^ blockIdx.x;
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        __nanosleep(__shfl_sync(fullWarpMask, seed, 0) % (delay + 1));
+      }
+#endif
 #ifdef JQ_KERNEL_TRACE
       trace->dispatch = clock64() - trace->cycle;
       bool useful = true;

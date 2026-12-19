@@ -31,13 +31,24 @@ def summarize(records: np.ndarray, manifest: dict) -> dict:
                 items=dict(zip(NAMES[:8], counts.tolist(), strict=True)),
             )
         )
-    ends = [s["finish_ns"] for s in by_sm]
+    ends = [s["finish_ns"] for s in by_sm[: manifest["kernels"][0]["workers"]]]
     tail = max(ends) - median(ends)
     milestones = {
         name: int(part["t_begin"].min()) - origin for name, part in kinds.items() if len(part)
     }
     return dict(
         duration_ns=span,
+        transfers=[
+            dict(
+                kind=name,
+                lease=int(r["lease"]),
+                source=int(r["row"]),
+                destination=int(r["page"]),
+                time_ns=int(r["t_begin"]) - origin,
+            )
+            for name in ("migration", "grant")
+            for r in kinds[name]
+        ],
         tail_ns=tail,
         tail_fraction=tail / span,
         by_sm=by_sm,

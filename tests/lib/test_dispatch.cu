@@ -19,7 +19,7 @@ struct State {
 struct Log {
   State *state;
   __device__ void start(Lease l) { atomicAdd(state->began + l.id, 1u); }
-  __device__ void complete(Lease l) { atomicAdd(state->ended + l.id, 1u); }
+  __device__ void complete(Lease l, jq::l1::Progress *) { atomicAdd(state->ended + l.id, 1u); }
 };
 __global__ void run(State *s, unsigned target) {
   __shared__ Dispatch<capacity, depth> dispatch;

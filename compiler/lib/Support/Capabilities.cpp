@@ -153,7 +153,10 @@ llvm::Error Capabilities::validate() {
        ready = compile.child("ready");
   auto tables = runtime.child("tables");
   traceRecords = compile.number("trace_records", 1, 1 << 20);
-  workers = limits.number("workers", 1);
+  auto grid = limits.number("workers", 1);
+  controllers = compile.number("controllers", 0, std::min<int64_t>(1, grid - 1));
+  workers = grid - controllers;
+  inbox = compile.child("inbox").number("capacity", 1, INT32_MAX / grid);
   maxTokens = limits.number("max_tokens", 1, UINT16_MAX);
   auto inner = limits.number("intermediate", 1);
   auto hidden = limits.number("hidden", 1);
@@ -173,7 +176,7 @@ llvm::Error Capabilities::validate() {
   pageK = kernel.number("page_k", panelBytes / 2, panelBytes / 2);
   if (hidden % pageK || inner % pageK)
     kernel.fail("page_k", "must divide both dimensions");
-  compile.number("controllers", 0, 0);
+
   compile.number("cluster", 1, 1);
   compile.child("route").literal("form", "gemv");
   compile.child("route").number("splits", 1, 1);
@@ -287,8 +290,17 @@ llvm::Error Capabilities::validate() {
   auto scan = runtime.child("ready").number("scan_limit", 1, scanMax);
   timeout = runtime.child("debug").number("timeout_ms", 1);
   auto sigma = tables.number("sigma", 0, 1 << 16);
-  auto phi = runtime.number("phi", 0, 0);
-  auto load = tables.numbers("static_load", workers, 0, INT32_MAX);
+  auto phi = runtime.number("phi", 0, controllers ? 1 << 16 : 0);
+  auto control = runtime.child("control");
+  auto migrate = ablation.obj->getBoolean("migrate");
+  if (!migrate)
+    return invalid("runtime.ablation.migrate", "expected boolean");
+  auto maxBlocks = std::min(maxTokens * limits.number("top_k", 1, 32),
+                            maxTokens * limits.number("top_k", 1, 32) / widths.front() + experts);
+  auto bound = maxBlocks * ((hidden + 2 * inner) / 64) * maxParts;
+  if ((bound * phi >> 16) > inbox * workers)
+    return invalid("compile.inbox.capacity", "insufficient space for unassigned leases");
+  auto load = tables.numbers("static_load", grid, 0, INT32_MAX);
   auto prices = tables.numbers("page_cost", 2, 1, INT32_MAX);
   auto fixedCosts = tables.numbers("chain_fixed", 2, 0, INT32_MAX);
   if (!message.empty())
@@ -329,15 +341,16 @@ llvm::Error Capabilities::validate() {
   if (!message.empty())
     return invalid("validation", message);
   words.clear();
-  for (auto n : {spin, scan, timeout, sigma, phi})
+  for (auto n :
+       {spin, scan, timeout, sigma, phi, runtime.child("debug").number("delay_ns", 0, 1000000)})
     words.push_back(n);
   words.insert(words.end(), mask.begin(), mask.end());
-  words.insert(words.end(), load.begin(), load.end());
-  auto expand = [&](StringRef field, auto append) {
-    auto &array = tables.array(field);
+  words.insert(words.end(), load.begin(), load.begin() + workers);
+  auto expand = [&](Reader parent, StringRef field, auto append) {
+    auto &array = parent.array(field);
     int64_t previous = 0;
     for (unsigned i = 0; i < array.size(); ++i) {
-      auto range = tables.at(field, i, field == "strategy" ? 6 : 2);
+      auto range = parent.at(field, i, field == "strategy" ? 6 : 2);
       auto end = range.number("end", previous + 1, maxTokens);
       if (!message.empty())
         break;
@@ -345,15 +358,15 @@ llvm::Error Capabilities::validate() {
       previous = end;
     }
     if (previous != maxTokens)
-      tables.fail(field, "missing coverage through max_tokens");
+      parent.fail(field, "missing coverage through max_tokens");
   };
   auto row = std::max(hidden / pageK * prices[0] + fixedCosts[0],
                       inner / pageK * prices[1] + fixedCosts[1]);
-  expand("lease_target", [&](Reader range, int64_t length) {
+  expand(tables, "lease_target", [&](Reader range, int64_t length) {
     auto cost = range.number("cost", row, INT32_MAX);
     words.insert(words.end(), length, uint32_t(cost));
   });
-  expand("strategy", [&](Reader range, int64_t length) {
+  expand(tables, "strategy", [&](Reader range, int64_t length) {
     auto n = range.number("width", 1, maxWidth);
     if (!llvm::is_contained(widths, n))
       range.fail("width", Twine("uncompiled width ") + Twine(n));
@@ -401,6 +414,19 @@ llvm::Error Capabilities::validate() {
     auto *v = variants[i].getAsObject();
     words[base + *v->getInteger("N") / 8 + 64 * (*v->getInteger("S") - 1)] = gains[i];
   }
+  words.push_back(*migrate);
+  words.push_back(control.number("alpha", 1, 1 << 16));
+  words.push_back(control.number("move_limit", 0, INT32_MAX));
+  words.push_back(control.number("horizon"));
+  words.push_back(control.number("pool_threshold", 1));
+  words.push_back(control.number("spin"));
+  words.push_back(control.number("initial_rate", 1));
+  words.push_back(control.number("min_time", 1));
+  expand(control, "hysteresis", [&](Reader range, int64_t length) {
+    words.insert(words.end(), length, range.number("ns"));
+  });
+  if (!message.empty())
+    return invalid("validation", message);
   return Error::success();
 }
 } // namespace jq

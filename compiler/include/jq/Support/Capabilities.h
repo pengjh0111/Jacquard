@@ -8,12 +8,13 @@ namespace jq {
 struct Capabilities {
   llvm::json::Object document;
   // Offsets in uint32_t words in the device table.
-  enum Header { Spin, Scan, Timeout, Sigma, Phi, Masks };
+  enum Header { Spin, Scan, Timeout, Sigma, Phi, Delay, Masks };
   int64_t workers, maxTokens, groups, threads, mmaMask, pageK, inflight, depth, active, slots,
       actSlots, reserve, reserveAct, slotBytes, actBytes, maxWidth, maxParts, prefix, smem,
       registers, timeout, traceRecords, residentBytes;
   std::vector<int64_t> outerWidths, streamCaps;
-  int64_t lowCap, highCap;
+  int64_t lowCap, highCap, controllers, inbox;
+  int64_t controlOffset() const { return modesOffset() + 4 + 128; }
   int64_t modesOffset() const { return variantOffset() + (maxTokens + 1) * 5; }
   bool pdl;
   std::vector<int64_t> widths, caps;

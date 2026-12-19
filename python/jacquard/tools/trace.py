@@ -22,6 +22,8 @@ NAMES = (
     "bootstrap_done",
     "exit",
     "mode_change",
+    "migration",
+    "grant",
 )
 RECORD = np.dtype(
     [(name, "<u8") for name in ("t_begin", "t_end")]

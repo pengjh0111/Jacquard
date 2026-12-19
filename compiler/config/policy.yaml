@@ -1,7 +1,17 @@
-debug: {timeout_ms: 2000}
+debug: {timeout_ms: 2000, delay_ns: 0}
 # WP6 launch policy. WP11 replaces the initial prices with calibrated tables.
 capabilities:
   trace_records: 8192
+  controllers: 0
+  inbox_capacity: 512
+  control_alpha: 32768
+  control_horizon: 1
+  control_move_limit: 4
+  control_pool_threshold: 32
+  control_spin: 64
+  control_hysteresis: 32
+  control_min_time: 1
+  control_rate: 65536
   groups: 3
   mma_groups: 2
   widths: [8, 16, 32]

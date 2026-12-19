@@ -8,7 +8,8 @@ import numpy as np
 FIELDS = (
     "id owner executor projection expert block begin end rows pages count offset "
     "cost width issue_ns end_ns start_ns first_parts last_parts publish_ns issues states "
-    "strategy switch_ns mode"
+    "strategy switch_ns mode transfer_ns source destination late_ns early_ns transfer_kind "
+    "done_cost completed issued idle"
 ).split()
 
 
@@ -17,11 +18,24 @@ def decode(snapshot: np.ndarray, manifest: dict) -> dict[str, Any]:
     if manifest["lease_words"] != len(FIELDS) or len(words) != 1 + int(words[0]) * len(FIELDS):
         raise ValueError("lease log disagrees with compiled layout")
     rows = words[1:].reshape(-1, len(FIELDS))
+    kernel = manifest["kernels"][0]
+    leases = [dict(zip(FIELDS, row, strict=True)) for row in rows.tolist()]
     return {
-        "leases": [dict(zip(FIELDS, row, strict=True)) for row in rows.tolist()],
+        "leases": leases,
+        "progress": [{k: r[k] for k in ["executor", "end_ns", *FIELDS[31:]]} for r in leases],
+        "mode_changes": [
+            {k: r[k] for k in ["executor", "switch_ns", "mode", "id"]}
+            for r in leases
+            if r["switch_ns"]
+        ],
+        "migrations": sorted(
+            [{k: r[k] for k in ["id", *FIELDS[25:31]]} for r in leases if r["transfer_kind"]],
+            key=lambda r: r["transfer_ns"],
+        ),
+        "inbox_capacity": kernel["inbox_capacity"],
         "layer": manifest["layer"],
         "page_k": manifest["page_k"],
-        "workers": manifest["kernels"][0]["grid"],
+        "workers": kernel["workers"],
     }
 
 
@@ -41,6 +55,7 @@ def check(plan: dict[str, Any]) -> None:
     published = defaultdict(int)
     groups = defaultdict(list)
     previous = None
+    received = Counter()
     for i, lease in enumerate(plan["leases"]):
         e, p, b = lease["expert"], lease["projection"], lease["block"]
         key = (e != shared, p, e, b, lease["begin"])
@@ -49,7 +64,30 @@ def check(plan: dict[str, Any]) -> None:
         require(previous is None or key > previous, "key order", key)
         previous = key
         worker = lease["executor"]
-        require(0 <= worker < plan["workers"] and lease["owner"] == worker, "ownership", key)
+        workers = plan["workers"]
+        require(0 <= worker < workers, "invalid executor", key)
+        kind = lease["transfer_kind"]
+        if kind:
+            require(
+                kind in (1, 2)
+                and lease["owner"] == lease["source"]
+                and worker == lease["destination"] != lease["source"],
+                "transfer endpoints",
+                key,
+            )
+            require(0 < lease["transfer_ns"] <= lease["issue_ns"], "transfer after issue", key)
+            if kind == 1:
+                require(
+                    lease["source"] < workers and lease["late_ns"] >= lease["early_ns"],
+                    "invalid migration",
+                    key,
+                )
+            else:
+                require(lease["source"] == workers, "pool ownership", key)
+            received[worker] += 1
+            require(received[worker] <= plan["inbox_capacity"], "inbox overflow", worker)
+        else:
+            require(lease["owner"] == worker, "ownership", key)
         require(0 < lease["issue_ns"] <= lease["start_ns"] <= lease["end_ns"], "lifetime", key)
         require(issued[worker] <= lease["issue_ns"], "P1 issue order", key)
         issued[worker] = lease["issue_ns"]

@@ -28,3 +28,9 @@
 // RUN: echo '{"runtime":{"tables":{"mode":[1]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=SCORE
 // SCORE: runtime.tables.mode: expected array length
+// RUN: echo '{"compile":{"controllers":1,"inbox":{"capacity":1}},"runtime":{"phi":65536}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=INBOX
+// INBOX: compile.inbox.capacity: insufficient space
+// RUN: echo '{"runtime":{"control":{"hysteresis":[{"end":1,"ns":0}]}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=HYSTERESIS
+// HYSTERESIS: runtime.control.hysteresis: missing coverage

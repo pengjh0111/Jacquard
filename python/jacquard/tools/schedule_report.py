@@ -21,6 +21,8 @@ def compare(plan: dict) -> dict:
     return dict(
         origin_ns=origin,
         workers=workers,
+        migrations=sum(r["transfer_kind"] == 1 for r in plan["migrations"]),
+        grants=sum(r["transfer_kind"] == 2 for r in plan["migrations"]),
         maximum_cost=max(w["initial_cost"] for w in workers),
         last_ns=max(w["finish_ns"] for w in workers),
     )

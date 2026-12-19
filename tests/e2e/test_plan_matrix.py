@@ -15,16 +15,28 @@ ROUTES = ("natural", "uniform", "zipf:1.2", "hot:8", "all-same")
 
 
 @pytest.fixture(scope="module")
-def matrix(device):
+def configurations(device):
     spec = SPECS["qwen3"]
     block = jq.JqMoEBlock.random(spec, device, seed=13)
-    engines = {}
-    for mode in ("internal", "external"):
-        artifact = jq.compile(routed(spec, mode), device=device.index)
-        engine = jq.Engine(artifact, device.index)
-        engine.set_layer(0, weights_from_block(block, artifact.manifest))
-        engines[mode] = engine
-    return engines, block
+    all_engines = []
+    for controllers in (0, 1):
+        engines = {}
+        for mode in ("internal", "external"):
+            artifact = jq.compile(
+                routed(spec, mode),
+                device=device.index,
+                policy_overrides={"capabilities.controllers": controllers},
+            )
+            engine = jq.Engine(artifact, device.index)
+            engine.set_layer(0, weights_from_block(block, artifact.manifest))
+            engines[mode] = engine
+        all_engines.append((engines, block))
+    return all_engines
+
+
+@pytest.fixture(scope="module", params=[0, 1])
+def matrix(configurations, request):
+    return configurations[request.param]
 
 
 def prepare(matrix, device, b, dist):
@@ -133,7 +145,11 @@ def test_mode_transitions(matrix, device):
         # A single worker sees the complete mix. Keep all cuts on row edges.
         loads = [0] + [100000000] * (len(base["tables"]["static_load"]) - 1)
         engine.set_runtime_schedule(
-            {"tables": {"mode": gains, "static_load": loads}, "mode_hysteresis": 0}
+            {
+                "tables": {"mode": gains, "static_load": loads},
+                "mode_hysteresis": 0,
+                "ablation": {"migrate": False},
+            }
         )
         for force in ("compute", "stream", "auto"):
             engine.set_runtime_schedule({"ablation": {"mode": force}})
@@ -152,3 +168,74 @@ def test_mode_transitions(matrix, device):
             assert torch.equal(plan["output"].view(torch.uint8), expected.view(torch.uint8))
     finally:
         engine.set_runtime_schedule(base)
+
+
+@pytest.mark.parametrize("dist", ROUTES)
+def test_migration(configurations, device, dist):
+    b = 64
+    (_, _, _, expected), (engine, args, call, default) = (
+        prepare(m, device, b, dist) for m in configurations
+    )
+    assert torch.equal(expected.view(torch.uint8), default.view(torch.uint8))
+    base = engine.runtime_schedule()
+    workers = len(base["tables"]["static_load"]) - 1
+    try:
+        # Leave a single donor at the highest key. Make every other
+        # worker a candidate to accept its suffix.
+        change = {
+            "tables": {"static_load": [100000000] * (workers - 1) + [0, 0]},
+            "control": {
+                "hysteresis": [{"end": engine.artifact.schedule["limits"]["max_tokens"], "ns": 0}],
+                "horizon": 0,
+                "move_limit": workers,
+                "pool_threshold": 1000000,
+            },
+            "phi": 4096,
+        }
+        engine.set_runtime_schedule(change)
+        for migrate in (False, True):
+            engine.set_runtime_schedule({"ablation": {"migrate": migrate}})
+            plan = engine.dump_plan(b, args)
+            check(plan)
+            kinds = {r["transfer_kind"] for r in plan["migrations"]}
+            assert kinds == ({1, 2} if migrate else {2})
+            assert torch.equal(plan["output"].view(torch.uint8), expected.view(torch.uint8))
+            assert torch.equal(call().view(torch.uint8), expected.view(torch.uint8))
+    finally:
+        engine.set_runtime_schedule(base)
+
+
+def test_stress(device):
+    spec = routed(SPECS["qwen3"], "external")
+    block = jq.JqMoEBlock.random(spec, device, seed=13)
+    artifact = jq.compile(
+        spec,
+        device=device.index,
+        debug=True,
+        policy_overrides={"capabilities.controllers": 1, "capabilities.active": 1},
+    )
+    for mode in artifact.schedule["compile"]["modes"]:
+        assert mode["slots"] == mode["reserved_slots"] + 1
+    engine = jq.Engine(artifact, device.index)
+    engine.set_layer(0, weights_from_block(block, artifact.manifest))
+    b = 1024
+    for dist in ("hot:8", "all-same"):
+        engine.set_runtime_schedule(artifact.schedule["runtime"])
+        _, args, call, expected = prepare(({"external": engine}, block), device, b, dist)
+        engine.set_runtime_schedule(
+            {
+                "debug": {"delay_ns": 257},
+                "phi": 256,
+                "control": {"horizon": 0, "move_limit": 128, "hysteresis": [{"end": b, "ns": 0}]},
+            }
+        )
+        plan = engine.dump_plan(b, args)
+        check(plan)
+        assert torch.equal(plan["output"].view(torch.uint8), expected.view(torch.uint8))
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            out = call()
+        for _ in range(1000):
+            graph.replay()
+            assert torch.equal(out.view(torch.uint8), expected.view(torch.uint8))
+        check(engine.dump_plan(b, args))

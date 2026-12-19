@@ -1511,3 +1511,19 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: Starting with the b192a7c worker and adding the WP8 switching protocol, the thread-only declaration gave C7508 and no transition instructions. The explicit count retained both allocation and both deallocation sites in cuobjdump. The original seven-variant trial had 52 bytes of spill stores and 320 bytes of loads. Restricting the menu to single-state widths through 32 and two-state widths through 16 removed both in the synthetic internal trial. Reproduce by compiling tests/lit/Inputs/internal.mlir with the four-SM lit fixture, changing the two width fields in policy and inspecting nvcc -Xptxas=-v and cuobjdump -sass on the generated kernel. This is a resource decision, with no latency claim.
   - Impact: M6 needs the same residency check with its receive scratch. M7 must re-evaluate register classes and variant selection with dequantization.
   - Commit: [lib] switch register budgets at drained lease boundaries
+
+- M5-D19 Serialize ownership changes and reserve space for unassigned work
+  - Where: Prompt 4 §§7.1–7.5, participation in the opening, sampling and transfer order.
+  - Options: Exclude the controller from the opening or include it until bootstrap. Use independent transfer decisions or elect one decision maker over parallel samples.
+  - Choice: Include every CTA through bootstrap. The last CTA runs the controller. One thread per worker samples progress and computes a speed. An elected leader commits transfers. A destination only accepts keys after its entire original interval and its last grant. Move an original lease at most once. Decrement the donor's upper cursor after success. Reserve enough aggregate inbox entries for the unassigned suffix and issue its next key to an eligible worker. Use the same completion generation as the workers.
+  - Evidence: P1 forbids inserting a smaller key behind an issued one. The sorted suffix rule makes it unnecessary to race a worker to observe its latest issue cursor. test_lease_table covers the remaining issue versus migration race. test_controller checks both transfer classes, horizon, budget, and rejection paths on the device.
+  - Impact: M6 may extend the creation prefix without changing CAS states. M7 needs new prices, not new migration semantics.
+  - Commit: [lib] migrate unissued leases from a cooperative controller
+
+- M5-D20 Perturb selected items in debug builds
+  - Where: Prompt 4 §14.3, lib/jq/l2/ctrl/expert.cuh.
+  - Options: Stall the producer before publication or wait after selection and before invoking the handler.
+  - Choice: The latter keeps queue locking and the selection policy unchanged. Mix the device clock, item key and CTA index with xorshift, broadcast one delay per warp and use the runtime delay_ns bound. The delay code is compiled only under JQ_KERNEL_DEBUG. The pressure test uses one live frame with the reservation plus one spare page and the same bound on activation slots.
+  - Evidence: test_stress exercises ownership races while inflating the time between selection and execution. One live frame only needs its own window and the spare page verified by P6.
+  - Impact: M6 and M7 can exercise asynchronous arrivals and new item kinds with the same injection point.
+  - Commit: [lib] migrate unissued leases from a cooperative controller

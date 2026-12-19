@@ -51,7 +51,7 @@ struct Log {
   __device__ void chain(const Fragment &) {}
   __device__ void publish(const Lease &) {}
   __device__ void start(const Lease &) {}
-  __device__ void complete(const Lease &) {}
+  __device__ void complete(const Lease &, jq::l1::Progress *) {}
 };
 __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned target,
                                                              unsigned groupMask) {

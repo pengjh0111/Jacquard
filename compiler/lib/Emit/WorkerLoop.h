@@ -5,6 +5,29 @@ inline constexpr llvm::StringLiteral workerLoop = R"cuda(
 struct LeaseLog {
   uint64_t *words;
   const unsigned *desired;
+#ifdef JQ_KERNEL_TRACE
+  TraceWriter *writer=nullptr;
+#endif
+  __device__ void transfer(unsigned id,unsigned from,unsigned to,double late,double early,bool pool){
+#ifdef JQ_KERNEL_TRACE
+    if(writer){
+      writer->start();
+      l1::Item item{};
+      item.lease=id;
+      item.row=from;
+      item.page=to;
+      writer->emit(pool?16:15,item);
+    }
+#endif
+    if(!words)return;
+    auto row=words+Config::logWords*id;
+    row[25]=l0::globaltimer_ns();
+    row[26]=from;
+    row[27]=to;
+    row[28]=pool?0:row[25]+uint64_t(late);
+    row[29]=row[25]+uint64_t(early);
+    row[30]=pool?2:1;
+  }
   __device__ void transition(const Lease &l,unsigned target){
     if(words)words[Config::logWords*l.id+23]=l0::globaltimer_ns();
   }
@@ -44,8 +67,15 @@ struct LeaseLog {
     row[13]=l.variant.width;
     row[14]=l0::globaltimer_ns();
   }
-  __device__ void complete(const Lease &l){
-    if(words)words[Config::logWords*l.id+15]=l0::globaltimer_ns();
+  __device__ void complete(const Lease &l,l1::Progress *progress){
+    if(!words)return;
+    auto sample=progress->sample();
+    auto row=words+Config::logWords*l.id;
+    row[15]=sample.time;
+    row[31]=sample.cost;
+    row[32]=sample.completed;
+    row[33]=sample.issued;
+    row[34]=sample.idle;
   }
 };
 struct Storage {
@@ -53,6 +83,7 @@ struct Storage {
   Cost limits[Config::workers],scratch[Config::threads/warpSize];
   union {
     Opening<Config> opening;
+    Controller<Config::workers> controller;
     ExpertStorage<Config> experts;
   };
 };
@@ -103,11 +134,32 @@ extern "C" __global__ __launch_bounds__(C::threads,1) void jq_moe(KernelParams p
   trace.mark(12);
 #endif
   auto *leases=address<uint64_t>(p,C::leases);
-  DispatchContext context{boot,{leases,epoch?epoch:1},address<l1::Progress>(p,C::progress)+blockIdx.x,
-      events,C::globalDone,blockIdx.x,{rt+C::modeTable}};
   auto *plan=reinterpret_cast<uint64_t*>(p.plan);
+  auto *progress=address<l1::Progress>(p,C::progress);
+  l1::LeaseTable table{leases,epoch?epoch:1};
+  Mailboxes mail{address<unsigned>(p,C::inboxes),events.base+C::mail,C::inboxCapacity};
+  if constexpr(C::controllers){
+    if(blockIdx.x>=C::workers){
+      auto *control=rt+C::controlParams;
+      LeaseLog transfers{plan?plan+1:nullptr,nullptr};
+#ifdef JQ_KERNEL_TRACE
+      transfers.writer=&trace;
+#endif
+      sm.controller.run(boot,table,mail,progress,events,C::workersReady,C::globalDone,
+        reinterpret_cast<const ControlParams*>(control),control[8+valid],transfers);
+#ifdef JQ_KERNEL_TRACE
+      trace.mark(13);
+#endif
+      events.resetLastCTA(C::departure,gridDim.x,generation,leases,C::leaseCount);
+      if constexpr(C::pdl)l0::launch_dependents();
+      return;
+    }
+  }
+  DispatchContext context{boot,table,progress+blockIdx.x,events,C::globalDone,blockIdx.x,{rt+C::modeTable}};
+  if constexpr(C::controllers)context.inbox=mail.at(blockIdx.x);
   if(!threadIdx.x){
     sm.experts.init(context);
+    if constexpr(C::controllers)events.notify(C::workersReady);
     if(plan&&!blockIdx.x)*plan=boot.staticCount()+sm.lines[2*C::experts-1].leases;
   }
   __syncthreads();
@@ -135,6 +187,7 @@ extern "C" __global__ __launch_bounds__(C::threads,1) void jq_moe(KernelParams p
 #endif
 #ifdef JQ_KERNEL_DEBUG
   executor.debug=debug;
+  executor.delay=rt[C::delay];
 #endif
   if(C::mmaMask & (1u<<(threadIdx.x/threadsPerGroup))){
     unsigned groupMask=mask;
@@ -143,7 +196,7 @@ extern "C" __global__ __launch_bounds__(C::threads,1) void jq_moe(KernelParams p
     mask=groupMask;
   }
   executor.execute(C::mmaMask & (1u<<(threadIdx.x/threadsPerGroup)),mask,rt[C::spin],log);
-  events.resetLastCTA(C::departure,C::workers,generation,leases,C::leaseCount);
+  events.resetLastCTA(C::departure,gridDim.x,generation,leases,C::leaseCount);
   if constexpr(C::pdl)l0::launch_dependents();
 }
 } // namespace jq::generated

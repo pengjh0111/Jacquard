@@ -97,7 +97,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto regs = std::min(device->regsPerSm, target->regs.filePerSm);
     auto range = *target->regs.realloc;
     auto cap = regs / threads / range.step * range.step;
-    auto depth = inflight + 1, slots = (active + 1) * depth;
+    auto depth = inflight + 1, slots = active == 1 ? depth + 1 : (active + 1) * depth;
     auto mask = ((1LL << mma) - 1) << (groups - mma);
     auto uniform = [](int64_t n, int64_t x) {
       Array a;
@@ -174,6 +174,15 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto lookahead = num(policy, "mode_lookahead", 1, active);
     auto cost = num(policy, "mode_cost", 0);
     auto factor = num(policy, "mode_hysteresis", 0);
+    Object control{
+        {"alpha", num(policy, "control_alpha")},
+        {"move_limit", num(policy, "control_move_limit")},
+        {"horizon", num(policy, "control_horizon", 0)},
+        {"pool_threshold", num(policy, "control_pool_threshold")},
+        {"spin", num(policy, "control_spin", 0)},
+        {"initial_rate", num(policy, "control_rate")},
+        {"min_time", num(policy, "control_min_time")},
+        {"hysteresis", Array{Object{{"end", b}, {"ns", num(policy, "control_hysteresis", 0)}}}}};
     Object compile{{"trace_records", num(policy, "trace_records", 1, 1 << 20)},
                    {"kernel", Object{{"warpgroups", groups},
                                      {"threads", threads},
@@ -185,7 +194,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                    {"entries", Array{Object{{"end", b}, {"widths", std::move(compiled)}}}},
                    {"pool", Object{{"depth", depth}, {"slot_bytes", target->mma.m * pageK * 4}}},
                    {"ready", Object{{"capacity", active}, {"scan_limit", active}}},
-                   {"controllers", 0},
+                   {"controllers", num(policy, "controllers", 0, 1)},
+                   {"inbox", Object{{"capacity", num(policy, "inbox_capacity")}}},
                    {"cluster", 1},
                    {"pdl", pdl.getValue()},
                    {"route", Object{{"form", "gemv"}, {"splits", 1}}},
@@ -201,16 +211,20 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                   {"lease_target", Array{Object{{"end", b}, {"cost", price * targetRows}}}},
                   {"static_load", uniform(workers, 0)},
                   {"sigma", sigma}};
-    Object runtime{{"tables", std::move(tables)},
-                   {"phi", 0},
-                   {"mode_hysteresis", factor},
-                   {"mode_lookahead", lookahead},
-                   {"worker", Object{{"spin", spin}}},
-                   {"debug", Object{{"timeout_ms", timeout}}},
-                   {"ready", Object{{"scan_limit", active}}},
-                   {"ablation", Object{{"strategy", "auto"},
-                                       {"mode", "auto"},
-                                       {"capability_masks", uniform(threads / warpSize, 255)}}}};
+    Object runtime{
+        {"tables", std::move(tables)},
+        {"phi", 0},
+        {"control", std::move(control)},
+        {"mode_hysteresis", factor},
+        {"mode_lookahead", lookahead},
+        {"worker", Object{{"spin", spin}}},
+        {"debug", Object{{"timeout_ms", timeout},
+                         {"delay_ns", num(root.getAs<DictionaryAttr>("debug"), "delay_ns", 0)}}},
+        {"ready", Object{{"scan_limit", active}}},
+        {"ablation", Object{{"strategy", "auto"},
+                            {"migrate", true},
+                            {"mode", "auto"},
+                            {"capability_masks", uniform(threads / warpSize, 255)}}}};
     Capabilities cfg{};
     cfg.document = Object{{"schema", 2},
                           {"device", device->key()},

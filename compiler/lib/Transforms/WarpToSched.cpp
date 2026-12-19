@@ -70,8 +70,8 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
       auto kernel = createOp<sched::Kernel>(
           b, loc,
           {text("sym_name", "jq_moe"),
-           attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())), n("grid", c.workers),
-           n("threads", c.threads), n("smem_bytes", c.smem),
+           attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())),
+           n("grid", c.workers + c.controllers), n("threads", c.threads), n("smem_bytes", c.smem),
            attr("interval", b.getDenseI64ArrayAttr({1, c.maxTokens})),
            attr("static_placement", sched::StaticPlacementAttr::get(
                                         &getContext(), sched::StaticPlacement::round_robin)),
@@ -96,6 +96,11 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
       events.add("logits_done", 1);
       events.add("select_done", 1);
       events.add("global_done", 1);
+      events.add("workers_ready", 1);
+      if (c.controllers) {
+        events.add("mail", 2 * c.workers);
+        workspace.add("inboxes", 4 * c.workers * c.inbox, 16);
+      }
       events.add("permute_done", e);
       events.add("h", pairs + (dim(schema::Is) ? batch : 0));
       events.add("cut", pairs * rows);
@@ -120,8 +125,9 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
       workspace.add("partials", 4 * (pairs + e * (c.maxWidth - 1)) * (2 * i + h) * c.maxParts, 128);
       workspace.add(schema::events, 4 * events.bytes(), 16);
       if (trace)
-        workspace.add(schema::trace, 64 * (1 + c.traceRecords) * c.workers * (c.threads / warpSize),
-                      64);
+        workspace.add(
+            schema::trace,
+            64 * (1 + c.traceRecords) * (c.workers + c.controllers) * (c.threads / warpSize), 64);
       smem.add("metadata",
                c.smem - c.slots * c.slotBytes - c.actSlots * c.actBytes - c.residentBytes);
       smem.add("pages", c.slots * c.slotBytes);

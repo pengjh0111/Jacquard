@@ -17,18 +17,18 @@ M4.6 measurements describe the reference only.
 | M5.4 | Count and publish routes | WP5 | Integrated at WP6e |
 | M5.5 | Bootstrap | WP5 | Integrated at WP6e |
 | M5.6 | Static leases and prefetch | WP5 | Round-robin shared leases and L2 prefix at WP6e, timing gap below |
-| M5.7 | Ownership and inboxes | WP4 | Ownership integrated at WP6e, inbox use pending WP9 |
-| M5.8 | Progress and controller | WP4, WP9 | Progress record tested, controller pending |
+| M5.7 | Ownership and inboxes | WP4 | Ownership integrated at WP6e, inboxes active in WP9 |
+| M5.8 | Progress and controller | WP4, WP9 | One cooperative controller, M5-D19 |
 | M5.9 | Completion and generation | WP4 | Integrated at WP6e |
 | M5.10 | Last-arrival reduction | WP4 | Integrated at WP6e |
-| M5.11 | Issue horizon and reserved capacity | WP4, WP6 | Reserved windows in WP6e, migration horizon pending WP9 |
+| M5.11 | Issue horizon and reserved capacity | WP4, WP6 | Reserved windows in WP6e, migration horizon at WP9 |
 | M5.12 | Activation strategies | WP7 | Four strategies in one entry, M5-D16 |
 | M5.13 | Register feasibility | WP2 | Feasible on 1818e41, see E3 |
 | M5.14 | Register modes | WP8 | Runtime transitions in WP8, M5-D17 and D18 |
 | M5.15 | Capability chooser | WP6, WP10 | Initial policy chooser integrated at WP6e |
 | M5.16 | Schedule v2 | WP6, WP10 | Initial single-mode fields in WP6d |
 | M5.17 | Layout and emission | WP6 | Single entry with maximum workspace at WP6e |
-| M5.18 | Engine and observability | WP6 | Engine, plan and item trace in WP6e. Controller records pending |
+| M5.18 | Engine and observability | WP6 | Engine, plan and item trace in WP6e. WP9 adds completion samples, migration and grant records |
 | M5.19 | Cost model and integer tables | WP11 | Pending |
 | M5.20 | Device calibration | WP11 | Pending |
 | M5.21 | Remove displaced mechanisms | WP6, WP12 | Execution cutover WP6e, final audit pending |
@@ -181,7 +181,35 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 needs the same residency check with its receive scratch. M7 must re-evaluate register classes and variant selection with dequantization.
   - Commit: [lib] switch register budgets at drained lease boundaries
 
+- M5-D19 Serialize ownership changes and reserve space for unassigned work
+  - Where: Prompt 4 §§7.1–7.5, participation in the opening, sampling and transfer order.
+  - Options: Exclude the controller from the opening or include it until bootstrap. Use independent transfer decisions or elect one decision maker over parallel samples.
+  - Choice: Include every CTA through bootstrap. The last CTA runs the controller. One thread per worker samples progress and computes a speed. An elected leader commits transfers. A destination only accepts keys after its entire original interval and its last grant. Move an original lease at most once. Decrement the donor's upper cursor after success. Reserve enough aggregate inbox entries for the unassigned suffix and issue its next key to an eligible worker. Use the same completion generation as the workers.
+  - Evidence: P1 forbids inserting a smaller key behind an issued one. The sorted suffix rule makes it unnecessary to race a worker to observe its latest issue cursor. test_lease_table covers the remaining issue versus migration race. test_controller checks both transfer classes, horizon, budget, and rejection paths on the device.
+  - Impact: M6 may extend the creation prefix without changing CAS states. M7 needs new prices, not new migration semantics.
+  - Commit: [lib] migrate unissued leases from a cooperative controller
+
+- M5-D20 Perturb selected items in debug builds
+  - Where: Prompt 4 §14.3, lib/jq/l2/ctrl/expert.cuh.
+  - Options: Stall the producer before publication or wait after selection and before invoking the handler.
+  - Choice: The latter keeps queue locking and the selection policy unchanged. Mix the device clock, item key and CTA index with xorshift, broadcast one delay per warp and use the runtime delay_ns bound. The delay code is compiled only under JQ_KERNEL_DEBUG. The pressure test uses one live frame with the reservation plus one spare page and the same bound on activation slots.
+  - Evidence: test_stress exercises ownership races while inflating the time between selection and execution. One live frame only needs its own window and the spare page verified by P6.
+  - Impact: M6 and M7 can exercise asynchronous arrivals and new item kinds with the same injection point.
+  - Commit: [lib] migrate unissued leases from a cooperative controller
+
 ## Deviations
+
+WP9 supports zero or one controller, one CTA per cluster. Migration
+requires a key greater than all keys already assigned to the recipient.
+The controller considers original routed intervals only. A transferred
+lease cannot migrate again. These restrictions preserve P1 with one
+publisher, but may exclude an otherwise profitable move. The initial
+rate and control thresholds come from policy until WP11. The progress
+log samples on completion. Each transferred lease includes endpoints,
+grant kind, CAS success time sampled before inbox publication and the
+two forecast completion timestamps. The debug delay applies after
+selection in the worker loop. It does not delay the opening.
+
 
 WP8 keeps the same executor mask in both modes. The compute mode
 uses the balanced allocation and the stream mode redistributes
@@ -252,6 +280,16 @@ WP6. Rules 13 and 15 are the target contract for that replacement.
 The M4.6 reference still contains fixed roles and per-size schedules.
 
 ## Test results
+
+WP8 passed 22 lit, 31 CUDA and 187 Python tests. Only the optional
+checkpoint test was skipped. WP9 development runs of test_controller
+checked the grant state, issue horizon, speed, hysteresis, move limit
+and pool threshold. The five test_migration cases verified real moves
+and unassigned grants, compared enabled and disabled migration on
+the same table, and checked the output bytes against zero controllers.
+The trace distinguishes migration from pool grants. Plan checks cover
+key order, ownership, transfer before issue and inbox bounds.
+
 
 WP8 development checks passed 12 consecutive repetitions of
 `ctest --test-dir build/tests/lib -R test_expert --repeat until-fail:12`
@@ -433,4 +471,5 @@ use remains unconfirmed.
 | WP6d | [compiler] choose and validate a single capability set | 0a7b604 passed in 1680 s |
 | WP6e | [compiler] lower worker capabilities to one persistent entry | dbb82be passed in 321 s |
 | WP7 | [lib] dispatch activation strategies by expert count | b192a7c passed in 538 s |
-| WP8 | [lib] switch register budgets at drained lease boundaries | See commit body |
+| WP8 | [lib] switch register budgets at drained lease boundaries | f8dfd83 passed in 907 s |
+| WP9 | [lib] migrate unissued leases from a cooperative controller | See commit body |

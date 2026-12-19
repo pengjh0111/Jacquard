@@ -143,7 +143,7 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       }
     }
     createOp<Controller>(b, loc,
-                         {num("count", 0), num("table_index", Capabilities::Phi),
+                         {num("count", c.controllers), num("table_index", c.controlOffset()),
                           num("phi", c.words[Capabilities::Phi])});
     return llvm::Error::success();
   }

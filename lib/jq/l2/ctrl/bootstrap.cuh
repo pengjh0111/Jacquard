@@ -217,6 +217,18 @@ struct Bootstrap {
     return prev.cost + (rel / n) * c.rows * c.rowPrice() + c.price(c.point(rel % n));
   }
 
+  __device__ Cost staticLoad(unsigned worker) const {
+    Cost load = 0;
+    if (sharedRows && worker < params.workers) {
+      auto owned = [&](unsigned n) { return (n + params.workers - 1 - worker) / params.workers; };
+      auto v = params.byCount[valid];
+      auto up = owned(sharedRows * ((valid + sharedWidth - 1) / sharedWidth));
+      auto down = owned(staticCount()) - up;
+      load += up * (Cost(params.shape.pages[0]) * v.pageCost[0] + v.fixed[0]);
+      load += down * (Cost(sharedPages) * v.pageCost[1] + v.fixed[1]);
+    }
+    return load;
+  }
   __device__ void build() const {
     LinePrefix carry{};
     for (unsigned base = 0; base < 2 * params.experts; base += blockDim.x) {
@@ -245,16 +257,7 @@ struct Bootstrap {
     __syncthreads();
     Cost total = start(assigned());
     Cost load = threadIdx.x < params.workers ? params.load[threadIdx.x] : 0;
-    if (sharedRows && threadIdx.x < params.workers) {
-      auto owned = [&](unsigned n) {
-        return (n + params.workers - 1 - threadIdx.x) / params.workers;
-      };
-      auto v = params.byCount[valid];
-      auto up = owned(sharedRows * ((valid + sharedWidth - 1) / sharedWidth));
-      auto down = owned(staticCount()) - up;
-      load += up * (Cost(params.shape.pages[0]) * v.pageCost[0] + v.fixed[0]);
-      load += down * (Cost(sharedPages) * v.pageCost[1] + v.fixed[1]);
-    }
+    load += staticLoad(threadIdx.x);
     // A worker whose initial load exceeds the mean cannot receive
     // work. Remove those workers and recompute the mean on the rest.
     bool active = threadIdx.x < params.workers;

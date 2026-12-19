@@ -87,7 +87,8 @@ struct Generator {
     if (executor.empty() || widths.empty())
       return llvm::createStringError("jq-emit: missing worker dispatch binding");
     auto lcount = workspace.getAs<DenseI64ArrayAttr>("leases")[1] / 8;
-    out << "#include <jq/l2/ctrl/opening.cuh>\nnamespace jq::generated {\nusing namespace "
+    out << "#include <jq/l2/ctrl/controller.cuh>\n#include <jq/l2/ctrl/opening.cuh>\nnamespace "
+           "jq::generated {\nusing namespace "
            "l2;\nusing namespace l2::ctrl;\nusing T = "
         << typeName(layer.getDtype()) << ";\nstruct Config {\nusing Element=T;\n";
     auto constant = [&](StringRef name, int64_t value) {
@@ -138,6 +139,12 @@ struct Generator {
     constant("weightBytes", c.slotBytes);
     constant("threads", c.threads);
     constant("workers", c.workers);
+    constant("controllers", c.controllers);
+    constant("controlParams", c.controlOffset());
+    constant("inboxCapacity", c.inbox);
+    constant("workersReady", offset(events, "workers_ready"));
+    constant("mail", std::max<int64_t>(0, offset(events, "mail")));
+    constant("inboxes", std::max<int64_t>(0, offset(workspace, "inboxes")));
     constant("reserve", c.reserve);
     constant("reserveAct", c.reserveAct);
     constant("pageK", c.pageK);
@@ -153,11 +160,12 @@ struct Generator {
     constant("smem", c.smem);
     constant("pdl", c.pdl);
     constant("prefix", c.prefix);
-    constexpr int64_t logWords = 25;
+    constexpr int64_t logWords = 35;
     constant("logWords", logWords);
     constant("leaseCount", lcount);
     constant("spin", Capabilities::Spin);
     constant("timeout", Capabilities::Timeout);
+    constant("delay", Capabilities::Delay);
     constant("trace", std::max<int64_t>(0, offset(workspace, schema::trace)));
     constant("traceRecords", c.traceRecords);
     constant("scan", Capabilities::Scan);
@@ -188,7 +196,9 @@ struct Generator {
           << states << ">();break;\n";
     out << "default:__trap();}}\n};\nusing Executor=" << executor << "<Config>;\n" << workerLoop;
     launches.push_back(json::Object{{"name", "jq_moe"},
-                                    {"grid", c.workers},
+                                    {"grid", c.workers + c.controllers},
+                                    {"workers", c.workers},
+                                    {"inbox_capacity", c.inbox},
                                     {"threads", c.threads},
                                     {"smem_bytes", c.smem},
                                     {"pdl", c.pdl},

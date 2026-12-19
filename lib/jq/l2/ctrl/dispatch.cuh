@@ -26,6 +26,7 @@ struct DispatchContext {
   l1::Counters counters;
   unsigned globalDone, owner;
   ModeTable modes{};
+  l1::Inbox inbox{};
 };
 
 // The sole control item owns non-atomic cursors. Its queue hand-off
@@ -90,10 +91,10 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
           __trap();
         doneCost += f.lease.cost;
         ++completed;
-        log.complete(f.lease);
         c.progress->publish(doneCost, completed, issued,
                             issued == completed && nextStatic >= staticEnd && next == end &&
                                 local.issue == local.size);
+        log.complete(f.lease, c.progress);
         c.counters.notify(c.globalDone);
       }
       Ref(head).store(++first, cuda::memory_order_release);
@@ -120,6 +121,12 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
 
   template <class Log> __device__ bool start(DispatchContext c, Log &log) {
     refill();
+    if (!local.size && c.inbox.capacity) {
+      unsigned incoming;
+      while (local.size < Capacity && c.inbox.receive(incoming))
+        if (!local.insert(incoming))
+          __trap();
+    }
     if (local.issue == local.size)
       return false;
     auto id = local.ids[local.issue++];
