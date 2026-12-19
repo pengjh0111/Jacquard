@@ -19,6 +19,12 @@
 // RUN: echo '{"runtime":{"ablation":{"strategy":"packed"}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=STRATEGY
 // STRATEGY: runtime.ablation.strategy
-// RUN: echo '{"runtime":{"tables":{"strategy":[{"end":256,"S":1,"kind":"resident","width":64,"outer_width":8,"resident_width":8}]}}}' >%t.json
+// RUN: echo '{"runtime":{"tables":{"strategy":[{"end":256,"S":1,"kind":"resident","width":32,"outer_width":8,"resident_width":8}]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=RESIDENT
 // RESIDENT: resident tile exceeds resident_bytes
+// RUN: echo '{"runtime":{"ablation":{"mode":"fast"}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=MODE
+// MODE: runtime.ablation.mode
+// RUN: echo '{"runtime":{"tables":{"mode":[1]}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=SCORE
+// SCORE: runtime.tables.mode: expected array length

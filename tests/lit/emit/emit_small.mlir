@@ -7,6 +7,5 @@
 // CHECK: using Executor=jq::l2::ctrl::Expert<Config>
 // CHECK: void jq_moe(KernelParams p)
 // CHECK: boot.build()
-// CHECK: executor.run<threadsPerGroup>
-// CHECK: executor.run<warpSize>
+// CHECK: executor.execute
 // CHECK: events.resetLastCTA

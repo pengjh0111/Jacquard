@@ -175,7 +175,7 @@ def compile(
             str(directory / "kernel.cu"),
         ]
     )
-    if re.search(r"\bC75(?:09|10)\b", diagnostics):
+    if re.search(r"\bC75(?:07|08|09|10)\b", diagnostics):
         raise CompileError(f"jacquard compile unsafe WGMMA code generation\n{diagnostics}")
     (directory / "ptxas.log").write_text(diagnostics)
     _resources(manifest, diagnostics)

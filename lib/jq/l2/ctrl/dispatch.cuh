@@ -4,6 +4,7 @@
 #include "jq/l1/leases.cuh"
 #include "jq/l1/progress.cuh"
 #include "jq/l2/ctrl/bootstrap.cuh"
+#include "jq/l2/ctrl/modes.cuh"
 #include "jq/l2/ctrl/worker.cuh"
 
 namespace jq::l2::ctrl {
@@ -24,6 +25,7 @@ struct DispatchContext {
   l1::Progress *progress;
   l1::Counters counters;
   unsigned globalDone, owner;
+  ModeTable modes{};
 };
 
 // The sole control item owns non-atomic cursors. Its queue hand-off
@@ -35,6 +37,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
   unsigned next, end, issued, completed, nextStatic, staticEnd, stride;
   Cost doneCost;
   unsigned head, tail;
+  ModeState mode;
   Lease current;
   unsigned residentKey, residentPhase;
   uint64_t residentFull;
@@ -66,6 +69,11 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     issued = completed = head = tail = 0;
     doneCost = 0;
     c.progress->publish(0, 0, 0, nextStatic >= staticEnd && next == end);
+    refill();
+    mode.init(c.modes.entries && local.size
+                  ? c.modes.choose(c.bootstrap, c.bootstrap.create(ids[0]), ids + 1, local.size - 1,
+                                   0, true)
+                  : 0);
     Item item{};
     item.kind = WorkKind::control;
     enqueue(item);
@@ -123,6 +131,8 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
       return false;
     }
     current = lease;
+    mode.desired = c.modes.choose(c.bootstrap, lease, ids + local.issue, local.size - local.issue,
+                                  mode.active, false);
     local.page = lease.begin;
     ++issued;
     log.start(lease);
@@ -135,6 +145,12 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     bool expanded = false;
     retire(c, log);
     if (tail - oldest() < Capacity && (local.expand < local.issue || start(c, log))) {
+      if (mode.active != mode.desired) {
+        if (oldest() == tail)
+          mode.drain();
+        enqueue(controlItem);
+        return false;
+      }
       auto &l = current;
       bool resident = l.variant.strategy == Strategy::resident;
       bool fill = resident && residentKey != l.offset;

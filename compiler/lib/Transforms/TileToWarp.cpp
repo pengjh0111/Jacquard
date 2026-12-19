@@ -106,13 +106,17 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     mma.push_back(load);
     for (int g = 0; g < c.groups; ++g)
       allowed.push_back(b.getArrayAttr(c.mmaMask & (1 << g) ? mma : simt));
-    createOp<Mode>(b, loc,
-                   {sym("initial"), named("caps", b.getDenseI64ArrayAttr(c.caps)),
-                    named("allowed", b.getArrayAttr(allowed)), num("slots", c.slots),
-                    num("activation_bytes", c.actBytes * c.actSlots + c.residentBytes),
-                    num("reserved_slots", c.reserve),
-                    num("reserved_activation", c.reserveAct * c.actBytes),
-                    num("mma_inflight", c.inflight)});
+    for (auto &caps : {c.caps, c.streamCaps}) {
+      if (caps.empty())
+        continue;
+      createOp<Mode>(
+          b, loc,
+          {sym(caps == c.caps ? "compute" : "stream"), named("caps", b.getDenseI64ArrayAttr(caps)),
+           named("allowed", b.getArrayAttr(allowed)), num("slots", c.slots),
+           num("activation_bytes", c.actBytes * c.actSlots + c.residentBytes),
+           num("reserved_slots", c.reserve), num("reserved_activation", c.reserveAct * c.actBytes),
+           num("mma_inflight", c.inflight)});
+    }
     SmallVector<Attribute> deps;
     auto place = [&](FlatSymbolRefAttr source) {
       createOp<StaticLease>(b, loc,

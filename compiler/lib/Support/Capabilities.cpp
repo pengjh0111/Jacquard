@@ -218,12 +218,14 @@ llvm::Error Capabilities::validate() {
   entry.number("end", maxTokens, maxTokens);
   if (entry.numbers("widths", widths.size(), 1, INT32_MAX) != widths)
     entry.fail("widths", "must cover compiled variants");
-  compile.array("modes", 1);
+  auto &modeSet = compile.array("modes");
+  if (modeSet.size() > 2)
+    return invalid("compile.modes", "expected compute and optional stream mode");
   auto mode = compile.at("modes", 0, 8);
   caps = mode.numbers("caps", groups, minCap, maxCap);
   for (auto cap : caps)
     if (cap % step || cap != registers)
-      mode.fail("caps", Twine("single-mode cap must equal launch allocation ") + Twine(registers));
+      mode.fail("caps", Twine("compute cap must equal launch allocation ") + Twine(registers));
   mmaMask = mode.number("mma_mask", 1, (1 << groups) - 2);
   inflight = mode.number("mma_inflight", 1, 2);
   depth = pool.number("depth", inflight + 1, 64);
@@ -231,6 +233,29 @@ llvm::Error Capabilities::validate() {
   reserveAct = mode.number("reserved_activation", inflight + 1, 63);
   slots = mode.number("slots", reserve + 1, 64);
   active = ready.number("capacity", 1, 64);
+  streamCaps.clear();
+  lowCap = highCap = registers;
+  if (modeSet.size() == 2) {
+    auto other = compile.at("modes", 1, 8);
+    streamCaps = other.numbers("caps", groups, minCap, maxCap);
+    if (!message.empty())
+      return invalid("validation", message);
+    for (auto &[key, value] : *mode.obj)
+      if (StringRef(key) != "caps" && (!other.obj->get(key) || *other.obj->get(key) != value))
+        return invalid("compile.modes", "shared layout and executor masks must match");
+    int64_t total = 0;
+    for (int g = 0; g < groups; ++g) {
+      auto &expected = mmaMask & (1 << g) ? highCap : lowCap;
+      auto cap = streamCaps[g];
+      if (cap % step || ((mmaMask & (1 << g)) ? cap <= registers : cap >= registers) ||
+          (expected != registers && expected != cap))
+        return invalid("compile.modes[1].caps", "inconsistent register class");
+      expected = cap;
+      total += cap;
+    }
+    if (total != groups * registers)
+      return invalid("compile.modes[1].caps", "unbalanced register redistribution");
+  }
   auto scanMax = ready.number("scan_limit", 1, active);
   if (!message.empty())
     return invalid("validation", message);
@@ -291,6 +316,18 @@ llvm::Error Capabilities::validate() {
   if (!chain || (allowed & required) != required)
     return invalid("runtime.ablation.capability_masks",
                    "missing complete chain group or load/combine/control executor");
+  auto gains = tables.numbers("mode", variants.size(), -INT32_MAX, INT32_MAX);
+  auto cost = tables.number("reconf");
+  auto factor = runtime.number("mode_hysteresis");
+  auto lookahead = runtime.number("mode_lookahead", 1, active);
+  auto modeName = ablation.obj->getString("mode");
+  if (!modeName || (*modeName != "auto" && *modeName != "compute" && *modeName != "stream"))
+    return invalid("runtime.ablation.mode", "expected auto, compute or stream");
+  if (streamCaps.empty() &&
+      (*modeName == "stream" || llvm::any_of(gains, [](auto v) { return v > 0; })))
+    return invalid("runtime.tables.mode", "stream mode unavailable");
+  if (!message.empty())
+    return invalid("validation", message);
   words.clear();
   for (auto n : {spin, scan, timeout, sigma, phi})
     words.push_back(n);
@@ -354,6 +391,16 @@ llvm::Error Capabilities::validate() {
   });
   if (!message.empty())
     return invalid("validation", message);
+  words.push_back(*modeName == "auto" ? 0 : *modeName == "compute" ? 1 : 2);
+  words.push_back(lookahead);
+  words.push_back(cost);
+  words.push_back(factor);
+  auto base = words.size();
+  words.resize(base + 128);
+  for (unsigned i = 0; i < variants.size(); ++i) {
+    auto *v = variants[i].getAsObject();
+    words[base + *v->getInteger("N") / 8 + 64 * (*v->getInteger("S") - 1)] = gains[i];
+  }
   return Error::success();
 }
 } // namespace jq

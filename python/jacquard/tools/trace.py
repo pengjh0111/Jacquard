@@ -21,6 +21,7 @@ NAMES = (
     "counts_visible",
     "bootstrap_done",
     "exit",
+    "mode_change",
 )
 RECORD = np.dtype(
     [(name, "<u8") for name in ("t_begin", "t_end")]

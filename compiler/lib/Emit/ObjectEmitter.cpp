@@ -144,10 +144,16 @@ struct Generator {
     constant("depth", c.depth);
     constant("capacity", c.active);
     constant("mmaMask", c.mmaMask);
+    constant("initialCap", c.registers);
+    constant("lowCap", c.lowCap);
+    constant("highCap", c.highCap);
+    constant("dual", !c.streamCaps.empty());
+    constant("switchBarrier", 15);
+    constant("modeTable", c.modesOffset());
     constant("smem", c.smem);
     constant("pdl", c.pdl);
     constant("prefix", c.prefix);
-    constexpr int64_t logWords = 23;
+    constexpr int64_t logWords = 25;
     constant("logWords", logWords);
     constant("leaseCount", lcount);
     constant("spin", Capabilities::Spin);

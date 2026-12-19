@@ -4,6 +4,10 @@ namespace jq {
 inline constexpr llvm::StringLiteral workerLoop = R"cuda(
 struct LeaseLog {
   uint64_t *words;
+  const unsigned *desired;
+  __device__ void transition(const Lease &l,unsigned target){
+    if(words)words[Config::logWords*l.id+23]=l0::globaltimer_ns();
+  }
   __device__ void chain(const Fragment &f){
     if (!words)return;
     auto &l=f.lease;
@@ -24,6 +28,7 @@ struct LeaseLog {
     atomicAdd(reinterpret_cast<unsigned long long*>(row+20),1ull);
     row[21]=l.variant.states;
     row[22]=unsigned(l.variant.strategy);
+    row[24]=*desired;
     row[1]=l.owner;
     row[2]=blockIdx.x;
     row[3]=l.projection;
@@ -56,7 +61,7 @@ using C=Config;
 template<class U> __device__ U *address(KernelParams p,uint64_t offset){
   return reinterpret_cast<U*>(p.workspace+offset);
 }
-extern "C" __global__ __launch_bounds__(C::threads) void jq_moe(KernelParams p){
+extern "C" __global__ __launch_bounds__(C::threads,1) void jq_moe(KernelParams p){
   extern __shared__ __align__(1024) unsigned char storage[];
   auto &sm=*reinterpret_cast<Storage*>(storage);
 #ifdef JQ_KERNEL_TRACE
@@ -99,7 +104,7 @@ extern "C" __global__ __launch_bounds__(C::threads) void jq_moe(KernelParams p){
 #endif
   auto *leases=address<uint64_t>(p,C::leases);
   DispatchContext context{boot,{leases,epoch?epoch:1},address<l1::Progress>(p,C::progress)+blockIdx.x,
-      events,C::globalDone,blockIdx.x};
+      events,C::globalDone,blockIdx.x,{rt+C::modeTable}};
   auto *plan=reinterpret_cast<uint64_t*>(p.plan);
   if(!threadIdx.x){
     sm.experts.init(context);
@@ -124,7 +129,7 @@ extern "C" __global__ __launch_bounds__(C::threads) void jq_moe(KernelParams p){
   data.packedMap=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0));
   data.permuteDone=C::permuteDone;
   Executor executor{data,context,sm.experts,scan};
-  LeaseLog log{plan?plan+1:nullptr};
+  LeaseLog log{plan?plan+1:nullptr,&sm.experts.dispatch.mode.desired};
 #ifdef JQ_KERNEL_TRACE
   executor.trace=&trace;
 #endif
@@ -135,10 +140,9 @@ extern "C" __global__ __launch_bounds__(C::threads) void jq_moe(KernelParams p){
     unsigned groupMask=mask;
     for(unsigned w=0;w<warpsPerGroup;++w)
       groupMask&=rt[C::masks+threadIdx.x/threadsPerGroup*warpsPerGroup+w];
-    executor.run<threadsPerGroup>(groupMask,rt[C::spin],log);
+    mask=groupMask;
   }
-  else
-    executor.run<warpSize>(mask,rt[C::spin],log);
+  executor.execute(C::mmaMask & (1u<<(threadIdx.x/threadsPerGroup)),mask,rt[C::spin],log);
   events.resetLastCTA(C::departure,C::workers,generation,leases,C::leaseCount);
   if constexpr(C::pdl)l0::launch_dependents();
 }

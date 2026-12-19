@@ -227,7 +227,7 @@ template <class C> struct Expert {
     unsigned total = context.bootstrap.staticCount() +
                      context.bootstrap.lines[2 * context.bootstrap.params.experts - 1].leases;
     auto choose = [&]() {
-      if (context.counters.ready(context.globalDone, total)) {
+      if (sm.dispatch.mode.requested() || context.counters.ready(context.globalDone, total)) {
         Selection stop{};
         stop.stop = true;
         return stop;
@@ -253,7 +253,7 @@ template <class C> struct Expert {
       auto job = broadcast<Threads>(mail, barrier, choose);
       if (job.stop) {
 #ifdef JQ_KERNEL_TRACE
-        if (!(threadIdx.x % Threads))
+        if (!(threadIdx.x % Threads) && !sm.dispatch.mode.requested())
           trace->emit(13, {}, Threads / warpSize);
 #endif
         break;
@@ -333,6 +333,54 @@ template <class C> struct Expert {
           trace->idle += clock64() - trace->cycle;
       }
 #endif
+    }
+  }
+
+  template <int Cap, class Log>
+  __device__ __forceinline__ void stream(unsigned mask, unsigned spin, Log log) {
+    l1::reconfigure<C::initialCap, Cap, C::switchBarrier, C::threads>();
+    if constexpr (Cap > C::initialCap)
+      run<threadsPerGroup>(mask, spin, log);
+    else
+      run<warpSize>(mask, spin, log);
+    l1::reconfigure<Cap, C::initialCap, C::switchBarrier, C::threads>();
+  }
+
+  template <class Log>
+  __device__ __forceinline__ void execute(bool mma, unsigned mask, unsigned spin, Log log) {
+    auto &state = sm.dispatch.mode;
+    while (true) {
+      if constexpr (C::dual) {
+        if (state.active) {
+          if (mma)
+            stream<C::highCap>(mask, spin, log);
+          else
+            stream<C::lowCap>(mask, spin, log);
+        } else {
+          if (mma)
+            run<threadsPerGroup>(mask, spin, log);
+          else
+            run<warpSize>(mask, spin, log);
+        }
+      } else {
+        if (mma)
+          run<threadsPerGroup>(mask, spin, log);
+        else
+          run<warpSize>(mask, spin, log);
+      }
+      __syncthreads();
+      bool change = state.requested();
+      __syncthreads();
+      if (!change)
+        break;
+      if (!threadIdx.x) {
+        log.transition(sm.dispatch.current, state.desired);
+        state.init(state.desired);
+#ifdef JQ_KERNEL_TRACE
+        trace->mark(14);
+#endif
+      }
+      __syncthreads();
     }
   }
 };

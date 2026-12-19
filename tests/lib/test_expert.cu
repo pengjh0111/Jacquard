@@ -9,6 +9,8 @@ using T = cutlass::bfloat16_t;
 constexpr unsigned B = 17, K = 2, E = 3, H = 256, I = 128, W = 4, N = 8;
 struct Config {
   using Element = T;
+  // Synthetic two-class test allocation. The compiled layer derives caps from its device.
+  static constexpr int dual = 1, initialCap = 168, lowCap = 152, highCap = 176, switchBarrier = 15;
   static constexpr int capacity = 2, depth = 2, reserve = 2, reserveAct = 2, inflight = 1,
                        slots = 6, actSlots = 6;
   static constexpr int topK = K, hidden = H, intermediate = I, maxTokens = B, maxWidth = N,
@@ -39,17 +41,20 @@ struct State {
   int ids[B * K];
   unsigned counters[departure + 1], pairs[E * B], targets[B], load[W], generation;
   uint64_t leases[B * K * (Config::upRows + Config::downRows) * Config::maxParts];
+  unsigned mode[132], changes;
   Variant variants[B + 1];
   jq::l1::Progress progress[W];
 };
 struct Log {
+  unsigned *changes;
+  __device__ void transition(const Lease &, unsigned) { atomicAdd(changes, 1u); }
   __device__ void chain(const Fragment &) {}
   __device__ void publish(const Lease &) {}
   __device__ void start(const Lease &) {}
   __device__ void complete(const Lease &) {}
 };
-__global__ __launch_bounds__(Config::threads) void launch(State *s, unsigned target,
-                                                          unsigned groupMask) {
+__global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned target,
+                                                             unsigned groupMask) {
   extern __shared__ __align__(1024) unsigned char mem[];
   auto &store = *reinterpret_cast<ExpertStorage<Config> *>(mem);
   __shared__ LinePrefix lines[2 * E];
@@ -77,7 +82,8 @@ __global__ __launch_bounds__(Config::threads) void launch(State *s, unsigned tar
                  scratch};
   boot.build();
   DispatchContext context{
-      boot, {s->leases, s->generation}, s->progress + blockIdx.x, counters, E + 1, blockIdx.x};
+      boot,     {s->leases, s->generation}, s->progress + blockIdx.x, counters, E + 1, blockIdx.x,
+      {s->mode}};
   if (!threadIdx.x)
     store.init(context);
   __syncthreads();
@@ -89,10 +95,10 @@ __global__ __launch_bounds__(Config::threads) void launch(State *s, unsigned tar
   data.packedMap = s->maps + 2 + N;
   data.permuteDone = permuteBase;
   Expert<Config> executor{data, context, store, Config::capacity};
-  if (groupMask & (1u << (threadIdx.x / jq::threadsPerGroup)))
-    executor.run<jq::threadsPerGroup>(~0u, 16, Log{});
-  else
-    executor.run<jq::warpSize>(~0u, 16, Log{});
+  unsigned seed = clock64() ^ (warp * 0x9e3779b9u);
+  __nanosleep(__shfl_sync(0xffffffff, seed, 0) & 1023);
+  executor.execute(groupMask & (1u << (threadIdx.x / jq::threadsPerGroup)), ~0u, 16,
+                   Log{&s->changes});
   counters.resetLastCTA(departure, W, &s->generation, s->leases, std::size(s->leases));
 }
 void encode(CUtensorMap &map, T *base, unsigned rows, unsigned cols, unsigned n) {
@@ -116,6 +122,11 @@ int main() {
     encode(s->maps[1 + i], d->h[0], B * K, I, i);
   for (int i = 1; i <= N; ++i)
     encode(s->maps[1 + N + i], d->packed[0], B * K, H, i);
+  s->mode[1] = 1;
+  s->mode[4 + N / 8] = unsigned(-1);
+  s->mode[4 + N / 8 + 64] = 1;
+  for (unsigned i = 1; i < W; ++i)
+    s->load[i] = 100000;
   s->generation = 1;
   for (auto &v : s->variants)
     v = {N, 1, Strategy::stream, {1, 1}, {0, 0}};
@@ -169,5 +180,7 @@ int main() {
       }
     }
   }
+  if (!s->changes)
+    return EXIT_FAILURE;
   check(cudaFree(d));
 }

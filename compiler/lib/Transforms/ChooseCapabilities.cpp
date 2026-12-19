@@ -153,12 +153,33 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                 {"reserved_slots", depth},
                 {"reserved_activation", depth},
                 {"mma_inflight", inflight}};
+    Array modes{Object(mode)};
+    auto delta = num(policy, "mode_delta_steps", 1, range.max / range.step) * range.step;
+    auto low = cap - delta * mma, high = cap + delta * (groups - mma);
+    bool dual = low >= range.min && high <= range.max;
+    if (dual) {
+      Array caps;
+      for (int g = 0; g < groups; ++g)
+        caps.push_back(mask & (1LL << g) ? high : low);
+      mode["caps"] = std::move(caps);
+      modes.push_back(std::move(mode));
+    }
+    Array benefits;
+    auto gain = num(policy, "mode_gain"), threshold = num(policy, "mode_threshold");
+    for (auto &v : variants) {
+      auto n = *v.getAsObject()->getInteger("N");
+      auto s = *v.getAsObject()->getInteger("S");
+      benefits.push_back(dual && n * s >= threshold ? gain : -gain);
+    }
+    auto lookahead = num(policy, "mode_lookahead", 1, active);
+    auto cost = num(policy, "mode_cost", 0);
+    auto factor = num(policy, "mode_hysteresis", 0);
     Object compile{{"trace_records", num(policy, "trace_records", 1, 1 << 20)},
                    {"kernel", Object{{"warpgroups", groups},
                                      {"threads", threads},
                                      {"page_k", pageK},
                                      {"max_parts", maxParts}}},
-                   {"modes", Array{std::move(mode)}},
+                   {"modes", std::move(modes)},
                    {"variants", std::move(variants)},
                    {"strategies", Array{"stream", "outer", "resident", "permute"}},
                    {"entries", Array{Object{{"end", b}, {"widths", std::move(compiled)}}}},
@@ -172,7 +193,9 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                    {"prefix", Object{{"pages", prefix}}}};
     if (!problem.empty())
       return llvm::createStringError("%s", problem.c_str());
-    Object tables{{"page_cost", Array{prices[0], prices[1]}},
+    Object tables{{"mode", std::move(benefits)},
+                  {"reconf", cost},
+                  {"page_cost", Array{prices[0], prices[1]}},
                   {"chain_fixed", Array{fixed[0], fixed[1]}},
                   {"strategy", std::move(lookup)},
                   {"lease_target", Array{Object{{"end", b}, {"cost", price * targetRows}}}},
@@ -180,10 +203,13 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                   {"sigma", sigma}};
     Object runtime{{"tables", std::move(tables)},
                    {"phi", 0},
+                   {"mode_hysteresis", factor},
+                   {"mode_lookahead", lookahead},
                    {"worker", Object{{"spin", spin}}},
                    {"debug", Object{{"timeout_ms", timeout}}},
                    {"ready", Object{{"scan_limit", active}}},
                    {"ablation", Object{{"strategy", "auto"},
+                                       {"mode", "auto"},
                                        {"capability_masks", uniform(threads / warpSize, 255)}}}};
     Capabilities cfg{};
     cfg.document = Object{{"schema", 2},

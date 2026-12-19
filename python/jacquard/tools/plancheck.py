@@ -7,7 +7,8 @@ import numpy as np
 
 FIELDS = (
     "id owner executor projection expert block begin end rows pages count offset "
-    "cost width issue_ns end_ns start_ns first_parts last_parts publish_ns issues states strategy"
+    "cost width issue_ns end_ns start_ns first_parts last_parts publish_ns issues states "
+    "strategy switch_ns mode"
 ).split()
 
 

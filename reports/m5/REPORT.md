@@ -24,7 +24,7 @@ M4.6 measurements describe the reference only.
 | M5.11 | Issue horizon and reserved capacity | WP4, WP6 | Reserved windows in WP6e, migration horizon pending WP9 |
 | M5.12 | Activation strategies | WP7 | Four strategies in one entry, M5-D16 |
 | M5.13 | Register feasibility | WP2 | Feasible on 1818e41, see E3 |
-| M5.14 | Register modes | WP8 | Pending |
+| M5.14 | Register modes | WP8 | Runtime transitions in WP8, M5-D17 and D18 |
 | M5.15 | Capability chooser | WP6, WP10 | Initial policy chooser integrated at WP6e |
 | M5.16 | Schedule v2 | WP6, WP10 | Initial single-mode fields in WP6d |
 | M5.17 | Layout and emission | WP6 | Single entry with maximum workspace at WP6e |
@@ -165,7 +165,37 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 needs received rows before permutation. M7 must account for the per-block activation area when sizing packed pages. Neither changes the issue dependency.
   - Commit: [lib] dispatch activation strategies by expert count
 
+- M5-D17 Share the page and activation layout across modes
+  - Where: Prompt 4 §§9.2–9.4, SM-local drain, choice table and encoding.
+  - Options: Change the shared layout after draining its owners, or use a common allocation. Switch with a partially occupied pipeline or at an empty frame boundary.
+  - Choice: All modes use the same layout. Score a bounded prefix of local variants with signed table entries and apply a fixed-point hysteresis test. Keep the next issued lease unexpanded while older frames retire. Once drained, all groups whose caps change use the same decrease, rendezvous and increase primitive as the WP2 probe. Keep the resident block intact. A request cannot coincide with global completion because the triggering lease is already issued and unfinished.
+  - Evidence: WP2 verified repeated changes in both directions. An empty frame set implies no pending WGMMA groups, no live operand tickets and no pending combine item by the WP6 retirement invariant. test_expert and graph tests check both numerical results and actual mode use.
+  - Impact: M6 may keep receive storage live across mode changes. M7 can add low-bit variant scores. Changing the use of shared storage would require a new lifetime proof.
+  - Commit: [lib] switch register budgets at drained lease boundaries
+
+- M5-D18 Constrain launch occupancy for register allocation
+  - Where: Prompt 4 §§9.1–9.4, unmarked production code-generation constraint.
+  - Options: Thread-only launch bounds or an explicit minimum CTA count matching the cooperative grid.
+  - Choice: Use a minimum of one CTA per SM. Reject C7507 and C7508 in the compile driver as well as unsafe WGMMA calls. The temporary capability policy uses one register step per MMA group and limits the wider two-state instantiations. The chooser supplies every cap and variant benefit.
+  - Evidence: Starting with the b192a7c worker and adding the WP8 switching protocol, the thread-only declaration gave C7508 and no transition instructions. The explicit count retained both allocation and both deallocation sites in cuobjdump. The original seven-variant trial had 52 bytes of spill stores and 320 bytes of loads. Restricting the menu to single-state widths through 32 and two-state widths through 16 removed both in the synthetic internal trial. Reproduce by compiling tests/lit/Inputs/internal.mlir with the four-SM lit fixture, changing the two width fields in policy and inspecting nvcc -Xptxas=-v and cuobjdump -sass on the generated kernel. This is a resource decision, with no latency claim.
+  - Impact: M6 needs the same residency check with its receive scratch. M7 must re-evaluate register classes and variant selection with dequantization.
+  - Commit: [lib] switch register budgets at drained lease boundaries
+
 ## Deviations
+
+WP8 keeps the same executor mask in both modes. The compute mode
+uses the balanced allocation and the stream mode redistributes
+registers. The current pipeline requires at least one independently
+scheduling warpgroup to keep issuing activation pages, so a mode
+with every group executing MMA is unavailable. All groups change
+register budgets in the generated dual-mode configuration. Movement
+during a switch by unaffected groups remains untested. Two-group
+configurations without legal headroom have one balanced mode. The
+forced stream override is rejected on those entries. The table uses
+temporary signed benefits and a switch cost until WP11. Lookahead
+is bounded by the current materialized local chunk. Switch timestamps
+record the drained rendezvous. The E3 protocol probe measures
+instruction latency separately.
 
 WP7 uses temporary policy widths until the WP11 measurements. Each
 strategy range explicitly records legal widths for forced outer and
@@ -222,6 +252,17 @@ WP6. Rules 13 and 15 are the target contract for that replacement.
 The M4.6 reference still contains fixed roles and per-size schedules.
 
 ## Test results
+
+WP8 development checks passed 12 consecutive repetitions of
+`ctest --test-dir build/tests/lib -R test_expert --repeat until-fail:12`
+with varying warp arrival delays. The graph test
+`test_mode_transitions` observed both modes and a mode change
+inside the same call. Both forced settings and table-driven replay
+preserved the output bits. Two initial lit expectations described the
+old loop invocation and a width no longer in the temporary default
+menu. The tests now check the mode-aware executor and exercise the
+same resident storage rejection with a compiled width. WP7 passed
+22 lit, 31 CUDA and 186 Python tests. The optional checkpoint was skipped.
 
 WP7 exercises the four strategies in test_expert for each issue layout
 and target price. The first full artifact exposed C7510 when ptxas
@@ -391,4 +432,5 @@ use remains unconfirmed.
 | WP6c | [lib] run routed projections with the lease dispatcher | 6a5b3f4 passed in 1613 s |
 | WP6d | [compiler] choose and validate a single capability set | 0a7b604 passed in 1680 s |
 | WP6e | [compiler] lower worker capabilities to one persistent entry | dbb82be passed in 321 s |
-| WP7 | [lib] dispatch activation strategies by expert count | See commit body |
+| WP7 | [lib] dispatch activation strategies by expert count | b192a7c passed in 538 s |
+| WP8 | [lib] switch register budgets at drained lease boundaries | See commit body |

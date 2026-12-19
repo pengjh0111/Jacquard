@@ -1495,3 +1495,19 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: Bootstrap gives each expert exactly one zero-offset fragment in test_bootstrap. A single completion event per expert suffices. The expert CUDA test exercises the same dispatcher with each strategy. The e2e cases check equal widths across strategies and replay with changed strategy tables.
   - Impact: M6 needs received rows before permutation. M7 must account for the per-block activation area when sizing packed pages. Neither changes the issue dependency.
   - Commit: [lib] dispatch activation strategies by expert count
+
+- M5-D17 Share the page and activation layout across modes
+  - Where: Prompt 4 §§9.2–9.4, SM-local drain, choice table and encoding.
+  - Options: Change the shared layout after draining its owners, or use a common allocation. Switch with a partially occupied pipeline or at an empty frame boundary.
+  - Choice: All modes use the same layout. Score a bounded prefix of local variants with signed table entries and apply a fixed-point hysteresis test. Keep the next issued lease unexpanded while older frames retire. Once drained, all groups whose caps change use the same decrease, rendezvous and increase primitive as the WP2 probe. Keep the resident block intact. A request cannot coincide with global completion because the triggering lease is already issued and unfinished.
+  - Evidence: WP2 verified repeated changes in both directions. An empty frame set implies no pending WGMMA groups, no live operand tickets and no pending combine item by the WP6 retirement invariant. test_expert and graph tests check both numerical results and actual mode use.
+  - Impact: M6 may keep receive storage live across mode changes. M7 can add low-bit variant scores. Changing the use of shared storage would require a new lifetime proof.
+  - Commit: [lib] switch register budgets at drained lease boundaries
+
+- M5-D18 Constrain launch occupancy for register allocation
+  - Where: Prompt 4 §§9.1–9.4, unmarked production code-generation constraint.
+  - Options: Thread-only launch bounds or an explicit minimum CTA count matching the cooperative grid.
+  - Choice: Use a minimum of one CTA per SM. Reject C7507 and C7508 in the compile driver as well as unsafe WGMMA calls. The temporary capability policy uses one register step per MMA group and limits the wider two-state instantiations. The chooser supplies every cap and variant benefit.
+  - Evidence: Starting with the b192a7c worker and adding the WP8 switching protocol, the thread-only declaration gave C7508 and no transition instructions. The explicit count retained both allocation and both deallocation sites in cuobjdump. The original seven-variant trial had 52 bytes of spill stores and 320 bytes of loads. Restricting the menu to single-state widths through 32 and two-state widths through 16 removed both in the synthetic internal trial. Reproduce by compiling tests/lit/Inputs/internal.mlir with the four-SM lit fixture, changing the two width fields in policy and inspecting nvcc -Xptxas=-v and cuobjdump -sass on the generated kernel. This is a resource decision, with no latency claim.
+  - Impact: M6 needs the same residency check with its receive scratch. M7 must re-evaluate register classes and variant selection with dequantization.
+  - Commit: [lib] switch register budgets at drained lease boundaries
