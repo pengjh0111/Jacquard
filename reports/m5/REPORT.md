@@ -23,7 +23,7 @@ M4.6 measurements describe the reference only.
 | M5.10 | Last-arrival reduction | WP4 | Device primitive tested, integration at WP6 |
 | M5.11 | Issue horizon and reserved capacity | WP4, WP6 | Reservation tested, issue cursor integration pending |
 | M5.12 | Activation strategies | WP7 | Pending |
-| M5.13 | Register feasibility | WP2 | Probe built, clean measurement pending |
+| M5.13 | Register feasibility | WP2 | Feasible on 1818e41, see E3 |
 | M5.14 | Register modes | WP8 | Pending |
 | M5.15 | Capability chooser | WP6, WP10 | Pending |
 | M5.16 | Schedule v2 | WP6, WP10 | Pending |
@@ -44,7 +44,7 @@ rules and illustrates the design in the README. No execution change.
   - Where: Prompt 4 §9.1 and §9.3, bench/probe/p12_reconf.cu and lib/jq/l1/reconfigure.cuh. The code layout and timing boundaries are implementation choices.
   - Options: Join the paths after selecting the cap, or enclose the wide chain within a statically bounded region. Restrict changes to startup if the probe fails.
   - Choice: Use a template per cap and a common medium-cap region. Each participating group decreases its limit if needed, meets at a counted barrier, increases if needed, then meets again. Use the unaligned form of barrier.sync because the groups can reach distinct instructions. Derive the medium limit by rounding the equal allocation down to a register quantum. Transfer one rounded quarter of that limit to each wide group from the light group.
-  - Evidence: The joined prototype produced C7507 and no register changes in SASS. The bounded probe checks both WGMMA widths, all four allocation instructions, initial register use, spills, stack, diagnostic codes and each output element. E3 records the clean repeat. Switch time starts at the last warp arrival and ends at the last departure. Arrival spread is reported separately.
+  - Evidence: The joined prototype produced C7507 and no register changes in SASS. The bounded probe checks both WGMMA widths, all four allocation instructions, initial register use, spills, stack, diagnostic codes and each output element. The clean E3 probe on 1818e41 passed all checks on both transitions and all tested chain lengths. In-loop switching is feasible and WP8 must implement it. See reports/m5/experiments/E3/reconf.json and reconf.md. Switch time starts at the last warp arrival and ends at the last departure. Arrival spread is reported separately.
   - Impact: The protocol accepts a participant count so M6 transfers can run outside a transitioning group. M7 must validate each new accumulator and conversion region against its caps. A clean probe alone cannot verify the eventual worker loop.
   - Commit: [bench] verify persistent warpgroup register transitions
 
@@ -103,6 +103,13 @@ rules and illustrates the design in the README. No execution change.
 
 ## Deviations
 
+WP2 measurements ran in parallel with independent WP3–WP5 gates.
+The probe and reproduction commands shipped before WP3. The raw
+reference files are published after those packages to keep each
+already tested tree intact. This early collection cannot establish
+same-window latency comparisons for WP14, which requires a fresh
+matched reference run.
+
 WP5 uses the same cuts across token blocks of an expert, restarting
 shorter targets at each row. Carrying an arbitrary cost remainder across
 blocks could change the FP32 association for a token assigned to a
@@ -154,12 +161,42 @@ test depends on a local checkpoint.
 
 | Experiment | Setup | Results | Observations |
 |---|---|---|---|
-| E1 | Five workloads, four routes and 15 valid lengths | Pending | Same-device reference required |
-| E2 | A0–A4, F1, F4 and leave-one-out | Pending | A1 also changes the execution layer |
-| E3 | Bootstrap, selection, migration, register and page costs | Pending | WP2 determines the scope of switching |
+| E1 | Five workloads, four routes and 15 valid lengths | Pending | [M4.6 reference](experiments/E1/reference.csv) |
+| E2 | A0–A4, F1, F4 and leave-one-out | Pending | [A0](experiments/E2/A0.csv). A1 also changes the execution layer |
+| E3 | Bootstrap, selection, migration, register and page costs | Pending | [Register probe](experiments/E3/reconf.md) |
 | E4 | W1 SM timelines and loss breakdown | Pending | Counter access unconfirmed |
 | E5 | Whole-layer, per-SM and item forecasts | Pending | Requires WP11 calibration |
 | E6 | Determinism, progress, trace and log overhead | Pending | Width-only comparison unconfirmed |
+
+### WP2 reference and feasibility
+
+With the isolated 0df8dd6 Python installation active and the reference
+worktree clean, set JQ_M46_TREE to that checkout, JQ_CACHE to the
+comparison dataset and JQ_RESULTS to a fresh directory outside the
+repository. Select the same GPU as E1 with CUDA_VISIBLE_DEVICES.
+Run `bash reports/m5/experiments/E1/reference.sh` from the M5 checkout.
+Copy the JSON and environment text to experiments/E1/reference and
+the two JSONL files to experiments/E2. Run
+`python reports/m5/experiments/E1/reference.py` to verify provenance,
+admission, capture and grid completeness and regenerate both CSVs.
+
+The 300 graph timings and 120 trace summaries cover the expected grids.
+The A0 table joins the 36 requested cases on workload, route and length.
+It uses the final attempt and retains all trials in raw JSON. W1 hot:8
+at 256 and W3 natural at 128 and 512 still exceeded the round drift
+threshold on repeat. The original harness measures bandwidth separately.
+Use the stored weight bytes and the final calibrated stream rate for
+acceptance. Trace wait fractions and the tail over active SMs come from
+instrumented runs. Their span excludes work outside the recorded commands.
+The environment probe reported ERR_NVGPUCTRPERM. Recheck at E4.
+
+Run `bash reports/m5/experiments/E3/run.sh` with the M5 environment
+and a clean checkout. The register probe used a separate idle GPU.
+[Raw results](experiments/E3/reconf.json) include the build flags,
+allocation instructions and both timing series. The protocol takes
+less time than the arrival spread in every tested case. Charge the
+drain separately when deciding to reconfigure. Production resource
+use remains unconfirmed.
 
 ## Acceptance
 
@@ -190,8 +227,9 @@ test depends on a local checkpoint.
 
 | Package | Commit | scripts/check.sh |
 |---|---|---|
-| WP1 | [docs] introduce the v4 design and M5 execution contract | See commit body |
-| WP2a | [bench] verify persistent warpgroup register transitions | See commit body |
-| WP3 | [compiler] verify typed work and lease dependencies in warp IR | See commit body |
+| WP1 | [docs] introduce the v4 design and M5 execution contract | a05ee56 passed in 1646 s |
+| WP2a | [bench] verify persistent warpgroup register transitions | 1818e41 passed in 1673 s |
+| WP3 | [compiler] verify typed work and lease dependencies in warp IR | 45a3077 passed in 1598 s |
 | WP4 | [lib] add shared page pools, ready work and lease ownership | See commit body |
 | WP5 | [lib] publish token lists and derive leases from route counts | See commit body |
+| WP2b | [reports] archive the clean reference and register probe results | See commit body |
