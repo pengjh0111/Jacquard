@@ -1439,3 +1439,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_worker checks capability filtering, priority, blocked work and a multi-page BF16 multiply using more pages than fit simultaneously. Initial ptxas C7515 serialized each MMA. Dropping the helper or changing N did not remove it. Fencing initialization before the variable-length loop restored WARPGROUP.DEPBAR.LE 2 inside the loop and 0 only at exit in test_worker SASS. A bounded window avoids storage proportional to K and keeps capacity available for the oldest chain.
   - Impact: M6 can add a dependency predicate without changing pool ownership. M7 must adjust slot strides and register bounds for the packed variants.
   - Commit: [lib] select typed work and retire shared operand pages
+
+- M5-D10 Stream the local lease interval through a bounded expansion queue
+  - Where: Prompt 4 §§4.3, 5.2, 6.4, lib/jq/l2/ctrl/dispatch.cuh. Queue storage and completion ordering are implementation choices.
+  - Options: Store all assigned lease numbers, or materialize a bounded prefix. Maintain a reference count per lease or retire parts in issue order.
+  - Choice: Keep the bootstrap interval as two indices. A single outstanding control item serializes expansion. Materialize only pending IDs and active row fragments. Independent consumers can finish out of order. Retire the completed prefix before publishing a lease completion. Window depth and queue capacity are compile parameters. Limit active fragments so nonreserved slots can cover all concurrent windows, with one oldest fragment permitted on a minimal pool.
+  - Evidence: test_dispatch uses bootstrap on device, runs the control item concurrently with consumers, and checks per-page coverage and completion under reordered finishes. The bounded queue handles intervals longer than its storage.
+  - Impact: M6 will need to merge arrivals in key order with the interval. M7 changes slot sizes and therefore the number of admissible windows.
+  - Commit: [lib] expand lease intervals into bounded local work

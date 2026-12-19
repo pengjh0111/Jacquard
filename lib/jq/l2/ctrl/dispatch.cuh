@@ -1,0 +1,177 @@
+#pragma once
+#include "jq/l1/counters.cuh"
+#include "jq/l1/lease_table.cuh"
+#include "jq/l1/leases.cuh"
+#include "jq/l1/progress.cuh"
+#include "jq/l2/ctrl/bootstrap.cuh"
+#include "jq/l2/ctrl/worker.cuh"
+
+namespace jq::l2::ctrl {
+struct Fragment {
+  Lease lease;
+  Part part;
+  unsigned row, page, pages, last;
+  unsigned done;
+  using Ref = cuda::atomic_ref<unsigned, cuda::thread_scope_block>;
+
+  __device__ void finish() { Ref(done).store(1, cuda::memory_order_release); }
+  __device__ bool complete() { return Ref(done).load(cuda::memory_order_acquire); }
+};
+
+struct DispatchContext {
+  Bootstrap bootstrap;
+  l1::LeaseTable table;
+  l1::Progress *progress;
+  l1::Counters counters;
+  unsigned globalDone, owner;
+};
+
+// The sole control item owns non-atomic cursors. Its queue hand-off
+// transfers that ownership. Producers and consumers never take this lock.
+template <unsigned Capacity, unsigned Depth> struct Dispatch {
+  WorkQueues<Capacity> queues;
+  l1::Leases local;
+  unsigned ids[Capacity];
+  unsigned next, end, issued, completed;
+  Cost doneCost;
+  unsigned head, tail;
+  Lease current;
+  Fragment frames[Capacity];
+  Operands<Depth> operands[Capacity];
+
+  using Ref = Fragment::Ref;
+  __device__ unsigned oldest() { return Ref(head).load(cuda::memory_order_acquire); }
+  __device__ Fragment &fragment(Item item) { return frames[item.key % Capacity]; }
+  __device__ Operands<Depth> &pages(Item item) { return operands[item.key % Capacity]; }
+  __device__ void enqueue(Item item) {
+    // Each active frame contributes at most one entry per queue. All
+    // readers release the queue before executing anything.
+    while (!queues.publish(item)) {
+    }
+  }
+  __device__ void init(DispatchContext c) {
+    queues.init();
+    local = {ids, Capacity, 0, 0, 0, 0};
+    next = c.bootstrap.boundary(c.owner);
+    end = c.bootstrap.boundary(c.owner + 1);
+    issued = completed = head = tail = 0;
+    doneCost = 0;
+    c.progress->publish(0, 0, 0, next == end);
+    Item item{};
+    item.kind = WorkKind::control;
+    enqueue(item);
+  }
+
+  template <class Log> __device__ void retire(DispatchContext c, Log &log) {
+    unsigned first = oldest();
+    while (first != tail) {
+      auto &f = frames[first % Capacity];
+      if (!f.complete())
+        break;
+      if (f.last) {
+        if (!c.table.complete(f.lease.id, c.owner))
+          __trap();
+        doneCost += f.lease.cost;
+        ++completed;
+        log.complete(f.lease);
+        c.progress->publish(doneCost, completed, issued,
+                            issued == completed && next == end && local.issue == local.size);
+        c.counters.notify(c.globalDone);
+      }
+      Ref(head).store(++first, cuda::memory_order_release);
+    }
+  }
+
+  // Refill from the implicit sorted interval only after the previous
+  // materialized chunk has been issued. Never replay an expanded ID.
+  __device__ void refill() {
+    if (local.issue != local.size)
+      return;
+    local.size = local.issue = local.expand = 0;
+    auto n = min(end - next, Capacity);
+    for (unsigned i = 0; i < n; ++i)
+      local.ids[i] = next++;
+    local.size = n;
+  }
+
+  template <class Log> __device__ bool start(DispatchContext c, Log &log) {
+    refill();
+    if (local.issue == local.size)
+      return false;
+    auto id = local.ids[local.issue++];
+    auto lease = c.bootstrap.describe(id);
+    auto initial = lease.owner == c.bootstrap.params.workers ? c.table.unassigned()
+                                                             : c.table.grant(lease.owner);
+    if (!c.table.issue(id, initial, c.owner)) {
+      local.expand = local.issue;
+      return false;
+    }
+    current = lease;
+    local.page = lease.begin;
+    ++issued;
+    log.start(lease);
+    c.progress->publish(doneCost, completed, issued, false);
+    return true;
+  }
+
+  template <class Log> __device__ void control(DispatchContext c, Item controlItem, Log log) {
+    retire(c, log);
+    if (tail - oldest() < Capacity && (local.expand < local.issue || start(c, log))) {
+      auto &l = current;
+      auto &f = frames[tail % Capacity];
+      auto row = local.page / l.pages;
+      auto stop = min((row + 1) * l.pages, l.end);
+      auto cuts = c.bootstrap.cuts(l.projection, l.variant);
+      f = {l,
+           cuts.parts(row, l.local),
+           row,
+           local.page % l.pages,
+           stop - local.page,
+           unsigned(stop == l.end),
+           0};
+      local.page = stop;
+      if (f.last)
+        local.expand = local.issue;
+      operands[tail % Capacity].init();
+      Item item{};
+      item.key = tail++;
+      item.lease = l.id;
+      item.expert = l.expert;
+      item.block = l.block;
+      item.row = row;
+      item.page = f.page;
+      item.pages = f.pages;
+      item.variant = l.variant.width / 8;
+      item.event = l.offset;
+      item.target = l.projection ? c.bootstrap.params.shape.rows[0] / l.variant.states : 0;
+      item.kind = WorkKind::wload;
+      enqueue(item);
+      item.kind = WorkKind::aload;
+      enqueue(item);
+      item.kind = WorkKind::chain;
+      enqueue(item);
+    }
+    enqueue(controlItem);
+  }
+
+  template <class W, class A, class Dependencies>
+  __device__ __forceinline__ Selection select(unsigned mask, unsigned scan, W &weights, A &act,
+                                              unsigned reserve, unsigned reserveAct,
+                                              Dependencies ready) {
+    return queues.select(mask, scan, [&](const Item &item, Ticket &ticket) {
+      auto &p = pages(item);
+      switch (item.kind) {
+      case WorkKind::wload:
+        return p.weights.bind(weights, item.page, reserve, item.key == oldest(), ticket);
+      case WorkKind::aload:
+        return ready(item) &&
+               p.activations.bind(act, item.page, reserveAct, item.key == oldest(), ticket);
+      case WorkKind::chain:
+        return ready(item) && p.ready(weights, act, item.page);
+      default:
+        return true;
+      }
+    });
+  }
+};
+} // namespace jq::l2::ctrl
