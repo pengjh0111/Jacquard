@@ -1579,3 +1579,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: The removal audit lists the remaining input, benchmark and historical references. The engine chooses only a capability entry interval. The entry test launches unlisted input lengths on both sides of a split.
   - Impact: M6 can reuse the same length bound. M7 needs capability entries for any new format, with no change to the public length list.
   - Commit: [docs] document worker progress and remove obsolete role metadata
+
+- M5-D28 Observe resolved schedules at actual launches
+  - Where: Prompt 4 §§14.3–14.5, unmarked test instrumentation and invocation initialization.
+  - Options: Infer coverage from test inputs or observe resolved field values at the engine. Set the generation before every test call or initialize a debug engine near wrap once.
+  - Choice: Record distinct field values when forward or plan calls return. Arm the independent host timeout on forward, plan and graph replay. Initialize only a new debug workspace at UINT32_MAX minus two. After one ordinary call and a diagnostic call, the first replay crosses wrap. Keep one CPU output per case until the opposite controller configuration runs.
+  - Evidence: test_stress checks the generation on both sides of the replay loop. The workload and plan matrices compare output bytes across controller counts and against the reference. test_width_only checks uncut N=8,16,32 chains at fixed S. The session writes build/schedule-coverage.json for E6.
+  - Impact: The watchdog and coverage collection are confined to tests. M6 must include any new kinds in coverage. M7 needs separate invariance evidence for each arithmetic format.
+  - Commit: [tests] exercise controller invariance and graph rollover

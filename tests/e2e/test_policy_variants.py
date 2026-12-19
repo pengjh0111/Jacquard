@@ -9,7 +9,7 @@ from test_moe_layer import check_internal, inputs
     [
         {"groups": 2, "mma_groups": 1, "active": 1, "prefix_pages": 1},
         {"inflight": 2, "widths": (8, 16, 32), "pdl": False},
-        {"target_rows": 3, "sigma": 1 << 16},
+        {"target_rows": 3, "sigma": 1 << 16, "inbox_capacity": 256, "max_parts": 3},
     ],
 )
 def test_worker_configuration(build_engine, device, options):

@@ -40,13 +40,19 @@ PYBIND11_MODULE(_C, module) {
              [](const py::bytes &cubin, std::vector<LaunchSpec> specs, int sms, int64_t planBytes,
                 int64_t bytes, std::vector<std::array<int64_t, 5>> maps, int weights, int hidden,
                 int k, at::ScalarType dtype, bool external, bool debug, int layers, int device,
-                std::array<int, 2> capability, const at::Tensor &schedule) {
+                std::array<int, 2> capability, const at::Tensor &schedule, int64_t epochOffset) {
                auto engine = std::make_shared<Engine>(
                    std::string(cubin), std::move(specs), sms, planBytes, bytes, std::move(maps),
                    weights, hidden, k, dtype, external, debug, layers, device, capability);
                TORCH_CHECK(schedule.is_cuda() && schedule.get_device() == device &&
                                schedule.is_contiguous() && schedule.scalar_type() == at::kByte,
                            "invalid schedule tensor");
+               if (debug) {
+                 TORCH_CHECK(epochOffset >= 0 && epochOffset % 4 == 0 && epochOffset <= bytes - 4,
+                             "invalid generation offset ", epochOffset);
+                 // Exercise rollover on the first debug graph replay.
+                 engine->workspace.narrow(0, epochOffset, 4).view(at::kInt).fill_(-3);
+               }
                engine->schedule = schedule;
                return addEngine(std::move(engine));
              });

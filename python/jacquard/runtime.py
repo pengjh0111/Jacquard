@@ -73,6 +73,7 @@ class Engine:
             device,
             manifest["device"]["compute_capability"],
             self._table,
+            manifest["workspace"]["buffers"]["generation"][0],
         )
 
     def runtime_schedule(self) -> dict[str, Any]:

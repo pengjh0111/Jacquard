@@ -31,7 +31,18 @@ def test_live_table(build_engine, device):
     base = engine.runtime_schedule()
     mask = [211, 4, 8, 8] + [33] * 8
     updated = jq.schedule.override(
-        base, {"worker.spin": 0, "ready.scan_limit": 1, "ablation.capability_masks": mask}
+        base,
+        {
+            "worker.spin": 0,
+            "ready.scan_limit": 1,
+            "ablation.capability_masks": mask,
+            "control.alpha": 16384,
+            "control.initial_rate": 32768,
+            "control.spin": base["control"]["spin"] + 1,
+            "control.min_time": 2,
+            "mode_lookahead": 2,
+            "tables.reconf": base["tables"]["reconf"] + 1,
+        },
     )
     try:
         engine.set_runtime_schedule(updated)

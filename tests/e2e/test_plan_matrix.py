@@ -72,7 +72,7 @@ def prepare(matrix, device, b, dist):
 
 @pytest.mark.parametrize("b", LENGTHS)
 @pytest.mark.parametrize("dist", ROUTES)
-def test_plan_matrix(matrix, device, b, dist):
+def test_plan_matrix(matrix, device, b, dist, compare_controllers):
     engine, args, call, expected = prepare(matrix, device, b, dist)
     plan = engine.dump_plan(b, args)
     check(plan)
@@ -81,6 +81,7 @@ def test_plan_matrix(matrix, device, b, dist):
         assert torch.equal(output.view(torch.uint8), expected.view(torch.uint8))
 
     verify(plan["output"])
+    compare_controllers("W1", dist, b, engine, expected)
     for _ in range(19):
         verify(call())
     graph = torch.cuda.CUDAGraph()
@@ -232,7 +233,7 @@ def test_stress(device):
         _, args, call, expected = prepare(({"external": engine}, block), device, b, dist)
         engine.set_runtime_schedule(
             {
-                "debug": {"delay_ns": 257},
+                "debug": {"delay_ns": 257, "timeout_ms": 4000},
                 "phi": 256,
                 "control": {"horizon": 0, "move_limit": 128, "hysteresis": [{"end": b, "ns": 0}]},
             }
@@ -246,4 +247,31 @@ def test_stress(device):
         for _ in range(1000):
             graph.replay()
             assert torch.equal(out.view(torch.uint8), expected.view(torch.uint8))
-        check(engine.dump_plan(b, args))
+        final = engine.dump_plan(b, args)
+        check(final)
+        if dist == "hot:8":
+            assert plan["generation"] == (1 << 32) - 2
+            assert final["generation"] == 1000
+
+
+def test_width_only(matrix, device):
+    engine, args, call, _ = prepare(matrix, device, 64, "all-same")
+    base = engine.runtime_schedule()
+    end = engine.artifact.schedule["limits"]["max_tokens"]
+    previous = None
+    try:
+        for n in (8, 16, 32):
+            entry = dict(end=end, width=n, S=1, kind="stream", resident_width=8, outer_width=8)
+            engine.set_runtime_schedule({"tables": {"strategy": [entry], "sigma": 65536}})
+            out = call()
+            plan = engine.dump_plan(64, args)
+            check(plan)
+            assert all(
+                lease["width"] == n and lease["first_parts"] == lease["last_parts"] == 1
+                for lease in plan["leases"]
+            )
+            if previous is not None:
+                assert torch.equal(previous.view(torch.uint8), out.view(torch.uint8))
+            previous = out.clone()
+    finally:
+        engine.set_runtime_schedule(base)

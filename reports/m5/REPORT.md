@@ -32,7 +32,7 @@ M4.6 measurements describe the reference only.
 | M5.19 | Cost model and integer tables | WP11 | Aggregate forecasts and device prices at WP11b, D24–D26 |
 | M5.20 | Device calibration | WP11 | Schema 4 and H800 device data at WP11a–b, D23 |
 | M5.21 | Remove displaced mechanisms | WP6, WP12 | Execution cutover WP6e and audit WP12, D27 |
-| M5.22 | Correctness and robustness | WP13 | Pending |
+| M5.22 | Correctness and robustness | WP13 | Grid, watchdog and coverage collector at WP13, D28 |
 | M5.23 | Measurements and acceptance | WP14 | Pending |
 
 WP1 archives the two v4 documents, keeps v3 in place, updates the agent
@@ -257,7 +257,26 @@ rules and illustrates the design in the README. No execution change.
   - Impact: M6 can reuse the same length bound. M7 needs capability entries for any new format, with no change to the public length list.
   - Commit: [docs] document worker progress and remove obsolete role metadata
 
+
+- M5-D28 Observe resolved schedules at actual launches
+  - Where: Prompt 4 §§14.3–14.5, unmarked test instrumentation and invocation initialization.
+  - Options: Infer coverage from test inputs or observe resolved field values at the engine. Set the generation before every test call or initialize a debug engine near wrap once.
+  - Choice: Record distinct field values when forward or plan calls return. Arm the independent host timeout on forward, plan and graph replay. Initialize only a new debug workspace at UINT32_MAX minus two. After one ordinary call and a diagnostic call, the first replay crosses wrap. Keep one CPU output per case until the opposite controller configuration runs.
+  - Evidence: test_stress checks the generation on both sides of the replay loop. The workload and plan matrices compare output bytes across controller counts and against the reference. test_width_only checks uncut N=8,16,32 chains at fixed S. The session writes build/schedule-coverage.json for E6.
+  - Impact: The watchdog and coverage collection are confined to tests. M6 must include any new kinds in coverage. M7 needs separate invariance evidence for each arithmetic format.
+  - Commit: [tests] exercise controller invariance and graph rollover
+
 ## Deviations
+
+WP13 tests the natural distribution with the internal router and
+the four explicit distributions with the external interface. The
+full grid checks plan snapshots and compares ordinary calls and CUDA
+graphs. Stress checks every replay output and validates the complete
+lease log immediately before and after each replay series. There is
+no per-replay logging inside the captured production graph. The
+independent host watchdog terminates a blocked pytest process with a
+stack trace. Only debug device timeouts produce worker snapshots.
+
 
 WP12 keeps the public length list in MoESpec and the unchanged
 graph and tile dialects as required by §3. Their field names also
@@ -858,3 +877,4 @@ All retained matches are covered by these groups.
 | WP11a | [bench] calibrate worker execution and control primitives | d4f3f7a passed in 1960 s |
 | WP11b | [compiler] price capabilities from measured work and routing demand | See commit body |
 | WP12 | [docs] document worker progress and remove obsolete role metadata | See commit body |
+| WP13 | [tests] exercise controller invariance and graph rollover | See commit body |

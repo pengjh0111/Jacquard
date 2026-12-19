@@ -1,4 +1,8 @@
+import faulthandler
+import json
 import os
+from collections import defaultdict
+from functools import wraps
 from pathlib import Path
 
 import jacquard as jq
@@ -73,3 +77,91 @@ def build_engine(device):
     yield build
     last.clear()
     artifacts.clear()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def observed_schedules():
+    """Keep distinct field values from actual launches in the ignored build directory."""
+    observations = defaultdict(dict)
+    fields = jq.schedule.schema()["fields"]
+    active = None
+    seen = set()
+
+    def record(engine):
+        nonlocal active
+        current = engine._schedule
+        if current is active:
+            return
+        active = current
+        key = json.dumps(current, sort_keys=True)
+        if key in seen:
+            return
+        seen.add(key)
+        for field in fields:
+            value = current
+            for part in field.split("."):
+                value = value[part]
+            observations[field][json.dumps(value, sort_keys=True)] = value
+
+    def instrument(method):
+        @wraps(method)
+        def run(engine, *args, **kwargs):
+            faulthandler.dump_traceback_later(120, exit=True)
+            result = method(engine, *args, **kwargs)
+            record(engine)
+            return result
+
+        return run
+
+    replay = torch.cuda.CUDAGraph.replay
+
+    @wraps(replay)
+    def watched(graph):
+        faulthandler.dump_traceback_later(120, exit=True)
+        return replay(graph)
+
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ("forward", "forward_routed", "dump_plan"):
+            patch.setattr(jq.Engine, name, instrument(getattr(jq.Engine, name)))
+        patch.setattr(torch.cuda.CUDAGraph, "replay", watched)
+        try:
+            yield
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+            path = SPEC_DIR.parent / "build" / "schedule-coverage.json"
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(
+                json.dumps({f: list(v.values()) for f, v in observations.items()}, sort_keys=True)
+                + "\n"
+            )
+
+
+@pytest.fixture(autouse=True)
+def watchdog():
+    # PyTorch graph replay bypasses the Python Engine. The instrumented
+    # replay also rearms this independent timer before each invocation.
+    faulthandler.dump_traceback_later(300, exit=True)
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+
+@pytest.fixture(scope="module")
+def compare_controllers():
+    # Workloads with large weights cannot keep two packed layers resident.
+    # Keep the first output on the CPU until the opposite controller count runs.
+    pending = {}
+
+    def compare(workload, dist, b, engine, expected):
+        key = workload, dist, b
+        controllers = engine.artifact.schedule["compile"]["controllers"]
+        current = expected.view(torch.uint8).cpu()
+        if key not in pending:
+            pending[key] = controllers, current
+        else:
+            other, previous = pending.pop(key)
+            assert controllers != other
+            assert torch.equal(previous, current)
+
+    return compare

@@ -1,34 +1,58 @@
+"""Run every secondary workload on both controller configurations."""
+
 import jacquard as jq
 import pytest
 import torch
 from compare.workloads import SPECS
 from jacquard.runtime import weights_from_block
+from jacquard.tools.plancheck import check
 from jqbench.engines import routed
-from jqbench.routing import make_ids
-from test_moe_layer import check_experts, check_internal, inputs
+from test_plan_matrix import ROUTES, prepare
 
 
-@pytest.mark.parametrize("name", list(SPECS)[1:])
-@pytest.mark.parametrize("mode", ("internal", "external"))
-def test_workload(name, mode, device):
-    spec = routed(jq.MoESpec.from_json(SPECS[name]), mode)
-    artifact = jq.compile(spec, device=device.index)
-    for kernel in artifact.manifest["kernels"]:
-        usage = kernel["resources"]
-        assert usage["spill_store_bytes"] == usage["spill_load_bytes"] == 0, (
-            name,
-            kernel["interval"],
-            usage,
-        )
+@pytest.fixture(scope="module", params=list(SPECS)[1:])
+def workload(request, device):
+    spec = jq.MoESpec.from_json(SPECS[request.param])
     block = jq.JqMoEBlock.random(spec, device, seed=13)
+    return spec, block
+
+
+@pytest.fixture(scope="module", params=[0, 1])
+def controllers(request):
+    return request.param
+
+
+@pytest.fixture(scope="module", params=["internal", "external"])
+def configured(request, workload, controllers, device):
+    spec, block = workload
+    mode = request.param
+    artifact = jq.compile(
+        routed(spec, mode),
+        device=device.index,
+        policy_overrides={"capabilities.controllers": controllers},
+    )
+    if controllers == 1:
+        for kernel in artifact.manifest["kernels"]:
+            usage = kernel["resources"]
+            assert usage["spill_store_bytes"] == usage["spill_load_bytes"] == 0, (spec, mode, usage)
     engine = jq.Engine(artifact, device.index)
     engine.set_layer(0, weights_from_block(block, artifact.manifest))
-    b = 64
-    x, valid = inputs(block, b, device)
-    if mode == "internal":
-        check_internal(engine.forward(0, x, valid), x, block, b)
-    else:
-        k = spec.routing.top_k
-        ids = make_ids("hot:8", b, spec.num_experts, k, 7).to(device)
-        weights = torch.full_like(ids, 1 / k, dtype=torch.float32)
-        check_experts(engine.forward_routed(0, x, ids, weights, valid), x, ids, weights, block, b)
+    return {mode: engine}, block
+
+
+@pytest.mark.parametrize("b", [1, 16, 64, 256, 1024])
+def test_workload(configured, device, b, compare_controllers):
+    distributions = ROUTES[:1] if "internal" in configured[0] else ROUTES[1:]
+    for dist in distributions:
+        engine, args, call, expected = prepare(configured, device, b, dist)
+        plan = engine.dump_plan(b, args)
+        check(plan)
+        compare_controllers(configured[1].spec.to_json(), dist, b, engine, expected)
+        assert torch.equal(plan["output"].view(torch.uint8), expected.view(torch.uint8))
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            replay = call()
+        for _ in range(20):
+            graph.replay()
+            assert torch.equal(replay.view(torch.uint8), expected.view(torch.uint8))
+            assert torch.equal(call().view(torch.uint8), expected.view(torch.uint8))
