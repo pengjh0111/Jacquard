@@ -127,6 +127,11 @@ def test_opening_timestamps(build_engine, device):
     assert (times[:, 0] > 0).all()
     assert (times[:, 1:5] >= times[:, :4]).all()
     assert (times[:, 8] >= times[:, 4]).all()
+    work = times[times[:, 7] > 0]
+    assert len(work) > 0
+    assert (work[:, 5:7] >= work[:, 4:5]).all()
+    assert (work[:, 5:7] <= work[:, 7:8]).all()
+    assert (work[:, 7] <= work[:, 8]).all()
     first = times.clone()
     graph.replay()
     assert (times[:, 0] > first[:, 8]).all()

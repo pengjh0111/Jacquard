@@ -1763,3 +1763,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: D12 motivates keeping packing. The expert test exercises all four strategies. The activation invariance matrix passed both controller counts and all five distributions. E1 and E2 must establish the end-to-end crossover.
   - Impact: M6 must preserve the row-ready publication when tokens arrive remotely. M7 must change the vector layout and transaction accounting for packed types.
   - Commit: [lib] distribute activation packing across the grid
+
+- M5.1-D20 Separate the first wait from the inclusive wait total
+  - Where: Prompt 5 §§3.7 and 11.3. Trace packing is unmarked.
+  - Options: Grow the trace record or use the upper byte of the variant field for the projection.
+  - Choice: Keep a 64-byte record. The variant is an eight-bit item field. Record the projection beside it. Count the first full-barrier wait and total full-barrier waits separately. The first is included in the total. When a timestamp buffer is present, reduce first issue, first chain and last completion locally before writing them at exit.
+  - Evidence: test_item_trace checks the projection totals and the wait inequality. test_opening_timestamps replays the observed kernel with the same device buffer twice.
+  - Impact: M6 requires a distinct source for transport timing. M7 may require more variant codes.
+  - Commit: [runtime] record fragment phases and production timing endpoints

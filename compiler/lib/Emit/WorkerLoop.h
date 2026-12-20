@@ -100,6 +100,8 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
   auto entered=l0::globaltimer_ns();
 #endif
   stamp(p,0);
+  if(p.timestamps&&!threadIdx.x)
+    for(unsigned i=5;i<8;++i)p.timestamps[blockIdx.x*timestampCount+i]=0;
   Opening<C>::prefetch(p);
   if constexpr(C::pdl)l0::wait_dependency();
   stamp(p,1);
@@ -196,6 +198,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
   data.packed=address<T>(p,C::packed);
   data.packedMap=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0));
   data.packDone=C::packDone;
+  data.times=p.timestamps?p.timestamps+blockIdx.x*timestampCount:nullptr;
   Executor executor{data,context,sm.experts,scan};
   LeaseLog log{plan?plan+C::headerWords:nullptr,&sm.experts.dispatch.mode.desired};
 #ifdef JQ_KERNEL_TRACE
@@ -212,6 +215,14 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
     mask=groupMask;
   }
   executor.execute(C::mmaMask & (1u<<(threadIdx.x/threadsPerGroup)),mask,rt[C::spin],log);
+  if(data.times){
+    __syncthreads();
+    if(!threadIdx.x && sm.experts.lastFragment){
+      data.times[5]=sm.experts.firstPage;
+      data.times[6]=sm.experts.firstChain;
+      data.times[7]=sm.experts.lastFragment;
+    }
+  }
   events.resetLastCTA(C::departure,gridDim.x,generation,leases,C::leaseCount);
   stamp(p,8);
   if constexpr(C::pdl)l0::launch_dependents();

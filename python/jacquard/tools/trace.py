@@ -24,20 +24,27 @@ NAMES = (
     "mode_change",
     "migration",
     "grant",
+    "select_end",
 )
 RECORD = np.dtype(
     [(name, "<u8") for name in ("t_begin", "t_end")]
     + [
         (name, "<u4")
-        for name in ("lease", "cycles", "dispatch_cycles", "weight", "activation", "event", "idle")
+        for name in (
+            "lease",
+            "cycles",
+            "dispatch_cycles",
+            "page_wait",
+            "first_wait",
+            "event",
+            "idle",
+        )
     ]
+    + [(name, "<u2") for name in ("sm", "warp", "kind")]
+    + [("variant", "u1"), ("phase", "u1")]
     + [
         (name, "<u2")
         for name in (
-            "sm",
-            "warp",
-            "kind",
-            "variant",
             "expert",
             "block",
             "row",

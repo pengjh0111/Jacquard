@@ -168,7 +168,7 @@ def prologue(s):
                     x, logits, ids, boot = map(
                         marker, ("x_ready", "logits_done", "counts_visible", "bootstrap_done")
                     )
-                    sel = r[r["kind"] == NAMES.index("select")]
+                    sel = r[r["kind"] == NAMES.index("select_end")]
                     end = int(sel["t_end"].max())
                     runs.append(
                         dict(

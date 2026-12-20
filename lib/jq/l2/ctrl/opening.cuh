@@ -96,6 +96,12 @@ template <class C> struct Opening {
           logits, ids, weights, token, token + 1, valid, p.tokens, C::experts, C::topK, C::renorm,
           lists);
     }
+#ifdef JQ_KERNEL_TRACE
+    if (!(threadIdx.x % warpSize) && first < unsigned(p.tokens)) {
+      trace.start();
+      trace.emit(17);
+    }
+#endif
     while (!counters.ready(C::selectDone, p.tokens)) {
     }
 #ifdef JQ_KERNEL_TRACE

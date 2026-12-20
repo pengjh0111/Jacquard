@@ -50,6 +50,7 @@ template <class T> struct ExpertData {
   T *packed = nullptr;
   const CUtensorMap *packedMap = nullptr;
   unsigned packDone = 0;
+  uint64_t *times = nullptr;
   T *sharedH = nullptr;
   T *sharedOut = nullptr;
   const CUtensorMap *sharedUp = nullptr, *sharedDown = nullptr, *sharedHidden = nullptr;
@@ -60,13 +61,17 @@ template <class Config> struct ExpertStorage {
 
   Selection mail[Config::threads / warpSize];
   unsigned winners[Config::threads / threadsPerGroup];
+  unsigned long long firstPage, firstChain, lastFragment;
   alignas(1024)
       uint8_t pages[Config::capacity * Config::depth * (Config::weightBytes + Config::actBytes)];
   alignas(1024) uint8_t resident[Config::residentBytes];
   __device__ void init(DispatchContext context) {
     dispatch.pool.init();
-    if (!threadIdx.x)
+    if (!threadIdx.x) {
+      firstPage = firstChain = ~0ull;
+      lastFragment = 0;
       dispatch.init(context);
+    }
   }
 };
 
@@ -167,15 +172,23 @@ template <class C> struct Expert {
       else
         emit.template operator()<mma::Input::gather>(CsrTokens{pairs(l)});
     };
+    if (data.times && !(threadIdx.x % threadsPerGroup))
+      atomicMin(&sm.firstChain, l0::globaltimer_ns());
+    if (threadIdx.x % threadsPerGroup < warpSize) {
+      pipe.prime(supply, 0, 1);
+      if (data.times && !(threadIdx.x % warpSize))
+        atomicMin(&sm.firstPage, l0::globaltimer_ns());
+    }
     typename Shape::Math math;
 #ifdef JQ_KERNEL_TRACE
+    trace->phase = l.projection;
     mma::PageWait wait{};
-    pipe.template run<Shape, C::inflight, false, true>(math, supply, 0, 0,
+    pipe.template run<Shape, C::inflight, false, true>(math, supply, 1, 0,
                                                        resident ? sm.resident : nullptr, &wait);
-    trace->weight += wait.total;
-    trace->activation += wait.first;
+    trace->pageWait += wait.total;
+    trace->firstWait += wait.first;
 #else
-    pipe.template run<Shape, C::inflight, false>(math, supply, 0, 0,
+    pipe.template run<Shape, C::inflight, false>(math, supply, 1, 0,
                                                  resident ? sm.resident : nullptr);
 #endif
 
@@ -216,6 +229,8 @@ template <class C> struct Expert {
     }
     l0::named_bar_sync(barrier, threadsPerGroup);
     if (threadIdx.x % threadsPerGroup == 0) {
+      if (data.times)
+        atomicMax(&sm.lastFragment, l0::globaltimer_ns());
       if (tail && l.projection) {
         item.kind = WorkKind::combine;
         sm.dispatch.enqueue(item);
@@ -296,8 +311,11 @@ template <class C> struct Expert {
           else
             data.combine.arrive(CsrTokens{pairs(l)}, l.count, job.item.row);
           __syncwarp();
-          if (!(threadIdx.x % warpSize))
+          if (!(threadIdx.x % warpSize)) {
+            if (data.times)
+              atomicMax(&sm.lastFragment, l0::globaltimer_ns());
             fragment.finish();
+          }
           break;
         }
         case WorkKind::control:

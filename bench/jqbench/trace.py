@@ -7,7 +7,7 @@ from jacquard.tools.trace import NAMES
 
 
 def summarize(records: np.ndarray, manifest: dict) -> dict:
-    kinds = {name: records[records["kind"] == i] for i, name in enumerate(NAMES)}
+    kinds = {name: records[records["kind"] == i] for i, name in enumerate(NAMES) if name}
     origin = int(kinds["entry"]["t_begin"].min())
     span = int(kinds["exit"]["t_end"].max()) - origin
     by_sm = []
@@ -20,15 +20,28 @@ def summarize(records: np.ndarray, manifest: dict) -> dict:
         finish = int(work["t_end"].max()) if len(work) else ready
         waits = {
             key: int((local[key].astype(np.uint64) * local["executors"]).sum())
-            for key in ("weight", "activation", "event", "idle")
+            for key in ("page_wait", "first_wait", "event", "idle")
         }
+        chains = work[work["kind"] == NAMES.index("chain")]
+        phases = {}
+        for phase, name in enumerate(("w13", "w2")):
+            segment = chains[chains["phase"] == phase]
+            phases[name] = dict(
+                fragments=len(segment),
+                pages=int(segment["pages"].sum()),
+                begin_ns=int(segment["t_begin"].min()) - origin if len(segment) else None,
+                end_ns=int(segment["t_end"].max()) - origin if len(segment) else None,
+                first_page_cycles=int(segment["first_wait"].sum()),
+                all_page_cycles=int(segment["page_wait"].sum()),
+            )
         counts = np.bincount(work["kind"], minlength=8)
         by_sm.append(
             dict(
                 sm=sm,
                 finish_ns=max(finish, ready) - origin,
                 wait_cycles=waits,
-                items=dict(zip(NAMES[:8], counts.tolist(), strict=True)),
+                items={name: int(counts[i]) for i, name in enumerate(NAMES[:8]) if name},
+                phases=phases,
             )
         )
     ends = [s["finish_ns"] for s in by_sm[: manifest["kernels"][0]["workers"]]]

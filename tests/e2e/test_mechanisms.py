@@ -97,6 +97,13 @@ def test_item_trace(build_engine, device, tmp_path):
     manifest = engine.artifact.manifest
     summary = summarize(records, manifest)
     assert 0 <= summary["tail_fraction"] <= 1
+    chains = records[records["kind"] == 5]
+    assert set(chains["phase"]) == {0, 1}
+    assert (chains["page_wait"] >= chains["first_wait"]).all()
+    for p, name in enumerate(("w13", "w2")):
+        assert sum(row["phases"][name]["pages"] for row in summary["by_sm"]) == int(
+            chains["pages"][chains["phase"] == p].sum()
+        )
     assert {
         "entry",
         "x_ready",

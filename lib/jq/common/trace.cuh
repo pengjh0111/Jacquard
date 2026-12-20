@@ -6,21 +6,25 @@
 namespace jq {
 struct TraceRecord {
   uint64_t begin, end;
-  uint32_t lease, cycles, dispatch, weight, activation, event, idle;
-  uint16_t sm, warp, kind, variant, expert, block, row, page, pages, executors;
+  uint32_t lease, cycles, dispatch, pageWait, firstWait, event, idle;
+  uint16_t sm, warp, kind;
+  uint8_t variant, phase;
+  uint16_t expert, block, row, page, pages, executors;
 };
 static_assert(sizeof(TraceRecord) == 64);
 
 struct TraceWriter {
   TraceRecord *shard;
   unsigned capacity;
-  uint32_t weight = 0, activation = 0, event = 0, idle = 0, dispatch = 0;
+  uint32_t pageWait = 0, firstWait = 0, event = 0, idle = 0, dispatch = 0;
   uint64_t begin = 0, cycle = 0;
+  uint8_t phase = 0;
 
   __device__ void start() {
     begin = l0::globaltimer_ns();
     cycle = clock64();
-    weight = activation = dispatch = 0;
+    pageWait = firstWait = dispatch = 0;
+    phase = 0;
   }
   __device__ void emit(unsigned kind, l1::Item item = {}, unsigned executors = 1) {
     auto now = l0::globaltimer_ns();
@@ -34,14 +38,15 @@ struct TraceWriter {
                            item.lease,
                            cycles,
                            dispatch,
-                           weight,
-                           activation,
+                           pageWait,
+                           firstWait,
                            event,
                            idle,
                            uint16_t(blockIdx.x),
                            uint16_t(threadIdx.x / 32),
                            uint16_t(kind),
                            item.variant,
+                           phase,
                            item.expert,
                            item.block,
                            item.row,

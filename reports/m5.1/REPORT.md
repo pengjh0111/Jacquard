@@ -65,7 +65,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | 9 | Coarse small-batch leases | Phase targets | E2, E4 | Pending |
 | 10 | Identical executor shapes | Register modes | E2 | Pending |
 | 11 | Contention under open masks | Fragment selection | E2 | Pending |
-| 12 | Instrumentation overhead | Runtime timestamps and trace | E6 | Pending |
+| 12 | Instrumentation overhead | Runtime timestamps and trace | E6 | Nine columns and phase wait totals, D20. Overhead pending |
 | 13 | Late shared work | Static preissue | W5 E3 | Pending |
 | 14 | Incomplete bandwidth grid | Stream calibration | E0, WP10 | Cold grid measured, calibration integration pending |
 | 15 | FP32 combine traffic | BF16 slots and ordered vector sum | E4, E6 | BF16 storage integrated, test_combine_unit passed |
@@ -229,6 +229,15 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 must preserve the row-ready publication when tokens arrive remotely. M7 must change the vector layout and transaction accounting for packed types.
   - Commit: [lib] distribute activation packing across the grid
 
+
+- M5.1-D20 Separate the first wait from the inclusive wait total
+  - Where: Prompt 5 §§3.7 and 11.3. Trace packing is unmarked.
+  - Options: Grow the trace record or use the upper byte of the variant field for the projection.
+  - Choice: Keep a 64-byte record. The variant is an eight-bit item field. Record the projection beside it. Count the first full-barrier wait and total full-barrier waits separately. The first is included in the total. When a timestamp buffer is present, reduce first issue, first chain and last completion locally before writing them at exit.
+  - Evidence: test_item_trace checks the projection totals and the wait inequality. test_opening_timestamps replays the observed kernel with the same device buffer twice.
+  - Impact: M6 requires a distinct source for transport timing. M7 may require more variant codes.
+  - Commit: [runtime] record fragment phases and production timing endpoints
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -281,6 +290,13 @@ WP6c removes the single-warp reordering op and uses CTA row
 publication. The old strategy spelling still occurs in the schedule
 and calibration pending their format changes. The final dependency
 check must move from selection to lease issue.
+
+WP6d timestamps the current first chain and the first page it supplies.
+Direct issue before chain entry is still pending. The first page stamp
+follows the supplier call. The last fragment stamp includes the combine
+handler if one is required. Empty CTAs and controllers have zeros for
+the three worker-only events. The per-fragment feed field is pending
+production delegation.
 
 ## Test results
 
@@ -391,6 +407,7 @@ Pending the final source and data audit.
 | WP4a | [bench] measure fragment service and probe register regions | Passed fd50fc4 in 2789 s |
 | WP5a | [lib] distribute opening work statically and build phase prefixes | Passed b0eddf7 in 2726 s |
 | WP4b | [reports] record isolated fragment and stream measurements | Passed 6e14849 in 2726 s |
-| WP6a | [lib] order incoming leases and reserve windows before issue | Result and elapsed time in the commit body |
-| WP6b | [lib] replace operand tickets with self-supplied expert chains | Result and elapsed time in the commit body |
+| WP6a | [lib] order incoming leases and reserve windows before issue | Passed 3e73f3d in 2414 s |
+| WP6b | [lib] replace operand tickets with self-supplied expert chains | Passed e3803e9 in 1453 s |
 | WP6c | [lib] distribute activation packing across the grid | Result and elapsed time in the commit body |
+| WP6d | [runtime] record fragment phases and production timing endpoints | Result and elapsed time in the commit body |
