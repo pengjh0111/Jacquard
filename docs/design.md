@@ -1667,3 +1667,75 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_opening_timestamps replays a graph twice, checks progress of the production clock and compares the result to an ordinary launch. test_router_rows covers a partial warp of aligned vectors.
   - Impact: M6 can expose transport times separately. M7 needs new vector widths if it changes the router input type.
   - Commit: [lib] distribute opening work statically and build phase prefixes
+
+- M5.1-D08 PageK by projection
+  - Where: Prompt 5 §§5.2 and 14.2, initial E0 candidates.
+  - Options: 64, 128 or 256 elements.
+  - Choice: Keep all three candidates where the two-window footprint fits. Rank shapes by weight bytes per ns.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Best gathered weight rate by shape shows different winning page sizes for narrow rows, two-state rows and token M.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D09 Window depth
+  - Where: Prompt 5 §§5.3 and 14.2, initial E0 candidates.
+  - Options: Tie depth to MMA retirement or fit it to the stream curve.
+  - Choice: Start at the first depth reaching 95% of peak at the intended SM count, enforce D above the retirement distance and compare feasible fragment samples.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Cold weight stream and Best gathered weight rate by shape. Saturation depends on SM count. The 95% knee is an unmarked analysis convention.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D10 Prime a successor
+  - Where: Prompt 5 §§5.3 and 14.2, initial E0 candidates.
+  - Options: Disable, issue part of a window or fill it.
+  - Choice: Start with one fully primed successor when space allows. Keep partial priming available for narrow shapes.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Matched time ratios for pre full/off and pre 1/off. The best narrow all-SM row uses one page. Multiple successors were not measured.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D11 Size slots in units
+  - Where: Prompt 5 §§5.2 and 14.2, initial E0 candidates.
+  - Options: Largest-page slots or contiguous allocation units.
+  - Choice: Use units. A small page need not consume the largest menu footprint. Preserve a contiguous reserved run.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Four-slot acquire and return gives the same median across tested strides. Best gathered weight rate by shape requires different depths. Fragmentation under concurrent load is unconfirmed.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D12 Parallel activation packing
+  - Where: Prompt 5 §§6.4 and 14.2, initial E0 candidates.
+  - Options: Drop packing or retain ranges with measured wins.
+  - Choice: Retain parallel packing as a candidate for widths 32 and 64. Start smaller widths with gather. Use the pack completion count before issue.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Matched time ratios for pack+dense/gather. Width 16 is close at full occupancy and the majority of full-SM pairs favor gathering. Isolated pack excludes count publication.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D13 Supply per shape
+  - Where: Prompt 5 §§5.5 and 14.2, initial E0 candidates.
+  - Options: Self or delegated.
+  - Choice: Prefer delegated supply initially and keep self supply where it wins or there is no lightweight executor.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Matched time ratios and Best gathered weight rate by shape. Token M at N=192 wins with self supply at full occupancy.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D14 Pair candidates
+  - Where: Prompt 5 §§6.2 and 14.2, initial E0 candidates.
+  - Options: Share weights, share activation or run two independent tiles.
+  - Choice: Take both sharing directions to end-to-end ablation.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Matched time ratios against two solo durations favor both. The comparison does not measure simultaneous independent chains.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D15 Group candidates
+  - Where: Prompt 5 §§6.3 and 14.2, initial E0 candidates.
+  - Options: Two through four groups with equal or redistributed caps.
+  - Choice: Evaluate balanced, all-MMA and paired shapes. Retain a wide cap where the narrow launch cannot fit the accumulator.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Assembler menu shows cap-dependent token widths. The fragment harness launches three groups for a solo tile and four for a pair. The production composition comparison remains open.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D16 Transposed width candidates
+  - Where: Prompt 5 §§6.2 and 14.2, initial E0 candidates.
+  - Options: Token M with N of 128, 192 or 256.
+  - Choice: Keep these three shapes for compatible matrix heights, subject to the full region probe.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Assembler menu and Best gathered weight rate by shape. The largest N needs a higher cap and is slower in isolation than N=192. No token-count crossover is inferred from one tile.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements

@@ -39,7 +39,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP1 | Archive, executor rule and tracking | Included in this revision |
 | WP2 | Isolated reference and route attribution | Measured on c24225e, D01 |
 | WP3 | Fragment primitives and numerical tests | CUDA tests passed, D02–D04 |
-| WP4 | E0 and assembler probe | Collectors and D05 ready, measurements pending |
+| WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
 | WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines tested in isolation, D06–D07 |
 | WP6 | Worker cutover | Pending |
 | WP7 | Modes, families and activation | Pending |
@@ -54,10 +54,10 @@ Prompt 5. No final performance or correctness result is available yet.
 
 | # | M5 issue | Implementation area | Required evidence | Status |
 |---|---|---|---|---|
-| 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Pipeline tested in test_fragment, cutover pending |
+| 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Pipe measured in E0, cutover pending |
 | 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Pending |
 | 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders and paired fragments tested |
-| 4 | Serial packing | Gather and packing | E0, E1 | Pending |
+| 4 | Serial packing | Gather and packing | E0, E1 | Isolated pack measured, D12, worker changes pending |
 | 5 | Router and first issue latency | Opening::stage and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Diagnosed, rewrite pending |
 | 6 | Global polling in selection | Local accounting | Audit 8, E3 | Pending |
 | 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Pending |
@@ -67,7 +67,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | 11 | Contention under open masks | Fragment selection | E2 | Pending |
 | 12 | Instrumentation overhead | Runtime timestamps and trace | E6 | Pending |
 | 13 | Late shared work | Static preissue | W5 E3 | Pending |
-| 14 | Incomplete bandwidth grid | Stream calibration | E0, WP10 | Pending |
+| 14 | Incomplete bandwidth grid | Stream calibration | E0, WP10 | Cold grid measured, calibration integration pending |
 | 15 | FP32 combine traffic | BF16 slots and ordered vector sum | E4, E6 | BF16 storage integrated, test_combine_unit passed |
 
 ## Decisions
@@ -129,6 +129,79 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 can expose transport times separately. M7 needs new vector widths if it changes the router input type.
   - Commit: [lib] distribute opening work statically and build phase prefixes
 
+
+- M5.1-D08 PageK by projection
+  - Where: Prompt 5 §§5.2 and 14.2, initial E0 candidates.
+  - Options: 64, 128 or 256 elements.
+  - Choice: Keep all three candidates where the two-window footprint fits. Rank shapes by weight bytes per ns.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Best gathered weight rate by shape shows different winning page sizes for narrow rows, two-state rows and token M.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D09 Window depth
+  - Where: Prompt 5 §§5.3 and 14.2, initial E0 candidates.
+  - Options: Tie depth to MMA retirement or fit it to the stream curve.
+  - Choice: Start at the first depth reaching 95% of peak at the intended SM count, enforce D above the retirement distance and compare feasible fragment samples.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Cold weight stream and Best gathered weight rate by shape. Saturation depends on SM count. The 95% knee is an unmarked analysis convention.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D10 Prime a successor
+  - Where: Prompt 5 §§5.3 and 14.2, initial E0 candidates.
+  - Options: Disable, issue part of a window or fill it.
+  - Choice: Start with one fully primed successor when space allows. Keep partial priming available for narrow shapes.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Matched time ratios for pre full/off and pre 1/off. The best narrow all-SM row uses one page. Multiple successors were not measured.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D11 Size slots in units
+  - Where: Prompt 5 §§5.2 and 14.2, initial E0 candidates.
+  - Options: Largest-page slots or contiguous allocation units.
+  - Choice: Use units. A small page need not consume the largest menu footprint. Preserve a contiguous reserved run.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Four-slot acquire and return gives the same median across tested strides. Best gathered weight rate by shape requires different depths. Fragmentation under concurrent load is unconfirmed.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D12 Parallel activation packing
+  - Where: Prompt 5 §§6.4 and 14.2, initial E0 candidates.
+  - Options: Drop packing or retain ranges with measured wins.
+  - Choice: Retain parallel packing as a candidate for widths 32 and 64. Start smaller widths with gather. Use the pack completion count before issue.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Matched time ratios for pack+dense/gather. Width 16 is close at full occupancy and the majority of full-SM pairs favor gathering. Isolated pack excludes count publication.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D13 Supply per shape
+  - Where: Prompt 5 §§5.5 and 14.2, initial E0 candidates.
+  - Options: Self or delegated.
+  - Choice: Prefer delegated supply initially and keep self supply where it wins or there is no lightweight executor.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Matched time ratios and Best gathered weight rate by shape. Token M at N=192 wins with self supply at full occupancy.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D14 Pair candidates
+  - Where: Prompt 5 §§6.2 and 14.2, initial E0 candidates.
+  - Options: Share weights, share activation or run two independent tiles.
+  - Choice: Take both sharing directions to end-to-end ablation.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Matched time ratios against two solo durations favor both. The comparison does not measure simultaneous independent chains.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D15 Group candidates
+  - Where: Prompt 5 §§6.3 and 14.2, initial E0 candidates.
+  - Options: Two through four groups with equal or redistributed caps.
+  - Choice: Evaluate balanced, all-MMA and paired shapes. Retain a wide cap where the narrow launch cannot fit the accumulator.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Assembler menu shows cap-dependent token widths. The fragment harness launches three groups for a solo tile and four for a pair. The production composition comparison remains open.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D16 Transposed width candidates
+  - Where: Prompt 5 §§6.2 and 14.2, initial E0 candidates.
+  - Options: Token M with N of 128, 192 or 256.
+  - Choice: Keep these three shapes for compatible matrix heights, subject to the full region probe.
+  - Evidence: reports/m5.1/experiments/E0/results.md, Assembler menu and Best gathered weight rate by shape. The largest N needs a higher cap and is slower in isolation than N=192. No token-count crossover is inferred from one tile.
+  - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
+  - Commit: [reports] record isolated fragment and stream measurements
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -157,7 +230,21 @@ columns 5–7 must land with that executor. D06 reduces the piece count
 and redistributes pages when snapping, instead of deleting a single
 boundary. Integer overflow checks remain a schedule validation task.
 
+E0 uses an isolated pack without completion notification and a
+single successor. It does not establish the end-to-end crossover,
+the effect of multiple simultaneous successors, or the best production
+mode. The matched graph baseline campaign is still pending. The service
+grid covers the historical rate. Whether it covers the new baseline
+rate is unconfirmed. D08–D16 describe candidates for the selector.
+The region probe is narrower than the eventual production dispatcher.
+
 ## Test results
+
+The initial WP4 and WP5 snapshots passed their test suites and failed
+Ruff I001 on test_probe.py. After correcting the import group, both
+passed the full gate. WP4 had 24 lit, 35 CUDA and 353 pytest passes.
+WP5 had 24 lit, 36 CUDA and 354 pytest passes. Both skipped only the
+checkpoint test for the same unset path.
 
 WP1 and WP2 each passed 23 lit tests, 33 CUDA tests and 352 pytest
 cases. The checkpoint test skipped because JQ_QWEN3_30B_A3B_PATH was
@@ -181,13 +268,34 @@ Pending clean verification. No tolerances changed.
 
 | Study | Setup | Results | Observations |
 |---|---|---|---|
-| E0 | Controlled fragment and stream sweeps | Pending | Pending |
+| E0 | Controlled fragment and stream sweeps | [Tables](experiments/E0/results.md) | Service only |
 | E1 | Matched graph latency | Pending | Pending |
 | E2 | Single-field controls | Pending | Pending |
 | E3 | Opening and mechanism timestamps | Pending | Pending |
 | E4 | Worker timelines and attribution | Pending | Pending |
 | E5 | Service and prediction errors | Pending | Pending |
 | E6 | Correctness and instrumentation | Pending | Pending |
+
+### E0 service measurements
+
+**Setup.** Build fd50fc4 with scripts/build.sh in an isolated environment.
+Run `bash reports/m5.1/experiments/E0/run.sh /tmp/m51` at that clean
+revision. Run the [analysis](experiments/E0/analyze.py) from the report
+revision on /tmp/m51 with matplotlib installed. Each probe uses three
+warmups and eleven measured cold launches per point. Each SM receives
+one CTA. Rates use the latest end minus earliest start across CTAs.
+
+**Results.** [Stream and packing](experiments/E0/p15_service.json),
+[fragment samples](experiments/E0/p14_fragments.json),
+[probe records](experiments/E0/menu.json) and [generated tables](experiments/E0/results.md).
+
+![Cold stream saturation](experiments/E0/stream.png)
+
+**Observations.** The all-SM stream exceeds the historical calibration.
+The narrowest rows favor gather after charging one full pack, wider
+rows can amortize it. Pairing and delegation warrant end-to-end tests.
+Resource exclusions are recorded in the coverage table. See Deviations
+for the limits of the measurements.
 
 ### E3 reference diagnosis
 
@@ -227,6 +335,7 @@ Pending the final source and data audit.
 |---|---|---|
 | WP1 | [docs] archive the M5.1 plan and clarify register cap lookup | Passed 0cddf26 in 2724 s |
 | WP2 | [reports] isolate the M5 router critical path on W1 | Passed 932208a in 2731 s |
-| WP3 | [lib] pipeline complete fragment windows and combine BF16 slots | Result and elapsed time in the commit body |
-| WP4a | [bench] measure fragment service and probe register regions | Result and elapsed time in the commit body |
-| WP5a | [lib] distribute opening work statically and build phase prefixes | Result and elapsed time in the commit body |
+| WP3 | [lib] pipeline complete fragment windows and combine BF16 slots | Passed f81d245 in 2716 s |
+| WP4a | [bench] measure fragment service and probe register regions | Passed fd50fc4 in 2789 s |
+| WP5a | [lib] distribute opening work statically and build phase prefixes | Passed b0eddf7 in 2726 s |
+| WP4b | [reports] record isolated fragment and stream measurements | Result and elapsed time in the commit body |
