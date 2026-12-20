@@ -60,57 +60,71 @@ PYBIND11_MODULE(_C, module) {
              [](int64_t handle, int layer, int index, const at::Tensor &tensor, int bk, int bm) {
                engineFor(handle)->setWeight(layer, index, tensor, bk, bm);
              });
-  module.def("read_debug", [](int64_t handle) -> py::object {
-    auto engine = engineFor(handle);
-    auto *record = engine->debugHost;
-    if (!record || !record->magic)
-      return py::none();
-    py::dict result;
-    auto failure = static_cast<jq::FailureKind>(record->kind);
-    const char *kind = "unknown";
-    switch (failure) {
-    case jq::FailureKind::barrier:
-      kind = "mbarrier";
-      break;
-    case jq::FailureKind::event:
-      kind = "event";
-      break;
-    case jq::FailureKind::routeId:
-      kind = "route_id";
-      break;
-    case jq::FailureKind::validTokens:
-      kind = "valid_tokens";
-      break;
-    }
-    result["kind"] = kind;
-    result["sm"] = record->sm;
-    result["warp"] = record->warp;
-    result["task_kind"] = record->task_kind;
-    result["task_seq"] = record->task_seq;
-    result["index"] = record->index;
-    result["target"] = record->target;
-    if (failure == jq::FailureKind::routeId || failure == jq::FailureKind::validTokens)
-      result["observed"] = static_cast<int32_t>(record->observed);
-    else
-      result["observed"] = record->observed;
-    result["time_ns"] = record->time_ns;
-    py::list workers;
-    for (int i = 0; i < engine->launches.front().grid; ++i) {
-      auto &s = record[1 + i];
-      if (!s.magic)
-        continue;
-      py::dict snapshot;
-      snapshot["sm"] = i;
-      snapshot["frames"] = py::make_tuple(s.head, s.tail);
-      snapshot["leases"] = py::make_tuple(s.next, s.end);
-      snapshot["free_slots"] = py::make_tuple(s.weights, s.activation);
-      snapshot["issued"] = s.issued;
-      snapshot["completed"] = s.completed;
-      workers.append(snapshot);
-    }
-    result["workers"] = workers;
-    return result;
-  });
+  module.def(
+      "read_debug",
+      [](int64_t handle, bool snapshotOnly) -> py::object {
+        auto engine = engineFor(handle);
+        auto *record = engine->debugHost;
+        if (!record || (!snapshotOnly && !record->magic))
+          return py::none();
+        py::dict result;
+        auto failure = static_cast<jq::FailureKind>(record->kind);
+        const char *kind = "unknown";
+        switch (failure) {
+        case jq::FailureKind::barrier:
+          kind = "mbarrier";
+          break;
+        case jq::FailureKind::event:
+          kind = "event";
+          break;
+        case jq::FailureKind::routeId:
+          kind = "route_id";
+          break;
+        case jq::FailureKind::validTokens:
+          kind = "valid_tokens";
+          break;
+        }
+        result["kind"] = kind;
+        result["sm"] = record->sm;
+        result["warp"] = record->warp;
+        result["task_kind"] = record->task_kind;
+        result["task_seq"] = record->task_seq;
+        result["index"] = record->index;
+        result["target"] = record->target;
+        if (failure == jq::FailureKind::routeId || failure == jq::FailureKind::validTokens)
+          result["observed"] = static_cast<int32_t>(record->observed);
+        else
+          result["observed"] = record->observed;
+        result["time_ns"] = record->time_ns;
+        py::list workers;
+        for (int i = 0; i < engine->launches.front().grid; ++i) {
+          auto &s = record[1 + i];
+          if (!s.magic)
+            continue;
+          py::dict snapshot;
+          snapshot["sm"] = i;
+          snapshot["cursor"] = py::make_tuple(s.next, s.end);
+          snapshot["free_units"] = s.freeUnits;
+          py::list ranges, incoming, frames;
+          for (auto &r : s.ranges)
+            ranges.append(py::make_tuple(r[0], r[1], r[2], r[3]));
+          for (unsigned j = 0; j < s.incoming && j <= jq::DebugRecord::capacity; ++j)
+            incoming.append(s.keys[j]);
+          for (unsigned j = 0; j < s.tail - s.head && j < jq::DebugRecord::capacity; ++j) {
+            auto &f = s.frames[j];
+            frames.append(py::make_tuple(f[0], f[1], f[2], f[3], f[4]));
+          }
+          snapshot["ranges"] = ranges;
+          snapshot["incoming"] = incoming;
+          snapshot["frames"] = frames;
+          snapshot["issued"] = s.issued;
+          snapshot["completed"] = s.completed;
+          workers.append(snapshot);
+        }
+        result["workers"] = workers;
+        return result;
+      },
+      py::arg("handle"), py::arg("snapshot_only") = false);
   module.def("observe", [](int64_t handle, int64_t layer, const at::Tensor &x,
                            const at::Tensor &valid, const at::Tensor &times,
                            std::optional<at::Tensor> ids, std::optional<at::Tensor> weights) {

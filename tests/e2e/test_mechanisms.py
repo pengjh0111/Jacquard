@@ -60,6 +60,8 @@ def test_live_table(build_engine, device):
         base,
         {
             "worker.spin": 0,
+            "worker.poll": base["worker"]["poll"] + 1,
+            "prefetch.w2_pages": 0,
             "fragments.scan_limit": 1,
             "ablation.capability_masks": mask,
             "control.alpha": 16384,
@@ -190,3 +192,24 @@ def test_supply_invariance(build_engine, device, preissue):
             assert torch.equal(plan["output"].view(torch.uint8), expected.view(torch.uint8))
     finally:
         engine.set_runtime_schedule(base)
+
+
+def test_force_resident(build_engine, device):
+    # Every possible expert count in this entry fits a single token block.
+    engine, block = build_engine(
+        "synthetic",
+        buckets=(8,),
+        schedule={"compile": {"variants": [dict(family="row", N=8, S=s) for s in (1, 2)]}},
+    )
+    x, valid = inputs(block, 8, device)
+    original = engine.runtime_schedule()
+    try:
+        engine.set_runtime_schedule({"ablation": {"strategy": "resident"}})
+        plan = engine.dump_plan(len(x), dict(hidden=x, valid_tokens=valid))
+        check(plan)
+        assert {r["strategy"] for r in plan["leases"] if r["projection"] == 0} == {2}
+        result = engine.forward(0, x, valid)
+        assert torch.equal(result[0], plan["output"])
+        check_internal(result, x, block, 8)
+    finally:
+        engine.set_runtime_schedule(original)

@@ -261,8 +261,43 @@ template <class C> struct Expert {
       if (!(threadIdx.x % warpSize))
         d.publish(context, index);
     }
-    if (!(threadIdx.x % warpSize))
+    if (!(threadIdx.x % warpSize)) {
+#ifdef JQ_KERNEL_DEBUG
+      // Snapshot before handing the cursors to the next control executor.
+      if (debug.record && (progress || d.stopped() || !d.issued)) {
+        auto &s = debug.record[blockIdx.x + 1];
+        static_assert(C::capacity <= DebugRecord::capacity);
+        s.head = d.head;
+        s.tail = d.tail;
+        s.next = d.cursor;
+        s.end = d.current.end;
+        s.freeUnits = d.pool.freeUnits;
+        s.issued = d.issued;
+        s.completed = d.completed;
+        for (unsigned i = 0; i < 4; ++i) {
+          auto &r = d.local.ranges[i];
+          s.ranges[i][0] = r.first;
+          s.ranges[i][1] = r.end;
+          s.ranges[i][2] = r.stride;
+          s.ranges[i][3] = r.taken;
+        }
+        s.incoming = d.local.count;
+        for (unsigned i = 0; i < d.local.count; ++i)
+          s.keys[i] = d.local.keys[i];
+        for (unsigned i = 0; i < d.tail - d.head; ++i) {
+          auto index = (d.head + i) % C::capacity;
+          auto &f = d.frames[index];
+          s.frames[i][0] = f.lease.id;
+          s.frames[i][1] = f.unit;
+          s.frames[i][2] = f.page;
+          s.frames[i][3] = f.pages;
+          s.frames[i][4] = d.windows[index].base;
+        }
+        s.magic = 1;
+      }
+#endif
       d.enqueue(item);
+    }
     return progress;
   }
   __device__ __forceinline__ void feed(Item item) {
@@ -532,22 +567,6 @@ template <class C> struct Expert {
           useful =
 #endif
               control(job.item, log);
-          if (!(threadIdx.x % warpSize)) {
-#ifdef JQ_KERNEL_DEBUG
-            if (debug.record) {
-              auto &s = debug.record[blockIdx.x + 1];
-              s.head = sm.dispatch.head;
-              s.tail = sm.dispatch.tail;
-              s.next = sm.dispatch.cursor;
-              s.end = sm.dispatch.current.end;
-              s.weights = sm.dispatch.pool.freeUnits;
-              s.activation = 0;
-              s.issued = sm.dispatch.issued;
-              s.completed = sm.dispatch.completed;
-              s.magic = 1;
-            }
-#endif
-          }
           break;
         default:
           __trap();

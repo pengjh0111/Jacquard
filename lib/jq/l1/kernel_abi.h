@@ -10,8 +10,12 @@ enum class FailureKind : uint32_t { barrier = 1, event, routeId, validTokens };
 struct DebugRecord {
   uint32_t magic, kind, sm, warp, task_kind, task_seq, index, target, observed, pad;
   uint64_t time_ns;
-  uint64_t weights, activation;
-  uint32_t head, tail, next, end, issued, completed;
+  uint64_t freeUnits;
+  uint32_t head, tail, next, end, issued, completed, incoming;
+  uint32_t ranges[4][4];
+  // One fragment owns at least one bit in the page pool mask.
+  static constexpr unsigned capacity = 8 * sizeof(freeUnits);
+  uint32_t keys[capacity + 1], frames[capacity][5];
 };
 
 inline constexpr unsigned timestampCount = 9;

@@ -278,6 +278,14 @@ records. Trace builds record one interval per item. Page waits
 accumulate in local counters. The timeline tools report the two
 phases and exclude the controller from the worker tail.
 
+Debug control writes its last local state to mapped host memory.
+Each range contains start, end, stride and the issued bitmap.
+Each live frame includes lease, unit, first page, page count and
+window base. Incoming IDs, the free-unit bitmap and issue and
+completion counts describe the last control handoff. This sample
+can predate a stalled local operation. A device timeout publishes
+the first failure. The test process also uses an independent timer.
+
 ### Router arithmetic and conformance
 
 Each split computes an FP32 dot product in its K interval. GEMV uses warp
@@ -2016,3 +2024,11 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
   - Evidence: tests/lib/test_worker.cu enqueues a later lease first, then tests a one-item scan with a blocked supplier ahead of an eligible one. Both checks run on the device. Header reachability removed the retired l1/pool.cuh and its private test_pool.cu.
   - Impact: M6 must maintain ordered local keys. M7 can use the same ordering with a different slot size.
   - Commit: [lib] order ready fragments by lease and remove retired pool storage
+
+- M5.1-D41 Audit every stress invocation and retain worker state
+  - Where: Prompt 5 §§13.3–13.7, unmarked choice of stress instrumentation.
+  - Options: Check only the terminal log or inspect issue and completion on each invocation.
+  - Choice: Run full plancheck at both endpoints. For every intervening eager call and graph replay, validate count, lease IDs, one issue, completion and exact output on device tensors. Debug control records the four pending ranges, incoming IDs, frame descriptors, free bitmap and counters before yielding its item.
+  - Evidence: test_stress checks both extreme external routes through counter rollover. test_debug checks all worker snapshots. test_force_resident covers a single-block entry. runtime_ranges.mlir checks ten invalid settings.
+  - Impact: M6 needs remote wait diagnostics. M7 needs its own slot rounding measurements.
+  - Commit: [tests] audit every stress launch and snapshot pending worker state

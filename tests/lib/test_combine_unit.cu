@@ -1,6 +1,8 @@
 #include "harness.cuh"
 #include "jq/l2/xform/epi_weighted_slot.cuh"
-#include <array>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
 using T = cutlass::bfloat16_t;
 constexpr int b = 8, valid = 7, k = 3, h = 96;
 struct Data {
@@ -55,6 +57,7 @@ int main() {
     d->ids[i] = i == 1 ? -1 : i % k;
     d->weights[i] = float(i + 1) / 19;
   }
+  float peak = 0, slotError = 0, outputError = 0;
   for (int r = 0; r < 6; ++r) {
     d->events[0] = d->events[1] = d->owners = 0;
     combine<<<k + 1, 128>>>(d);
@@ -63,16 +66,25 @@ int main() {
       return EXIT_FAILURE;
     for (int t = 0; t < b; t++)
       for (int m = 0; m < h; m++) {
-        float ref = 0;
+        float ref = 0, unrounded = 0;
         if (t < valid) {
           for (int j = 0; j < k; j++)
-            if (d->ids[t * k + j] >= 0)
-              ref += float(T(d->weights[t * k + j] * (j + 1 + m / 64)));
+            if (d->ids[t * k + j] >= 0) {
+              float contribution = d->weights[t * k + j] * (j + 1 + m / 64);
+              ref += float(T(contribution));
+              unrounded += contribution;
+            }
           ref += 0.5f;
+          unrounded += 0.5f;
         }
+        peak = std::max(peak, std::abs(unrounded));
+        slotError = std::max(slotError, std::abs(ref - unrounded));
+        outputError = std::max(outputError, std::abs(float(d->output[t * h + m]) - unrounded));
         if (d->output[t * h + m].raw() != T(ref).raw())
           return EXIT_FAILURE;
       }
   }
+  std::printf("BF16 combine max_abs_slots=%.9g max_abs_output=%.9g max_abs_reference=%.9g\n",
+              slotError, outputError, peak);
   check(cudaFree(d));
 }

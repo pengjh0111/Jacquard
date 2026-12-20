@@ -43,11 +43,11 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07, D21 and D24. E3 pending |
 | WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
 | WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Token-major production path, D30. Both forms of pairing executable, D31. Uniform-cap token menu competes with the mixed menu, D37. Pair selection by explicit schedule |
-| WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28. Final stress campaign pending |
+| WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28 and D39. Eager and graph stress logs checked by D41 |
 | WP9 | Chooser and schedule v3 | Handler probes and legality integrated, D32. Schedule v3, per-projection page sizes, variable slots, D33. Sparse layout search and policy cleanup, D34. Weighted phase search integrated, D36–D38 |
 | WP10 | Isolated calibration and cost model | Schema 5 and phase predictions integrated, D35–D38. E5 errors pending |
 | WP11 | Removal and design audit | Audited headers, queue order and progress argument, D40 |
-| WP12 | Coverage and clean verification | Pending |
+| WP12 | Coverage and clean verification | Stress ledger and debug state, D41. Clean build pending |
 | WP13 | Final campaign and audit | Pending |
 
 ### Prompt 5 issue ledger
@@ -398,6 +398,14 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 must maintain ordered local keys. M7 can use the same ordering with a different slot size.
   - Commit: [lib] order ready fragments by lease and remove retired pool storage
 
+- M5.1-D41 Audit every stress invocation and retain worker state
+  - Where: Prompt 5 §§13.3–13.7, unmarked choice of stress instrumentation.
+  - Options: Check only the terminal log or inspect issue and completion on each invocation.
+  - Choice: Run full plancheck at both endpoints. For every intervening eager call and graph replay, validate count, lease IDs, one issue, completion and exact output on device tensors. Debug control records the four pending ranges, incoming IDs, frame descriptors, free bitmap and counters before yielding its item.
+  - Evidence: test_stress checks both extreme external routes through counter rollover. test_debug checks all worker snapshots. test_force_resident covers a single-block entry. runtime_ranges.mlir checks ten invalid settings.
+  - Impact: M6 needs remote wait diagnostics. M7 needs its own slot rounding measurements.
+  - Commit: [tests] audit every stress launch and snapshot pending worker state
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -592,6 +600,15 @@ move limit alone cannot prove this property. A positive horizon and
 the stress tests address separate cases. The issue scan selects the
 smallest ready key within its bounded view.
 
+WP12 emits full local snapshots only in debug builds. A production
+timeout has the independent process traceback. A debug snapshot is
+the last control handoff and can be missing if opening stalls. Host
+monitoring also depends on Python being able to run before the hard
+timeout. Stress verifies every lease ID and completion in the compact
+ledger and checks the full dependency history on the surrounding
+plans. The coverage collector records values at observed launches.
+The launch cluster, static placement and strategy list are singletons.
+
 ## Test results
 
 The first WP10b gate failed in test_workload external W4, one
@@ -602,6 +619,11 @@ during setup on that context. The first run had 323 passes and one
 optional checkpoint skip. D39 fixes credit admission and adds a
 reproducer to the CUDA suite. The unpublished WP11 and WP12 trees
 also received the correction and had their prior gate results discarded.
+
+A first draft of runtime_ranges.mlir expected move_limit=0 to be
+invalid. Zero is a legal ablation. The test now rejects a negative
+limit. The updated 25-test lit suite passed.
+
 
 WP10a passed 24 lit, 37 CUDA and 370 pytest tests. The checkpoint
 test skipped because the local checkpoint path was unset.
@@ -843,3 +865,4 @@ Pending the final source and data audit.
 | WP10a | [bench] collect isolated fragment and phase service times | Passed 84a3b91 in 1943 s |
 | WP10b | [compiler] price phase layouts with isolated service measurements | Result and elapsed time in the commit body |
 | WP11 | [lib] order ready fragments by lease and remove retired pool storage | Result and elapsed time in the commit body |
+| WP12 | [tests] audit every stress launch and snapshot pending worker state | Result and elapsed time in the commit body |

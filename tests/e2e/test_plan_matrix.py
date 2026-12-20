@@ -5,7 +5,7 @@ import pytest
 import torch
 from conftest import SPECS
 from jacquard.runtime import weights_from_block
-from jacquard.tools.plancheck import check
+from jacquard.tools.plancheck import FIELDS, check
 from jqbench.engines import routed
 from jqbench.routing import make_ids
 from test_moe_layer import check_experts, check_internal, inputs
@@ -277,7 +277,7 @@ def test_stress(device):
     b = 1024
     for dist in ("hot:8", "all-same"):
         engine.set_runtime_schedule(artifact.schedule["runtime"])
-        _, args, call, expected = prepare(({"external": engine}, block), device, b, dist)
+        _, args, _, expected = prepare(({"external": engine}, block), device, b, dist)
         engine.set_runtime_schedule(
             {
                 "debug": {"delay_ns": 257, "timeout_ms": 4000},
@@ -289,17 +289,52 @@ def test_stress(device):
         plan = engine.dump_plan(b, args)
         check(plan)
         assert torch.equal(plan["output"].view(torch.uint8), expected.view(torch.uint8))
-        graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(graph):
-            out = call()
-        for _ in range(1000):
-            graph.replay()
-            assert torch.equal(out.view(torch.uint8), expected.view(torch.uint8))
+        stress_invocations(engine, artifact.manifest, args, expected, len(plan["leases"]), device)
         final = engine.dump_plan(b, args)
         check(final)
         if dist == "hot:8":
             assert plan["generation"] == (1 << 32) - 2
-            assert final["generation"] == 1000
+            assert final["generation"] == 2000
+
+
+def stress_invocations(engine, manifest, args, expected, leases, device):
+    # The complete checker above fixes the expected geometry. Check the
+    # count, lease IDs and single issue directly on every subsequent log.
+    header = manifest["plan_header_words"]
+    words = manifest["lease_words"]
+    ids = torch.arange(leases, dtype=torch.int64, device=device)
+
+    def launch():
+        return jq._C.dump_plan(
+            engine._handle,
+            0,
+            args["hidden"],
+            args["valid_tokens"],
+            args["topk_ids"],
+            args["topk_weights"],
+        )[:2]
+
+    def verify(snapshot, output):
+        log = snapshot.view(torch.int64)
+        assert log[0].item() == leases
+        ledger = log[header : header + leases * words].view(leases, words)
+        assert torch.equal(ledger[:, FIELDS.index("id")], ids)
+        assert (ledger[:, FIELDS.index("issues")] == 1).all()
+        assert (ledger[:, FIELDS.index("end_ns")] > 0).all()
+        assert torch.equal(output.view(torch.uint8), expected.view(torch.uint8))
+
+    try:
+        for _ in range(1000):
+            verify(*launch())
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            captured = launch()
+        for _ in range(1000):
+            graph.replay()
+            verify(*captured)
+    except RuntimeError:
+        engine.synchronize()
+        raise
 
 
 def test_width_only(matrix, device):

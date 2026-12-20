@@ -1,6 +1,10 @@
 import faulthandler
 import json
 import os
+import sys
+import threading
+import time
+import weakref
 from collections import defaultdict
 from functools import wraps
 from pathlib import Path
@@ -113,10 +117,36 @@ def observed_schedules():
                 value = value[part]
             observations[field][json.dumps(value, sort_keys=True)] = value
 
+    # Keep the process watchdog independent of the CUDA context. A debug
+    # build publishes worker state into mapped host memory, so reading it
+    # does not require the stalled stream to synchronize.
+    stop = threading.Event()
+    watch = None
+    deadline = float("inf")
+
+    def arm():
+        nonlocal deadline
+        deadline = time.monotonic() + 100
+        faulthandler.dump_traceback_later(120, exit=True)
+
+    def snapshot():
+        while not stop.wait(1):
+            current = watch
+            if current is None or time.monotonic() < deadline:
+                continue
+            engine = current()
+            if engine is not None:
+                dump = jq._C.read_debug(engine._handle, snapshot_only=True)
+                print("Last debug worker state", dump, file=sys.__stderr__, flush=True)
+                del engine
+            return
+
     def instrument(method):
         @wraps(method)
         def run(engine, *args, **kwargs):
-            faulthandler.dump_traceback_later(120, exit=True)
+            nonlocal watch
+            watch = weakref.ref(engine) if engine.artifact.manifest["debug"] else None
+            arm()
             result = method(engine, *args, **kwargs)
             record(engine)
             return result
@@ -127,16 +157,27 @@ def observed_schedules():
 
     @wraps(replay)
     def watched(graph):
-        faulthandler.dump_traceback_later(120, exit=True)
+        arm()
         return replay(graph)
 
+    dump = jq._C.dump_plan
+
+    def watched_plan(*args):
+        arm()
+        return dump(*args)
+
     with pytest.MonkeyPatch.context() as patch:
-        for name in ("forward", "forward_routed", "dump_plan"):
+        for name in ("forward", "forward_routed", "dump_plan", "observe"):
             patch.setattr(jq.Engine, name, instrument(getattr(jq.Engine, name)))
         patch.setattr(torch.cuda.CUDAGraph, "replay", watched)
+        patch.setattr(jq._C, "dump_plan", watched_plan)
+        monitor = threading.Thread(target=snapshot, daemon=True)
+        monitor.start()
         try:
             yield
         finally:
+            stop.set()
+            monitor.join()
             faulthandler.cancel_dump_traceback_later()
             path = SPEC_DIR.parent / "build" / "schedule-coverage.json"
             path.parent.mkdir(exist_ok=True)

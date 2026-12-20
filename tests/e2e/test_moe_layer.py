@@ -108,6 +108,12 @@ def test_debug(build_engine, device):
     x, count = inputs(block, 7, device)
     result = engine.forward(0, x, count)
     engine.synchronize()
+    workers = jq._C.read_debug(engine._handle, snapshot_only=True)["workers"]
+    assert len(workers) == engine.artifact.manifest["kernels"][0]["workers"]
+    for row in workers:
+        assert row["issued"] == row["completed"] and row["free_units"]
+        assert not row["frames"] and not row["incoming"]
+        assert all(start >= end for start, end, _, _ in row["ranges"])
     check_internal(result, x, block, 7)
 
 
