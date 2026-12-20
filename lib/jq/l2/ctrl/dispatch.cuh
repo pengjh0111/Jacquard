@@ -13,7 +13,7 @@ struct Fragment {
   Lease lease;
   Part part;
   unsigned row, page, pages, last, unit;
-  unsigned done;
+  unsigned done, preissued;
   using Ref = cuda::atomic_ref<unsigned, cuda::thread_scope_block>;
 
   __device__ void finish() { Ref(done).store(1, cuda::memory_order_release); }
@@ -29,6 +29,7 @@ struct DispatchContext {
   ModeTable modes{};
   l1::Inbox inbox[2]{};
   unsigned hBase = 0, packBase = 0, scan = 1, poll = 1, future = 0;
+  unsigned preissue = 0, successors = 1;
   struct Down {
     const char *routed, *shared;
     unsigned bytes, hidden, inner, sharedInner;
@@ -53,7 +54,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
   uint64_t nextPoll;
   l1::PageWindow reserved;
   Cost doneCost;
-  unsigned head, tail;
+  unsigned head, tail, openingLock;
   ModeState mode;
   Lease current;
   unsigned residentKey, residentPhase, residentClaim;
@@ -71,7 +72,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     while (!queues.publish(item)) {
     }
   }
-  __device__ void init(const DispatchContext &c) {
+  __device__ void reset(const DispatchContext &c) {
     queues.init();
     residentKey = UINT_MAX;
     residentPhase = 1;
@@ -80,17 +81,26 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     auto &b = c.bootstrap;
     auto &cfg = b.params;
     local.count = 0;
-    for (unsigned p = 0; p < 2; ++p) {
-      auto a = b.interval(cfg, p, c.owner);
-      local.ranges[2 * p] = {b.base(cfg, p) + c.owner, b.routed(cfg, p), cfg.workers};
-      local.ranges[2 * p + 1] = {a.first, a.end, 1};
-    }
+    for (auto &r : local.ranges)
+      r = {};
+    local.ranges[0] = {c.owner, b.sharedCount(cfg, 0), cfg.workers};
+    openingLock = 0;
     issued = completed = head = tail = cursor = stop = 0;
     nextPoll = doneCost = 0;
     current.end = 0;
     reserved = {};
-    c.progress->publish(0, 0, 0, local.empty());
     mode.init(c.modes.entries && c.modes.entries[0] ? c.modes.entries[0] - 1 : 0);
+  }
+  __device__ void attach(const DispatchContext &c, unsigned p) {
+    auto &b = c.bootstrap;
+    auto &cfg = b.params;
+    auto a = b.interval(cfg, p, c.owner);
+    if (p)
+      local.ranges[2 * p] = {b.base(cfg, p) + c.owner, b.routed(cfg, p), cfg.workers};
+    local.ranges[2 * p + 1] = {a.first, a.end, 1};
+  }
+  __device__ void activate(const DispatchContext &c) {
+    c.progress->publish(0, 0, issued, local.empty() && !issued);
     Item item{};
     item.kind = WorkKind::control;
     enqueue(item);
@@ -182,9 +192,12 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     c.progress->publish(doneCost, completed, issued, false);
     return true;
   }
-  template <class Log> __device__ bool expand(const DispatchContext &c, Log &log) {
+  template <class Log>
+  __device__ bool expand(const DispatchContext &c, Log &log, bool opening = false) {
     if (tail - head == Capacity || (cursor == current.end && !start(c, log)))
       return false;
+    if (opening && !tail)
+      mode.active = mode.desired;
     if (mode.active != mode.desired) {
       if (head == tail)
         mode.drain();
@@ -209,9 +222,14 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     f = {l,      l.part, cursor / l.blocks, l.page, l.stop - l.page, unsigned(cursor + 1 == l.end),
          cursor, 0};
     ++cursor;
-    windows[tail % Capacity] = w;
+    windows[tail++ % Capacity] = w;
+    return true;
+  }
+  __device__ Item describe(unsigned index) {
+    auto &f = frames[index % Capacity];
+    auto &l = f.lease;
     Item item{};
-    item.key = tail++;
+    item.key = index;
     item.lease = l.id;
     item.expert = l.expert;
     item.block = l.block;
@@ -219,17 +237,14 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     item.page = f.page;
     item.pages = f.pages;
     item.variant = l.variant.width / 8 + (l.variant.states - 1) * 64;
-    item.event = c.bootstrap.hOffset(l.expert) + l.block * l.variant.width;
+    item.event = l.block * l.variant.width;
     item.kind = WorkKind::chain;
-    enqueue(item);
-    return true;
+    return item;
   }
-  template <class Log> __device__ bool control(const DispatchContext &c, Item item, Log log) {
-    auto before = head;
-    retire(c, log);
-    auto expanded = expand(c, log);
+  __device__ void publish(const DispatchContext &c, unsigned index) {
+    auto item = describe(index);
+    item.event += c.bootstrap.hOffset(item.expert);
     enqueue(item);
-    return expanded || before != head;
   }
 };
 } // namespace jq::l2::ctrl

@@ -6,9 +6,9 @@
 // CHECK: struct Config
 // CHECK: operator()<8,1>
 // CHECK-NOT: operator()<16,1>
-// CHECK: void jq_moe(KernelParams p)
+// CHECK: void jq_moe(const __grid_constant__ KernelParams p)
 // CHECK: struct Config
 // CHECK-NOT: operator()<8,1>
 // CHECK: operator()<16,1>
 // CHECK: operator()<32,1>
-// CHECK: void jq_moe_1(KernelParams p)
+// CHECK: void jq_moe_1(const __grid_constant__ KernelParams p)

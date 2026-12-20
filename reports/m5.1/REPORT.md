@@ -40,9 +40,9 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP2 | Isolated reference and route attribution | Measured on c24225e, D01 |
 | WP3 | Fragment primitives and numerical tests | CUDA tests passed, D02–D04 |
 | WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
-| WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07 and D21. Direct preissue pending |
-| WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22. Direct preissue pending |
-| WP7 | Modes, families and activation | Pending |
+| WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07, D21 and D24. E3 pending |
+| WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22 and D24. Delegated supply pending |
+| WP7 | Modes, families and activation | Shared context and compact descriptors, D25. Mode and family search pending |
 | WP8 | Parallel controller | FP32 reductions live. Repeated transfers pending |
 | WP9 | Chooser and schedule v3 | Pending |
 | WP10 | Isolated calibration and cost model | Pending |
@@ -58,7 +58,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Two independent phase axes in bootstrap.cuh, D21. E4 pending |
 | 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders and paired fragments tested |
 | 4 | Serial packing | Gather and packing | E0, E1 | Parallel row publication integrated, D12 and D19, E1 pending |
-| 5 | Router and first issue latency | Opening::stage and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Diagnosed, rewrite pending |
+| 5 | Router and first issue latency | Static opening and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Static distribution and direct preissue integrated. Final E3 pending |
 | 6 | Global polling in selection | Local accounting | Audit 8, E3 | Local completion and timed idle polling in dispatch.cuh, D22. E3 pending |
 | 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Parallel FP32 decision and reusable inbox, D23. Repeated migration pending |
 | 8 | Waiting in price estimates | Calibration and model | E5 | Pending |
@@ -66,14 +66,14 @@ Prompt 5. No final performance or correctness result is available yet.
 | 10 | Identical executor shapes | Register modes | E2 | Pending |
 | 11 | Contention under open masks | Fragment selection | E2 | Pending |
 | 12 | Instrumentation overhead | Runtime timestamps and trace | E6 | Nine columns and phase wait totals, D20. Overhead pending |
-| 13 | Late shared work | Static preissue | W5 E3 | Pending |
+| 13 | Late shared work | Static preissue | W5 E3 | test_static_leases, D24. E3 pending |
 | 14 | Incomplete bandwidth grid | Stream calibration | E0, WP10 | Cold grid measured, calibration integration pending |
 | 15 | FP32 combine traffic | BF16 slots and ordered vector sum | E4, E6 | BF16 storage integrated, test_combine_unit passed |
 
 ## Decisions
 
 - M5.1-D01 Attribute the W1 opening before changing the router
-  - Where: Prompt 5 §3.3, c24225e Opening::stage and RouterMma::run.
+  - Where: Prompt 5 §3.3, c24225e Static opening and RouterMma::run.
   - Options: Queue and publication costs, or a long K traversal in the selected handler. Compare the two forms and change only the split count within each form.
   - Choice: Treat the unsplit MMA handler as the dominant source at one token. Measure form and split count together in the new prologue grid. Retain the arithmetic oracle and ascending split reduction.
   - Evidence: reports/m5.1/experiments/E3/reference.md and reference.json, clean c24225e. With the same 12 jobs per CTA, the median logits marker relative to input readiness was 57.056 µs for default MMA, 14.272 µs for eight MMA splits and 12.640 µs for one GEMV split. The median maximum handler duration fell from 81,183 to 11,833 cycles with eight MMA splits. Only two of the default jobs in the entire grid process live tiles. Each traverses 32 K panels with a group rendezvous per panel. Empty jobs still consume queue operations. These timestamps do not separate individual memory stalls from arithmetic.
@@ -262,6 +262,22 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 may extend the recipient set. M7 can reuse the reduction with different service estimates.
   - Commit: [lib] issue ready leases from two projection intervals
 
+- M5.1-D24 Preissue directly into a worker's first windows
+  - Where: Prompt 5 §§3.5–3.6 and 5.3. The descriptor handoff is unmarked.
+  - Options: Allocate by a fixed worker role or let data-parallel warp iterations claim and prime fragments before publishing them to the worker loop.
+  - Choice: Keep opening scratch separate from the worker pool. An MMA router owns a pair of panels per group. Vector routing needs no panels. A short block lock serializes ordered descriptor allocation. Each opening warp then supplies its own window in parallel. For a static up projection the descriptor requires only the valid count and can be issued before select. Bind its hidden event offset after the routed count scan. The regular control warp also primes a window before exposing it. The oldest fragment can use the reserved window.
+  - Evidence: test_static_leases checks the first static issue between PDL release and the route marker, exact output with depths zero and one and the disabled case after chain start. test_opening_timestamps checks routed issue at or before chain start on graph replay. test_expert uses the same opening and steady supply functions.
+  - Impact: M6 can retain early local work if transport preserves the static input. M7 must recalculate the number of bytes per window.
+  - Commit: [lib] prime static and routed windows before worker selection
+
+- M5.1-D25 Keep the price table out of live fragment descriptors
+  - Where: Prompt 5 §6.1. Code region boundaries are unmarked.
+  - Options: Carry prices by value or read them during decode and retain only the tile shape and strategy. Inline the controller or outline the control-only branch.
+  - Choice: Store the immutable context and data descriptors in shared memory, use a grid-constant argument and separate the bootstrap scan from the MMA region. Pass variant prices by reference. Keep the executor's tile choice in one word. Outline the controller for external routing. Both instantiations execute the same controller implementation. The call boundaries contain no MMA.
+  - Evidence: During cutover ptxas showed spills for the synthetic internal case and external W3. Outlining the controller on both routes also spilled for the internal synthetic layer. Separate compilations of the selected layout on synthetic, W1 internal, W2 external, W3 internal and external and both W5 routes reported zero stack and spills. The test_workloads fixture checks production spills again.
+  - Impact: M6 and M7 must repeat the production probes when either the context or the variant layout changes.
+  - Commit: [lib] prime static and routed windows before worker selection
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -341,7 +357,29 @@ zero-stack menu are pending. The log's publication marks precede
 the release counter operations. P1 uses the last observed failed
 acquire as additional evidence that a dependency was still blocked.
 
+WP6f separates the opening panels from expert storage. The two
+structural preissue parameters are exposed through runtime fields
+pending the complete schema update. The first descriptor lock is
+shorter than the data movement and covers the issue transaction.
+Parallel row packing still precedes the routed preissue attempt.
+The old mode attributes count the reserve within the frame capacity.
+The one-frame stress configuration retains one extra physical page
+in its schedule. Production preissue still needs performance and
+mode ablations.
+
 ## Test results
+
+WP6e completed the full gate including migration, stress and W2–W5.
+WP6f initially subtracted a reserve twice in the emitted pool layout.
+After fixing the layout all lit cases passed. The first compiled
+preissue revision spilled registers on shared_ext. The shared context
+resolved that case. Synthetic and W3 exposed additional pressure.
+D25 records the changes. Experimental outlining of a warp control
+handler produced a rejected C7507 diagnostic. No diagnostic has
+been suppressed. The earlier W1 non-stress grid passed 169 cases
+before the final register changes. Rely on the commit gate for the
+complete revision.
+
 
 Two quiet targeted pytest runs ended before their summaries, during
 the migration and secondary workload grids. The exact stalled device
@@ -472,4 +510,5 @@ Pending the final source and data audit.
 | WP6b | [lib] replace operand tickets with self-supplied expert chains | Passed e3803e9 in 1453 s |
 | WP6c | [lib] distribute activation packing across the grid | Passed d525086 in 1206 s |
 | WP6d | [runtime] record fragment phases and production timing endpoints | Passed c4c9691 in 1254 s |
-| WP6e | [lib] issue ready leases from two projection intervals | Result and elapsed time in the commit body |
+| WP6e | [lib] issue ready leases from two projection intervals | Passed 76bd325 in 1391 s |
+| WP6f | [lib] prime static and routed windows before worker selection | Result and elapsed time in the commit body |

@@ -44,7 +44,10 @@ __global__ void run(State *s, unsigned target) {
     if (!blockIdx.x)
       s->total = count;
 
-    dispatch.init(c);
+    dispatch.reset(c);
+    for (unsigned p = 0; p < 2; ++p)
+      dispatch.attach(c, p);
+    dispatch.activate(c);
   }
   __syncthreads();
   if (threadIdx.x % jq::warpSize)
@@ -58,9 +61,13 @@ __global__ void run(State *s, unsigned target) {
     auto &f = dispatch.fragment(item);
 
     switch (item.kind) {
-    case WorkKind::control:
-      dispatch.control(c, item, Log{s});
-      break;
+    case WorkKind::control: {
+      Log log{s};
+      dispatch.retire(c, log);
+      if (dispatch.expand(c, log))
+        dispatch.publish(c, dispatch.tail - 1);
+      dispatch.enqueue(item);
+    } break;
     case WorkKind::chain: {
       if (f.lease.id != item.lease || f.row != item.row || f.lease.owner != blockIdx.x)
         __trap();

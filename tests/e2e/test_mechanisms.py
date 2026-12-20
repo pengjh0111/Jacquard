@@ -18,6 +18,32 @@ def test_static_leases(build_engine, device):
     check(plan)
     check_experts(plan["output"], x, ids, weights, block, len(x))
     assert plan["leases"][0]["expert"] == block.spec.num_experts
+    times = torch.empty(
+        (torch.cuda.get_device_properties(device).multi_processor_count, 9),
+        device=device,
+        dtype=torch.int64,
+    )
+    actual = engine.observe(0, x, valid, times, ids, weights)[0]
+    assert torch.equal(actual, plan["output"])
+    static = [
+        r["owner"]
+        for r in plan["leases"]
+        if not r["projection"] and r["expert"] == block.spec.num_experts
+    ]
+    opened = times[static]
+    assert (opened[:, 5] >= opened[:, 1]).all()
+    assert (opened[:, 5] <= opened[:, 2]).all()
+    assert (opened[:, 5] <= opened[:, 6]).all()
+    original = engine.runtime_schedule()
+    try:
+        for depth in (0, 1):
+            engine.set_runtime_schedule({"preissue": {"depth": depth, "fragments": 1}})
+            observed = engine.observe(0, x, valid, times, ids, weights)[0]
+            assert torch.equal(observed, actual)
+            if depth == 0:
+                assert (times[static, 5] >= times[static, 6]).all()
+    finally:
+        engine.set_runtime_schedule(original)
 
 
 def test_live_table(build_engine, device):

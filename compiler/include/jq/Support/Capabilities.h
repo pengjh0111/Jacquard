@@ -8,7 +8,20 @@ namespace jq {
 struct Capabilities {
   llvm::json::Object document;
   // Offsets in uint32_t words in the device table.
-  enum Header { Spin, Scan, Timeout, Sigma, Phi, Delay, Minimum, Poll, Future, Masks };
+  enum Header {
+    Spin,
+    Scan,
+    Timeout,
+    Sigma,
+    Phi,
+    Delay,
+    Minimum,
+    Poll,
+    Future,
+    Preissue,
+    PreissueCount,
+    Masks
+  };
   int64_t workers, maxTokens, groups, threads, mmaMask, pageK, inflight, depth, active, slots,
       actSlots, reserve, reserveAct, slotBytes, actBytes, maxWidth, maxParts, prefix, smem,
       registers, timeout, traceRecords, residentBytes;

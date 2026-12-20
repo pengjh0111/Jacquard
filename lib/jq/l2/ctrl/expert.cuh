@@ -51,9 +51,7 @@ template <class T> struct ExpertData {
   const CUtensorMap *up, *down, *hidden;
   route::CombineUnit<T> combine;
   unsigned hBase, cutBase;
-  T *packed = nullptr;
   const CUtensorMap *packedMap = nullptr;
-  unsigned packDone = 0;
   uint64_t *times = nullptr;
   T *sharedH = nullptr;
   T *sharedOut = nullptr;
@@ -69,12 +67,12 @@ template <class Config> struct ExpertStorage {
   alignas(1024)
       uint8_t pages[Config::capacity * Config::depth * (Config::weightBytes + Config::actBytes)];
   alignas(1024) uint8_t resident[Config::residentBytes];
-  __device__ void init(DispatchContext context) {
+  __device__ void init(const DispatchContext &context) {
     dispatch.pool.init();
     if (!threadIdx.x) {
       firstPage = firstChain = ~0ull;
       lastFragment = 0;
-      dispatch.init(context);
+      dispatch.reset(context);
     }
   }
 };
@@ -89,8 +87,8 @@ struct ExpertBinding {
 };
 template <class C> struct Expert {
   using T = typename C::Element;
-  ExpertData<T> data;
-  DispatchContext context;
+  const ExpertData<T> &data;
+  const DispatchContext &context;
   ExpertStorage<C> &sm;
   unsigned scan;
 #ifdef JQ_KERNEL_TRACE
@@ -105,8 +103,8 @@ template <class C> struct Expert {
   static_assert(C::pageK % bk == 0);
   static_assert(C::reserve >= C::inflight + 1 && C::reserveAct >= C::inflight + 1);
   static_assert(C::slots > C::reserve && C::actSlots > C::reserveAct);
-  static_assert(C::capacity == 1 || (C::slots >= C::capacity * C::depth + C::reserve &&
-                                     C::actSlots >= C::capacity * C::depth + C::reserveAct));
+  static_assert(C::capacity == 1 ||
+                (C::slots >= C::capacity * C::depth && C::actSlots >= C::capacity * C::depth));
 
   __device__ __forceinline__ Selection select(unsigned mask) {
     return sm.dispatch.queues.select(mask, scan, [](Item) { return true; });
@@ -117,6 +115,120 @@ template <class C> struct Expert {
   }
   __device__ CsrPairs pairs(const Lease &l) {
     return {int(l.expert * C::maxTokens + l.block * l.variant.width), data.pairs, C::topK};
+  }
+  template <int N, int S>
+  __device__ __forceinline__ void supplyPage(Item item, const Lease &l, uint8_t *dst, uint64_t *bar,
+                                             unsigned page) {
+    using Shape = mma::Tile<T, N, S, C::pageK>;
+    bool isShared = shared(l);
+    auto weight = l.projection ? (isShared ? data.sharedDown : data.down)
+                               : (isShared ? data.sharedUp : data.up);
+    auto dense = l.projection ? (isShared ? data.sharedHidden : data.hidden) : data.packedMap;
+    unsigned row = ((isShared ? 0u : unsigned(item.expert)) * l.rows + item.row) * rows * S;
+
+    auto emit = [&]<mma::Input I, class List>(List list) {
+      typename Shape::template Supply<I, List> src{
+          weight,  data.x,   dense ? dense + l.count - 1 : nullptr, list, row, l.offset,
+          l.count, C::hidden};
+      src(dst, bar, page);
+    };
+    if (l.projection || l.variant.strategy == Strategy::packed)
+      emit.template operator()<mma::Input::dense>(Dense{0});
+    else if (l.variant.strategy == Strategy::resident)
+      emit.template operator()<mma::Input::resident>(Dense{0});
+    else if (isShared)
+      emit.template operator()<mma::Input::gather>(Dense{int(l.offset)});
+    else
+      emit.template operator()<mma::Input::gather>(CsrTokens{pairs(l)});
+  }
+
+  __device__ __forceinline__ void prime(unsigned index, unsigned depth) {
+    if (!depth)
+      return;
+    auto &d = sm.dispatch;
+    auto item = d.describe(index);
+    auto &f = d.fragment(item);
+    auto &pool = d.pool;
+    mma::Pipe<C::depth> pipe{d.windows[index % C::capacity], pool.full, pool.empty, sm.pages,
+                             C::weightBytes + C::actBytes,   item.page, item.pages};
+    C::visit(item.variant, [&]<int N, int S>() {
+      pipe.prime([&](uint8_t *dst, uint64_t *bar,
+                     unsigned page) { supplyPage<N, S>(item, f.lease, dst, bar, page); },
+                 0, depth);
+    });
+    __syncwarp();
+    if (!(threadIdx.x % warpSize)) {
+      f.preissued = min(depth, unsigned(item.pages));
+      if (data.times)
+        atomicMin(&sm.firstPage, l0::globaltimer_ns());
+    }
+  }
+
+  // Only descriptor allocation is serialized. Each participating warp
+  // issues its own TMA and gather operations outside the critical section.
+  template <class Log> __device__ void direct(unsigned count, Log log) {
+    auto &d = sm.dispatch;
+    for (unsigned i = threadIdx.x / warpSize; i < count; i += blockDim.x / warpSize) {
+      unsigned index = UINT_MAX;
+      if (!(threadIdx.x % warpSize)) {
+        Fragment::Ref lock(d.openingLock);
+        while (lock.exchange(1, cuda::memory_order_acquire)) {
+        }
+        if (d.expand(context, log, true))
+          index = d.tail - 1;
+        lock.store(0, cuda::memory_order_release);
+      }
+      index = __shfl_sync(fullWarpMask, index, 0);
+      if (index != UINT_MAX)
+        prime(index, context.preissue);
+    }
+    __syncthreads();
+  }
+  template <class Log> __device__ void begin(Log log) {
+    sm.init(context);
+    __syncthreads();
+    if constexpr (C::sharedIntermediate) {
+      if (context.owner < context.bootstrap.sharedCount(context.bootstrap.params, 0))
+        direct(1, log);
+    }
+  }
+  template <class Log> __device__ void launch(Log log) {
+    auto &d = sm.dispatch;
+    for (unsigned p = threadIdx.x; p < 2; p += blockDim.x)
+      d.attach(context, p);
+    __syncthreads();
+    unsigned count = context.successors - min(context.successors, d.tail);
+    __syncthreads();
+    direct(count, log);
+    for (unsigned i = threadIdx.x; i < d.tail; i += blockDim.x)
+      d.publish(context, i);
+    if (!threadIdx.x)
+      d.activate(context);
+    __syncthreads();
+  }
+
+  template <class Log> __device__ bool control(Item item, Log log) {
+    auto &d = sm.dispatch;
+    bool progress = false;
+    unsigned index = UINT_MAX;
+    if (!(threadIdx.x % warpSize)) {
+      auto before = d.head;
+      d.retire(context, log);
+      if (d.expand(context, log))
+        index = d.tail - 1;
+      progress = index != UINT_MAX || before != d.head;
+    }
+    index = __shfl_sync(fullWarpMask, index, 0);
+    if (index != UINT_MAX) {
+      if (d.tail - d.head <= context.successors)
+        prime(index, context.preissue);
+      __syncwarp();
+      if (!(threadIdx.x % warpSize))
+        d.publish(context, index);
+    }
+    if (!(threadIdx.x % warpSize))
+      d.enqueue(item);
+    return progress;
   }
   template <int N, int S, class Log> __device__ __forceinline__ void chain(Selection job, Log log) {
     auto item = job.item;
@@ -131,10 +243,6 @@ template <class C> struct Expert {
     mma::Pipe<C::depth> pipe{
         w, pool.full, pool.empty, sm.pages, C::weightBytes + C::actBytes, item.page, item.pages};
     bool isShared = shared(l);
-    auto weight = l.projection ? (isShared ? data.sharedDown : data.down)
-                               : (isShared ? data.sharedUp : data.up);
-    auto dense = l.projection ? (isShared ? data.sharedHidden : data.hidden) : data.packedMap;
-    unsigned row = ((isShared ? 0u : unsigned(item.expert)) * l.rows + item.row) * rows * S;
     bool resident = l.variant.strategy == Strategy::resident;
     if (resident) {
       if (threadIdx.x % threadsPerGroup < warpSize) {
@@ -150,38 +258,26 @@ template <class C> struct Expert {
       l0::mbar_wait_parity(&sm.dispatch.residentFull, sm.dispatch.residentPhase);
     }
     auto supply = [&](uint8_t *dst, uint64_t *bar, unsigned page) {
-      auto emit = [&]<mma::Input I, class List>(List list) {
-        typename Shape::template Supply<I, List> src{
-            weight,  data.x,   dense ? dense + l.count - 1 : nullptr, list, row, l.offset,
-            l.count, C::hidden};
-        src(dst, bar, page);
-      };
-      if (l.projection || l.variant.strategy == Strategy::packed)
-        emit.template operator()<mma::Input::dense>(Dense{0});
-      else if (resident)
-        emit.template operator()<mma::Input::resident>(Dense{0});
-      else if (isShared)
-        emit.template operator()<mma::Input::gather>(Dense{int(l.offset)});
-      else
-        emit.template operator()<mma::Input::gather>(CsrTokens{pairs(l)});
+      supplyPage<N, S>(item, l, dst, bar, page);
     };
     if (data.times && !(threadIdx.x % threadsPerGroup))
       atomicMin(&sm.firstChain, l0::globaltimer_ns());
-    if (threadIdx.x % threadsPerGroup < warpSize) {
+    if (!fragment.preissued && data.times && threadIdx.x % threadsPerGroup < warpSize) {
       pipe.prime(supply, 0, 1);
-      if (data.times && !(threadIdx.x % warpSize))
+      if (!(threadIdx.x % warpSize))
         atomicMin(&sm.firstPage, l0::globaltimer_ns());
     }
+    unsigned issued = max(fragment.preissued, unsigned(data.times != nullptr));
     typename Shape::Math math;
 #ifdef JQ_KERNEL_TRACE
     trace->phase = l.projection;
     mma::PageWait wait{};
-    pipe.template run<Shape, C::inflight, false, true>(math, supply, 1, 0,
+    pipe.template run<Shape, C::inflight, false, true>(math, supply, issued, 0,
                                                        resident ? sm.resident : nullptr, &wait);
     trace->pageWait += wait.total;
     trace->firstWait += wait.first;
 #else
-    pipe.template run<Shape, C::inflight, false>(math, supply, 1, 0,
+    pipe.template run<Shape, C::inflight, false>(math, supply, issued, 0,
                                                  resident ? sm.resident : nullptr);
 #endif
 
@@ -311,11 +407,11 @@ template <class C> struct Expert {
           break;
         }
         case WorkKind::control:
-          if (!(threadIdx.x % warpSize)) {
 #ifdef JQ_KERNEL_TRACE
-            useful =
+          useful =
 #endif
-                sm.dispatch.control(context, job.item, log);
+              control(job.item, log);
+          if (!(threadIdx.x % warpSize)) {
 #ifdef JQ_KERNEL_DEBUG
             if (debug.record) {
               auto &s = debug.record[blockIdx.x + 1];

@@ -74,6 +74,8 @@ events. The engine owns one workspace.
 | `runtime.control.min_time` | positive ns | forecast sample filter | control_min_time |
 | `runtime.phi` | Q16 fraction, zero without controller | unassigned suffix | zero |
 | `runtime.worker.spin` | integer ns | idle worker | spin |
+| `runtime.preissue.depth` | integer 0 through window depth | pages supplied before a chain is published | selected window depth |
+| `runtime.preissue.fragments` | integer 1 through frame capacity | parallel opening and outstanding preissues | smaller of frame count and MMA executor count |
 | `runtime.worker.poll` | positive ns | idle completion poll | calibrated sync time |
 | `runtime.lease.min_per_worker` | positive integer | per-phase bootstrap target | lease waves |
 | `runtime.prefetch.w2_pages` | integer 0 through w2 extent | first blocked issue attempt | window depth clipped to w2 |
@@ -103,16 +105,15 @@ group mask. Preserve at least one operand window for the oldest
 work and a spare page. For multiple live frames the validator also
 reserves a full window for each frame.
 
-Capability bits from low to high are route, select, wload, aload,
-permute, chain, combine and control. A group item needs all four
-warps to allow its kind. At least one group must accept chain work.
-Independent warps together must cover all transfers, combine and
-control. MMA routing needs a complete route group in the opening.
+The current mask uses bits 5, 6 and 7 for chain, combine and
+control. Every warp of an MMA group must allow chain. The remaining
+warps must cover combine and control. Route and select are distributed
+by data index before the worker loop.
 
 ### Tables and units
 
 Time costs are integer nanoseconds. Cost pairs are ordered w13, w2. Bootstrap adds the fixed and amortized
-merge terms once per row. The target must cover the most expensive row.
+merge terms once per row. A target below one unit can produce page cuts.
 Q16 uses a denominator of 65536. Fractions include both endpoints
 unless restricted in the table. The suffix size rounds down. The
 compiler checks the worst-case suffix against total inbox capacity.

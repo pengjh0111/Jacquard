@@ -52,10 +52,15 @@ struct UnitCuts {
     return min(first(local), units) * price + point(local % parts) * pageCost;
   }
 };
+struct TileChoice {
+  unsigned short width;
+  unsigned char states;
+  Strategy strategy;
+};
 struct Lease {
   unsigned id, owner, projection, expert, begin, end, page, stop, blocks, cost;
   Part part;
-  Variant variant;
+  TileChoice variant;
   unsigned block, rows, pages, count, offset;
 };
 struct PhaseRange {
@@ -93,8 +98,8 @@ struct Bootstrap {
   __device__ static unsigned q16(unsigned a, unsigned b) {
     return (a * b >> 16) | (__umulhi(a, b) << 16);
   }
-  __device__ static UnitCuts cuts(const PhaseConfig &c, unsigned p, Variant v, unsigned count,
-                                  unsigned target) {
+  __device__ static UnitCuts cuts(const PhaseConfig &c, unsigned p, const Variant &v,
+                                  unsigned count, unsigned target) {
     unsigned pages = c.shape.pages[p], blocks = ceilDiv(count, v.width);
     unsigned units = (c.shape.rows[p] / (p ? 1 : v.states)) * blocks;
     unsigned unit = pages * v.pageCost[p] + v.fixed[p];
@@ -160,13 +165,13 @@ struct Bootstrap {
     unsigned x = c.loads[2 * w + p];
     if (c.sharedRows) {
       unsigned n = sharedCount(c, p);
-      auto v = c.byCount[c.valid];
+      const auto &v = c.byCount[c.valid];
       x += (n / W + unsigned(w < n % W)) *
            ((p ? c.sharedPages : c.shape.pages[0]) * v.pageCost[p] + v.fixed[p]);
     }
     return x;
   }
-  __device__ void build(const PhaseConfig &c, const unsigned *routeCounts) {
+  __device__ __noinline__ void build(const PhaseConfig &c, const unsigned *routeCounts) {
     unsigned t = threadIdx.x;
     unsigned per = (E + Threads - 1) / Threads;
     unsigned begin = t * per, end = min(begin + per, E);
@@ -179,7 +184,7 @@ struct Bootstrap {
       tokens += n;
       if (!n)
         continue;
-      auto v = c.byCount[n];
+      const auto &v = c.byCount[n];
 #pragma unroll
       for (unsigned p = 0; p < 2; ++p) {
         auto u = cuts(c, p, v, n, c.target);
@@ -200,7 +205,7 @@ struct Bootstrap {
     for (unsigned e = begin; e < end; ++e) {
       unsigned n = counts[e];
       if (n) {
-        auto v = c.byCount[n];
+        const auto &v = c.byCount[n];
 #pragma unroll
         for (unsigned p = 0; p < 2; ++p) {
           auto u = cuts(c, p, v, n, goal.v[p]);
@@ -311,6 +316,7 @@ struct Bootstrap {
   }
   __device__ Cost forecast(unsigned w) const {
     Cost total = 0;
+#pragma unroll
     for (unsigned p = 0; p < 2; ++p) {
       auto a = interval(params, p, w);
       total += Cost(price(p, a.end) - price(p, a.first)) +
@@ -337,13 +343,11 @@ struct Bootstrap {
   }
   __device__ Lease create(unsigned id) const {
     const auto &c = params;
-    unsigned p = id >= base(c, 1);
+    unsigned p = id >= sharedCount(c, 0) && id >= base(c, 1);
     unsigned local = id - base(c, p);
     if (local < sharedCount(c, p)) {
-      auto v = c.byCount[c.valid];
-      v.states = 1;
-      v.width = c.sharedWidth;
-      v.strategy = Strategy::stream;
+      auto &service = c.byCount[c.valid];
+      TileChoice v{static_cast<unsigned short>(c.sharedWidth), 1, Strategy::stream};
       unsigned pages = p ? c.sharedPages : c.shape.pages[p];
       Lease result{id,
                    local % W,
@@ -354,19 +358,15 @@ struct Bootstrap {
                    0,
                    pages,
                    ceilDiv(c.valid, c.sharedWidth),
-                   pages * v.pageCost[p] + v.fixed[p],
+                   pages * service.pageCost[p] + service.fixed[p],
                    {0, 1},
                    v};
       locate(result, local);
       return result;
     }
     unsigned i = id - routed(c, p), e = expertFor(p, i);
-    auto v = c.byCount[counts[e]];
-    if (p) {
-      v.states = 1;
-      v.strategy = Strategy::stream;
-    }
-    auto u = cuts(c, p, v, counts[e], goalPtr->v[p]);
+    auto &variant = c.byCount[counts[e]];
+    auto u = cuts(c, p, variant, counts[e], goalPtr->v[p]);
     local = i - prefix[e].leases.v[p];
     unsigned start = u.offset(local);
     unsigned price = prefix[e].cost.v[p] + start;
@@ -379,6 +379,11 @@ struct Bootstrap {
         r = m;
     }
     unsigned part = local % u.parts;
+    TileChoice v{variant.width, variant.states, variant.strategy};
+    if (p) {
+      v.states = 1;
+      v.strategy = Strategy::stream;
+    }
     Lease result{id,
                  l,
                  p,

@@ -177,6 +177,8 @@ struct Generator {
       constant("minimum", Capabilities::Minimum);
       constant("poll", Capabilities::Poll);
       constant("future", Capabilities::Future);
+      constant("preissue", Capabilities::Preissue);
+      constant("successors", Capabilities::PreissueCount);
       constant("timeout", Capabilities::Timeout);
       constant("delay", Capabilities::Delay);
       constant("trace", std::max<int64_t>(0, offset(workspace, schema::trace)));

@@ -1795,3 +1795,19 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_controller uses synthetic progress with an issued suffix, a stale sample, slow receivers, a protected horizon and disabled transfers. test_leases exercises physical ring reuse. The full repeated-transfer index and log are pending.
   - Impact: M6 may extend the recipient set. M7 can reuse the reduction with different service estimates.
   - Commit: [lib] issue ready leases from two projection intervals
+
+- M5.1-D24 Preissue directly into a worker's first windows
+  - Where: Prompt 5 §§3.5–3.6 and 5.3. The descriptor handoff is unmarked.
+  - Options: Allocate by a fixed worker role or let data-parallel warp iterations claim and prime fragments before publishing them to the worker loop.
+  - Choice: Keep opening scratch separate from the worker pool. An MMA router owns a pair of panels per group. Vector routing needs no panels. A short block lock serializes ordered descriptor allocation. Each opening warp then supplies its own window in parallel. For a static up projection the descriptor requires only the valid count and can be issued before select. Bind its hidden event offset after the routed count scan. The regular control warp also primes a window before exposing it. The oldest fragment can use the reserved window.
+  - Evidence: test_static_leases checks the first static issue between PDL release and the route marker, exact output with depths zero and one and the disabled case after chain start. test_opening_timestamps checks routed issue at or before chain start on graph replay. test_expert uses the same opening and steady supply functions.
+  - Impact: M6 can retain early local work if transport preserves the static input. M7 must recalculate the number of bytes per window.
+  - Commit: [lib] prime static and routed windows before worker selection
+
+- M5.1-D25 Keep the price table out of live fragment descriptors
+  - Where: Prompt 5 §6.1. Code region boundaries are unmarked.
+  - Options: Carry prices by value or read them during decode and retain only the tile shape and strategy. Inline the controller or outline the control-only branch.
+  - Choice: Store the immutable context and data descriptors in shared memory, use a grid-constant argument and separate the bootstrap scan from the MMA region. Pass variant prices by reference. Keep the executor's tile choice in one word. Outline the controller for external routing. Both instantiations execute the same controller implementation. The call boundaries contain no MMA.
+  - Evidence: During cutover ptxas showed spills for the synthetic internal case and external W3. Outlining the controller on both routes also spilled for the internal synthetic layer. Separate compilations of the selected layout on synthetic, W1 internal, W2 external, W3 internal and external and both W5 routes reported zero stack and spills. The test_workloads fixture checks production spills again.
+  - Impact: M6 and M7 must repeat the production probes when either the context or the variant layout changes.
+  - Commit: [lib] prime static and routed windows before worker selection

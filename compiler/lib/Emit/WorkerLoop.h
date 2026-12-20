@@ -97,19 +97,21 @@ struct LeaseLog {
 };
 struct Storage {
   PhaseStorage<Config::experts,Config::workers,Config::threads> phases;
+  Opening<Config> opening;
+  DispatchContext context;
+  ExpertData<T> data;
   union {
-    Opening<Config> opening;
     Controller<Config::workers> controller;
     ExpertStorage<Config> experts;
   };
 };
 static_assert(sizeof(Storage)<=Config::smem);
 using C=Config;
-template<class U> __device__ U *address(KernelParams p,uint64_t offset){
+template<class U> __device__ U *address(const KernelParams &p,uint64_t offset){
   return reinterpret_cast<U*>(p.workspace+offset);
 }
 extern "C" __global__ __launch_bounds__(C::threads,1) void )cuda";
-inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
+inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant__ KernelParams p){
   extern __shared__ __align__(1024) unsigned char storage[];
   auto &sm=*reinterpret_cast<Storage*>(storage);
 #ifdef JQ_KERNEL_TRACE
@@ -141,23 +143,71 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
   if(valid<0||valid>p.tokens)
     debug.fail(FailureKind::validTokens,0,p.tokens,valid,l0::globaltimer_ns());
 #endif
+  auto *plan=reinterpret_cast<uint64_t*>(p.plan);
+  auto *leases=address<uint64_t>(p,C::leases);
+  auto *progress=address<l1::Progress>(p,C::progress);
+  l1::LeaseTable table{leases,epoch?epoch:1};
+  Mailboxes mail{address<unsigned>(p,C::inboxes),events.base+C::mail,C::inboxCapacity};
+  auto &context=sm.context;
+  auto &data=sm.data;
+  if(!threadIdx.x){
+  Bootstrap boot(sm.phases,{reinterpret_cast<const Variant*>(rt+C::variants),rt+C::loads,
+    {{C::upRows,C::downRows},{C::hidden/C::pageK,C::intermediate/C::pageK}},
+    C::experts,C::workers,rt[C::leaseTarget+valid],rt[C::minimum],C::maxParts,rt[C::sigma],rt[C::phi],
+    2*C::sharedIntermediate/64,C::sharedIntermediate/C::pageK,C::sharedWidth,unsigned(valid),gridDim.x});
+  context=DispatchContext{boot,table,progress+blockIdx.x,events,C::globalDone,blockIdx.x,{rt+C::modeTable}};
+  if constexpr(C::controllers)if(blockIdx.x<C::workers)for(unsigned i=0;i<2;++i)context.inbox[i]=mail.at(blockIdx.x,i);
+  context.hBase=C::hDone;
+  context.packBase=C::packDone;
+  context.scan=scan;
+  context.poll=rt[C::poll];
+  context.future=rt[C::future];
+  context.down={static_cast<const char*>(p.weights[p.layer*C::numWeights+C::down]),
+                nullptr,C::pageK*sizeof(T),C::hidden,C::intermediate,C::sharedIntermediate};
+  if constexpr(C::sharedIntermediate)
+    context.down.shared=static_cast<const char*>(p.weights[p.layer*C::numWeights+C::sharedDown]);
+  context.preissue=rt[C::preissue];
+  context.successors=rt[C::successors];
+  auto *slots=address<T>(p,C::slotsBase);
+  auto *shared=C::sharedIntermediate?address<T>(p,C::sharedOut):nullptr;
+  route::CombineUnit<T> combine{p.topk_ids,slots,shared,static_cast<T*>(p.out),targets,events,
+     C::combine,C::hidden,C::topK,p.tokens,valid,1,64};
+  auto *maps=p.tmaps+C::maxWidth*(2+(C::sharedIntermediate>0))+C::numWeights*p.layer;
+  data=ExpertData<T>{static_cast<const T*>(p.x),address<T>(p,C::h),pairs,p.topk_weights,slots,
+     address<float>(p,C::partials),maps+C::up,maps+C::down,p.tmaps,combine,C::hDone,C::cut};
+  if constexpr(C::sharedIntermediate){
+    data.sharedH=address<T>(p,C::sharedH);
+    data.sharedOut=shared;
+    data.sharedUp=maps+C::sharedUp;
+    data.sharedDown=maps+C::sharedDown;
+    data.sharedHidden=p.tmaps+C::maxWidth;
+  }
+  data.packedMap=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0));
+  data.times=p.timestamps?p.timestamps+blockIdx.x*timestampCount:nullptr;
+  }
+  __syncthreads();
+  auto &boot=context.bootstrap;
+  Executor executor{data,context,sm.experts,scan};
+  LeaseLog log{plan?plan+C::headerWords:nullptr,&sm.experts.dispatch.mode.desired};
+#ifdef JQ_KERNEL_TRACE
+  executor.trace=&trace;
+#endif
+#ifdef JQ_KERNEL_DEBUG
+  executor.debug=debug;
+  executor.delay=rt[C::delay];
+#endif
+  if(blockIdx.x<C::workers)executor.begin(log);
   sm.opening.run(p,events,address<float>(p,C::logits),pairs,targets,valid
 #ifdef JQ_KERNEL_TRACE
     ,trace
 #endif
     );
-  Bootstrap boot(sm.phases,{reinterpret_cast<const Variant*>(rt+C::variants),rt+C::loads,
-    {{C::upRows,C::downRows},{C::hidden/C::pageK,C::intermediate/C::pageK}},
-    C::experts,C::workers,rt[C::leaseTarget+valid],rt[C::minimum],C::maxParts,rt[C::sigma],rt[C::phi],
-    2*C::sharedIntermediate/64,C::sharedIntermediate/C::pageK,C::sharedWidth,unsigned(valid),gridDim.x});
   boot.build(boot.params,events.base+C::counts);
   stamp(p,4);
 #ifdef JQ_KERNEL_TRACE
   trace.mark(12);
 #endif
-  auto *plan=reinterpret_cast<uint64_t*>(p.plan);
   packSelected(boot,static_cast<const T*>(p.x),address<T>(p,C::packed),pairs,C::maxTokens,C::topK,C::hidden,events,C::packDone,plan?plan+2+2*C::workers:nullptr);
-  auto *leases=address<uint64_t>(p,C::leases);
   if(plan && !blockIdx.x)for(unsigned worker=threadIdx.x;worker<C::workers;worker+=blockDim.x){
     auto start=l0::globaltimer_ns();
     auto offset=2+worker*2;
@@ -168,9 +218,6 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
       plan[1]=epoch?epoch:1;
     }
   }
-  auto *progress=address<l1::Progress>(p,C::progress);
-  l1::LeaseTable table{leases,epoch?epoch:1};
-  Mailboxes mail{address<unsigned>(p,C::inboxes),events.base+C::mail,C::inboxCapacity};
   if constexpr(C::controllers){
     if(blockIdx.x>=C::workers){
       auto *control=rt+C::controlParams;
@@ -178,7 +225,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
 #ifdef JQ_KERNEL_TRACE
       transfers.writer=&trace;
 #endif
-      sm.controller.run(boot,table,mail,progress,events,C::workersReady,C::globalDone,
+      sm.controller.execute<C::internal>(boot,table,mail,progress,events,C::workersReady,C::globalDone,
         reinterpret_cast<const ControlParams*>(control),control[8+valid],transfers);
 #ifdef JQ_KERNEL_TRACE
       trace.mark(13);
@@ -189,49 +236,8 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
       return;
     }
   }
-  DispatchContext context{boot,table,progress+blockIdx.x,events,C::globalDone,blockIdx.x,{rt+C::modeTable}};
-  if constexpr(C::controllers)for(unsigned i=0;i<2;++i)context.inbox[i]=mail.at(blockIdx.x,i);
-  context.hBase=C::hDone;
-  context.packBase=C::packDone;
-  context.scan=scan;
-  context.poll=rt[C::poll];
-  context.future=rt[C::future];
-  context.down={static_cast<const char*>(p.weights[p.layer*C::numWeights+C::down]),
-                nullptr,C::pageK*sizeof(T),C::hidden,C::intermediate,C::sharedIntermediate};
-  if constexpr(C::sharedIntermediate)
-    context.down.shared=static_cast<const char*>(p.weights[p.layer*C::numWeights+C::sharedDown]);
-  sm.experts.init(context);
-  if(!threadIdx.x){
-    if constexpr(C::controllers)events.notify(C::workersReady);
-  }
-  __syncthreads();
-  auto *slots=address<T>(p,C::slotsBase);
-  auto *shared=C::sharedIntermediate?address<T>(p,C::sharedOut):nullptr;
-  route::CombineUnit<T> combine{p.topk_ids,slots,shared,static_cast<T*>(p.out),targets,events,
-     C::combine,C::hidden,C::topK,p.tokens,valid,1,64};
-  auto *maps=p.tmaps+C::maxWidth*(2+(C::sharedIntermediate>0))+C::numWeights*p.layer;
-  ExpertData<T> data{static_cast<const T*>(p.x),address<T>(p,C::h),pairs,p.topk_weights,slots,
-     address<float>(p,C::partials),maps+C::up,maps+C::down,p.tmaps,combine,C::hDone,C::cut};
-  if constexpr(C::sharedIntermediate){
-    data.sharedH=address<T>(p,C::sharedH);
-    data.sharedOut=shared;
-    data.sharedUp=maps+C::sharedUp;
-    data.sharedDown=maps+C::sharedDown;
-    data.sharedHidden=p.tmaps+C::maxWidth;
-  }
-  data.packed=address<T>(p,C::packed);
-  data.packedMap=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0));
-  data.packDone=C::packDone;
-  data.times=p.timestamps?p.timestamps+blockIdx.x*timestampCount:nullptr;
-  Executor executor{data,context,sm.experts,scan};
-  LeaseLog log{plan?plan+C::headerWords:nullptr,&sm.experts.dispatch.mode.desired};
-#ifdef JQ_KERNEL_TRACE
-  executor.trace=&trace;
-#endif
-#ifdef JQ_KERNEL_DEBUG
-  executor.debug=debug;
-  executor.delay=rt[C::delay];
-#endif
+  executor.launch(log);
+  if constexpr(C::controllers)if(!threadIdx.x)events.notify(C::workersReady);
   if(C::mmaMask & (1u<<(threadIdx.x/threadsPerGroup))){
     unsigned groupMask=mask;
     for(unsigned w=0;w<warpsPerGroup;++w)

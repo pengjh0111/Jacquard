@@ -13,9 +13,11 @@ __device__ __forceinline__ void stamp(const KernelParams &p, unsigned slot) {
 template <class C> struct Opening {
   using T = typename C::Element;
   static constexpr unsigned units = C::threads / warpSize;
-  route::RouterMma<T> panels[C::internal && C::routeMma ? C::threads / threadsPerGroup : 1];
+  struct Empty {};
+  using Scratch = std::conditional_t<C::internal && C::routeMma, route::RouterMma<T>, Empty>;
+  Scratch panels[C::threads / threadsPerGroup];
 
-  __device__ static void prefetch(KernelParams p) {
+  __device__ static void prefetch(const KernelParams &p) {
     unsigned index = threadIdx.x + blockIdx.x * blockDim.x;
     unsigned stride = blockDim.x * gridDim.x;
     if constexpr (C::internal) {
@@ -33,7 +35,7 @@ template <class C> struct Opening {
     }
   }
 
-  __device__ __forceinline__ void run(KernelParams p, l1::Counters counters, float *logits,
+  __device__ __forceinline__ void run(const KernelParams &p, l1::Counters counters, float *logits,
                                       unsigned *pairs, unsigned *targets, int valid
 #ifdef JQ_KERNEL_TRACE
                                       ,

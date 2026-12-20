@@ -85,16 +85,16 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
       {s->mode}};
   context.hBase = hBase;
   context.packBase = packBase;
-  store.init(context);
-  __syncthreads();
+  context.preissue = Config::depth;
+  context.successors = Config::capacity;
   jq::l2::route::CombineUnit<T> combine{
       s->ids, s->slots[0], nullptr, s->y[0], s->targets, counters, combineBase, H, K, B, B, 1, 64};
   ExpertData<T> data{s->x[0], s->h[0],     s->pairs,    s->weights, s->slots[0], s->partials,
                      s->maps, s->maps + 1, s->maps + 2, combine,    hBase,       cutBase};
-  data.packed = s->packed[0];
   data.packedMap = s->maps + 2 + N;
-  data.packDone = packBase;
   Expert<Config> executor{data, context, store, Config::capacity};
+  executor.begin(Log{&s->changes});
+  executor.launch(Log{&s->changes});
   unsigned seed = clock64() ^ (warp * 0x9e3779b9u);
   __nanosleep(__shfl_sync(0xffffffff, seed, 0) & 1023);
   executor.execute(groupMask & (1u << (threadIdx.x / jq::threadsPerGroup)), ~0u, 16,

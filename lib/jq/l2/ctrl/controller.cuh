@@ -181,10 +181,23 @@ template <unsigned Workers> struct Controller {
     __syncthreads();
     return moves;
   }
+  // The external opening has no router region. Outline the disjoint
+  // controller CTA there to keep its live values out of the expert CFG.
+  template <class... Args> __device__ __noinline__ void separate(const Bootstrap &b, Args... args) {
+    run(b, args...);
+  }
+  template <bool Internal, class... Args>
+  __device__ __forceinline__ void execute(const Bootstrap &b, Args... args) {
+    if constexpr (Internal)
+      run(b, args...);
+    else
+      separate(b, args...);
+  }
   template <class Log>
-  __device__ void run(const Bootstrap &b, l1::LeaseTable table, Mailboxes mail,
-                      l1::Progress *progress, l1::Counters events, unsigned ready, unsigned done,
-                      const ControlParams *pt, unsigned hysteresis, Log log) {
+  __device__ __forceinline__ void run(const Bootstrap &b, l1::LeaseTable table, Mailboxes mail,
+                                      l1::Progress *progress, l1::Counters events, unsigned ready,
+                                      unsigned done, const ControlParams *pt, unsigned hysteresis,
+                                      Log log) {
     auto params = *pt;
     unsigned total = b.total();
     init(b, mail.capacity);

@@ -51,6 +51,8 @@ std::string scheduleSchema() {
                    "runtime.phi",
                    "runtime.worker.spin",
                    "runtime.worker.poll",
+                   "runtime.preissue.depth",
+                   "runtime.preissue.fragments",
                    "runtime.lease.min_per_worker",
                    "runtime.prefetch.w2_pages",
                    "runtime.debug.timeout_ms",

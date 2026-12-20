@@ -51,3 +51,9 @@
 // RUN: echo '{"runtime":{"lease":{"min_per_worker":0}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=MINIMUM
 // MINIMUM: runtime.lease.min_per_worker
+// RUN: echo '{"runtime":{"preissue":{"depth":3}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=PREISSUE
+// PREISSUE: runtime.preissue.depth
+// RUN: echo '{"runtime":{"preissue":{"fragments":0}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=FRAMES
+// FRAMES: runtime.preissue.fragments

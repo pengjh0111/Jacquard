@@ -98,7 +98,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto regs = std::min(device->regsPerSm, target->regs.filePerSm);
     auto range = *target->regs.realloc;
     auto cap = regs / threads / range.step * range.step;
-    auto depth = inflight + 1, slots = active == 1 ? depth + 1 : (active + 1) * depth;
+    auto depth = inflight + 1, slots = active == 1 ? depth + 1 : active * depth;
     auto mask = ((1LL << mma) - 1) << (groups - mma);
     auto uniform = [](int64_t n, int64_t x) {
       Array a;
@@ -265,6 +265,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         {"mode_lookahead", lookahead},
         {"worker", Object{{"spin", spin}, {"poll", std::max<int64_t>(1, estimates.spin)}}},
         {"lease", Object{{"min_per_worker", pricing.leaseWaves}}},
+        {"preissue", Object{{"depth", depth}, {"fragments", std::min(active, mma)}}},
         {"prefetch", Object{{"w2_pages", std::min(depth, i / pageK)}}},
         {"debug", Object{{"timeout_ms", timeout},
                          {"delay_ns", num(root.getAs<DictionaryAttr>("debug"), "delay_ns", 0)}}},

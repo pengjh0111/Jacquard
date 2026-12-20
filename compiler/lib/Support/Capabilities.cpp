@@ -294,8 +294,7 @@ llvm::Error Capabilities::validate() {
   actBytes = maxWidth * pageK * 2;
   auto area = mode.number("activation_bytes", (reserveAct + 1) * actBytes, 64 * actBytes);
   actSlots = area / actBytes;
-  if (area % actBytes ||
-      (active > 1 && (slots < active * depth + reserve || actSlots < active * depth + reserveAct)))
+  if (area % actBytes || (active > 1 && (slots < active * depth || actSlots < active * depth)))
     mode.fail("slots", "insufficient page or activation reservation for all live windows");
   // Shared metadata includes both prefix lines, water levels, mailboxes,
   // queue entries, pool barriers and fragment state. The generated TU
@@ -306,7 +305,8 @@ llvm::Error Capabilities::validate() {
   residentBytes = mode.number("resident_bytes", widths.front() * hidden * 2, smemLimit);
   if (residentBytes % 1024)
     mode.fail("resident_bytes", "expected a multiple of 1024");
-  smem = fixed + slots * slotBytes + area + residentBytes;
+  auto opening = routeMma ? groups * 2 * (64 + 8) * panelBytes : 0;
+  smem = fixed + slots * slotBytes + area + residentBytes + opening;
   if (smem > smemLimit)
     mode.fail("activation_bytes",
               Twine("total shared bytes ") + Twine(smem) + " exceed " + Twine(smemLimit));
@@ -368,6 +368,9 @@ llvm::Error Capabilities::validate() {
   words.push_back(runtime.child("lease").number("min_per_worker", 1, INT32_MAX / grid));
   words.push_back(runtime.child("worker").number("poll", 1, INT32_MAX));
   words.push_back(runtime.child("prefetch").number("w2_pages", 0, inner / pageK));
+  auto preissue = runtime.child("preissue");
+  words.push_back(preissue.number("depth", 0, depth));
+  words.push_back(preissue.number("fragments", 1, active));
   words.insert(words.end(), mask.begin(), mask.end());
   for (int64_t w = 0; w < workers; ++w)
     words.insert(words.end(), 2, load[w]);
