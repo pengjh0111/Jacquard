@@ -36,18 +36,21 @@ __device__ __forceinline__ Selection broadcast(Selection &mail, unsigned barrier
 }
 
 template <int Capacity> struct WorkQueues {
-  l1::Ready<Capacity> queues[unsigned(WorkKind::control) + 1];
+  static constexpr unsigned first = unsigned(WorkKind::feed);
+  l1::Ready<Capacity> queues[unsigned(WorkKind::control) - first + 1];
   __device__ void init() {
     for (auto &q : queues)
       q.init();
   }
-  __device__ bool publish(Item item) { return queues[unsigned(item.kind)].push(item); }
+  __device__ bool publish(Item item) { return queues[unsigned(item.kind) - first].push(item); }
 
   template <class Eligible>
   __device__ __forceinline__ Selection select(unsigned mask, unsigned scan, Eligible ready) {
     Selection result{};
     auto take = [&](WorkKind kind) {
-      return (mask & capability(kind)) && queues[unsigned(kind)].take(scan, ready, result.item);
+      return (mask & capability(kind)) &&
+             queues[unsigned(kind) - first].take(kind == WorkKind::feed ? Capacity : scan, ready,
+                                                 result.item);
     };
     result.found = take(WorkKind::feed) || take(WorkKind::chain) || take(WorkKind::combine) ||
                    take(WorkKind::control);

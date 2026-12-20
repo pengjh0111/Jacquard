@@ -14,7 +14,7 @@ struct alignas(16) Item {
 };
 static_assert(sizeof(Item) == 32);
 
-// One sorted queue per executor class and chain variant. Single-attempt
+// One sorted queue per work kind. Single-attempt
 // locking leaves contenders free to inspect a different queue.
 template <int Capacity> struct Ready {
   unsigned busy, count;
@@ -33,7 +33,12 @@ template <int Capacity> struct Ready {
     bool space = count < Capacity;
     if (space) {
       unsigned i = count++;
-      while (i && items[i - 1].key > item.key) {
+      // The frame sequence identifies storage. An incoming lease
+      // can have a lower key than an already queued frame.
+      auto later = [&](const Item &a) {
+        return a.lease > item.lease || (a.lease == item.lease && a.key > item.key);
+      };
+      while (i && later(items[i - 1])) {
         items[i] = items[i - 1];
         --i;
       }

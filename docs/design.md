@@ -29,9 +29,11 @@ and benchmark admission.
 | jq-emit-cuda | Instantiate the jq-lib worker, write the manifest, schedules and compile report |
 
 The chooser combines the [measured costs](calibration.md) with a
-closed-form estimate of expert demand. Device code alone decides
+closed-form estimate of expert demand. The driver assembles individual
+register regions before selection and rejects unsafe complete entries
+after emission. Device code alone decides
 ownership. The legal resource checks are independent of calibration.
-A [v2 schedule](schedule.md) records both compiled capabilities and
+A [v3 schedule](schedule.md) records both compiled capabilities and
 runtime decisions that can be changed by updating tables. The
 instruction budget can partition the variant list into disjoint sets.
 Each entry covers a contiguous interval of possible input lengths
@@ -64,153 +66,217 @@ uses a separate tensor allocated only for a diagnostic call.
 
 ## Three levels of scheduling
 
-**Opening.** A local queue supplies router and selection work to
-eligible executors. Internal routing publishes split FP32 logits.
-Selection writes the chosen weights, increments each expert count
-and stores the flattened token and choice index at the returned
-position. External routing skips absent choices. All CTAs acquire
-the select completion count before consuming the lists. The controller
-participates in this opening.
+### Opening and replicated bootstrap
 
-**Bootstrap.** Each CTA scans the same integer prices and counts.
-An expert count selects width, adjacent row count and activation
-strategy. The sorted lines begin with shared work and continue with
-all routed up projections followed by all routed down projections.
-Within a line the order is expert, token block, row and page. A lease
-covers a contiguous interval in one token block. Row cuts repeat
-across the expert's blocks. The static load includes shared work
-distributed cyclically. Iterative elimination excludes workers whose
-initial loads exceed the current level. A prefix of the remaining
-capacity assigns each lease by its starting cost. Binary search
-locates a worker's interval. Bootstrap::create is the materialization
-point for both static and routed leases. The controller uses this same
-device function to price candidate moves.
+Each CTA initializes its local execution state after the predecessor
+wait. The shared expert has a static cyclic assignment. A worker with
+a first static fragment can prime it before routing starts. The router
+scratch and operand storage coexist. Only the controller state and
+expert state use overlapping storage.
 
-**Control.** Each worker publishes cost, issued and retired counts,
-timestamp and idle state. These relaxed snapshots inform a filtered
-service rate. One controller can move an unissued suffix lease when
-the estimated delay exceeds hysteresis and the proposed handoff
-improves the pair's finish time. It protects the configured issue
-horizon and reserves inbox space for the unassigned suffix. Only
-successful ownership changes publish inbox entries. A recipient
-accepts increasing keys beyond its existing interval. Transfers have
-one hop. The unassigned suffix is distributed in key order to workers
-below the remaining-cost threshold.
+The internal route partitions dot products over global warps for GEMV
+or global warpgroups for MMA. A GPU counter publishes the FP32 partial
+logits. Selection partitions tokens by global warp index with a grid
+stride. External selection reads the supplied IDs and weights. Each
+valid pair claims an expert-local position by atomic increment and
+stores the original token and choice as a single index. Publication
+follows the list writes. Every CTA acquires the completed count and
+runs the same [bootstrap](../lib/jq/l2/ctrl/bootstrap.cuh).
 
-**Local dispatch.** One control item expands leases into bounded
-frames. Each frame describes a chain fragment within one row.
-A work item carries a kind, lease, key, coordinates, variant and
-dependency data. The mode sets the executor size. A group elects a
-leader to select and broadcast its chain. Independent warps select
-loads, packing, combination and control items. A weight transfer
-needs only the selected warp's leader. A group's capability is the
-intersection of its warp masks. An executing chain can also issue a
-weight page between MMA steps. The same selector enforces the masks
-in fixed-assignment experiments.
+Both projections have independent price axes. The key order is
+projection, static before routed, expert, weight row block, token
+block and first page. Two adjacent token blocks of a row can reuse
+the same weights in L2. Each CTA looks up the shape and strategy
+by expert count. It scans pairs of unsigned 32-bit costs, token
+counts and pairs of lease counts. One unit spans all K pages at one
+row and token coordinate. A lease groups complete units or covers a
+page slice of one unit. Units of the same expert and phase share the
+same cuts. The phase target is limited by the price available per
+minimum lease. The denominator uses the launch grid for reproducible
+cuts when the controller count changes. Actual worker count determines
+the water level.
+
+For each candidate static load L, the responsible thread computes
+the price required to fill lower loads up to L. A maximum scan finds
+the highest affordable level. Distributing the remainder over workers
+at or below that level gives the final capacities. Their prefix sums
+define two intervals per worker. A lease belongs to the interval
+containing its starting price. The final suffix can be left unassigned
+when a controller exists. Static loads enter the level calculation
+separately. Bootstrap uses five block scans with two barriers each
+and two publication barriers, twelve CTA barriers in total. The cost scan and lease
+scan traverse the same distributed expert segments. The compiler
+bounds phase sums before launch.
+
+`Bootstrap::create` is the single device decoder for static and
+routed leases. It uses the count-derived prefixes and arithmetic
+inside the matching expert. The worker and controller share that
+decoder. No host implementation assigns or simulates leases.
+
+### Grants and progress
+
+The optional controller occupies the last CTA. Worker progress
+contains the completed price, completion and issue counts, idle
+state and sample time. Threads estimate remaining service with FP32
+rates. The CTA reduces the predictions to possible donors and
+receivers. The elected lane uses the cumulative price of the
+unissued suffix outside the horizon to search for transfers.
+The transfer loop is serial within each chosen pair. After a
+successful grant CAS it records the transfer and publishes the ID
+into a bounded phase ring. Received grants have a separate cumulative
+price index. They can move again. A low remaining price can also
+qualify a worker for the next unassigned grant.
+
+The [local set](../lib/jq/l1/local_set.cuh) merges four implicit
+ranges with a bounded ordered array for transfers. A sliding bitmap
+remembers holes and local prefetches. Issue examines up to the
+configured scan limit in key order. A packed input needs the expert's
+pack count. A down lease needs all distinct hidden blocks in its
+extent. An unmet condition can trigger an L2 prefetch without
+reserving shared storage. A successful issue reserves an entire
+window and wins the ownership CAS. Losing the CAS returns the
+window and removes the stale local candidate. An issued lease does
+not wait for another CTA to produce an input.
+
+### Executors
+
+Direct expansion takes place before normal selection. Warps take
+turns updating the local descriptor state under a short lock, then
+prime their own fragments outside the lock. During steady operation
+a single circulating control item handles retirement, expansion and
+mail. A worker with no local work checks global completion at its
+poll interval. The controller and workers remain resident until all
+leases have completed.
+
+A register mode assigns a cap to each warpgroup. A high enough cap
+permits an MMA executor. A light executor chooses warp work. In a
+paired mode one leader claims the whole cooperating fragment and
+broadcasts to both groups. The capability mask and the ready queues
+govern selection. Priority is eligible feed, chain, combine and
+control. A group that claims a warp item uses its leading warp,
+then reunites. The mode decision uses the next lease's variant gain
+weighted by the bounded number of units in that lease. A switch
+drains live frames, restores the starting caps and synchronizes
+the CTA before entering the next region.
 
 ## Operands and completion
 
-A weight or activation request acquires a slot with its current
-phase and publishes a ticket in the frame's bounded window. The
-transaction barrier records completion separately. Each chain commits
-one group per page. Waiting for at most K outstanding groups permits
-release of page i−K. At the end the group drains and releases its
-remaining tickets. There is no named rendezvous on every expert page.
-The accumulator fence precedes the variable-length MMA loop.
+A [page window](../lib/jq/l1/page_pool.cuh) is a contiguous run of
+allocation units with a stride per page. A bitmap CAS either claims
+all D slots or changes nothing. The leading run can hold a maximum
+window. A later expansion cannot allocate from it. The window remains
+with the fragment through preissue, execution and retirement.
 
-The up projection can gather scattered token rows per page, share a
-page across adjacent rows, hold a complete block in dedicated storage
-or pack contiguous rows for two-dimensional TMA. The first lease
-schedules packing. A different resident block requires retirement of
-prior readers. Down projections always read compact hidden rows via
-TMA. A proxy fence precedes publication of ordinary stores to the
-asynchronous reader.
+The [fragment loop](../lib/jq/l2/mma/fragment.cuh) waits once on the
+full barrier for the combined weight and activation page. A TMA
+arrival accounts for weight bytes. The activation side supplies
+32 arrivals through gather, dense copy or compensation for resident
+input. Each empty barrier has eight arrivals. A single group contributes
+two per warp and a pair contributes one. Phase bits follow physical
+slots across reuse. Following the WGMMA wait, the retired page is
+available for refill at distance D. A self-supplied chain issues the
+next transfer from its first warp. A delegated supplier becomes
+eligible when its consumer starts. Remaining committed groups drain
+before retirement.
 
-Partial results have disjoint global FP32 slots. Only the final
-arrival sums them and performs the epilogue. The up epilogue publishes
-one hidden-row completion. The down epilogue publishes routed weighted
-slots or shared output and queues combination. The last combine
-arrival sums valid choices and adds any shared result. Lease completion
-includes the final frame's combination work. The global counter
-therefore covers all output writes.
+The activation table supports page gather, resident input for a
+single token block, two row blocks sharing the activation and
+parallel packing. Each CTA can pack a subset of compact rows after
+bootstrap. Down projections load compact hidden rows by TMA.
+Row-major tiles interleave gate and up in the M dimension. A
+token-major tile instead pairs accumulator columns eight apart.
+A cooperating pair can share weights across token blocks or
+activations across rows.
 
-A register change stops expansion and drains live frames. The current
-modes share physical storage and change all groups together. Groups
-give up registers before a counted rendezvous. Increases follow the
-rendezvous and a second barrier precedes use. The stream allocation
-returns to the launch allocation on exit from its region. The compile
-driver rejects unsafe assembler diagnostics.
+A split unit writes independent FP32 partials. The last arrival
+adds them in page order. The up epilogue computes SwiGLU, stores
+compact hidden rows, fences the async proxy and publishes readiness.
+The down epilogue stores weighted BF16 slots. A combine item
+contributes to the completion count of each affected token and
+64-column panel. The last arrival reads vectors in choice order,
+adds the optional BF16 shared output last and stores the rounded
+FP32 sum.
 
 ## Progress argument
 
-Assume cooperative residency, eventual scheduling of eligible warps,
-eventual completion of issued memory transactions and fair acquisition
-of the short queue locks. No bound on these hardware latencies follows
-from the argument.
+Assume cooperative residency of the entire grid, eventual execution
+of ready warps, eventual completion of submitted memory operations
+and fair acquisition of short locks.
 
-1. **P1, key order.** Each worker issues its static sequence, then its
-   routed interval, then increasing inbox keys. Only unissued work
-   can leave. The controller never sends an earlier key to a worker.
-   Ties between ready frames follow local expansion order. A down
-   chain's hidden producer and an expert's packing operation occur
-   at smaller keys or in the first frame itself.
-2. **P2, start conditions.** A failed readiness check leaves the item
-   queued. A chain requires the first weight and activation, plus the
-   hidden or packing event where applicable. Its later waits refer
-   only to its own operand tickets.
-3. **P3, last arrival.** A nonfinal partial or combine contributor
-   releases its frame without waiting for peers. The final arrival
-   reads already published slots.
-4. **P4, ownership.** Device-scope acquire-release CAS linearizes
-   grants, issue and completion. A stale observation cannot authorize
-   a second issue. Release publication of the inbox follows the
-   successful ownership change. An acquire reader sees the ID. The
-   controller retains enough free grant slots for the remaining pool.
-   No CTA exits before global completion.
-5. **P5, selection.** Each sorted queue offers the first eligible
-   item within the scan limit. Its head is always examined. The
-   number of higher-priority requests per live frame is finite.
-   A page cursor waits for the consumer to retire its previous ticket
-   before reusing the same window position.
-6. **P6, capacity.** Ordinary requests cannot deplete the oldest
-   frame's reserved operand windows. Their depth exceeds the number
-   of outstanding groups. A chain can issue its next page before
-   retiring its oldest ticket. The shared layout also bounds the
-   other live windows. A pending register switch waits for frames
-   to drain before changing allocations.
+1. **P1.** Edges run from opening or packing to up work, then from
+   up work to down work. A transfer changes ownership and preserves
+   the key. A bounded scan selects the smallest ready candidate
+   examined. Later grants can insert earlier keys.
+2. **P2.** Issue checks all external producers before taking the
+   window and changing grant state. Once issued, a fragment can wait
+   on its own transfers and local executor cooperation only.
+3. **P3.** Nonfinal partial and choice arrivals publish and leave.
+   The last one performs the ordered reduction. No contributor
+   retains its executor while waiting for another SM.
+4. **P4.** Grant movement, issue and completion use the invocation's
+   state word. Only a successful transfer publishes a receipt. Each
+   stale copy loses issue unless its worker has become the owner
+   again. Consumption frees ring space. Global termination counts
+   completed leases. Without a controller the unassigned fraction
+   must be zero.
+5. **P5.** Queues order fragments by lease ID and frame sequence.
+   Supplier selection searches the whole bounded feed queue for
+   eligible consumers. The mask check requires independent supply
+   or more eligible supply groups than active frames. A pair has
+   one claim. A mode change waits for the current frames to drain.
+6. **P6.** Expansion takes a complete window. A successor may use
+   only space outside the reservation. A running fragment recycles
+   its own slots without another allocation. Release follows the
+   final empty arrivals and completion of the local tail.
 
-Consider the least unfinished key. Earlier dependencies have completed.
-If it is in the unassigned suffix, the assigned prefix has drained,
-so a worker with inbox space can accept the next grant. A migration
-cannot repeat. The owning worker reaches the key by retiring its
-finite earlier prefix. Reserved slots and independent load executors
-supply the first operands and subsequent pages. Selection, retirement
-and final combination then advance the least unfinished key. Induction
-over the finite set completes the call. This argument concerns the
-implemented single-controller, bounded-window protocol.
+Consider the least unfinished key. Its upstream dependencies have
+completed, or independent opening work is still publishing them.
+If issued, local service and window recycling let it finish. If
+granted, earlier stale descriptors retire by CAS and the lease
+reaches the front of its owner's scan. If unassigned, the controller
+can grant the first remaining key once preceding work drains. Repeat
+over the finite set of leases.
+
+This argument for repeated migration also needs eventual stability
+of the least grant until its owner attempts issue. A positive horizon
+protects front work. With zero horizon, a per-round limit alone does
+not prove that a lease cannot move indefinitely between rounds.
+The aggressive test exercises this case. The stress result is
+empirical evidence, not a proof of that extra fairness assumption.
 
 ## Determinism
 
-Each choice has a unique output slot. Expert token list order may vary.
-Counts and prices are identical across CTAs, and every token block of
-the same expert repeats the same row boundaries. Changing a token's
-list position changes the lane or block computing it, while each
-column uses the same arithmetic. Ownership, issue timing and packing
-preserve the page sequence. FP32 parts sum in increasing part number,
-including the final contributor in its own position. Combination sums
-in top-k choice order and adds the shared result last. A different
-width or split pattern can change the reduction groups. Width-only
-experiments and the numerical oracle address that case separately.
+The variant table, phase totals and common cut rule fix the arithmetic
+for an expert and projection. Lease placement and supply do not
+participate in the reduction. Each partial has a unique destination.
+The last writer adds the same ordered sequence of FP32 contributions.
+Choice slots have a fixed BF16 rounding point and the shared
+contribution is last. Atomic append order changes where a token
+appears in a tile. The token-position test checks invariance with
+other rows present. The unchanged router oracle appears below.
+
+Bitwise comparisons across schedules require identical reduction
+boundaries. The width tests distinguish equal-cut shapes from
+configurations whose grouping changes. The latter are also checked
+against the numerical reference. Activation overrides that change
+row shape or induce other cuts must be classified separately.
 
 ## Observability
 
-The optional item trace records global timestamps and wait cycles by
-executor. Its finite per-warp buffer rejects overflow. Tail is latest
-minus median worker finish divided by the layer duration. The
-controller is excluded from the worker population. A separate plan
-snapshot records issue, first chain, publication, completion, transfers,
-mode changes and progress. The plan checker tests coverage, dependencies
-and ownership without computing a host assignment.
+`Engine.observe` accepts a caller-owned contiguous CUDA int64 array
+with shape `(grid, 9)`. Columns record entry, predecessor readiness,
+logits publication, visible counts, bootstrap, first page, first
+chain, last fragment and exit. A missing page, chain or completion
+has value zero. Static issue may precede counts. The normal launch
+does not supply this tensor. The workspace and optional buffers can
+remain at stable addresses during graph replay.
+
+`dump_plan` captures forecasts, leases, hidden publication times,
+pack publication and each transfer with its receipt. The plan
+checker verifies coverage and dependency properties from those
+records. Trace builds record one interval per item. Page waits
+accumulate in local counters. The timeline tools report the two
+phases and exclude the controller from the worker tail.
 
 ### Router arithmetic and conformance
 
@@ -1370,6 +1436,23 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
 
 ### M5 decisions
 
+The records below describe the original implementation. The following
+table identifies the parts superseded by the M5.1 decisions. Unlisted
+decisions continue to apply within their original scope.
+
+| M5 decision | Superseding M5.1 decisions |
+|---|---|
+| M5-D01, D17, D18, D25, D29 | M5.1-D15, D29, D32, D37 |
+| M5-D03, D04, D09, D10 | M5.1-D02, D11, D17, D18, D26, D40 |
+| M5-D05, D19 | M5.1-D23, D27, D28 |
+| M5-D07, D08, D26 | M5.1-D03, D06, D21, D24, D30 |
+| M5-D11, D14 | M5.1-D04, D30, D31 |
+| M5-D12, D13, D21 | M5.1-D32, D33, D34 |
+| M5-D15, D20, D30 | M5.1-D07, D20, D22, D28 |
+| M5-D16 | M5.1-D12, D19 |
+| M5-D22 | M5.1-D01, D24, D38 |
+| M5-D23, D24 | M5.1-D35, D36, D38 |
+
 - M5-D01 Preserve both register transitions in one loop
   - Where: Prompt 4 §9.1 and §9.3, bench/probe/p12_reconf.cu and lib/jq/l1/reconfigure.cuh. The code layout and timing boundaries are implementation choices.
   - Options: Join the paths after selecting the cap, or enclose the wide chain within a statically bounded region. Restrict changes to startup if the probe fails.
@@ -1925,3 +2008,11 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
   - Evidence: CUDA-GDB stopped at the controller trap in W4 external. A returning key can be absorbed in an implicit range after the inbox read, while the controller still needs its price. test_controller cases 8 and 9 saturate credits with an empty ring, free one credit and check suffix and pool admission.
   - Impact: M6 must budget metadata separately from transport. M7 changes prices without changing admission.
   - Commit: [compiler] price phase layouts with isolated service measurements
+
+- M5.1-D40 Order ready fragments after an earlier grant arrives
+  - Where: Prompt 5 §§5.1, 5.5, 5.6 and 12. The secondary key and feed scan are unmarked.
+  - Options: Sort by publication sequence alone or order by lease and use the sequence to distinguish fragments of that lease.
+  - Choice: Compare lease IDs first. Search all bounded feed slots so that an unstarted consumer cannot hide a supplier required by a running chain. Allocate queues for the four live work kinds only.
+  - Evidence: tests/lib/test_worker.cu enqueues a later lease first, then tests a one-item scan with a blocked supplier ahead of an eligible one. Both checks run on the device. Header reachability removed the retired l1/pool.cuh and its private test_pool.cu.
+  - Impact: M6 must maintain ordered local keys. M7 can use the same ordering with a different slot size.
+  - Commit: [lib] order ready fragments by lease and remove retired pool storage

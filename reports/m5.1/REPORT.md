@@ -46,7 +46,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28. Final stress campaign pending |
 | WP9 | Chooser and schedule v3 | Handler probes and legality integrated, D32. Schedule v3, per-projection page sizes, variable slots, D33. Sparse layout search and policy cleanup, D34. Weighted phase search integrated, D36–D38 |
 | WP10 | Isolated calibration and cost model | Schema 5 and phase predictions integrated, D35–D38. E5 errors pending |
-| WP11 | Removal and design audit | Pending |
+| WP11 | Removal and design audit | Audited headers, queue order and progress argument, D40 |
 | WP12 | Coverage and clean verification | Pending |
 | WP13 | Final campaign and audit | Pending |
 
@@ -64,7 +64,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | 8 | Waiting in price estimates | Calibration and model | E5 | CostModel and RuntimeTables use isolated prices, D35–D38. Error analysis pending |
 | 9 | Coarse small-batch leases | Phase targets | E2, E4 | Device phase targets integrated, D21. E2 and E4 pending |
 | 10 | Identical executor shapes | Register modes | E2 | Cap lookup and collective selection, D29. E2 pending |
-| 11 | Contention under open masks | Fragment selection | E2 | Pending |
+| 11 | Contention under open masks | Fragment selection | E2 | Four bounded queues and capability masks, D40. E2 pending |
 | 12 | Instrumentation overhead | Runtime timestamps and trace | E6 | Nine columns and phase wait totals, D20. Overhead pending |
 | 13 | Late shared work | Static preissue | W5 E3 | test_static_leases, D24. E3 pending |
 | 14 | Incomplete bandwidth grid | Stream calibration | E0, WP10 | P15 full grid integrated into schema 5 |
@@ -390,6 +390,14 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 must budget metadata separately from transport. M7 changes prices without changing admission.
   - Commit: [compiler] price phase layouts with isolated service measurements
 
+- M5.1-D40 Order ready fragments after an earlier grant arrives
+  - Where: Prompt 5 §§5.1, 5.5, 5.6 and 12. The secondary key and feed scan are unmarked.
+  - Options: Sort by publication sequence alone or order by lease and use the sequence to distinguish fragments of that lease.
+  - Choice: Compare lease IDs first. Search all bounded feed slots so that an unstarted consumer cannot hide a supplier required by a running chain. Allocate queues for the four live work kinds only.
+  - Evidence: tests/lib/test_worker.cu enqueues a later lease first, then tests a one-item scan with a blocked supplier ahead of an eligible one. Both checks run on the device. Header reachability removed the retired l1/pool.cuh and its private test_pool.cu.
+  - Impact: M6 must maintain ordered local keys. M7 can use the same ordering with a different slot size.
+  - Commit: [lib] order ready fragments by lease and remove retired pool storage
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -574,6 +582,15 @@ uses two-part merge costs capped at the largest calibrated partial
 size, an eight-page segment and one active chain per SM. Predictions
 for manual strategy overrides still describe the cost-selected
 strategy for that compiled menu.
+
+WP11 removed l1/pool.cuh and tests/lib/test_pool.cu. No other
+unreferenced jq-lib header was found. The corrected design explicitly
+states a liveness assumption for repeated migration. With a zero
+horizon and no bound on the number of rounds, the least outstanding
+grant must eventually remain with an owner until issue. A per-round
+move limit alone cannot prove this property. A positive horizon and
+the stress tests address separate cases. The issue scan selects the
+smallest ready key within its bounded view.
 
 ## Test results
 
@@ -825,3 +842,4 @@ Pending the final source and data audit.
 | WP9c | [compiler] search calibrated windows and remove structural policy | Passed adcfd87 in 1946 s |
 | WP10a | [bench] collect isolated fragment and phase service times | Passed 84a3b91 in 1943 s |
 | WP10b | [compiler] price phase layouts with isolated service measurements | Result and elapsed time in the commit body |
+| WP11 | [lib] order ready fragments by lease and remove retired pool storage | Result and elapsed time in the commit body |

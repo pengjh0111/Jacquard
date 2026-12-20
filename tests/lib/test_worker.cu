@@ -27,6 +27,26 @@ __global__ void priority() {
   if (queues.select(~0u, 2, ready).item.kind != WorkKind::combine ||
       queues.select(~0u, 2, ready).found)
     __trap();
+  queues.init();
+  item.kind = WorkKind::chain;
+  item.lease = 7;
+  item.key = 1;
+  queues.publish(item);
+  item.lease = 2;
+  item.key = 2;
+  queues.publish(item);
+  if (queues.select(~0u, 1, ready).item.lease != 2)
+    __trap();
+  // An unstarted consumer cannot hide a running chain's supplier.
+  item.kind = WorkKind::feed;
+  queues.publish(item);
+  item.lease = 7;
+  item.key = 1;
+  queues.publish(item);
+  auto started = [](Item i) { return i.lease == 7; };
+  auto feed = queues.select(~0u, 1, started);
+  if (!feed.found || feed.item.kind != WorkKind::feed || feed.item.lease != 7)
+    __trap();
 }
 
 } // namespace
