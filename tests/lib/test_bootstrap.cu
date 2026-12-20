@@ -1,197 +1,142 @@
 #include "harness.cuh"
 #include "jq/l2/ctrl/bootstrap.cuh"
 #include <algorithm>
-#include <array>
 #include <cstring>
 #include <random>
 #include <vector>
 
 namespace {
 using namespace jq::l2::ctrl;
-constexpr unsigned experts = 128, workers = 17, batch = 1024, replicas = 3;
-constexpr unsigned maxLeases = experts * 2 * 64 * 16;
-struct Inputs {
-  unsigned counts[experts], load[workers];
-  Variant variants[batch + 1];
+constexpr unsigned E = 131, W = 137, threads = 128, B = 1024, replicas = 3, capacity = 20000;
+struct Input {
+  unsigned counts[E];
+  Variant menu[B + 1];
+  PhasePair loads[W];
 };
-struct Row {
-  Lease lease;
-  Part first, last;
+struct Result {
+  PhaseRange ranges[2][W];
+  PhasePair limits[W], total, goals;
+  unsigned n;
+  Lease rows[capacity];
 };
-struct Output {
-  LinePrefix lines[2 * experts];
-  Cost limits[workers];
-  unsigned assigned;
-  unsigned boundaries[workers + 1];
-  Row rows[maxLeases];
-};
-__global__ void launch(Inputs *inputs, Output *result, unsigned target, unsigned sigma,
-                       unsigned phi) {
-  __shared__ LinePrefix lines[2 * experts];
-  __shared__ Cost limits[workers], scratch[12];
-  Bootstrap boot{
-      {inputs->variants, inputs->load, {{4, 6}, {8, 5}}, experts, workers, target, sigma, phi},
-      inputs->counts,
-      lines,
-      limits,
-      scratch};
-  boot.build();
-  auto &out = result[blockIdx.x];
-  if (!threadIdx.x)
-    out.assigned = boot.assigned();
-  if (threadIdx.x < workers)
-    out.limits[threadIdx.x] = limits[threadIdx.x];
-  if (threadIdx.x <= workers)
-    out.boundaries[threadIdx.x] = boot.boundary(threadIdx.x);
-  if (threadIdx.x < 2 * experts)
-    out.lines[threadIdx.x] = lines[threadIdx.x];
-  unsigned count = lines[2 * experts - 1].leases;
-  if (count > maxLeases)
+__global__ void compute(Input *in, Result *output, unsigned b, unsigned target, unsigned sigma,
+                        unsigned phi) {
+  __shared__ PhaseStorage<E, W, threads> storage;
+  PhaseConfig c{
+      in->menu, in->loads[0].v, {{4, 6}, {8, 5}}, E, W, target, 3, 4, sigma, phi, 2, 6, 16, b};
+  Bootstrap line(storage, c);
+  line.build(c, in->counts);
+  auto &out = output[blockIdx.x];
+  unsigned n = line.size(c);
+  if (n > capacity)
     __trap();
-  for (unsigned i = threadIdx.x; i < count; i += blockDim.x) {
-    auto l = boot.describe(i);
-    auto c = boot.cuts(l.projection, l.variant);
-    out.rows[i] = {l, c.parts(l.begin / l.pages, l.local), c.parts((l.end - 1) / l.pages, l.local)};
+  if (!threadIdx.x) {
+    out.total = line.prefix[E].cost;
+    out.goals = storage.goals;
+    out.n = n;
   }
+  for (unsigned i = threadIdx.x; i < W; i += blockDim.x) {
+    for (unsigned p = 0; p < 2; ++p)
+      out.ranges[p][i] = line.interval(c, p, i);
+    out.limits[i] = line.limits[i];
+  }
+  for (unsigned i = threadIdx.x; i < n; i += blockDim.x)
+    out.rows[i] = line.create(i);
 }
 #define REQUIRE(x)                                                                                 \
   do {                                                                                             \
     if (!(x)) {                                                                                    \
-      std::fprintf(stderr, "test_bootstrap line %d: %s\n", __LINE__, #x);                          \
-      return false;                                                                                \
+      std::fprintf(stderr, "phase_line failed at %d\n", __LINE__);                                 \
+      return EXIT_FAILURE;                                                                         \
     }                                                                                              \
-  } while (0)
-
-bool properties(const Inputs &in, const Output &out, unsigned n) {
-  REQUIRE(out.boundaries[0] == 0 && out.boundaries[workers] == out.assigned);
-  REQUIRE(out.assigned <= n);
-  Cost total = 0, large = 0;
-  unsigned id = 0;
-  for (unsigned p = 0; p < 2; ++p) {
-    unsigned offset = 0;
-    for (unsigned e = 0; e < experts; ++e) {
-      unsigned consumed = 0;
-      for (unsigned b = 0; consumed < in.counts[e]; ++b) {
-        unsigned cursor = 0, nextPart = 0, expected = 0;
-        unsigned rows = 0, pages = 0, count = 0;
-        do {
-          REQUIRE(id < n);
-          const auto &r = out.rows[id];
-          auto l = r.lease;
-          REQUIRE(l.id == id && l.projection == p && l.expert == e && l.block == b);
-          REQUIRE(l.offset == offset + consumed && l.count && l.count <= l.variant.width);
-          REQUIRE(l.begin == cursor && l.end > cursor && l.end <= l.rows * l.pages);
-          REQUIRE(l.rows * l.variant.states == (p ? 6 : 4) && l.pages == (p ? 5 : 8));
-          REQUIRE(l.cost > 0 && l.owner <= workers);
-          if (id < out.assigned) {
-            REQUIRE(l.owner < workers && out.boundaries[l.owner] <= id &&
-                    out.boundaries[l.owner + 1] > id);
-            REQUIRE(total < out.limits[l.owner]);
-            if (l.owner)
-              REQUIRE(total >= out.limits[l.owner - 1]);
-            large = std::max(large, l.cost);
-            total += l.cost;
-          } else
-            REQUIRE(l.owner == workers);
-          REQUIRE(r.first.index == nextPart && r.first.target > nextPart);
-          if (nextPart)
-            REQUIRE(r.first.target == expected);
-          if (l.begin / l.pages != (l.end - 1) / l.pages)
-            REQUIRE(r.first.target == nextPart + 1 && !r.last.index);
-          nextPart = r.last.index + 1;
-          expected = r.last.target;
-          if (l.end % l.pages == 0) {
-            REQUIRE(nextPart == expected);
-            nextPart = 0;
-          }
-          cursor = l.end;
-          rows = l.rows;
-          pages = l.pages;
-          count = l.count;
-          ++id;
-        } while (cursor < rows * pages);
-        REQUIRE(!nextPart);
-        consumed += count;
-      }
-      REQUIRE(consumed == in.counts[e]);
-      offset += consumed;
-    }
-  }
-  REQUIRE(id == n && total == out.limits[workers - 1]);
-  Cost before = 0;
-  for (unsigned w = 0; w < workers; ++w) {
-    REQUIRE(out.boundaries[w] <= out.boundaries[w + 1]);
-    Cost assigned = 0;
-    for (unsigned i = out.boundaries[w]; i < out.boundaries[w + 1]; ++i)
-      assigned += out.rows[i].lease.cost;
-    REQUIRE(before <= out.limits[w]);
-    auto capacity = out.limits[w] - before;
-    REQUIRE(assigned <= capacity + large && capacity <= assigned + large);
-    before = out.limits[w];
-  }
-  return true;
-}
+  } while (false)
 } // namespace
 int main() {
   selectDevice();
-  Inputs in{}, *input;
-  Output *device;
-  check(cudaMalloc(&input, sizeof(in)));
-  check(cudaMalloc(&device, replicas * sizeof(Output)));
-  std::mt19937 gen(11);
-  for (unsigned i = 1; i <= batch; ++i)
-    in.variants[i] = {static_cast<unsigned short>(i < 16 ? 8 : 64),
-                      static_cast<unsigned char>((i & 1) + 1),
-                      Strategy(i % 4),
-                      {3, 7},
-                      {4, 9}};
-  for (auto &x : in.load)
-    x = gen() % 300;
-  std::vector<Output> results(replicas);
-  for (unsigned b : {1, 2, 3, 4, 8, 16, 24, 32, 64, 128, 200, 256, 512, 700, 1024}) {
-    for (unsigned test = 0; test < 16; ++test) {
-      std::fill_n(in.counts, experts, 0);
-      if (test == 1)
-        in.counts[0] = b;
-      if (test == 2)
-        for (unsigned e = 0; e < experts; ++e)
-          in.counts[e] = b / (e + 1);
-      if (test >= 3)
-        for (auto &x : in.counts)
-          x = gen() % (b + 1);
-      if (test == 0)
-        std::fill_n(in.load, workers, 0);
-      if (test == 1)
-        for (auto &x : in.load)
-          x = gen() % 300;
-      check(cudaMemcpy(input, &in, sizeof(in), cudaMemcpyHostToDevice));
-      unsigned target = 1 + gen() % 300, sigma = test % 3 == 0 ? 0 : gen() % 65537,
-               phi = test % 2 ? 0 : 8192;
-      if (test == 4)
-        target = 1;
-      if (test == 5)
-        sigma = 65536;
-      if (test == 6)
-        sigma = 32768;
-      if (test == 7)
-        target = 28;
-      launch<<<replicas, 384>>>(input, device, target, sigma, phi);
-      check(cudaGetLastError());
-      size_t bytes = offsetof(Output, rows);
-      check(cudaMemcpy(results.data(), device, bytes, cudaMemcpyDeviceToHost));
-      auto n = results[0].lines[2 * experts - 1].leases;
-      bytes += n * sizeof(Row);
-      for (unsigned r = 0; r < replicas; ++r) {
-        check(cudaMemcpy(&results[r], device + r, bytes, cudaMemcpyDeviceToHost));
-        if (std::memcmp(&results[0], &results[r], bytes))
-          return 1;
+  Input *in;
+  Result *results;
+  check(cudaMallocManaged(&in, sizeof(Input)));
+  check(cudaMallocManaged(&results, replicas * sizeof(Result)));
+  std::mt19937 rng(865);
+  for (unsigned n = 0; n <= B; ++n)
+    in->menu[n] = {8, 1, Strategy::stream, {130, 110}, {71, 65}};
+  for (unsigned b : {0, 1, 2, 3, 4, 8, 16, 24, 32, 64, 128, 200, 256, 512, 700, 1024}) {
+    for (int dist = 0; dist < 4; ++dist) {
+      for (auto &n : in->counts)
+        n = 0;
+      for (unsigned i = 0; i < b; ++i) {
+        unsigned e = rng() % E;
+        ++in->counts[dist == 0 ? 0 : dist == 1 ? e * e / E : dist == 2 ? i % E : e];
       }
-      if (!properties(in, results[0], n)) {
-        std::fprintf(stderr, "B=%u case=%u target=%u sigma=%u\n", b, test, target, sigma);
-        return 1;
+      for (auto &x : in->loads)
+        x = {{unsigned(rng() % 800), unsigned(rng() % 700)}};
+      in->loads[0].v[0] = 900000;
+      check(cudaMemset(results, 0, replicas * sizeof(Result)));
+      unsigned target = dist == 3 ? 50000 : 1200;
+      compute<<<replicas, threads>>>(in, results, b, target, dist == 2 ? 24000 : 0,
+                                     dist == 1 ? 8000 : 0);
+      check(cudaDeviceSynchronize());
+      auto &out = results[0];
+      for (unsigned i = 1; i < replicas; ++i)
+        REQUIRE(!std::memcmp(results, results + i, sizeof(Result)));
+      unsigned cursor = 0;
+      for (unsigned p = 0; p < 2; ++p) {
+        REQUIRE(out.limits[W - 1].v[p] == out.total.v[p]);
+        for (unsigned w = 0; w < W; ++w) {
+          auto a = out.ranges[p][w];
+          REQUIRE(a.first <= a.end && a.end <= out.n);
+          REQUIRE(!w || a.first == out.ranges[p][w - 1].end);
+          REQUIRE(!w || out.limits[w].v[p] >= out.limits[w - 1].v[p]);
+        }
+        if (!p)
+          REQUIRE(out.limits[0].v[0] == 0);
+        REQUIRE(out.goals.v[p] <= target && out.goals.v[p] > 0);
+        unsigned shared = 0;
+        while (cursor < out.n && out.rows[cursor].projection == p && out.rows[cursor].expert == E) {
+          auto l = out.rows[cursor++];
+          REQUIRE(l.begin == shared && l.end == shared + 1 && l.owner < W);
+          ++shared;
+        }
+        REQUIRE(shared == (p ? 6 : 2) * ((b + 15) / 16));
+        REQUIRE(cursor == out.ranges[p][0].first);
+        unsigned price = 0;
+        for (unsigned e = 0; e < E; ++e) {
+          unsigned blocks = (in->counts[e] + 7) / 8;
+          unsigned units = (p ? 6 : 4) * blocks, unit = 0, page = 0, part = 0, parts = 0;
+          while (unit < units) {
+            REQUIRE(cursor < out.n);
+            auto l = out.rows[cursor];
+            REQUIRE(l.id == cursor && l.expert == e && l.projection == p && l.blocks == blocks);
+            REQUIRE(l.begin == unit && l.end > unit && l.end <= units);
+            REQUIRE(l.page == page && l.stop > page && l.stop <= (p ? 5 : 8));
+            REQUIRE(l.part.index == part && l.part.target <= 4 &&
+                    (!parts || l.part.target == parts));
+            parts = l.part.target;
+            if (l.owner < W) {
+              auto a = out.ranges[p][l.owner];
+              REQUIRE(cursor >= a.first && cursor < a.end);
+              REQUIRE(price < out.limits[l.owner].v[p]);
+              REQUIRE(!l.owner || price >= out.limits[l.owner - 1].v[p]);
+            } else
+              REQUIRE(cursor >= out.ranges[p][W - 1].end);
+            REQUIRE(l.cost > 0);
+            price += l.cost;
+            ++cursor;
+            ++part;
+            page = l.stop;
+            if (part == parts) {
+              REQUIRE(page == (p ? 5 : 8));
+              unit = l.end;
+              part = page = 0;
+            } else
+              REQUIRE(l.end == unit + 1);
+          }
+        }
+        REQUIRE(price == out.total.v[p]);
       }
+      REQUIRE(cursor == out.n);
     }
   }
-  check(cudaFree(input));
-  check(cudaFree(device));
+  check(cudaFree(results));
+  check(cudaFree(in));
 }

@@ -4,7 +4,8 @@
 namespace jq::l2::ctrl {
 struct Mailboxes {
   unsigned *data, *indices, capacity;
-  __device__ l1::Inbox at(unsigned worker) const {
+  __device__ l1::Inbox at(unsigned worker, unsigned phase) const {
+    worker = 2 * worker + phase;
     auto *first = indices + 2 * worker;
     return {data + worker * capacity, capacity, first, first + 1};
   }
@@ -14,20 +15,23 @@ struct ControlParams {
 };
 struct Forecast {
   Cost total, done, stamp;
-  double speed;
-  unsigned first, end, last, received, issued, statics;
+  float speed;
+  PhaseRange range[2];
+  unsigned issued, idle;
   __device__ Cost remaining() const { return total - min(total, done); }
-  __device__ double duration() const { return double(remaining()) / speed; }
+  __device__ float duration() const { return float(remaining()) / speed; }
   __device__ void update(const l1::Progress &p, ControlParams params) {
     issued = max(issued, p.issued);
+    if (p.time >= stamp)
+      idle = p.idle;
     if (p.cost <= done)
       return;
     if (p.time <= stamp || p.time - stamp < params.minTime) {
       done = p.cost;
       return;
     }
-    double measured = double(p.cost - done) / double(p.time - stamp);
-    auto alpha = double(params.alpha) / (1u << 16);
+    float measured = float(p.cost - done) / float(p.time - stamp);
+    auto alpha = float(params.alpha) / (1u << 16);
     speed = done ? speed + alpha * (measured - speed) : measured;
     done = p.cost;
     stamp = p.time;
@@ -35,132 +39,168 @@ struct Forecast {
 };
 template <unsigned Workers> struct Controller {
   Forecast workers[Workers];
-  unsigned pool, stop, space;
-  __device__ void init(Bootstrap b, unsigned capacity) {
+  unsigned pool[2], end[2], stop;
+  struct Candidates {
+    unsigned late, early, free;
+  };
+  Candidates leaders[warpSize], selected;
+  __device__ void init(const Bootstrap &b, unsigned capacity) {
     auto i = threadIdx.x;
-    auto base = b.staticCount();
     if (!i) {
-      pool = base + b.assigned();
-      space = Workers * capacity;
+      for (unsigned p = 0; p < 2; ++p) {
+        auto first = b.routed(b.params, p);
+        pool[p] = first + b.assigned(b.params, p);
+        end[p] = first + b.prefix[b.E].leases.v[p];
+      }
     }
-    if (i < Workers) {
-      auto first = b.boundary(i), end = b.boundary(i + 1);
-      auto statics = (base + Workers - 1 - i) / Workers;
-      workers[i] = {b.forecast(i, first, end),
+    for (; i < Workers; i += blockDim.x) {
+      workers[i] = {b.forecast(i),
                     0,
                     l0::globaltimer_ns(),
                     0,
-                    base + first,
-                    base + end,
-                    base + end,
+                    {b.interval(b.params, 0, i), b.interval(b.params, 1, i)},
                     0,
-                    0,
-                    statics};
+                    0};
     }
     __syncthreads();
   }
+  __device__ Candidates reduce(Mailboxes mail, ControlParams p) {
+    auto better = [&](unsigned a, unsigned b, bool late) {
+      if (a >= Workers)
+        return b;
+      if (b >= Workers)
+        return a;
+      auto x = workers[a].duration(), y = workers[b].duration();
+      return x == y ? min(a, b) : ((late ? x > y : x < y) ? a : b);
+    };
+    auto merge = [&](Candidates a, Candidates b) {
+      return Candidates{better(a.late, b.late, true), better(a.early, b.early, false),
+                        better(a.free, b.free, false)};
+    };
+    auto lane = threadIdx.x % warpSize, warp = threadIdx.x / warpSize;
+    Candidates list{Workers, Workers, Workers};
+    for (unsigned i = threadIdx.x; i < Workers; i += blockDim.x) {
+      bool space = mail.at(i, 0).space() && mail.at(i, 1).space();
+      auto poolPhase = unsigned(pool[0] >= end[0]);
+      bool room = mail.at(i, poolPhase).space();
+      auto &f = workers[i];
+      bool eligible = f.remaining() < p.threshold || f.idle;
+      list = merge(list, {i, space ? i : Workers, room && eligible ? i : Workers});
+    }
+    auto fold = [&](Candidates a) {
+#pragma unroll
+      for (unsigned d = warpSize / 2; d; d /= 2) {
+        Candidates other{__shfl_down_sync(fullWarpMask, a.late, d),
+                         __shfl_down_sync(fullWarpMask, a.early, d),
+                         __shfl_down_sync(fullWarpMask, a.free, d)};
+        a = merge(a, other);
+      }
+      return a;
+    };
+    list = fold(list);
+    if (!lane)
+      leaders[warp] = list;
+    __syncthreads();
+    if (!warp) {
+      list = fold(lane < blockDim.x / warpSize ? leaders[lane]
+                                               : Candidates{Workers, Workers, Workers});
+      if (!lane)
+        selected = list;
+    }
+    __syncthreads();
+    return selected;
+  }
+
   template <class Log>
-  __device__ unsigned decide(Bootstrap b, l1::LeaseTable table, Mailboxes mail, ControlParams p,
-                             unsigned hysteresis, unsigned total, Log log) {
-    unsigned moves = 0;
-    while (moves < p.limit) {
-      unsigned late = 0;
-      for (unsigned i = 1; i < Workers; ++i)
-        if (workers[i].duration() > workers[late].duration())
-          late = i;
-      auto &src = workers[late];
-      unsigned early = Workers;
-      for (unsigned i = 0; i < Workers; ++i) {
-        auto &dst = workers[i];
-        if (dst.received == mail.capacity || dst.last >= src.end || i == late)
+  __device__ bool move(const Bootstrap &b, l1::LeaseTable table, Mailboxes mail, ControlParams p,
+                       unsigned hysteresis, Candidates pair, Log &log) {
+    unsigned late = pair.late, early = pair.early;
+    if (!p.migrate || early == Workers || late == early)
+      return false;
+    auto &src = workers[late], &dst = workers[early];
+    auto delay = src.duration(), lead = dst.duration();
+    if (!(delay > lead + hysteresis))
+      return false;
+    auto budget = (delay - lead) / (1.f / src.speed + 1.f / dst.speed);
+    for (int phase = 1; phase >= 0; --phase) {
+      auto &range = src.range[phase];
+      if (range.first >= range.end)
+        continue;
+      unsigned minimum = src.issued + p.horizon;
+      unsigned prior = phase ? src.range[0].end - src.range[0].first : 0;
+      unsigned lower = range.first + (minimum - min(prior, minimum));
+      while (range.end > lower) {
+        auto id = range.end - 1;
+        if (table.read(id, table.grant(late)) != table.grant(late)) {
+          --range.end;
           continue;
-        if (early == Workers || dst.duration() < workers[early].duration())
-          early = i;
-      }
-      bool moved = false;
-      if (p.migrate && early < Workers && space > total - pool) {
-        auto &dst = workers[early];
-        auto delay = src.duration(), lead = dst.duration();
-        if (delay > lead + hysteresis) {
-          auto lower = src.first + src.issued - min(src.issued, src.statics);
-          for (auto id = src.end; id > max(lower, dst.last);) {
-            --id;
-            if (id - lower < p.horizon)
-              break;
-            if (table.read(id, table.grant(late)) != table.grant(late))
-              continue;
-            auto price = b.create(id).cost;
-            if (!(max(delay - price / src.speed, lead + price / dst.speed) < delay))
-              continue;
-            if (!table.migrate(id, table.grant(late), late, early))
-              continue;
-            src.end = id;
-            src.total -= price;
-            dst.total += price;
-            dst.last = id + 1;
-            ++dst.received;
-            --space;
-            log.transfer(id, late, early, delay, lead, false);
-            if (!mail.at(early).publish(id))
-              __trap();
-            ++moves;
-            moved = true;
-            break;
-          }
         }
-      }
-      if (!moved)
-        break;
-    }
-    if (pool < total) {
-      unsigned target = Workers;
-      for (unsigned i = 0; i < Workers; ++i) {
-        auto &dst = workers[i];
-        if (dst.received >= mail.capacity || dst.remaining() >= p.threshold)
+        auto price = b.price(phase, range.end) - b.price(phase, id);
+        if (price > budget || !(max(delay - price / src.speed, lead + price / dst.speed) < delay))
+          return false;
+        if (!table.migrate(id, table.grant(late), late, early))
           continue;
-        if (target == Workers || dst.duration() < workers[target].duration())
-          target = i;
-      }
-      if (target < Workers) {
-        auto &dst = workers[target];
-        auto id = pool++;
-        if (!table.assign(id, target))
+        range.end = id;
+        src.total -= price;
+        dst.total += price;
+        log.transfer(id, late, early, delay, lead, false);
+        if (!mail.at(early, phase).publish(id))
           __trap();
-        log.transfer(id, Workers, target, 0, dst.duration(), true);
-        dst.last = id + 1;
-        dst.total += b.create(id).cost;
-        ++dst.received;
-        --space;
-        if (!mail.at(target).publish(id))
-          __trap();
+        return true;
       }
     }
-    return moves;
+    return false;
   }
   template <class Log>
-  __device__ void run(Bootstrap b, l1::LeaseTable table, Mailboxes mail, l1::Progress *progress,
-                      l1::Counters events, unsigned ready, unsigned done, const ControlParams *pt,
-                      unsigned hysteresis, Log log) {
-    auto params = *pt;
-    unsigned total = b.staticCount() + b.lines[2 * b.params.experts - 1].leases;
-    init(b, mail.capacity);
-    while (!events.ready(ready, Workers)) {
-    }
-    unsigned i = threadIdx.x;
-    if (i < Workers)
-      workers[i].speed = double(params.initialRate) / (1u << 16);
+  __device__ unsigned decide(const Bootstrap &b, l1::LeaseTable table, Mailboxes mail,
+                             ControlParams p, unsigned hysteresis, Log log) {
+    unsigned moves = 0;
     while (true) {
-      if (i < Workers)
-        workers[i].update(progress[i].sample(), params);
-      __syncthreads();
-      if (!i) {
-        stop = events.ready(done, total);
-        if (!stop)
-          decide(b, table, mail, params, hysteresis, total, log);
+      auto pair = reduce(mail, p);
+      if (!threadIdx.x) {
+        stop = moves == p.limit || !move(b, table, mail, p, hysteresis, pair, log);
+        if (stop && pair.free < Workers) {
+          auto phase = unsigned(pool[0] >= end[0]);
+          if (pool[phase] < end[phase]) {
+            auto id = pool[phase]++, target = pair.free;
+            auto &dst = workers[target];
+            if (!table.assign(id, target))
+              __trap();
+            log.transfer(id, Workers, target, 0, dst.duration(), true);
+            dst.total += b.create(id).cost;
+            if (!mail.at(target, phase).publish(id))
+              __trap();
+          }
+        }
       }
       __syncthreads();
       if (stop)
         break;
+      ++moves;
+    }
+    __syncthreads();
+    return moves;
+  }
+  template <class Log>
+  __device__ void run(const Bootstrap &b, l1::LeaseTable table, Mailboxes mail,
+                      l1::Progress *progress, l1::Counters events, unsigned ready, unsigned done,
+                      const ControlParams *pt, unsigned hysteresis, Log log) {
+    auto params = *pt;
+    unsigned total = b.total();
+    init(b, mail.capacity);
+    while (!events.ready(ready, Workers)) {
+    }
+    for (unsigned i = threadIdx.x; i < Workers; i += blockDim.x)
+      workers[i].speed = float(params.initialRate) / (1u << 16);
+    while (true) {
+      for (unsigned i = threadIdx.x; i < Workers; i += blockDim.x)
+        workers[i].update(progress[i].sample(), params);
+      if (!threadIdx.x)
+        stop = events.ready(done, total);
+      __syncthreads();
+      if (stop)
+        break;
+      decide(b, table, mail, params, hysteresis, log);
       __nanosleep(params.spin);
     }
   }

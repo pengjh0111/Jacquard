@@ -45,3 +45,9 @@
 // RUN: echo '{"runtime":{"tables":{"merge_cost":[-1,0]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=MERGE
 // MERGE: runtime.tables.merge_cost
+// RUN: echo '{"runtime":{"tables":{"page_cost":[10000000,1]}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=OVERFLOW
+// OVERFLOW: runtime.tables.page_cost: 32-bit phase price overflow at projection 0
+// RUN: echo '{"runtime":{"lease":{"min_per_worker":0}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=MINIMUM
+// MINIMUM: runtime.lease.min_per_worker

@@ -5,16 +5,16 @@
 namespace {
 using namespace jq::l2::ctrl;
 constexpr unsigned workers = 4, experts = 5, rows = 9, pages = 13, blocks = 3, depth = 3;
-constexpr unsigned capacity = 4, slots = capacity * depth + depth;
+constexpr unsigned capacity = 4;
 constexpr unsigned extent = 2 * experts * blocks * rows * pages;
 struct State {
   Variant variants[8 * blocks + 1];
-  unsigned load[workers], counts[experts], masks[8];
+  unsigned load[workers * 2], counts[experts], masks[8];
   unsigned seen[2][experts][blocks][rows][pages];
   uint64_t words[extent];
   unsigned began[extent], ended[extent];
   jq::l1::Progress progress[workers];
-  unsigned done, total;
+  unsigned events[1 + experts * blocks * 8], total;
 };
 struct Log {
   State *state;
@@ -24,18 +24,22 @@ struct Log {
 __global__ void run(State *s, unsigned target) {
   __shared__ Dispatch<capacity, depth> dispatch;
 
-  __shared__ LinePrefix lines[2 * experts];
-  __shared__ Cost limits[workers], scratch[8];
-  Bootstrap boot{
-      {s->variants, s->load, {{rows, rows}, {pages, pages}}, experts, workers, target, 0, 0},
-      s->counts,
-      lines,
-      limits,
-      scratch};
+  __shared__ PhaseStorage<experts, workers, 256> storage;
+  Bootstrap boot(storage, {s->variants,
+                           s->load,
+                           {{rows, rows}, {pages, pages}},
+                           experts,
+                           workers,
+                           target,
+                           1,
+                           pages,
+                           0,
+                           0});
   dispatch.pool.init();
-  boot.build();
-  auto count = boot.assigned();
-  DispatchContext c{boot, {s->words, 1}, s->progress + blockIdx.x, {&s->done}, 0, blockIdx.x};
+  boot.build(boot.params, s->counts);
+  auto count = boot.total();
+  DispatchContext c{boot, {s->words, 1}, s->progress + blockIdx.x, {s->events}, 0, blockIdx.x};
+  c.hBase = 1;
   if (!threadIdx.x) {
     if (!blockIdx.x)
       s->total = count;
@@ -65,6 +69,8 @@ __global__ void run(State *s, unsigned target) {
 
         atomicAdd(&s->seen[f.lease.projection][item.expert][item.block][item.row][i], 1u);
       }
+      if (!f.lease.projection && !f.part.index)
+        c.counters.notify(1 + item.event);
       f.pages = 0;
       f.finish();
       break;
@@ -92,7 +98,7 @@ int main() {
     run<<<workers, 256>>>(device, target);
     check(cudaGetLastError());
     check(cudaMemcpy(state.get(), device, sizeof(State), cudaMemcpyDeviceToHost));
-    if (!state->total || state->total != state->done)
+    if (!state->total || state->total != state->events[0])
       return 1;
     for (unsigned i = 0; i < state->total; ++i)
       if (state->began[i] != 1 || state->ended[i] != 1)

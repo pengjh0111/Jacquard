@@ -160,12 +160,14 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       count += added;
     }
     flush(widths.size());
+    auto shared = layer.getDims().getAs<IntegerAttr>(schema::Is);
     Object limits{{"workers", workers},
                   {"max_tokens", b},
                   {"experts", dim(schema::E)},
                   {"top_k", dim(schema::K)},
                   {"hidden", h},
                   {"intermediate", i},
+                  {"shared_intermediate", shared ? shared.getInt() : 0},
                   {"smem", std::min(target->smemPerCtaMax, device->smemPerBlockOptin)},
                   {"registers", regs},
                   {"reg_step", range.step},
@@ -195,7 +197,6 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       modes.push_back(std::move(mode));
     }
     auto controllers = num(policy, "controllers", 0, std::min<int64_t>(1, workers - 1));
-    auto shared = layer.getDims().getAs<IntegerAttr>(schema::Is);
     RuntimeTables estimates;
     auto pricing = Pricing{h,
                            i,
@@ -262,7 +263,9 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         {"control", std::move(control)},
         {"mode_hysteresis", factor},
         {"mode_lookahead", lookahead},
-        {"worker", Object{{"spin", spin}}},
+        {"worker", Object{{"spin", spin}, {"poll", std::max<int64_t>(1, estimates.spin)}}},
+        {"lease", Object{{"min_per_worker", pricing.leaseWaves}}},
+        {"prefetch", Object{{"w2_pages", std::min(depth, i / pageK)}}},
         {"debug", Object{{"timeout_ms", timeout},
                          {"delay_ns", num(root.getAs<DictionaryAttr>("debug"), "delay_ns", 0)}}},
         {"ready", Object{{"scan_limit", active}}},

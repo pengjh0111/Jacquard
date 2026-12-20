@@ -11,8 +11,8 @@ __global__ void grants(uint64_t *states, unsigned *h) {
     return;
   jq::l1::LeaseTable table{states, 1};
   jq::l1::LocalSet<2> local{{{1, 3, 1}}};
-  PhaseLease lease{};
-  lease.phase = 1;
+  Lease lease{};
+  lease.projection = 1;
   lease.variant.width = 8;
   lease.blocks = 3;
   lease.begin = 2;

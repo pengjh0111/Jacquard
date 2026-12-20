@@ -15,13 +15,14 @@ namespace jq::l2::ctrl {
 template <class T>
 __device__ __forceinline__ void packSelected(const Bootstrap &boot, const T *x, T *out,
                                              const unsigned *pairs, unsigned stride, unsigned k,
-                                             unsigned hidden, l1::Counters events, unsigned first) {
+                                             unsigned hidden, l1::Counters events, unsigned first,
+                                             uint64_t *ready = nullptr) {
   auto n = boot.params.experts;
-  for (unsigned row = blockIdx.x; row < boot.lines[n - 1].tokens; row += gridDim.x) {
+  for (unsigned row = blockIdx.x; row < boot.tokens(); row += gridDim.x) {
     unsigned lo = 0, hi = n;
     while (lo < hi) {
       unsigned mid = (lo + hi) / 2;
-      if (boot.lines[mid].tokens <= row)
+      if (boot.prefix[mid + 1].tokens <= row)
         lo = mid + 1;
       else
         hi = mid;
@@ -29,12 +30,15 @@ __device__ __forceinline__ void packSelected(const Bootstrap &boot, const T *x, 
     unsigned e = lo;
     if (boot.params.byCount[boot.counts[e]].strategy != Strategy::packed)
       continue;
-    unsigned begin = e ? boot.lines[e - 1].tokens : 0;
+    unsigned begin = boot.offset(e);
     CsrTokens rows{{int(e * stride + row - begin), pairs, int(k)}};
     mem::pack_rows(out + row * hidden, x, rows, 1, hidden, 0, 1);
     __syncthreads();
-    if (!threadIdx.x)
+    if (!threadIdx.x) {
+      if (ready)
+        atomicMax(reinterpret_cast<unsigned long long *>(ready + e), l0::globaltimer_ns());
       events.notify(first + e);
+    }
   }
 }
 template <class T> struct ExpertData {
@@ -105,18 +109,7 @@ template <class C> struct Expert {
                                      C::actSlots >= C::capacity * C::depth + C::reserveAct));
 
   __device__ __forceinline__ Selection select(unsigned mask) {
-    return sm.dispatch.queues.select(mask, scan, [&](Item item) {
-      if (item.kind != WorkKind::chain)
-        return true;
-      bool ready = !item.target || context.counters.ready(data.hBase + item.event, item.target);
-      if (sm.dispatch.fragment(item).lease.variant.strategy == Strategy::packed)
-        ready = context.counters.ready(data.packDone + item.expert,
-                                       context.bootstrap.counts[item.expert]);
-#ifdef JQ_KERNEL_TRACE
-      blocked |= !ready;
-#endif
-      return ready;
-    });
+    return sm.dispatch.queues.select(mask, scan, [](Item) { return true; });
   }
 
   __device__ bool shared(const Lease &l) const {
@@ -215,7 +208,7 @@ template <class C> struct Expert {
         asm volatile("fence.proxy.async.global;" ::: "memory");
         l0::named_bar_sync(barrier, threadsPerGroup);
         if (threadIdx.x % threadsPerGroup == 0) {
-          log.publish(l);
+          log.publish(l, item.event);
           context.counters.arrive_last(data.hBase + item.event, 1, l.rows);
         }
       } else if (shared(l)) {
@@ -245,10 +238,9 @@ template <class C> struct Expert {
   __device__ __forceinline__ void run(unsigned mask, unsigned spin, Log log) {
     unsigned barrier = threadIdx.x / threadsPerGroup + 1;
     auto &mail = sm.mail[(threadIdx.x / Threads) * (Threads / warpSize)];
-    unsigned total = context.bootstrap.staticCount() +
-                     context.bootstrap.lines[2 * context.bootstrap.params.experts - 1].leases;
+
     auto choose = [&]() {
-      if (sm.dispatch.mode.requested() || context.counters.ready(context.globalDone, total)) {
+      if (sm.dispatch.mode.requested() || sm.dispatch.stopped()) {
         Selection stop{};
         stop.stop = true;
         return stop;
@@ -264,7 +256,7 @@ template <class C> struct Expert {
       auto now = l0::globaltimer_ns();
       if (now - begin > debug.timeoutNs && !(threadIdx.x % Threads)) {
         auto count = l0::ld_acquire_gpu(context.counters.base + context.globalDone);
-        debug.fail(FailureKind::event, context.globalDone, total, count, now);
+        debug.fail(FailureKind::event, context.globalDone, context.bootstrap.total(), count, now);
       }
 #endif
 #ifdef JQ_KERNEL_TRACE
@@ -329,8 +321,8 @@ template <class C> struct Expert {
               auto &s = debug.record[blockIdx.x + 1];
               s.head = sm.dispatch.head;
               s.tail = sm.dispatch.tail;
-              s.next = sm.dispatch.next;
-              s.end = sm.dispatch.end;
+              s.next = sm.dispatch.cursor;
+              s.end = sm.dispatch.current.end;
               s.weights = sm.dispatch.pool.freeUnits;
               s.activation = 0;
               s.issued = sm.dispatch.issued;

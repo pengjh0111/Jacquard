@@ -166,8 +166,12 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
                          get(p.inflight == 2 ? "step.fixed_k2" : "step.fixed", {double(s), width}));
             auto pageNs = std::max({load, compute, measured, acquire + dispatch});
             best = std::min(best, pageNs * pages + fixedNs + issue);
-            page[proj] = std::max(page[proj], integer(pageNs));
-            fixed[proj] = std::max(fixed[proj], integer(fixedNs + issue));
+            // Charge intrinsic service per 64-row panel. Production
+            // intervals include idle time and are not phase prices.
+            page[proj] = std::max(page[proj], integer(std::max(bytes / bandwidth(1.), compute)));
+            fixed[proj] = std::max(
+                fixed[proj], integer(issue + get(p.inflight == 2 ? "step.fixed_k2" : "step.fixed",
+                                                 {double(s), width})));
           }
           double mergeNs = 0;
           for (StringRef component : {"write", "release", "sum"})

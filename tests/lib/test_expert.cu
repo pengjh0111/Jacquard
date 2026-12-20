@@ -40,7 +40,7 @@ struct State {
   T slots[B * K][H];
   float weights[B * K];
   int ids[B * K];
-  unsigned counters[departure + 1], pairs[E * B], targets[B], load[W], generation;
+  unsigned counters[departure + 1], pairs[E * B], targets[B], load[W * 2], generation;
   uint64_t leases[B * K * (Config::upRows + Config::downRows) * Config::maxParts];
   unsigned mode[132], changes;
   Variant variants[B + 1];
@@ -50,7 +50,7 @@ struct Log {
   unsigned *changes;
   __device__ void transition(const Lease &, unsigned) { atomicAdd(changes, 1u); }
   __device__ void chain(const Fragment &) {}
-  __device__ void publish(const Lease &) {}
+  __device__ void publish(const Lease &, unsigned) {}
   __device__ void start(const Lease &) {}
   __device__ void complete(const Lease &, jq::l1::Progress *) {}
 };
@@ -58,8 +58,7 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
                                                              unsigned groupMask) {
   extern __shared__ __align__(1024) unsigned char mem[];
   auto &store = *reinterpret_cast<ExpertStorage<Config> *>(mem);
-  __shared__ LinePrefix lines[2 * E];
-  __shared__ Cost limits[W], scratch[Config::threads / jq::warpSize];
+  __shared__ PhaseStorage<E, W, Config::threads> storage;
   jq::l1::Counters counters{s->counters};
   jq::l2::route::TokenLists lists{s->counters, s->pairs, B, counters, E};
   auto warp = threadIdx.x / jq::warpSize;
@@ -69,23 +68,23 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
   }
   while (!counters.ready(E, B)) {
   }
-  Bootstrap boot{{s->variants,
-                  s->load,
-                  {{Config::upRows, Config::downRows}, {H / 64, I / 64}},
-                  E,
-                  W,
-                  target,
-                  0,
-                  0},
-                 s->counters,
-                 lines,
-                 limits,
-                 scratch};
-  boot.build();
+  Bootstrap boot(storage, {s->variants,
+                           s->load,
+                           {{Config::upRows, Config::downRows}, {H / 64, I / 64}},
+                           E,
+                           W,
+                           target,
+                           1,
+                           Config::maxParts,
+                           0,
+                           0});
+  boot.build(boot.params, s->counters);
   packSelected(boot, s->x[0], s->packed[0], s->pairs, B, K, H, counters, packBase);
   DispatchContext context{
       boot,     {s->leases, s->generation}, s->progress + blockIdx.x, counters, E + 1, blockIdx.x,
       {s->mode}};
+  context.hBase = hBase;
+  context.packBase = packBase;
   store.init(context);
   __syncthreads();
   jq::l2::route::CombineUnit<T> combine{
@@ -127,7 +126,7 @@ int main() {
   s->mode[4 + N / 8] = unsigned(-1);
   s->mode[4 + N / 8 + 64] = 1;
   for (unsigned i = 1; i < W; ++i)
-    s->load[i] = 100000;
+    s->load[i * 2] = s->load[i * 2 + 1] = 100000;
   s->generation = 1;
   for (auto &v : s->variants)
     v = {N, 1, Strategy::stream, {1, 1}, {0, 0}};

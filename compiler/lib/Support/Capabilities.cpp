@@ -174,6 +174,7 @@ llvm::Error Capabilities::validate() {
   maxTokens = limits.number("max_tokens", 1, UINT16_MAX);
   auto inner = limits.number("intermediate", 1);
   auto hidden = limits.number("hidden", 1);
+  auto shared = limits.number("shared_intermediate", 0, INT32_MAX);
   auto experts = limits.number("experts", 1, UINT16_MAX);
   auto smemLimit = limits.number("smem", 1);
   auto regPool = limits.number("registers", 1);
@@ -183,8 +184,6 @@ llvm::Error Capabilities::validate() {
   auto maxThreads = limits.number("threads", threadsPerGroup);
   groups = kernel.number("warpgroups", 2, std::min<int64_t>(maxThreads / threadsPerGroup, 15));
   threads = kernel.number("threads", groups * threadsPerGroup, groups * threadsPerGroup);
-  if (workers > threads)
-    limits.fail("workers", "bootstrap requires one thread per worker");
   registers = regPool / threads / step * step;
   maxParts = kernel.number("max_parts", 2, 8);
   pageK = kernel.number("page_k", panelBytes / 2, panelBytes / 2);
@@ -285,7 +284,7 @@ llvm::Error Capabilities::validate() {
     if (total != groups * registers)
       return invalid("compile.modes[1].caps", "unbalanced register redistribution");
   }
-  auto scanMax = ready.number("scan_limit", 1, active);
+  auto scanMax = ready.number("scan_limit", 1, std::min<int64_t>(32, active));
   if (!message.empty())
     return invalid("validation", message);
   maxWidth = widths.back();
@@ -366,8 +365,12 @@ llvm::Error Capabilities::validate() {
   for (auto n :
        {spin, scan, timeout, sigma, phi, runtime.child("debug").number("delay_ns", 0, 1000000)})
     words.push_back(n);
+  words.push_back(runtime.child("lease").number("min_per_worker", 1, INT32_MAX / grid));
+  words.push_back(runtime.child("worker").number("poll", 1, INT32_MAX));
+  words.push_back(runtime.child("prefetch").number("w2_pages", 0, inner / pageK));
   words.insert(words.end(), mask.begin(), mask.end());
-  words.insert(words.end(), load.begin(), load.begin() + workers);
+  for (int64_t w = 0; w < workers; ++w)
+    words.insert(words.end(), 2, load[w]);
   size_t segment = 0;
   auto expand = [&](Reader parent, StringRef field, auto append) {
     auto &array = parent.array(field);
@@ -399,7 +402,7 @@ llvm::Error Capabilities::validate() {
   if (row > INT32_MAX)
     return invalid("runtime.tables.chain_fixed", "row cost overflows the lease target");
   expand(tables, "lease_target", [&](Reader range, int64_t length) {
-    auto cost = range.number("cost", row, INT32_MAX);
+    auto cost = range.number("cost", 1, INT32_MAX);
     words.insert(words.end(), length, uint32_t(cost));
   });
   expand(tables, "strategy", [&](Reader range, int64_t length) {
@@ -444,6 +447,37 @@ llvm::Error Capabilities::validate() {
   });
   if (!message.empty())
     return invalid("validation", message);
+  // For each candidate divisor bound ceil(n/N) by n/d plus
+  // the maximum residual over all legal counts. Sum the affine
+  // bound over experts, then take the tightest valid divisor.
+  auto pairs = maxTokens * limits.number("top_k", 1, 32);
+  for (unsigned i = 0; i < entries.size(); ++i) {
+    auto first = variantOffset() + i * (maxTokens + 1) * 5;
+    int64_t blocks = pairs;
+    for (int64_t d : entries[i].widths) {
+      int64_t residual = 0;
+      for (int64_t n = 1; n <= maxTokens; ++n) {
+        auto width = words[first + 5 * n] & 0xffffu;
+        residual = std::max(residual, ((n + width - 1) / width) * d - n);
+      }
+      blocks = std::min(blocks, (pairs + experts * residual) / d);
+    }
+    for (unsigned p = 0; p < 2; ++p) {
+      auto rows = (p ? hidden : 2 * inner) / 64;
+      auto service = (p ? inner : hidden) / pageK * prices[p] + fixedCosts[p];
+      if (service > (UINT32_MAX - grid) / blocks / rows)
+        return invalid("runtime.tables.page_cost",
+                       Twine("32-bit phase price overflow at projection ") + Twine(p));
+      if (shared) {
+        auto width = entries[i].widths.back();
+        auto units = (maxTokens + width - 1) / width * ((p ? hidden : 2 * shared) / 64);
+        auto staticCost = (p ? shared : hidden) / pageK * prices[p] + fixedCosts[p];
+        if (staticCost > (UINT32_MAX - *std::max_element(load.begin(), load.end())) /
+                             ((units + workers - 1) / workers))
+          return invalid("runtime.tables.static_load", "32-bit shared price overflow");
+      }
+    }
+  }
   words.push_back(*modeName == "auto" ? 0 : *modeName == "compute" ? 1 : 2);
   words.push_back(lookahead);
   words.push_back(cost);

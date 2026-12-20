@@ -8,8 +8,7 @@ struct ModeTable {
   const unsigned *entries = nullptr;
   // Prefix words: force (0 auto, 1 compute, 2 stream), lookahead,
   // switch cost, Q16 multiplier. Each (N,S) has a signed benefit.
-  __device__ unsigned choose(const Bootstrap &boot, Lease first, const unsigned *ids,
-                             unsigned remaining, unsigned current, bool initial) const {
+  __device__ unsigned choose(const Lease &first, unsigned current, bool initial) const {
     if (!entries)
       return 0;
     if (entries[0])
@@ -17,9 +16,7 @@ struct ModeTable {
     auto gain = [&](const Variant &v) {
       return int(entries[4 + v.width / 8 + 64 * (v.states - 1)]);
     };
-    long long score = gain(first.variant);
-    for (unsigned i = 0; i < remaining && i + 1 < entries[1]; ++i)
-      score += gain(boot.create(ids[i]).variant);
+    long long score = int64_t(gain(first.variant)) * min(entries[1], first.end - first.begin);
     auto threshold = Cost(entries[2]) * entries[3];
     return initial || (Cost(score < 0 ? -score : score) << 16) > threshold ? unsigned(score > 0)
                                                                            : current;

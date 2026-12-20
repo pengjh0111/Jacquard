@@ -8,7 +8,7 @@ struct LeaseLog {
 #ifdef JQ_KERNEL_TRACE
   TraceWriter *writer=nullptr;
 #endif
-  __device__ void transfer(unsigned id,unsigned from,unsigned to,double late,double early,bool pool){
+  __device__ void transfer(unsigned id,unsigned from,unsigned to,float late,float early,bool pool){
 #ifdef JQ_KERNEL_TRACE
     if(writer){
       writer->start();
@@ -35,14 +35,26 @@ struct LeaseLog {
     if (!words)return;
     auto &l=f.lease;
     auto row=words+Config::logWords*l.id;
-    if(f.row==l.begin/l.pages){
+    if(f.unit==l.begin){
       row[16]=l0::globaltimer_ns();
       row[17]=f.part.target;
     }
     if(f.last)row[18]=f.part.target;
   }
-  __device__ void publish(const Lease &l){
-    if(words)atomicMax(reinterpret_cast<unsigned long long*>(words+Config::logWords*l.id+19),l0::globaltimer_ns());
+  __device__ void publish(const Lease &l,unsigned event){
+    if(!words)return;
+    auto t=l0::globaltimer_ns();
+    atomicMax(reinterpret_cast<unsigned long long*>(words+Config::logWords*l.id+19),t);
+    auto *hidden=words-Config::headerWords+2+2*Config::workers+Config::experts;
+    atomicMax(reinterpret_cast<unsigned long long*>(hidden+event),t);
+  }
+  uint64_t decision=0;
+  __device__ void selecting(){if(words)decision=l0::globaltimer_ns();}
+  __device__ void blocked(unsigned id){
+    if(words)atomicMax(reinterpret_cast<unsigned long long*>(words+Config::logWords*id+40),l0::globaltimer_ns());
+  }
+  __device__ void receive(unsigned id){
+    if(words)words[Config::logWords*id+41]=l0::globaltimer_ns();
   }
   __device__ void start(const Lease &l){
     if(!words)return;
@@ -66,6 +78,11 @@ struct LeaseLog {
     row[12]=l.cost;
     row[13]=l.variant.width;
     row[14]=l0::globaltimer_ns();
+    row[35]=l.page;
+    row[36]=l.stop;
+    row[37]=l.blocks;
+    row[38]=l.part.index;
+    row[39]=decision;
   }
   __device__ void complete(const Lease &l,l1::Progress *progress){
     if(!words)return;
@@ -79,8 +96,7 @@ struct LeaseLog {
   }
 };
 struct Storage {
-  LinePrefix lines[2*Config::experts];
-  Cost limits[Config::workers],scratch[Config::threads/warpSize];
+  PhaseStorage<Config::experts,Config::workers,Config::threads> phases;
   union {
     Opening<Config> opening;
     Controller<Config::workers> controller;
@@ -130,26 +146,25 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
     ,trace
 #endif
     );
-  Bootstrap boot{{reinterpret_cast<const Variant*>(rt+C::variants),rt+C::loads,
+  Bootstrap boot(sm.phases,{reinterpret_cast<const Variant*>(rt+C::variants),rt+C::loads,
     {{C::upRows,C::downRows},{C::hidden/C::pageK,C::intermediate/C::pageK}},
-    C::experts,C::workers,rt[C::leaseTarget+valid],rt[C::sigma],rt[C::phi]},
-    events.base+C::counts,sm.lines,sm.limits,sm.scratch,2*C::sharedIntermediate/64,C::sharedIntermediate/C::pageK,unsigned(valid),C::sharedWidth};
-  boot.build();
+    C::experts,C::workers,rt[C::leaseTarget+valid],rt[C::minimum],C::maxParts,rt[C::sigma],rt[C::phi],
+    2*C::sharedIntermediate/64,C::sharedIntermediate/C::pageK,C::sharedWidth,unsigned(valid),gridDim.x});
+  boot.build(boot.params,events.base+C::counts);
   stamp(p,4);
 #ifdef JQ_KERNEL_TRACE
   trace.mark(12);
 #endif
-  packSelected(boot,static_cast<const T*>(p.x),address<T>(p,C::packed),pairs,C::maxTokens,C::topK,C::hidden,events,C::packDone);
-  auto *leases=address<uint64_t>(p,C::leases);
   auto *plan=reinterpret_cast<uint64_t*>(p.plan);
-  if(plan && !blockIdx.x && threadIdx.x<C::workers){
-    auto worker=threadIdx.x;
+  packSelected(boot,static_cast<const T*>(p.x),address<T>(p,C::packed),pairs,C::maxTokens,C::topK,C::hidden,events,C::packDone,plan?plan+2+2*C::workers:nullptr);
+  auto *leases=address<uint64_t>(p,C::leases);
+  if(plan && !blockIdx.x)for(unsigned worker=threadIdx.x;worker<C::workers;worker+=blockDim.x){
     auto start=l0::globaltimer_ns();
     auto offset=2+worker*2;
     plan[offset]=start;
-    plan[offset+1]=start+boot.forecast(worker,boot.boundary(worker),boot.boundary(worker+1));
+    plan[offset+1]=start+boot.forecast(worker);
     if(!worker){
-      plan[0]=boot.staticCount()+sm.lines[2*C::experts-1].leases;
+      plan[0]=boot.total();
       plan[1]=epoch?epoch:1;
     }
   }
@@ -175,7 +190,16 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
     }
   }
   DispatchContext context{boot,table,progress+blockIdx.x,events,C::globalDone,blockIdx.x,{rt+C::modeTable}};
-  if constexpr(C::controllers)context.inbox=mail.at(blockIdx.x);
+  if constexpr(C::controllers)for(unsigned i=0;i<2;++i)context.inbox[i]=mail.at(blockIdx.x,i);
+  context.hBase=C::hDone;
+  context.packBase=C::packDone;
+  context.scan=scan;
+  context.poll=rt[C::poll];
+  context.future=rt[C::future];
+  context.down={static_cast<const char*>(p.weights[p.layer*C::numWeights+C::down]),
+                nullptr,C::pageK*sizeof(T),C::hidden,C::intermediate,C::sharedIntermediate};
+  if constexpr(C::sharedIntermediate)
+    context.down.shared=static_cast<const char*>(p.weights[p.layer*C::numWeights+C::sharedDown]);
   sm.experts.init(context);
   if(!threadIdx.x){
     if constexpr(C::controllers)events.notify(C::workersReady);

@@ -29,17 +29,6 @@ __global__ void exchange(uint32_t *words) {
       if (x != i + 1)
         __trap();
     }
-    uint32_t ids[5];
-    jq::l1::Leases q{ids, 5, 0, 0, 0, 0};
-    if (!q.insert(3) || !q.insert(1) || !q.insert(5) || q.insert(3))
-      __trap();
-    q.issue = 1;
-    q.expand = 2;
-    if (q.insert(0) || !q.insert(2) || q.expand != 1 || !q.insert(4) || q.insert(6))
-      __trap();
-    for (int i = 0; i < 5; ++i)
-      if (ids[i] != i + 1)
-        __trap();
   }
 }
 int main() {

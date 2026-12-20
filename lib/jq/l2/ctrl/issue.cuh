@@ -3,14 +3,14 @@
 #include "jq/l1/lease_table.cuh"
 #include "jq/l1/local_set.cuh"
 #include "jq/l1/page_pool.cuh"
-#include "jq/l2/ctrl/phase_line.cuh"
+#include "jq/l2/ctrl/bootstrap.cuh"
 
 namespace jq::l2::ctrl {
 struct HiddenReady {
   l1::Counters events;
   unsigned first;
-  __device__ bool operator()(const PhaseLease &l, unsigned offset, unsigned target) const {
-    if (!l.phase)
+  __device__ bool operator()(const Lease &l, unsigned offset, unsigned target) const {
+    if (!l.projection)
       return true;
     unsigned n = min(l.end - l.begin, l.blocks);
     for (unsigned i = 0; i < n; ++i) {

@@ -3,7 +3,7 @@
 #include "jq/l0/bulk.cuh"
 
 namespace jq::l2::ctrl {
-using Cost = unsigned long long;
+using Cost = uint64_t;
 enum class Strategy : unsigned char { stream, outer, resident, packed };
 
 struct Variant {
@@ -15,143 +15,70 @@ struct Variant {
 struct Shape {
   unsigned rows[2], pages[2];
 };
-struct BootstrapParams {
-  const Variant *byCount;
-  const unsigned *load;
-  Shape shape;
-  unsigned experts, workers, target, sigma, phi;
-};
-struct LinePrefix {
-  Cost cost;
-  unsigned leases, tokens;
-};
-struct Lease {
-  unsigned id, owner, projection, expert, block, local;
-  unsigned begin, end, rows, pages, count, offset;
-  Cost cost;
-  Variant variant;
-};
 struct Part {
   unsigned index, target;
 };
 
-// Prefix entries are inclusive. Each block of an expert has identical
-// boundaries even if the last block is only partially populated.
-struct BlockCuts {
-  unsigned rows, pages, pageCost, fixed, target, sigma;
-  __device__ Cost rowPrice() const { return Cost(pages) * pageCost + fixed; }
-  __device__ Cost price(unsigned point) const {
-    return Cost(point) * pageCost + Cost(point / pages) * fixed;
-  }
-  // In cost coordinates the fixed term belongs to the final page.
-  // Locate a tentative boundary, then test distance to the adjacent rows.
-  __device__ unsigned snap(Cost pos) const {
-    Cost unit = rowPrice();
-    if (pos >= rows * unit)
-      return rows * pages;
-    unsigned row = pos / unit;
-    Cost rem = pos % unit;
-    unsigned k = min(Cost(pages), (rem + pageCost - 1) / pageCost);
-    if (k == pages)
-      return (row + 1) * pages;
-    Cost left = Cost(k) * pageCost, right = unit - left;
-    if ((min(left, right) << 16) < Cost(sigma) * unit)
-      k = left < right ? 0 : pages;
-    return row * pages + k;
-  }
-  // A target shorter than one row can snap many consecutive cuts onto
-  // the same edge. Index only strict interior cuts, once for all rows.
-  __device__ unsigned firstInterior() const {
-    Cost excluded = (Cost(sigma) * rowPrice() + 65535) >> 16;
-    excluded = min(excluded, (rowPrice() + 1) / 2);
-    return max(1u, unsigned((excluded ? excluded - 1 : 0) / pageCost * pageCost / step() + 1));
-  }
-  __device__ unsigned perRow() const {
-    Cost excluded = (Cost(sigma) * rowPrice() + 65535) >> 16;
-    if (excluded * 2 > rowPrice())
-      return 1;
-    Cost last = min(Cost(pages - 1), (rowPrice() - excluded) / pageCost);
-
-    unsigned end = last * pageCost / step() + 1;
-    auto first = firstInterior();
-    return 1 + end - min(first, end);
-  }
-  __device__ Cost step() const { return max(target, pageCost); }
-  __device__ unsigned count() const {
-    if (step() < rowPrice())
-      return rows * perRow();
-    Cost n = (rows * rowPrice() - 1) / step();
-    if (n && snap(n * step()) == rows * pages)
-      --n;
-    return unsigned(n) + 1;
-  }
-  __device__ unsigned point(unsigned i) const {
-    if (step() >= rowPrice())
-      return i == count() ? rows * pages : snap(i * step());
-    unsigned per = perRow(), row = i / per, part = i % per;
-    return row * pages + (part ? snap((firstInterior() + part - 1) * step()) : 0);
-  }
-  __device__ Part parts(unsigned row, unsigned local) const {
-    if (step() < rowPrice()) {
-      auto per = perRow();
-      return {local % per, per};
-    }
-    unsigned edge = (row + 1) * rowPrice() / step();
-    bool cut = edge && point(edge) > row * pages && point(edge) < (row + 1) * pages;
-    if (!cut)
-      return {0, 1};
-    return {unsigned(local == edge), 2};
+struct PhasePair {
+  unsigned v[2];
+  __device__ PhasePair operator+(PhasePair rhs) const {
+    return {{v[0] + rhs.v[0], v[1] + rhs.v[1]}};
   }
 };
 
-struct Bootstrap {
-  BootstrapParams params;
-  const unsigned *counts;
-  LinePrefix *lines;
-  Cost *limits;
-  Cost *scratch;
-  unsigned sharedRows = 0, sharedPages = 0, valid = 0, sharedWidth = 0;
-  __device__ unsigned staticCount() const {
-    return sharedRows
-               ? ((valid + sharedWidth - 1) / sharedWidth) * (sharedRows + params.shape.rows[1])
-               : 0;
-  }
-  __device__ Lease create(unsigned id) const {
-    unsigned size = staticCount();
-    if (id >= size) {
-      auto lease = describe(id - size);
-      lease.id = id;
-      return lease;
-    }
-    unsigned blocks = (valid + sharedWidth - 1) / sharedWidth;
-    unsigned down = id >= blocks * sharedRows;
-    auto local = id - down * blocks * sharedRows;
-    auto rows = down ? params.shape.rows[1] : sharedRows;
-    auto pages = down ? sharedPages : params.shape.pages[0];
-    auto block = local / rows, row = local % rows;
-    auto v = params.byCount[valid];
-    v.width = sharedWidth;
-    v.strategy = Strategy::stream;
-    v.states = 1;
-    unsigned offset = block * sharedWidth;
-    auto cost =
-        Cost(pages) * (down ? v.pageCost[1] : v.pageCost[0]) + (down ? v.fixed[1] : v.fixed[0]);
-    return {id,
-            id % params.workers,
-            down,
-            params.experts,
-            block,
-            row,
-            row * pages,
-            (row + 1) * pages,
-            rows,
-            pages,
-            min(valid - offset, sharedWidth),
-            offset,
-            cost,
-            v};
-  }
+struct Prefix {
+  PhasePair cost, leases;
+  unsigned tokens;
+};
 
+struct PhaseConfig {
+  const Variant *byCount;
+  const unsigned *loads;
+  Shape shape;
+  unsigned experts, workers, target, minimum, maxParts, sigma, phi;
+  unsigned sharedRows, sharedPages, sharedWidth, valid;
+  unsigned partitions = 0;
+};
+
+struct UnitCuts {
+  unsigned pages, blocks, units, pageCost, price, parts, group;
+  __device__ unsigned leases() const {
+    return (units / group + unsigned(units % group != 0)) * parts;
+  }
+  __device__ unsigned point(unsigned part) const { return part * pages / parts; }
+  __device__ unsigned first(unsigned local) const { return local / parts * group; }
+  __device__ unsigned end(unsigned local) const { return min(first(local) + group, units); }
+  __device__ unsigned offset(unsigned local) const {
+    return min(first(local), units) * price + point(local % parts) * pageCost;
+  }
+};
+struct Lease {
+  unsigned id, owner, projection, expert, begin, end, page, stop, blocks, cost;
+  Part part;
+  Variant variant;
+  unsigned block, rows, pages, count, offset;
+};
+struct PhaseRange {
+  unsigned first, end;
+};
+
+template <unsigned E, unsigned W, unsigned Threads> struct PhaseStorage {
+  static_assert(Threads % warpSize == 0);
+  static constexpr unsigned warps = Threads / warpSize;
+  Prefix prefix[E + 1];
+  PhasePair limits[W], scratch[warps], goals;
+  unsigned counts[E];
+};
+struct Bootstrap {
+  PhaseConfig params;
+  Prefix *prefix;
+  PhasePair *limits, *scratch, *goalPtr;
+  unsigned *counts;
+  unsigned E, W, Threads, warps;
+  template <unsigned A, unsigned B, unsigned C>
+  __device__ Bootstrap(PhaseStorage<A, B, C> &mem, PhaseConfig config)
+      : params(config), prefix(mem.prefix), limits(mem.limits), scratch(mem.scratch),
+        goalPtr(&mem.goals), counts(mem.counts), E(A), W(B), Threads(C), warps(C / warpSize) {}
   struct Prefetch {
     const char *base;
     unsigned bytes;
@@ -160,199 +87,312 @@ struct Bootstrap {
         l0::prefetch_l2(base, bytes);
     }
   };
-  __device__ BlockCuts cuts(unsigned projection, Variant v) const {
-    auto m = params.shape;
-    return {(projection ? m.rows[1] : m.rows[0]) / (projection ? 1 : v.states),
-            (projection ? m.pages[1] : m.pages[0]),
-            (projection ? v.pageCost[1] : v.pageCost[0]),
-            (projection ? v.fixed[1] : v.fixed[0]),
-            params.target,
-            params.sigma};
+  __device__ static unsigned ceilDiv(unsigned x, unsigned y) {
+    return x / y + unsigned(x % y != 0);
   }
-  // All warp leaders exchange their totals in one shared array.
-  __device__ Cost scan(Cost value, Cost &total) const {
+  __device__ static unsigned q16(unsigned a, unsigned b) {
+    return (a * b >> 16) | (__umulhi(a, b) << 16);
+  }
+  __device__ static UnitCuts cuts(const PhaseConfig &c, unsigned p, Variant v, unsigned count,
+                                  unsigned target) {
+    unsigned pages = c.shape.pages[p], blocks = ceilDiv(count, v.width);
+    unsigned units = (c.shape.rows[p] / (p ? 1 : v.states)) * blocks;
+    unsigned unit = pages * v.pageCost[p] + v.fixed[p];
+    unsigned parts = min(min(c.maxParts, pages), ceilDiv(unit, target));
+    unsigned exclude = q16(unit, c.sigma) + unsigned((unit * c.sigma & 0xffffu) != 0);
+    // Equal page cuts are identical for every row and token block. Snap
+    // short edge pieces to the unit boundary before numbering parts.
+    while (parts > 1 && (pages / parts) * v.pageCost[p] < exclude)
+      --parts;
+    return {pages, blocks, units, v.pageCost[p], unit, parts, max(1u, target / unit)};
+  }
+
+  // Each thread owns a contiguous range, including when W exceeds Threads.
+  template <bool Maximum = false> __device__ PhasePair scan(PhasePair x, PhasePair &total) {
     unsigned lane = threadIdx.x % warpSize, warp = threadIdx.x / warpSize;
-    for (int d = 1; d < warpSize; d *= 2) {
-      auto x = __shfl_up_sync(fullWarpMask, value, d);
-      if (lane >= d)
-        value += x;
+    auto combine = [](unsigned a, unsigned b) { return Maximum ? max(a, b) : a + b; };
+    auto input = x;
+#pragma unroll
+    for (unsigned d = 1; d < warpSize; d *= 2) {
+#pragma unroll
+      for (unsigned p = 0; p < 2; ++p) {
+        unsigned y = __shfl_up_sync(fullWarpMask, x.v[p], d);
+        if (lane >= d)
+          x.v[p] = combine(x.v[p], y);
+      }
     }
     if (lane == warpSize - 1)
-      scratch[warp] = value;
+      scratch[warp] = x;
     __syncthreads();
-    total = 0;
-    for (unsigned i = 0; i < blockDim.x / warpSize; ++i) {
-      auto x = scratch[i];
-      if (i < warp)
-        value += x;
-      total += x;
-    }
-    __syncthreads();
-    return value;
-  }
-
-  __device__ unsigned lineFor(unsigned id) const {
-    unsigned lo = 0, hi = params.experts * 2;
-    while (lo < hi) {
-      unsigned mid = lo + (hi - lo) / 2;
-      if (lines[mid].leases <= id)
-        lo = mid + 1;
-      else
-        hi = mid;
-    }
-    return lo;
-  }
-  __device__ unsigned assigned() const {
-    auto n = lines[2 * params.experts - 1].leases;
-    return n - unsigned((Cost(n) * params.phi) >> 16);
-  }
-  __device__ Cost start(unsigned id) const {
-    auto i = lineFor(id);
-    if (i == 2 * params.experts)
-      return lines[i - 1].cost;
-    unsigned p = i / params.experts, e = i % params.experts;
-    auto prev = i ? lines[i - 1] : LinePrefix{};
-    auto c = cuts(p, params.byCount[counts[e]]);
-    unsigned rel = id - prev.leases, n = c.count();
-    return prev.cost + (rel / n) * c.rows * c.rowPrice() + c.price(c.point(rel % n));
-  }
-
-  __device__ Cost staticLoad(unsigned worker) const {
-    Cost load = 0;
-    if (sharedRows && worker < params.workers) {
-      auto owned = [&](unsigned n) { return (n + params.workers - 1 - worker) / params.workers; };
-      auto v = params.byCount[valid];
-      auto up = owned(sharedRows * ((valid + sharedWidth - 1) / sharedWidth));
-      auto down = owned(staticCount()) - up;
-      load += up * (Cost(params.shape.pages[0]) * v.pageCost[0] + v.fixed[0]);
-      load += down * (Cost(sharedPages) * v.pageCost[1] + v.fixed[1]);
-    }
-    return load;
-  }
-  __device__ Cost forecast(unsigned worker, unsigned first, unsigned end) const {
-    return start(end) - start(first) + staticLoad(worker);
-  }
-  __device__ void build() const {
-    LinePrefix carry{};
-    for (unsigned base = 0; base < 2 * params.experts; base += blockDim.x) {
-      unsigned i = base + threadIdx.x;
-      unsigned e = i % params.experts, p = i / params.experts;
-      unsigned count = i < 2 * params.experts ? counts[e] : 0;
-      Cost price = 0, leases = 0;
-      if (count) {
-        auto v = params.byCount[count];
-        unsigned blocks = (count + v.width - 1) / v.width;
-        auto c = cuts(p, v);
-        price = Cost(blocks) * c.rows * c.rowPrice();
-        leases = Cost(blocks) * c.count();
+    total = {};
+#pragma unroll
+    for (unsigned i = 0; i < warps; ++i) {
+#pragma unroll
+      for (unsigned p = 0; p < 2; ++p) {
+        unsigned z = scratch[i].v[p];
+        total.v[p] = combine(total.v[p], z);
+        if (i < warp)
+          x.v[p] = combine(x.v[p], z);
       }
-      Cost a, b, t;
-      auto cost = scan(price, a);
-      auto size = scan(leases, b);
-      auto tokens = scan(p == 0 ? count : 0, t);
-      if (i < 2 * params.experts)
-        lines[i] = {carry.cost + cost, carry.leases + unsigned(size),
-                    carry.tokens + unsigned(tokens)};
-      carry.cost += a;
-      carry.leases += b;
-      carry.tokens += t;
     }
     __syncthreads();
-    Cost total = start(assigned());
-    Cost load = threadIdx.x < params.workers ? params.load[threadIdx.x] : 0;
-    load += staticLoad(threadIdx.x);
-    // A worker whose initial load exceeds the mean cannot receive
-    // work. Remove those workers and recompute the mean on the rest.
-    bool active = threadIdx.x < params.workers;
-    Cost previous = params.workers + 1, level = 0;
-    while (true) {
-      Cost activeCount, base;
-      scan(active, activeCount);
-      if (!activeCount || activeCount == previous)
-        break;
-      scan(active ? load : 0, base);
-      level = (total + base + activeCount - 1) / activeCount;
-      previous = activeCount;
-      active &= load < level;
-    }
-    Cost offered;
-    auto prefix = scan(level - min(level, load), offered);
-    if (threadIdx.x < params.workers)
-      limits[threadIdx.x] = min(prefix, total);
-    __syncthreads();
+    return {{x.v[0] - input.v[0], x.v[1] - input.v[1]}};
   }
-  __device__ unsigned owner(Cost pos) const {
-    unsigned lo = 0, hi = params.workers;
-    while (lo < hi) {
-      unsigned mid = lo + (hi - lo) / 2;
-      if (limits[mid] <= pos)
-        lo = mid + 1;
-      else
-        hi = mid;
-    }
-    return lo;
-  }
-  // Locate one worker's first lease by the expert cost prefix and
-  // then by the local cuts. Empty expert intervals have equal endpoints.
-  __device__ unsigned boundary(unsigned worker) const {
-    if (!worker)
+  __device__ unsigned sharedCount(const PhaseConfig &c, unsigned p) const {
+    if (!c.sharedRows)
       return 0;
-    Cost cost = limits[worker - 1];
-    unsigned lo = 0, hi = 2 * params.experts;
-    while (lo < hi) {
-      unsigned mid = lo + (hi - lo) / 2;
-      if (lines[mid].cost <= cost)
-        lo = mid + 1;
-      else
-        hi = mid;
-    }
-    if (lo == 2 * params.experts)
-      return assigned();
-    LinePrefix prev = lo ? lines[lo - 1] : LinePrefix{};
-    auto c = cuts(lo / params.experts, params.byCount[counts[lo % params.experts]]);
-    auto blockPrice = c.rowPrice() * c.rows;
-    unsigned block = (cost - prev.cost) / blockPrice;
-    auto within = (cost - prev.cost) % blockPrice;
-    unsigned n = c.count();
-    lo = 0;
-    hi = n;
-    while (lo < hi) {
-      unsigned mid = lo + (hi - lo) / 2;
-      if (c.price(c.point(mid)) < within)
-        lo = mid + 1;
-      else
-        hi = mid;
-    }
-    return prev.leases + block * n + lo;
+    return ceilDiv(c.valid, c.sharedWidth) * (p ? c.shape.rows[1] : c.sharedRows);
   }
-  __device__ Lease describe(unsigned id) const {
-    unsigned i = lineFor(id), p = i / params.experts, e = i % params.experts;
-    unsigned count = counts[e];
-    auto v = params.byCount[count];
+  __device__ unsigned base(const PhaseConfig &c, unsigned p) const {
+    return p ? sharedCount(c, 0) + prefix[E].leases.v[0] : 0;
+  }
+  __device__ unsigned routed(const PhaseConfig &c, unsigned p) const {
+    return base(c, p) + sharedCount(c, p);
+  }
+  __device__ unsigned assigned(const PhaseConfig &c, unsigned p) const {
+    unsigned n = prefix[E].leases.v[p];
+    return n - q16(n, c.phi);
+  }
+  __device__ unsigned size(const PhaseConfig &c) const {
+    return routed(c, 1) + prefix[E].leases.v[1];
+  }
+  __device__ unsigned load(const PhaseConfig &c, unsigned p, unsigned w) const {
+    unsigned x = c.loads[2 * w + p];
+    if (c.sharedRows) {
+      unsigned n = sharedCount(c, p);
+      auto v = c.byCount[c.valid];
+      x += (n / W + unsigned(w < n % W)) *
+           ((p ? c.sharedPages : c.shape.pages[0]) * v.pageCost[p] + v.fixed[p]);
+    }
+    return x;
+  }
+  __device__ void build(const PhaseConfig &c, const unsigned *routeCounts) {
+    unsigned t = threadIdx.x;
+    unsigned per = (E + Threads - 1) / Threads;
+    unsigned begin = t * per, end = min(begin + per, E);
+    PhasePair sum{};
+    unsigned tokens = 0;
+    if (!t)
+      prefix[0] = {};
+    for (unsigned e = begin; e < end; ++e) {
+      unsigned n = counts[e] = routeCounts[e];
+      tokens += n;
+      if (!n)
+        continue;
+      auto v = c.byCount[n];
+#pragma unroll
+      for (unsigned p = 0; p < 2; ++p) {
+        auto u = cuts(c, p, v, n, c.target);
+        sum.v[p] += u.units * u.price;
+      }
+    }
+    PhasePair total;
+    auto cost = scan(sum, total);
+    PhasePair goal;
+    for (unsigned p = 0; p < 2; ++p)
+      goal.v[p] = max(
+          1u, min(c.target, ceilDiv(total.v[p], (c.partitions ? c.partitions : W) * c.minimum)));
+    if (!t)
+      *goalPtr = goal;
+    PhasePair ignored;
+    unsigned before = scan({{tokens, 0}}, ignored).v[0];
+    PhasePair leases{};
+    for (unsigned e = begin; e < end; ++e) {
+      unsigned n = counts[e];
+      if (n) {
+        auto v = c.byCount[n];
+#pragma unroll
+        for (unsigned p = 0; p < 2; ++p) {
+          auto u = cuts(c, p, v, n, goal.v[p]);
+          cost.v[p] += u.units * u.price;
+          leases.v[p] += u.leases();
+        }
+      }
+      before += n;
+      prefix[e + 1] = {cost, leases, before};
+    }
+    auto shift = scan(leases, ignored);
+    for (unsigned e = begin; e < end; ++e)
+      prefix[e + 1].leases = prefix[e + 1].leases + shift;
+    unsigned chunk = (W + Threads - 1) / Threads;
+    unsigned lo = t * chunk, hi = min(lo + chunk, W);
+    for (unsigned j = lo; j < hi; ++j)
+      limits[j] = {{load(c, 0, j), load(c, 1, j)}};
+    __syncthreads();
+    PhasePair level{};
+    for (unsigned j = lo; j < hi; ++j) {
+#pragma unroll
+      for (unsigned p = 0; p < 2; ++p) {
+        unsigned a = limits[j].v[p], f = 0;
+        for (unsigned s = 0; s < W; ++s) {
+          unsigned b = limits[s].v[p];
+          f += min(~f, a - min(a, b));
+        }
+        // Below the active breakpoint the tangent overestimates the
+        // solution. Select the largest admissible breakpoint first.
+        if (f <= total.v[p])
+          level.v[p] = max(level.v[p], a);
+      }
+    }
+    PhasePair best, increment;
+    scan<true>(level, best);
+#pragma unroll
+    for (unsigned p = 0; p < 2; ++p) {
+      unsigned f = 0, n = 0, a = best.v[p];
+      for (unsigned s = 0; s < W; ++s) {
+        unsigned b = limits[s].v[p];
+        f += min(~f, a - min(a, b));
+        n += b <= a;
+      }
+      increment.v[p] = ceilDiv(total.v[p] - f, n);
+    }
+    // Subtract the breakpoint before adding the residual. A large
+    // common static load cannot overflow the absolute water level.
+    auto capacity = [&](unsigned j, unsigned p) {
+      auto a = best.v[p], b = limits[j].v[p], d = increment.v[p];
+      return b <= a ? (a - b) + d : d - min(d, b - a);
+    };
+    PhasePair cap{};
+    for (unsigned j = lo; j < hi; ++j)
+      for (unsigned p = 0; p < 2; ++p)
+        cap.v[p] += capacity(j, p);
+    auto pos = scan(cap, ignored);
+    for (unsigned j = lo; j < hi; ++j) {
+      for (unsigned p = 0; p < 2; ++p) {
+        pos.v[p] += capacity(j, p);
+        limits[j].v[p] = min(pos.v[p], total.v[p]);
+      }
+    }
+    __syncthreads();
+  }
+  __device__ unsigned expertFor(unsigned p, unsigned id) const {
+    unsigned l = 0, r = E;
+    while (l < r) {
+      unsigned m = l + (r - l) / 2;
+      if (prefix[m + 1].leases.v[p] <= id)
+        l = m + 1;
+      else
+        r = m;
+    }
+    return l;
+  }
+  __device__ unsigned boundary(const PhaseConfig &c, unsigned p, unsigned w) const {
+    if (!w)
+      return routed(c, p);
+    unsigned price = limits[w - 1].v[p], l = 0, r = E;
+    while (l < r) {
+      unsigned m = l + (r - l) / 2;
+      if (prefix[m + 1].cost.v[p] <= price)
+        l = m + 1;
+      else
+        r = m;
+    }
+    unsigned e = l;
+    if (e == E)
+      return routed(c, p) + assigned(c, p);
+    auto u = cuts(c, p, c.byCount[counts[e]], counts[e], goalPtr->v[p]);
+    unsigned delta = price - prefix[e].cost.v[p];
+    unsigned local = delta / u.price / u.group * u.parts;
+    while (local < u.leases() && u.offset(local) < delta)
+      ++local;
+    return routed(c, p) + min(assigned(c, p), prefix[e].leases.v[p] + local);
+  }
+  __device__ PhaseRange interval(const PhaseConfig &c, unsigned p, unsigned w) const {
+    return {boundary(c, p, w), boundary(c, p, w + 1)};
+  }
+  __device__ unsigned price(unsigned p, unsigned id) const {
+    auto &c = params;
+    unsigned rel = id - routed(c, p);
+    auto e = expertFor(p, rel);
+    if (e == E)
+      return prefix[E].cost.v[p];
+    auto u = cuts(c, p, c.byCount[counts[e]], counts[e], goalPtr->v[p]);
+    return prefix[e].cost.v[p] + u.offset(rel - prefix[e].leases.v[p]);
+  }
+  __device__ Cost forecast(unsigned w) const {
+    Cost total = 0;
+    for (unsigned p = 0; p < 2; ++p) {
+      auto a = interval(params, p, w);
+      total += Cost(price(p, a.end) - price(p, a.first)) +
+               (load(params, p, w) - params.loads[2 * w + p]);
+    }
+    return total;
+  }
+  __device__ unsigned total() const { return size(params); }
+  __device__ unsigned tokens() const { return prefix[E].tokens; }
+  __device__ unsigned offset(unsigned e) const { return e == E ? 0 : prefix[e].tokens; }
+  __device__ unsigned hOffset(unsigned e) const { return e == E ? tokens() : offset(e); }
+  __device__ unsigned hTarget(unsigned e) const {
+    return e == E ? params.sharedRows : params.shape.rows[0] / params.byCount[counts[e]].states;
+  }
+  __device__ void locate(Lease &l, unsigned unit) const {
+    l.block = unit % l.blocks;
+    l.rows = l.projection ? params.shape.rows[1] : hTarget(l.expert);
+    bool shared = l.expert == E;
+    l.pages = shared && l.projection ? params.sharedPages : params.shape.pages[l.projection];
+    unsigned count = shared ? params.valid : counts[l.expert];
+    unsigned pos = l.block * l.variant.width;
+    l.count = min(count - pos, unsigned(l.variant.width));
+    l.offset = offset(l.expert) + pos;
+  }
+  __device__ Lease create(unsigned id) const {
+    const auto &c = params;
+    unsigned p = id >= base(c, 1);
+    unsigned local = id - base(c, p);
+    if (local < sharedCount(c, p)) {
+      auto v = c.byCount[c.valid];
+      v.states = 1;
+      v.width = c.sharedWidth;
+      v.strategy = Strategy::stream;
+      unsigned pages = p ? c.sharedPages : c.shape.pages[p];
+      Lease result{id,
+                   local % W,
+                   p,
+                   E,
+                   local,
+                   local + 1,
+                   0,
+                   pages,
+                   ceilDiv(c.valid, c.sharedWidth),
+                   pages * v.pageCost[p] + v.fixed[p],
+                   {0, 1},
+                   v};
+      locate(result, local);
+      return result;
+    }
+    unsigned i = id - routed(c, p), e = expertFor(p, i);
+    auto v = c.byCount[counts[e]];
     if (p) {
       v.states = 1;
       v.strategy = Strategy::stream;
     }
-    auto c = cuts(p, v);
-    auto prev = i ? lines[i - 1] : LinePrefix{};
-    auto rel = id - prev.leases;
-    auto block = rel / c.count(), local = rel % c.count();
-    auto begin = c.point(local), end = c.point(local + 1);
-    auto cost = prev.cost + block * c.rows * c.rowPrice() + c.price(begin);
-    return {id,
-            owner(cost),
-            p,
-            e,
-            block,
-            local,
-            begin,
-            end,
-            c.rows,
-            c.pages,
-            min(count - block * v.width, unsigned(v.width)),
-            lines[e].tokens - count + block * v.width,
-            c.price(end) - c.price(begin),
-            v};
+    auto u = cuts(c, p, v, counts[e], goalPtr->v[p]);
+    local = i - prefix[e].leases.v[p];
+    unsigned start = u.offset(local);
+    unsigned price = prefix[e].cost.v[p] + start;
+    unsigned l = i >= assigned(c, p) ? W : 0, r = W;
+    while (l < r) {
+      unsigned m = l + (r - l) / 2;
+      if (limits[m].v[p] <= price)
+        l = m + 1;
+      else
+        r = m;
+    }
+    unsigned part = local % u.parts;
+    Lease result{id,
+                 l,
+                 p,
+                 e,
+                 u.first(local),
+                 u.end(local),
+                 u.point(part),
+                 u.point(part + 1),
+                 u.blocks,
+                 u.offset(local + 1) - start,
+                 {part, u.parts},
+                 v};
+    locate(result, result.begin);
+    return result;
   }
 };
 } // namespace jq::l2::ctrl

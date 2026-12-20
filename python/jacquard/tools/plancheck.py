@@ -1,5 +1,6 @@
 """Read the device lease log and verify coverage without computing a schedule."""
 
+import heapq
 from collections import Counter, defaultdict
 from typing import Any
 
@@ -9,7 +10,7 @@ FIELDS = (
     "id owner executor projection expert block begin end rows pages count offset "
     "cost width issue_ns end_ns start_ns first_parts last_parts publish_ns issues states "
     "strategy switch_ns mode transfer_ns source destination late_ns early_ns transfer_kind "
-    "done_cost completed issued idle"
+    "done_cost completed issued idle page stop blocks part selection_ns blocked_ns receive_ns"
 ).split()
 
 
@@ -21,14 +22,18 @@ def decode(snapshot: np.ndarray, manifest: dict) -> dict[str, Any]:
     rows = words[header:].reshape(-1, len(FIELDS))
     kernel = manifest["kernels"][0]
     leases = [dict(zip(FIELDS, row, strict=True)) for row in rows.tolist()]
+    end = 2 + 2 * kernel["workers"]
+    packs = end + manifest["layer"]["experts"]
     return {
+        "pack_ns": words[end:packs].tolist(),
+        "hidden_ns": words[packs:header].tolist(),
         "generation": int(words[1]),
         "forecasts": [
             dict(bootstrap_ns=a, predicted_end_ns=b)
-            for a, b in words[2:header].reshape(-1, 2).tolist()
+            for a, b in words[2:end].reshape(-1, 2).tolist()
         ],
         "leases": leases,
-        "progress": [{k: r[k] for k in ["executor", "end_ns", *FIELDS[31:]]} for r in leases],
+        "progress": [{k: r[k] for k in ["executor", "end_ns", *FIELDS[31:35]]} for r in leases],
         "mode_changes": [
             {k: r[k] for k in ["executor", "switch_ns", "mode", "id"]}
             for r in leases
@@ -57,98 +62,151 @@ def check(plan: dict[str, Any]) -> None:
     require(all(e < shared for e in counts), "invalid expert", counts)
     if layer["shared_intermediate"] and plan["ids"]:
         counts[shared] = len(plan["ids"])
-    issued = defaultdict(int)
-    published = defaultdict(int)
-    groups = defaultdict(list)
-    previous = None
-    received = Counter()
+    workers = plan["workers"]
+    base = {}
+    tokens = 0
+    for e in sorted(counts):
+        base[e] = tokens
+        tokens += counts[e]
     costs = Counter()
+    ownership = {}
+    geometry = {}
+    cuts = {}
+    cursor = defaultdict(int)
+    timeline = defaultdict(list)
+    previous = None
     for i, lease in enumerate(plan["leases"]):
-        e, p, b = lease["expert"], lease["projection"], lease["block"]
-        key = (e != shared, p, e, b, lease["begin"])
+        e, p = lease["expert"], lease["projection"]
+        begin, end = lease["begin"], lease["end"]
+        page, stop = lease["page"], lease["stop"]
+        key = (p, e != shared, e, begin, page)
         require(lease["id"] == i and lease["issues"] == 1, "missing or duplicate execution", i)
         require(e in counts and p in (0, 1), "unknown work", key)
         require(previous is None or key > previous, "key order", key)
         previous = key
-        worker = lease["executor"]
-        workers = plan["workers"]
-        require(0 <= worker < workers, "invalid executor", key)
-        costs[lease["owner"]] += lease["cost"]
+        inner = layer["shared_intermediate"] if e == shared else layer["intermediate"]
+        rows = (layer["hidden"] if p else 2 * inner) // 64
+        pages = (inner if p else layer["hidden"]) // plan["page_k"]
+        n, states = lease["width"], lease["states"]
+        require(n > 0 and states in (1, 2) and (not p or states == 1), "tile shape", i)
+        blocks = (counts[e] + n - 1) // n
+        require(
+            lease["blocks"] == blocks
+            and lease["pages"] == pages
+            and lease["rows"] * states == rows,
+            "matrix extent",
+            i,
+        )
+        shape = (n, states, lease["first_parts"])
+        require(
+            geometry.setdefault((e, p), shape) == shape and lease["last_parts"] == shape[2],
+            "inconsistent cut target",
+            i,
+        )
+        if p:
+            require((e, 0) in geometry and geometry[e, 0][0] == n, "projection mismatch", key)
+        first = begin % blocks
+        require(
+            lease["block"] == first
+            and lease["count"] == min(n, counts[e] - first * n)
+            and lease["offset"] == (0 if e == shared else base[e]) + first * n,
+            "token block mismatch",
+            i,
+        )
+        require(
+            0 <= begin < end <= blocks * lease["rows"]
+            and 0 <= page < stop <= pages
+            and lease["cost"] > 0,
+            "unit or page extent",
+            i,
+        )
+        require(end == begin + 1 or (page == 0 and stop == pages), "partial multi-unit lease", i)
+        require(cursor[e, p] == begin * pages + page, "page gap or overlap", key)
+        cursor[e, p] = (end - 1) * pages + stop
+        part = lease["part"]
+        require(
+            0 <= part < shape[2]
+            and (part == 0) == (page == 0)
+            and (part + 1 == shape[2]) == (stop == pages),
+            "part numbering",
+            i,
+        )
+        require(
+            cuts.setdefault((e, p, part), (page, stop)) == (page, stop), "inconsistent cut point", i
+        )
+        if part:
+            require(plan["leases"][i - 1]["part"] == part - 1, "part order", i)
+        worker, owner = lease["executor"], lease["owner"]
+        require(0 <= worker < workers and 0 <= owner <= workers, "invalid executor", key)
+        costs[owner] += lease["cost"]
+        if e != shared:
+            require(ownership.get(p, 0) <= owner, "discontiguous phase assignment", key)
+            ownership[p] = owner
         kind = lease["transfer_kind"]
         if kind:
             require(
                 kind in (1, 2)
-                and lease["owner"] == lease["source"]
-                and worker == lease["destination"] != lease["source"],
+                and owner == lease["source"]
+                and worker == lease["destination"] != owner,
                 "transfer endpoints",
                 key,
             )
             require(0 < lease["transfer_ns"] <= lease["issue_ns"], "transfer after issue", key)
             if kind == 1:
                 require(
-                    lease["source"] < workers and lease["late_ns"] >= lease["early_ns"],
+                    owner < workers and lease["late_ns"] >= lease["early_ns"],
                     "invalid migration",
                     key,
                 )
             else:
-                require(lease["source"] == workers, "pool ownership", key)
-            received[worker] += 1
-            require(received[worker] <= plan["inbox_capacity"], "inbox overflow", worker)
+                require(owner == workers, "pool ownership", key)
         else:
-            require(lease["owner"] == worker, "ownership", key)
+            require(owner == worker, "ownership", key)
         require(0 < lease["issue_ns"] <= lease["start_ns"] <= lease["end_ns"], "lifetime", key)
-        require(issued[worker] <= lease["issue_ns"], "P1 issue order", key)
-        issued[worker] = lease["issue_ns"]
+        ready = 0
         if p:
-            require(0 < published[e, b] <= lease["start_ns"], "hidden dependency", key)
-        else:
-            published[e, b] = max(published[e, b], lease["publish_ns"])
-        groups[e, p, b].append(lease)
-    require(len(plan["forecasts"]) == plan["workers"], "forecast count", plan["workers"])
-    for i, f in enumerate(plan["forecasts"]):
-        require(f["predicted_end_ns"] - f["bootstrap_ns"] == costs[i], "bootstrap cost", i)
-    covered = Counter()
-    geometry = {}
-    for (e, p, b), leases in groups.items():
-        inner = layer["shared_intermediate"] if e == shared else layer["intermediate"]
-        rows = (layer["hidden"] if p else 2 * inner) // 64
-        pages = (inner if p else layer["hidden"]) // plan["page_k"]
-        first = leases[0]
-        n, count, states = first["width"], first["count"], first["states"]
-        require(n > 0 and states in (1, 2) and rows % states == 0, "tile shape", first["id"])
-        require(b * n == covered[e, p] and 0 < count <= n, "token gap or overlap", first["id"])
-        shape = n, count, first["offset"]
-        require(geometry.setdefault((e, b), shape) == shape, "projection mismatch", first["id"])
-        covered[e, p] += count
-        cursor = 0
-        parts = Counter()
-        targets = {}
-        for lease in leases:
-            i = lease["id"]
+            for unit in range(begin, min(end, begin + blocks)):
+                t = plan["hidden_ns"][base[e] + unit % blocks * n]
+                require(0 < t <= lease["issue_ns"], "hidden dependency", key)
+                ready = max(ready, t)
+        elif lease["strategy"] == 3:
+            ready = plan["pack_ns"][e]
+            require(0 < ready <= lease["issue_ns"], "packed activation dependency", key)
+        lease["ready_ns"] = ready
+        timeline[worker].append(lease)
+    require(len(plan["forecasts"]) == workers, "forecast count", workers)
+    for w, forecast in enumerate(plan["forecasts"]):
+        require(
+            forecast["predicted_end_ns"] - forecast["bootstrap_ns"] == costs[w], "bootstrap cost", w
+        )
+    for e in counts:
+        for p in range(2):
+            require((e, p) in geometry, "missing tokens", e)
+            n, states, _ = geometry[e, p]
+            inner = layer["shared_intermediate"] if e == shared else layer["intermediate"]
+            rows = (layer["hidden"] if p else 2 * inner) // (64 * states)
+            pages = (inner if p else layer["hidden"]) // plan["page_k"]
             require(
-                (lease["width"], lease["count"], lease["offset"]) == shape,
-                "token block mismatch",
-                i,
+                cursor[e, p] == rows * pages * ((counts[e] + n - 1) // n), "missing pages", (e, p)
             )
+    for w, entries in timeline.items():
+        arrivals = sorted(
+            (max(r["ready_ns"], r["blocked_ns"], r["receive_ns"]), r["id"], r["issue_ns"])
+            for r in entries
+        )
+        pending = []
+        pos = 0
+        for entry in sorted(entries, key=lambda item: item["issue_ns"]):
+            now = entry["selection_ns"]
+            require(0 < now <= entry["issue_ns"], "selection time", entry["id"])
+            while pos < len(arrivals) and arrivals[pos][0] < now:
+                _, key, issued = arrivals[pos]
+                heapq.heappush(pending, (key, issued))
+                pos += 1
+            while pending and pending[0][1] <= entry["issue_ns"]:
+                heapq.heappop(pending)
             require(
-                lease["pages"] == pages
-                and lease["rows"] * lease["states"] == rows
-                and lease["states"] == states,
-                "matrix extent",
-                i,
+                not pending or pending[0][0] > entry["id"],
+                "P1 issue order",
+                (w, entry["id"], pending[:2], now),
             )
-            require(
-                lease["begin"] == cursor < lease["end"] and lease["cost"] > 0,
-                "page gap or overlap",
-                i,
-            )
-            cursor = lease["end"]
-            a, z = lease["begin"] // pages, (cursor - 1) // pages
-            for r in range(a, z + 1):
-                parts[r] += 1
-            for r, t in ((a, lease["first_parts"]), (z, lease["last_parts"])):
-                require(targets.setdefault(r, t) == t, "inconsistent cut target", i)
-        require(cursor == rows // states * pages, "missing pages", first["id"])
-        require(all(parts[r] == targets.get(r, 1) for r in parts), "cut count", first["id"])
-    for e, count in counts.items():
-        require(covered[e, 0] == covered[e, 1] == count, "missing tokens", e)

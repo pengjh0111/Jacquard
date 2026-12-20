@@ -30,25 +30,4 @@ struct Inbox {
   }
 };
 
-// Lease numbers follow global key order. The local control item serializes
-// inbox insertion with cursor updates. Issued entries form an immutable prefix.
-struct Leases {
-  uint32_t *ids, capacity, size, expand, issue, page;
-  __device__ bool insert(uint32_t id) {
-    if (size == capacity || (issue && ids[issue - 1] >= id))
-      return false;
-    auto i = size;
-    while (i > issue && ids[i - 1] > id)
-      --i;
-    if (i > issue && ids[i - 1] == id)
-      return false;
-    for (auto j = size; j > i; --j)
-      ids[j] = ids[j - 1];
-    ids[i] = id;
-    ++size;
-    if (i < expand)
-      expand = i;
-    return true;
-  }
-};
 } // namespace jq::l1

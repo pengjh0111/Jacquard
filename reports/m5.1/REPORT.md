@@ -40,10 +40,10 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP2 | Isolated reference and route attribution | Measured on c24225e, D01 |
 | WP3 | Fragment primitives and numerical tests | CUDA tests passed, D02–D04 |
 | WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
-| WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines tested in isolation, D06–D07 |
-| WP6 | Worker cutover | Self-supplied chains integrated, phase-line integration pending |
+| WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07 and D21. Direct preissue pending |
+| WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22. Direct preissue pending |
 | WP7 | Modes, families and activation | Pending |
-| WP8 | Parallel controller | Pending |
+| WP8 | Parallel controller | FP32 reductions live. Repeated transfers pending |
 | WP9 | Chooser and schedule v3 | Pending |
 | WP10 | Isolated calibration and cost model | Pending |
 | WP11 | Removal and design audit | Pending |
@@ -55,14 +55,14 @@ Prompt 5. No final performance or correctness result is available yet.
 | # | M5 issue | Implementation area | Required evidence | Status |
 |---|---|---|---|---|
 | 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Live self-supply in expert.cuh, E0 and D18. E3 and E1 pending |
-| 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Pending |
+| 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Two independent phase axes in bootstrap.cuh, D21. E4 pending |
 | 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders and paired fragments tested |
 | 4 | Serial packing | Gather and packing | E0, E1 | Parallel row publication integrated, D12 and D19, E1 pending |
 | 5 | Router and first issue latency | Opening::stage and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Diagnosed, rewrite pending |
-| 6 | Global polling in selection | Local accounting | Audit 8, E3 | Pending |
-| 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Pending |
+| 6 | Global polling in selection | Local accounting | Audit 8, E3 | Local completion and timed idle polling in dispatch.cuh, D22. E3 pending |
+| 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Parallel FP32 decision and reusable inbox, D23. Repeated migration pending |
 | 8 | Waiting in price estimates | Calibration and model | E5 | Pending |
-| 9 | Coarse small-batch leases | Phase targets | E2, E4 | Pending |
+| 9 | Coarse small-batch leases | Phase targets | E2, E4 | Device phase targets integrated, D21. E2 and E4 pending |
 | 10 | Identical executor shapes | Register modes | E2 | Pending |
 | 11 | Contention under open masks | Fragment selection | E2 | Pending |
 | 12 | Instrumentation overhead | Runtime timestamps and trace | E6 | Nine columns and phase wait totals, D20. Overhead pending |
@@ -238,6 +238,30 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 requires a distinct source for transport timing. M7 may require more variant codes.
   - Commit: [runtime] record fragment phases and production timing endpoints
 
+- M5.1-D21 Keep cut coordinates invariant across controller counts
+  - Where: Prompt 5 §§3.4, 4.3 and 8.3. The conflict is unmarked.
+  - Options: Change the divisor with the number of workers or keep the number of partitions used for arithmetic fixed.
+  - Choice: Use grid size in the minimum-grain divisor and worker count for actual water filling. A controller removes one compute CTA. The smaller grain still satisfies the requested lower bound when page and part limits permit it. Compute each capacity relative to the selected breakpoint so a large common static load cannot overflow the absolute level. Saturate rejected candidates at UINT32_MAX. Require each price total to leave headroom for rounding up every worker.
+  - Evidence: Reducing W by one in ceil(C/(W m)) can change ceil(u/G) at a boundary, which changes FP32 rounding. test_bootstrap checks prefixes and cuts on device. choose_capabilities.mlir rejects zero minimum and a price large enough to overflow a projection.
+  - Impact: M6 will need a stable partition count across transport configurations. M7 will need independent bounds for its panel cost and dimensions.
+  - Commit: [lib] issue ready leases from two projection intervals
+
+- M5.1-D22 Observe issue eligibility separately from execution
+  - Where: Prompt 5 §§4.4, 11.2 and 13.6. The log encoding is unmarked.
+  - Options: Use the first chain timestamp, or log each issue decision and each dependency publication separately.
+  - Choice: Keep one hidden publication maximum per compact token block and one packing maximum per expert. Log the start of selection, negative acquire observations, inbox receipt, issue and the first fragment. Use the key and the local eligibility interval for P1. Check all covered blocks against issue time. Keep the interval scan and the actual CAS separate in diagnostics.
+  - Evidence: The first checker used a timestamp taken after the issue CAS as its snapshot. W1 natural B=1 and shared_ext reported inversions when a producer published during selection. Recording both ends of the scan permits checking which smaller keys were already ready. test_reject_corrupt_log retains all four corruption cases.
+  - Impact: M6 needs arrival events for remote dependencies. M7 needs an extent for each page format.
+  - Commit: [lib] issue ready leases from two projection intervals
+
+- M5.1-D23 Reduce worker estimates in parallel
+  - Where: Prompt 5 §7.2, intermediate controller representation.
+  - Options: Keep a single interval across both phases or maintain two routed ranges and a pool cursor per phase.
+  - Choice: Reduce FP32 durations, destinations with mailbox space and eligible pool recipients with warp shuffles and a second reduction over warp results. Clip each original range from its high end. Give each phase a reusable ring. Reserve an incoming position for a prerequisite so blocked down work cannot prevent its delivery. Check space against the live read position. Ignore stale idle samples. Compute durations relative to a common round start.
+  - Evidence: test_controller uses synthetic progress with an issued suffix, a stale sample, slow receivers, a protected horizon and disabled transfers. test_leases exercises physical ring reuse. The full repeated-transfer index and log are pending.
+  - Impact: M6 may extend the recipient set. M7 can reuse the reduction with different service estimates.
+  - Commit: [lib] issue ready leases from two projection intervals
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -298,7 +322,44 @@ handler if one is required. Empty CTAs and controllers have zeros for
 the three worker-only events. The per-fragment feed field is pending
 production delegation.
 
+WP6e replaces the single-axis decoder and controller ranges. The
+temporary schedule broadcasts one static load to both phases and
+uses the calibrated stream and step rates per 64-row panel. This
+does not yet account for the second panel of S=2. The old unit fit
+still ranks strategies until WP10. The validation uses an affine
+upper bound on the number of blocks for each width table. For any
+divisor d, d times the number of blocks is at most B times top-k
+plus E times the maximum residual over counts. Use the smallest
+valid upper bound. D21 documents the fixed grid divisor in the
+grain formula. Mode lookahead prices only the current lease's
+remaining fragments. The controller moves one suffix key at a
+time and still lacks a repeatable transfer index. Incoming keys
+are inserted in order. A full incoming set can defer receipt.
+The log records one transfer per key. Direct worker preissue,
+distinct opening storage, production delegation and a production
+zero-stack menu are pending. The log's publication marks precede
+the release counter operations. P1 uses the last observed failed
+acquire as additional evidence that a dependency was still blocked.
+
 ## Test results
+
+Two quiet targeted pytest runs ended before their summaries, during
+the migration and secondary workload grids. The exact stalled device
+states were not captured. The single ring allowed blocked w2 grants
+to exclude a migrated w13 prerequisite. With phase-specific queues,
+all five aggressive migration cases passed in a verbose rerun.
+
+During WP6e the old lease decoder rejected the enlarged rows and the
+first P1 oracle failed two cases as described in D22. The 61 layer
+and mechanism cases passed on rerun. Forced stream initially logged
+a spurious initial transition. Initialize the requested mode before
+entering the executor. The controller test caught a stale idle update.
+An absent optional shared dimension caused the compiler to fault
+during overflow validation. Read that dimension as optional, as in
+the chooser's pricing input. The emit test now checks the count
+pointer passed to bootstrap. All 24 lit and 37 CUDA tests passed
+on the targeted rerun.
+
 
 WP6c passed the ten forced-activation comparisons, including both
 controller counts. All 61 layer and mechanism cases also passed.
@@ -409,5 +470,6 @@ Pending the final source and data audit.
 | WP4b | [reports] record isolated fragment and stream measurements | Passed 6e14849 in 2726 s |
 | WP6a | [lib] order incoming leases and reserve windows before issue | Passed 3e73f3d in 2414 s |
 | WP6b | [lib] replace operand tickets with self-supplied expert chains | Passed e3803e9 in 1453 s |
-| WP6c | [lib] distribute activation packing across the grid | Result and elapsed time in the commit body |
-| WP6d | [runtime] record fragment phases and production timing endpoints | Result and elapsed time in the commit body |
+| WP6c | [lib] distribute activation packing across the grid | Passed d525086 in 1206 s |
+| WP6d | [runtime] record fragment phases and production timing endpoints | Passed c4c9691 in 1254 s |
+| WP6e | [lib] issue ready leases from two projection intervals | Result and elapsed time in the commit body |

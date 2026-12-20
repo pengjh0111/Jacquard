@@ -101,8 +101,8 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         events.add("global_done", 1);
         events.add("workers_ready", 1);
         if (c.controllers) {
-          events.add("mail", 2 * c.workers);
-          workspace.add("inboxes", 4 * c.workers * c.inbox, 16);
+          events.add("mail", 4 * c.workers);
+          workspace.add("inboxes", 8 * c.workers * c.inbox, 16);
         }
         events.add("pack_done", e);
         events.add("h", pairs + (dim(schema::Is) ? batch : 0));

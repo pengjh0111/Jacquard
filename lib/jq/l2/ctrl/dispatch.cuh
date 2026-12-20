@@ -4,6 +4,7 @@
 #include "jq/l1/leases.cuh"
 #include "jq/l1/progress.cuh"
 #include "jq/l2/ctrl/bootstrap.cuh"
+#include "jq/l2/ctrl/issue.cuh"
 #include "jq/l2/ctrl/modes.cuh"
 #include "jq/l2/ctrl/worker.cuh"
 
@@ -11,7 +12,7 @@ namespace jq::l2::ctrl {
 struct Fragment {
   Lease lease;
   Part part;
-  unsigned row, page, pages, last;
+  unsigned row, page, pages, last, unit;
   unsigned done;
   using Ref = cuda::atomic_ref<unsigned, cuda::thread_scope_block>;
 
@@ -26,16 +27,31 @@ struct DispatchContext {
   l1::Counters counters;
   unsigned globalDone, owner;
   ModeTable modes{};
-  l1::Inbox inbox{};
+  l1::Inbox inbox[2]{};
+  unsigned hBase = 0, packBase = 0, scan = 1, poll = 1, future = 0;
+  struct Down {
+    const char *routed, *shared;
+    unsigned bytes, hidden, inner, sharedInner;
+    __device__ void prefetch(const Lease &l, unsigned experts, unsigned n) const {
+      bool local = l.expert == experts;
+      auto base = local ? shared : routed;
+      auto row = (local ? 0 : l.expert * hidden) + 64 * (l.begin / l.blocks);
+      auto stride = 2 * (local ? sharedInner : inner);
+      unsigned size = min(n, l.stop - l.page) * bytes;
+      for (unsigned i = 0; i < 64; ++i)
+        l0::prefetch_l2(base + uint64_t(row + i) * stride + l.page * bytes, size);
+    }
+  } down{};
 };
 
 // The sole control item owns non-atomic cursors. Its queue hand-off
 // transfers that ownership. Producers and consumers never take this lock.
 template <unsigned Capacity, unsigned Depth> struct Dispatch {
   WorkQueues<Capacity> queues;
-  l1::Leases local;
-  unsigned ids[Capacity];
-  unsigned next, end, issued, completed, nextStatic, staticEnd, stride;
+  l1::LocalSet<Capacity + 1> local;
+  unsigned issued, completed, cursor, stop;
+  uint64_t nextPoll;
+  l1::PageWindow reserved;
   Cost doneCost;
   unsigned head, tail;
   ModeState mode;
@@ -55,32 +71,32 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     while (!queues.publish(item)) {
     }
   }
-  __device__ void init(DispatchContext c) {
+  __device__ void init(const DispatchContext &c) {
     queues.init();
     residentKey = UINT_MAX;
     residentPhase = 1;
     l0::mbar_init(&residentFull, warpSize * c.bootstrap.params.shape.pages[0]);
     l0::fence_mbar_init();
-    local = {ids, Capacity, 0, 0, 0, 0};
-    nextStatic = c.owner;
-    staticEnd = c.bootstrap.staticCount();
-    stride = c.bootstrap.params.workers;
-    next = staticEnd + c.bootstrap.boundary(c.owner);
-    end = staticEnd + c.bootstrap.boundary(c.owner + 1);
-    issued = completed = head = tail = 0;
-    doneCost = 0;
-    c.progress->publish(0, 0, 0, nextStatic >= staticEnd && next == end);
-    refill();
-    mode.init(c.modes.entries && local.size
-                  ? c.modes.choose(c.bootstrap, c.bootstrap.create(ids[0]), ids + 1, local.size - 1,
-                                   0, true)
-                  : 0);
+    auto &b = c.bootstrap;
+    auto &cfg = b.params;
+    local.count = 0;
+    for (unsigned p = 0; p < 2; ++p) {
+      auto a = b.interval(cfg, p, c.owner);
+      local.ranges[2 * p] = {b.base(cfg, p) + c.owner, b.routed(cfg, p), cfg.workers};
+      local.ranges[2 * p + 1] = {a.first, a.end, 1};
+    }
+    issued = completed = head = tail = cursor = stop = 0;
+    nextPoll = doneCost = 0;
+    current.end = 0;
+    reserved = {};
+    c.progress->publish(0, 0, 0, local.empty());
+    mode.init(c.modes.entries && c.modes.entries[0] ? c.modes.entries[0] - 1 : 0);
     Item item{};
     item.kind = WorkKind::control;
     enqueue(item);
   }
 
-  template <class Log> __device__ void retire(DispatchContext c, Log &log) {
+  template <class Log> __device__ void retire(const DispatchContext &c, Log &log) {
     unsigned first = oldest();
     while (first != tail) {
       auto &f = frames[first % Capacity];
@@ -92,9 +108,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
           __trap();
         doneCost += f.lease.cost;
         ++completed;
-        c.progress->publish(doneCost, completed, issued,
-                            issued == completed && nextStatic >= staticEnd && next == end &&
-                                local.issue == local.size);
+        c.progress->publish(doneCost, completed, issued, issued == completed && local.empty());
         log.complete(f.lease, c.progress);
         c.counters.notify(c.globalDone);
       }
@@ -102,119 +116,120 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     }
   }
 
-  // Refill from the implicit sorted interval only after the previous
-  // materialized chunk has been issued. Never replay an expanded ID.
-  __device__ void refill() {
-    if (local.issue != local.size)
-      return;
-    local.size = local.issue = local.expand = 0;
-    while (nextStatic < staticEnd && local.size < Capacity) {
-      local.ids[local.size++] = nextStatic;
-      nextStatic += stride;
-    }
-    if (local.size)
-      return;
-    auto n = min(end - next, Capacity);
-    for (unsigned i = 0; i < n; ++i)
-      local.ids[i] = next++;
-    local.size = n;
-  }
+  __device__ bool stopped() { return Ref(stop).load(cuda::memory_order_acquire); }
 
-  template <class Log> __device__ bool start(DispatchContext c, Log &log) {
-    refill();
-    if (!local.size && c.inbox.capacity) {
-      unsigned incoming;
-      while (local.size < Capacity && c.inbox.receive(incoming))
+  template <class Log> __device__ bool start(const DispatchContext &c, Log &log) {
+    if constexpr (requires { log.selecting(); })
+      log.selecting();
+    unsigned incoming;
+    // Keep one incoming position for a prerequisite even if all
+    // other positions contain blocked down projections.
+    for (unsigned phase = 0; phase < 2; ++phase)
+      while (c.inbox[phase].capacity && local.count < Capacity + 1 - phase &&
+             c.inbox[phase].receive(incoming)) {
         if (!local.insert(incoming))
           __trap();
-    }
-    if (local.issue == local.size)
+        if constexpr (requires { log.receive(incoming); })
+          log.receive(incoming);
+      }
+    auto &b = c.bootstrap;
+    if (local.empty()) {
+      if (head == tail) {
+        auto now = l0::globaltimer_ns();
+        if (now >= nextPoll) {
+          nextPoll = now + c.poll;
+          if (c.counters.ready(c.globalDone, b.total()))
+            Ref(stop).store(1, cuda::memory_order_release);
+        }
+      }
       return false;
-    auto id = local.ids[local.issue++];
-    auto lease = c.bootstrap.create(id);
-    auto initial = lease.owner == c.bootstrap.params.workers ? c.table.unassigned()
-                                                             : c.table.grant(lease.owner);
-    if (!c.table.issue(id, initial, c.owner)) {
-      local.expand = local.issue;
+    }
+    auto dependency = [&](unsigned id) {
+      current = b.create(id);
+      if (current.projection)
+        return HiddenReady{c.counters, c.hBase}(current, b.hOffset(current.expert),
+                                                b.hTarget(current.expert));
+      return current.variant.strategy != Strategy::packed ||
+             c.counters.ready(c.packBase + current.expert, b.counts[current.expert]);
+    };
+    auto ready = [&](unsigned id) {
+      if (dependency(id))
+        return true;
+      if constexpr (requires { log.blocked(id); })
+        log.blocked(id);
+      return false;
+    };
+    auto prepare = [&](unsigned) {
+      if (c.future && current.projection)
+        c.down.prefetch(current, b.E, c.future);
+    };
+    auto k = local.select(c.scan, ready, prepare);
+    if (k.id == UINT_MAX) {
+      cursor = current.end;
       return false;
     }
-    current = lease;
-    mode.desired = c.modes.choose(c.bootstrap, lease, ids + local.issue, local.size - local.issue,
-                                  mode.active, false);
-    local.page = lease.begin;
+    reserved =
+        issue<Depth>(pool, local, k, c.table, current.owner, c.owner, b.W, 1, Depth, head == tail);
+    if (!reserved) {
+      cursor = current.end;
+      return false;
+    }
+    auto desired = c.modes.choose(current, mode.active, !issued);
+    mode.desired = desired;
+    cursor = current.begin;
     ++issued;
-    log.start(lease);
+    log.start(current);
     c.progress->publish(doneCost, completed, issued, false);
     return true;
   }
-
-  template <class Log> __device__ bool control(DispatchContext c, Item controlItem, Log log) {
-    auto before = oldest();
-    bool expanded = false;
-    retire(c, log);
-    if (tail - oldest() < Capacity && (local.expand < local.issue || start(c, log))) {
-      if (mode.active != mode.desired) {
-        if (oldest() == tail)
-          mode.drain();
-        enqueue(controlItem);
-        return false;
-      }
-      auto &l = current;
-      bool resident = l.variant.strategy == Strategy::resident;
-      bool fill = resident && residentKey != l.offset;
-      // A new block cannot evict the current one while a frame still reads it.
-      if (fill && oldest() != tail) {
-        enqueue(controlItem);
-        return before != oldest();
-      }
-      if (fill) {
-        residentKey = l.offset;
-        residentPhase ^= 1;
-        residentClaim = 0;
-      }
-      expanded = true;
-      auto &f = frames[tail % Capacity];
-      auto row = local.page / l.pages;
-      auto stop = min((row + 1) * l.pages, l.end);
-      auto cuts = c.bootstrap.cuts(l.projection, l.variant);
-      f = {l,
-           l.id < staticEnd ? Part{0, 1} : cuts.parts(row, l.local),
-           row,
-           local.page % l.pages,
-           stop - local.page,
-           unsigned(stop == l.end),
-           0};
-      local.page = stop;
-      if (f.last)
-        local.expand = local.issue;
-      auto w = pool.template acquire<Depth>(1, Depth, true);
-      if (!w)
-        __trap();
-      windows[tail % Capacity] = w;
-      Item item{};
-      item.key = tail++;
-      item.lease = l.id;
-      item.expert = l.expert;
-      item.block = l.block;
-      item.row = row;
-      item.page = f.page;
-      item.pages = f.pages;
-      item.variant = l.variant.width / 8 + (l.variant.states - 1) * 64;
-      item.event =
-          l.offset +
-          (l.id < staticEnd ? c.bootstrap.lines[c.bootstrap.params.experts - 1].tokens : 0u);
-      item.target =
-          l.projection ? (l.id < staticEnd
-                              ? c.bootstrap.sharedRows
-                              : c.bootstrap.params.shape.rows[0] /
-                                    c.bootstrap.params.byCount[c.bootstrap.counts[l.expert]].states)
-                       : 0;
-      item.kind = WorkKind::chain;
-      enqueue(item);
+  template <class Log> __device__ bool expand(const DispatchContext &c, Log &log) {
+    if (tail - head == Capacity || (cursor == current.end && !start(c, log)))
+      return false;
+    if (mode.active != mode.desired) {
+      if (head == tail)
+        mode.drain();
+      return false;
     }
-    bool progress = expanded || before != oldest();
-    enqueue(controlItem);
-    return progress;
+    auto &l = current;
+    c.bootstrap.locate(l, cursor);
+    if (l.variant.strategy == Strategy::resident && residentKey != l.offset) {
+      if (head != tail)
+        return false;
+      residentKey = l.offset;
+      residentPhase ^= 1;
+      residentClaim = 0;
+    }
+    auto w = reserved;
+    if (!w)
+      w = pool.template acquire<Depth>(1, Depth, head == tail);
+    if (!w)
+      return false;
+    reserved = {};
+    auto &f = frames[tail % Capacity];
+    f = {l,      l.part, cursor / l.blocks, l.page, l.stop - l.page, unsigned(cursor + 1 == l.end),
+         cursor, 0};
+    ++cursor;
+    windows[tail % Capacity] = w;
+    Item item{};
+    item.key = tail++;
+    item.lease = l.id;
+    item.expert = l.expert;
+    item.block = l.block;
+    item.row = f.row;
+    item.page = f.page;
+    item.pages = f.pages;
+    item.variant = l.variant.width / 8 + (l.variant.states - 1) * 64;
+    item.event = c.bootstrap.hOffset(l.expert) + l.block * l.variant.width;
+    item.kind = WorkKind::chain;
+    enqueue(item);
+    return true;
+  }
+  template <class Log> __device__ bool control(const DispatchContext &c, Item item, Log log) {
+    auto before = head;
+    retire(c, log);
+    auto expanded = expand(c, log);
+    enqueue(item);
+    return expanded || before != head;
   }
 };
 } // namespace jq::l2::ctrl

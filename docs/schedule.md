@@ -74,6 +74,9 @@ events. The engine owns one workspace.
 | `runtime.control.min_time` | positive ns | forecast sample filter | control_min_time |
 | `runtime.phi` | Q16 fraction, zero without controller | unassigned suffix | zero |
 | `runtime.worker.spin` | integer ns | idle worker | spin |
+| `runtime.worker.poll` | positive ns | idle completion poll | calibrated sync time |
+| `runtime.lease.min_per_worker` | positive integer | per-phase bootstrap target | lease waves |
+| `runtime.prefetch.w2_pages` | integer 0 through w2 extent | first blocked issue attempt | window depth clipped to w2 |
 | `runtime.ready.scan_limit` | integer 1 through compile limit | selection | capacity |
 | `runtime.ablation.migrate` | boolean | controller | true |
 | `runtime.ablation.strategy` | auto or a compiled strategy | strategy expansion | auto |

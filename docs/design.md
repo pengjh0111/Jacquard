@@ -1771,3 +1771,27 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_item_trace checks the projection totals and the wait inequality. test_opening_timestamps replays the observed kernel with the same device buffer twice.
   - Impact: M6 requires a distinct source for transport timing. M7 may require more variant codes.
   - Commit: [runtime] record fragment phases and production timing endpoints
+
+- M5.1-D21 Keep cut coordinates invariant across controller counts
+  - Where: Prompt 5 §§3.4, 4.3 and 8.3. The conflict is unmarked.
+  - Options: Change the divisor with the number of workers or keep the number of partitions used for arithmetic fixed.
+  - Choice: Use grid size in the minimum-grain divisor and worker count for actual water filling. A controller removes one compute CTA. The smaller grain still satisfies the requested lower bound when page and part limits permit it. Compute each capacity relative to the selected breakpoint so a large common static load cannot overflow the absolute level. Saturate rejected candidates at UINT32_MAX. Require each price total to leave headroom for rounding up every worker.
+  - Evidence: Reducing W by one in ceil(C/(W m)) can change ceil(u/G) at a boundary, which changes FP32 rounding. test_bootstrap checks prefixes and cuts on device. choose_capabilities.mlir rejects zero minimum and a price large enough to overflow a projection.
+  - Impact: M6 will need a stable partition count across transport configurations. M7 will need independent bounds for its panel cost and dimensions.
+  - Commit: [lib] issue ready leases from two projection intervals
+
+- M5.1-D22 Observe issue eligibility separately from execution
+  - Where: Prompt 5 §§4.4, 11.2 and 13.6. The log encoding is unmarked.
+  - Options: Use the first chain timestamp, or log each issue decision and each dependency publication separately.
+  - Choice: Keep one hidden publication maximum per compact token block and one packing maximum per expert. Log the start of selection, negative acquire observations, inbox receipt, issue and the first fragment. Use the key and the local eligibility interval for P1. Check all covered blocks against issue time. Keep the interval scan and the actual CAS separate in diagnostics.
+  - Evidence: The first checker used a timestamp taken after the issue CAS as its snapshot. W1 natural B=1 and shared_ext reported inversions when a producer published during selection. Recording both ends of the scan permits checking which smaller keys were already ready. test_reject_corrupt_log retains all four corruption cases.
+  - Impact: M6 needs arrival events for remote dependencies. M7 needs an extent for each page format.
+  - Commit: [lib] issue ready leases from two projection intervals
+
+- M5.1-D23 Reduce worker estimates in parallel
+  - Where: Prompt 5 §7.2, intermediate controller representation.
+  - Options: Keep a single interval across both phases or maintain two routed ranges and a pool cursor per phase.
+  - Choice: Reduce FP32 durations, destinations with mailbox space and eligible pool recipients with warp shuffles and a second reduction over warp results. Clip each original range from its high end. Give each phase a reusable ring. Reserve an incoming position for a prerequisite so blocked down work cannot prevent its delivery. Check space against the live read position. Ignore stale idle samples. Compute durations relative to a common round start.
+  - Evidence: test_controller uses synthetic progress with an issued suffix, a stale sample, slow receivers, a protected horizon and disabled transfers. test_leases exercises physical ring reuse. The full repeated-transfer index and log are pending.
+  - Impact: M6 may extend the recipient set. M7 can reuse the reduction with different service estimates.
+  - Commit: [lib] issue ready leases from two projection intervals

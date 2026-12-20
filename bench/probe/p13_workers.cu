@@ -14,11 +14,11 @@ using namespace jq::l1;
 constexpr unsigned iterations = 64;
 struct Trial {
   uint64_t ns[5];
-  unsigned events[4], ids[iterations], mail[iterations], pairs[64];
+  unsigned events[4 * 256], ids[iterations], mail[2 * 256], pairs[64];
   uint64_t words[iterations * 2];
   Progress progress;
   Variant variants[2];
-  unsigned loads[256], count;
+  unsigned loads[2 * 256], count;
 };
 __global__ void costs(Trial *t) {
   __shared__ Pool<8> pool;
@@ -70,20 +70,19 @@ __global__ void costs(Trial *t) {
 }
 struct Transfer {
   Trial *t;
-  __device__ void transfer(unsigned id, unsigned from, unsigned to, double, double, bool) {
+  __device__ void transfer(unsigned id, unsigned from, unsigned to, float, float, bool) {
     t->ns[1] = globaltimer_ns();
   }
 };
 template <unsigned W> __global__ void roundTrip(Trial *t) {
   __shared__ Controller<W> controller;
-  __shared__ LinePrefix lines[2];
-  __shared__ Cost limits[W], scratch[8];
+  __shared__ PhaseStorage<1, W, 256> storage;
   Mailboxes mail{t->mail, t->events, 1};
   LeaseTable table{t->words, 1};
   if (blockIdx.x) {
     if (!threadIdx.x) {
       unsigned id;
-      while (!mail.at(0).receive(id)) {
+      while (!mail.at(0, 1).receive(id) && !mail.at(0, 0).receive(id)) {
       }
       if (!table.issue(id, table.grant(W - 1), 0))
         __trap();
@@ -91,12 +90,8 @@ template <unsigned W> __global__ void roundTrip(Trial *t) {
     }
     return;
   }
-  Bootstrap b{{t->variants, t->loads, {{16, 16}, {1, 1}}, 1, W, 1, 0, 0},
-              &t->count,
-              lines,
-              limits,
-              scratch};
-  b.build();
+  Bootstrap b(storage, {t->variants, t->loads, {{16, 16}, {1, 1}}, 1, W, 1, 1, 1, 0, 0});
+  b.build(b.params, &t->count);
   controller.init(b, 1);
   auto i = threadIdx.x;
   ControlParams p{1, 1u << 15, 1, 0, 1, 0, 1u << 16, 1};
@@ -107,8 +102,8 @@ template <unsigned W> __global__ void roundTrip(Trial *t) {
   if (i < W)
     controller.workers[i].update(t->progress.sample(), p);
   __syncthreads();
+  auto moved = controller.decide(b, table, mail, p, 0, Transfer{t});
   if (!i) {
-    auto moved = controller.decide(b, table, mail, p, 0, lines[1].leases, Transfer{t});
     if (moved != 1)
       __trap();
     t->ns[0] = globaltimer_ns() - start;
@@ -238,7 +233,7 @@ int main(int argc, char **argv) {
         auto run = [&]<unsigned W>() {
           init.variants[1] = {8, 1, Strategy::stream, {1, 1}, {0, 0}};
           init.count = 1;
-          std::fill_n(init.loads, W - 1, 100);
+          std::fill_n(init.loads, 2 * (W - 1), 100);
           return sample(d, init,
                         [](Trial *t) { check(Launch(2, 256, 0, 0, true).launch(roundTrip<W>, t)); },
                         {"round", "stamp", "transfer"});

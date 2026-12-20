@@ -6,6 +6,6 @@
 // CHECK: struct Config
 // CHECK: using Executor=jq::l2::ctrl::Expert<Config>
 // CHECK: void jq_moe(KernelParams p)
-// CHECK: boot.build()
+// CHECK: boot.build(boot.params,events.base+C::counts)
 // CHECK: executor.execute
 // CHECK: events.resetLastCTA
