@@ -1,5 +1,5 @@
 {
-  "schema": 4,
+  "schema": 5,
   "device": {
     "key": "synthetic-cc90-sm132-mem1000",
     "name": "Synthetic",
@@ -20,15 +20,11 @@
   },
   "groups": {
     "stream": {
-      "rate": {
+      "rate_64": {
         "axes": [
           [
             8192,
-            32768
-          ],
-          [
-            32768,
-            196608
+            229376
           ],
           [
             0.25,
@@ -37,17 +33,47 @@
         ],
         "values": [
           1,
-          4,
-          11,
-          14,
-          4,
-          7,
-          14,
+          5,
+          13,
           17
         ]
       },
-      "first_hbm": 1000,
-      "first_l2": 200
+      "rate_128": {
+        "axes": [
+          [
+            8192,
+            229376
+          ],
+          [
+            0.25,
+            1
+          ]
+        ],
+        "values": [
+          1,
+          5,
+          13,
+          17
+        ]
+      },
+      "rate_256": {
+        "axes": [
+          [
+            8192,
+            229376
+          ],
+          [
+            0.25,
+            1
+          ]
+        ],
+        "values": [
+          1,
+          5,
+          13,
+          17
+        ]
+      }
     },
     "sync": {
       "gpu": 600,
@@ -55,7 +81,7 @@
       "cluster": 400
     },
     "step": {
-      "ss": {
+      "row_page": {
         "axes": [
           [
             1,
@@ -64,16 +90,36 @@
           [
             8,
             256
+          ],
+          [
+            64,
+            256
+          ],
+          [
+            1,
+            2
           ]
         ],
         "values": [
-          10,
-          320,
-          20,
-          640
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120
         ]
       },
-      "fixed": {
+      "row_fixed": {
         "axes": [
           [
             1,
@@ -82,13 +128,109 @@
           [
             8,
             256
+          ],
+          [
+            64,
+            256
+          ],
+          [
+            1,
+            2
           ]
         ],
         "values": [
-          100,
-          100,
-          100,
-          100
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40
+        ]
+      },
+      "token_page": {
+        "axes": [
+          [
+            1,
+            2
+          ],
+          [
+            8,
+            256
+          ],
+          [
+            64,
+            256
+          ],
+          [
+            1,
+            2
+          ]
+        ],
+        "values": [
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120
+        ]
+      },
+      "token_fixed": {
+        "axes": [
+          [
+            1,
+            2
+          ],
+          [
+            8,
+            256
+          ],
+          [
+            64,
+            256
+          ],
+          [
+            1,
+            2
+          ]
+        ],
+        "values": [
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40,
+          40
         ]
       }
     },
@@ -146,6 +288,18 @@
           200,
           200
         ]
+      },
+      "combine": {
+        "axes": [
+          [
+            1,
+            32
+          ]
+        ],
+        "values": [
+          140,
+          140
+        ]
       }
     },
     "retention": {
@@ -172,70 +326,8 @@
       "gap": 2000,
       "pdl": -100
     },
-    "unit": {
-      "w13_8_2_outer_compute_page": 137,
-      "w13_8_2_outer_stream_page": 137,
-      "w13_8_2_outer_compute_fixed": 137,
-      "w13_8_2_outer_stream_fixed": 137,
-      "w13_8_1_resident_compute_page": 137,
-      "w13_8_1_resident_stream_page": 137,
-      "w13_8_1_resident_compute_fixed": 137,
-      "w13_8_1_resident_stream_fixed": 137,
-      "w13_8_1_permute_compute_page": 137,
-      "w13_8_1_permute_stream_page": 137,
-      "w13_8_1_permute_compute_fixed": 137,
-      "w13_8_1_permute_stream_fixed": 137,
-      "w13_8_1_stream_compute_page": 137,
-      "w13_8_1_stream_stream_page": 137,
-      "w13_8_1_stream_compute_fixed": 137,
-      "w13_8_1_stream_stream_fixed": 137,
-      "w2_8_1_tma_compute_page": 137,
-      "w2_8_1_tma_stream_page": 137,
-      "w2_8_1_tma_compute_fixed": 137,
-      "w2_8_1_tma_stream_fixed": 137,
-      "w13_16_2_outer_compute_page": 137,
-      "w13_16_2_outer_stream_page": 137,
-      "w13_16_2_outer_compute_fixed": 137,
-      "w13_16_2_outer_stream_fixed": 137,
-      "w13_16_1_resident_compute_page": 137,
-      "w13_16_1_resident_stream_page": 137,
-      "w13_16_1_resident_compute_fixed": 137,
-      "w13_16_1_resident_stream_fixed": 137,
-      "w13_16_1_permute_compute_page": 137,
-      "w13_16_1_permute_stream_page": 137,
-      "w13_16_1_permute_compute_fixed": 137,
-      "w13_16_1_permute_stream_fixed": 137,
-      "w13_16_1_stream_compute_page": 137,
-      "w13_16_1_stream_stream_page": 137,
-      "w13_16_1_stream_compute_fixed": 137,
-      "w13_16_1_stream_stream_fixed": 137,
-      "w2_16_1_tma_compute_page": 137,
-      "w2_16_1_tma_stream_page": 137,
-      "w2_16_1_tma_compute_fixed": 137,
-      "w2_16_1_tma_stream_fixed": 137,
-      "w13_32_2_outer_compute_page": 137,
-      "w13_32_2_outer_stream_page": 137,
-      "w13_32_2_outer_compute_fixed": 137,
-      "w13_32_2_outer_stream_fixed": 137,
-      "w13_32_1_resident_compute_page": 137,
-      "w13_32_1_resident_stream_page": 137,
-      "w13_32_1_resident_compute_fixed": 137,
-      "w13_32_1_resident_stream_fixed": 137,
-      "w13_32_1_permute_compute_page": 137,
-      "w13_32_1_permute_stream_page": 137,
-      "w13_32_1_permute_compute_fixed": 137,
-      "w13_32_1_permute_stream_fixed": 137,
-      "w13_32_1_stream_compute_page": 137,
-      "w13_32_1_stream_stream_page": 137,
-      "w13_32_1_stream_compute_fixed": 137,
-      "w13_32_1_stream_stream_fixed": 137,
-      "w2_32_1_tma_compute_page": 137,
-      "w2_32_1_tma_stream_page": 137,
-      "w2_32_1_tma_compute_fixed": 137,
-      "w2_32_1_tma_stream_fixed": 137
-    },
     "prologue": {
-      "2048_128_8_internal_gemv_total": {
+      "2048_128_8_internal_gemv_1_total": {
         "axes": [
           [
             1,
@@ -247,7 +339,7 @@
           103400
         ]
       },
-      "2048_128_8_internal_mma_total": {
+      "2048_128_8_internal_gemv_2_total": {
         "axes": [
           [
             1,
@@ -259,7 +351,79 @@
           103400
         ]
       },
-      "2048_128_8_external_gemv_total": {
+      "2048_128_8_internal_gemv_4_total": {
+        "axes": [
+          [
+            1,
+            1024
+          ]
+        ],
+        "values": [
+          1100,
+          103400
+        ]
+      },
+      "2048_128_8_internal_gemv_8_total": {
+        "axes": [
+          [
+            1,
+            1024
+          ]
+        ],
+        "values": [
+          1100,
+          103400
+        ]
+      },
+      "2048_128_8_internal_mma_1_total": {
+        "axes": [
+          [
+            1,
+            1024
+          ]
+        ],
+        "values": [
+          1100,
+          103400
+        ]
+      },
+      "2048_128_8_internal_mma_2_total": {
+        "axes": [
+          [
+            1,
+            1024
+          ]
+        ],
+        "values": [
+          1100,
+          103400
+        ]
+      },
+      "2048_128_8_internal_mma_4_total": {
+        "axes": [
+          [
+            1,
+            1024
+          ]
+        ],
+        "values": [
+          1100,
+          103400
+        ]
+      },
+      "2048_128_8_internal_mma_8_total": {
+        "axes": [
+          [
+            1,
+            1024
+          ]
+        ],
+        "values": [
+          1100,
+          103400
+        ]
+      },
+      "2048_128_8_external_gemv_1_total": {
         "axes": [
           [
             1,
@@ -273,20 +437,6 @@
       }
     },
     "dispatch": {
-      "entry": {
-        "axes": [
-          [
-            1,
-            2,
-            6
-          ]
-        ],
-        "values": [
-          80,
-          100,
-          180
-        ]
-      },
       "sass": {
         "axes": [
           [
@@ -300,41 +450,33 @@
           200,
           600
         ]
-      }
-    },
-    "pool": {
-      "pair": 50,
-      "rate": {
+      },
+      "entry_ns": {
         "axes": [
           [
             1,
-            8
+            2,
+            6
           ]
         ],
         "values": [
-          10,
-          10
+          80,
+          100,
+          180
         ]
-      },
-      "peak_depth": 4
+      }
     },
     "strategy": {
-      "gather": {
+      "pack": {
         "axes": [
           [
             8,
-            64
-          ],
-          [
-            1024,
-            4096
+            256
           ]
         ],
         "values": [
-          60,
-          60,
-          60,
-          60
+          100,
+          100
         ]
       },
       "tma": {
@@ -342,33 +484,9 @@
           [
             8,
             64
-          ],
-          [
-            1024,
-            4096
           ]
         ],
         "values": [
-          60,
-          60,
-          60,
-          60
-        ]
-      },
-      "permute": {
-        "axes": [
-          [
-            8,
-            64
-          ],
-          [
-            1024,
-            4096
-          ]
-        ],
-        "values": [
-          60,
-          60,
           60,
           60
         ]
@@ -404,7 +522,9 @@
       "cas": 25,
       "race": 50,
       "mail": 200,
-      "progress": 25
+      "progress": 25,
+      "insert": 12,
+      "repeat": 16
     },
     "reconf": {
       "a_to_b_ns": 100,
@@ -509,6 +629,29 @@
       "64_2_2_32_1_0_0_1_0_1": 63,
       "64_2_2_32_1_0_0_1_1_0": 64,
       "64_2_2_32_1_0_0_1_1_1": 64
+    },
+    "feed": {
+      "pickup": 50
+    },
+    "gather": {
+      "gather": {
+        "axes": [
+          [
+            8,
+            64
+          ],
+          [
+            64,
+            256
+          ]
+        ],
+        "values": [
+          137,
+          137,
+          137,
+          137
+        ]
+      }
     }
   }
 }

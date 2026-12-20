@@ -14,8 +14,8 @@ using namespace llvm;
 namespace jq {
 Expected<CostModel> CostModel::read(StringRef path, const DeviceInfo &device) {
   constexpr StringRef groups[] = {"stream",    "fragment", "sync",    "step",     "dispatch",
-                                  "retention", "reduce",   "launch",  "unit",     "prologue",
-                                  "pool",      "lease",    "control", "strategy", "reconf"};
+                                  "retention", "reduce",   "launch",  "gather",   "prologue",
+                                  "feed",      "lease",    "control", "strategy", "reconf"};
   auto key = device.key();
   std::string command = "PYTHONPATH=bench python -m jqcalibrate --device 0 --groups ";
   for (auto [i, name] : enumerate(groups)) {
@@ -33,8 +33,8 @@ Expected<CostModel> CostModel::read(StringRef path, const DeviceInfo &device) {
     return createStringError("calibration %s: %s", path.str().c_str(),
                              toString(doc.takeError()).c_str());
   auto *object = doc->getAsObject();
-  if (!object || object->getInteger("schema") != 4)
-    return createStringError("calibration %s: expected schema 4", path.str().c_str());
+  if (!object || object->getInteger("schema") != 5)
+    return createStringError("calibration %s: expected schema 5", path.str().c_str());
   auto *info = object->getObject("device");
   if (!info || !info->getString("key"))
     return createStringError("calibration %s: missing device.key", path.str().c_str());
@@ -156,14 +156,15 @@ Expected<double> CostModel::dispatchBytes(double count) const {
   // Charge it the full first sample. Never extrapolate above the menu.
   return query("dispatch.sass", {std::max(count, 2.)});
 }
-Expected<double> CostModel::dispatchCycles(double count) const {
-  return query("dispatch.entry", {std::max(count, 2.)});
+Expected<double> CostModel::dispatchEntry(double count) const {
+  return query("dispatch.entry_ns", {std::max(count, 2.)});
 }
 
 Expected<double> CostModel::opening(unsigned hidden, unsigned experts, unsigned k, bool internal,
-                                    bool mma, double batch) const {
-  auto suffix =
-      internal ? (mma ? "_internal_mma_total" : "_internal_gemv_total") : "_external_gemv_total";
+                                    bool mma, unsigned splits, double batch) const {
+  auto suffix = formatv("_{0}_{1}_{2}_total", internal ? "internal" : "external",
+                        mma ? "mma" : "gemv", splits)
+                    .str();
   double total = 0, weight = 0;
   for (auto &[key, t] : tables) {
     StringRef name = key;
@@ -186,7 +187,7 @@ Expected<double> CostModel::opening(unsigned hidden, unsigned experts, unsigned 
     weight += 1 / distance;
   }
   if (!weight)
-    return createStringError("cost model: missing prologue.*%s", suffix);
+    return createStringError("cost model: missing prologue.*%s", suffix.c_str());
   return total / weight;
 }
 } // namespace jq

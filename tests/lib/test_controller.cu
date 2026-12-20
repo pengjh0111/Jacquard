@@ -40,6 +40,8 @@ __global__ void run(State *s, ControlParams p, unsigned hysteresis, unsigned tes
   ctrl.init(b);
   jq::l1::LeaseTable table{s->words, 1};
   Mailboxes mail{s->inbox, s->indices, capacity, s->index, capacity};
+  if (test >= 8)
+    mail.bound = 1;
   if (!threadIdx.x) {
     for (auto &w : ctrl.workers)
       w.speed = test == 5 ? 0.001f : 1;
@@ -54,6 +56,15 @@ __global__ void run(State *s, ControlParams p, unsigned hysteresis, unsigned tes
       for (unsigned i = 0; i < workers - 1; ++i)
         for (unsigned phase = 0; phase < 2; ++phase)
           *mail.at(i, phase).tail = capacity;
+    // The ring can be entirely empty while every credit is live.
+    if (test >= 8)
+      for (unsigned i = 0; i < workers - 1; ++i)
+        for (unsigned phase = 0; phase < 2; ++phase) {
+          unsigned id = 40 + 2 * i + phase;
+          if (!table.assign(id, i))
+            __trap();
+          mail.incoming(i, phase, ctrl.workers[i].received[phase]).insert(id, 1);
+        }
     s->initialPool = ctrl.pool[0];
     s->issued = donor.range[1].end - 1;
     if (!table.issue(s->issued, table.grant(workers - 1), workers - 1))
@@ -65,6 +76,21 @@ __global__ void run(State *s, ControlParams p, unsigned hysteresis, unsigned tes
     if (moves || s->transfers || s->grants)
       __trap();
     return;
+  }
+  if (test >= 8) {
+    if (moves || s->grants || s->transfers || ctrl.pool[0] != s->initialPool)
+      __trap();
+    // Issue frees one credit in each phase. Only one migration in
+    // the two-key suffix fits. Pool assignment needs a credit too.
+    if (!threadIdx.x)
+      for (unsigned id : {40u, 41u})
+        if (!table.issue(id, table.grant(0), 0))
+          __trap();
+    __syncthreads();
+    moves = ctrl.decide(b, table, mail, p, hysteresis, Log{s});
+    if (test == 8 &&
+        table.read(s->issued - 2, table.grant(workers - 1)) != table.grant(workers - 1))
+      __trap();
   }
   if (test == 7) {
     // Make the receiver of the two highest eligible keys the next
@@ -105,7 +131,7 @@ int main() {
   selectDevice();
   State *d;
   check(cudaMalloc(&d, sizeof(State)));
-  for (unsigned test = 0; test < 8; ++test) {
+  for (unsigned test = 0; test < 10; ++test) {
     State s{};
     s.count = 1;
     s.variant[1] = {8, 1, Strategy::stream, {1, 1}, {0, 0}};
@@ -113,13 +139,18 @@ int main() {
       s.load[2 * i] = s.load[2 * i + 1] = 100;
     ControlParams p{test != 1, 1u << 15, 2, test == 2 ? 64u : 0u, test == 3 || test >= 6 ? 0u : 1u,
                     0,         1u << 16, 1};
+    if (test == 9) {
+      p.migrate = 0;
+      p.threshold = 1;
+    }
     check(cudaMemcpy(d, &s, sizeof(s), cudaMemcpyHostToDevice));
     run<<<1, 32>>>(d, p, test == 4 ? 100 : 0, test);
     check(cudaGetLastError());
     check(cudaMemcpy(&s, d, sizeof(s), cudaMemcpyDeviceToHost));
     if (test == 6)
       continue;
-    if (s.moved != (test == 7                  ? 3u
+    if (s.moved != (test == 8                  ? 1u
+                    : test == 7                ? 3u
                     : (test == 0 || test == 3) ? p.limit
                                                : 0) ||
         s.grants != p.threshold || s.transfers != s.moved)

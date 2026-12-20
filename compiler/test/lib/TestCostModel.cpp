@@ -36,9 +36,9 @@ struct TestCostModel : PassWrapper<TestCostModel, OperationPass<ModuleOp>> {
       auto [name, params] = words.split(' ');
       auto eval = [&]() -> llvm::Expected<double> {
         if (name == "opening")
-          return model->opening(2048, 128, 8, true, false, 4);
+          return model->opening(2048, 128, 8, true, false, 1, 4);
         if (name == "dispatch")
-          return model->dispatchCycles(2);
+          return model->dispatchEntry(2);
         SmallVector<double> coords;
         while (!params.empty()) {
           auto pair = params.split(' ');

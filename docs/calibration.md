@@ -1,81 +1,88 @@
 # Device calibration
 
-The capability chooser consumes a schema 4 JSON file. Each profile names
-one device configuration. The key combines the normalized device name,
-compute capability, SM count and memory clock in MHz. The driver version
-is metadata. The device key must match the queried device. The compiler
-diagnostic names a missing group or value and the selected profile.
+The capability chooser reads a schema 5 profile from
+`calibration/<device.key>.json`. The key combines the normalized device
+name, compute capability, SM count and memory clock in MHz. Device
+limits come from the target and the device query. An incompatible
+profile, missing group, missing service or out-of-range query fails
+compilation. The production compiler reads these data only during
+`jq-choose-capabilities`. Neither the verifier nor the runtime
+consults measured costs to decide legality.
 
 ## Collection
 
-For an initial profile, use the [WP11a collection script](../reports/m5/experiments/E5/calibrate.sh)
-from the M5 tree. The collector runs the M5 worker with the pre-pricing
-chooser so the initial run does not need its own output. Use an isolated
-editable installation of that revision with the probe executables built.
-Keep the output directory outside Git. Use an idle GPU.
+Use an idle GPU and a clean checkout with an isolated editable
+installation. The [collector](../reports/m5.1/experiments/E5/calibrate.sh)
+builds the probes and writes raw records, the profile and a fit table
+to a new directory outside the checkout.
 
 ```sh
 export CUDA_VISIBLE_DEVICES=0
-export JQ_COLLECTOR=/path/to/wp11a
-export JQ_RESULTS=$(mktemp -d)
-bash reports/m5/experiments/E5/calibrate.sh
+out=$(mktemp -d)
+bash reports/m5.1/experiments/E5/calibrate.sh "$out"
 ```
 
-Install the resulting device.json under calibration/ as
-`<device.key>.json` and rebuild. For a refresh from an installed profile,
-use the command below. A comma-separated subset replaces only its own
-groups and stamps. The production groups compile real kernels and need a
-matching installed profile. The primitive groups use the probe binaries
-and can be collected independently.
+For the first H800 collection, use the WP10a revision identified by
+the per-group stamps. It can compile the opening and dispatch probes
+with the preceding profile. Subsequent refreshes can use an installed
+schema 5 profile. Use `scripts/build.sh` after installing a new profile.
+The opening and dispatch probes need a working compiler for the device.
+Other groups can be collected independently. To replace just a subset,
+provide an existing schema 5 file for the same device as the output.
 
 ```sh
 PYTHONPATH=bench python -m jqcalibrate --device 0 \
-  --groups pool,lease,strategy,control,reconf,reduce,stream,step,sync,retention,launch,dispatch,unit,prologue \
-  --out "$JQ_RESULTS/device.json" --results "$JQ_RESULTS/raw"
+  --groups step,stream,fragment --out "$out/calibration.json" --results "$out/raw"
 ```
-
-The file contains `schema`, `device`, per-group `stamps` and `groups`.
-Scalars hold estimates. A grid contains increasing axes and a flat list
-of values with the last coordinate varying fastest. CostModel performs
-multilinear interpolation. Queries outside the measured interval fail.
-RuntimeTables projects the working set, activity, activation depth and
-pipeline depth onto sampled limits before lookup. These boundary
-estimates are not measurements outside the sampled range.
 
 ## Measurements and consumers
 
+The file contains `schema`, `device`, per-group `stamps` and `groups`.
+Unless otherwise indicated, times are medians in nanoseconds.
+Each ordinary grid stores ascending numeric `axes` and flat `values`
+with the final coordinate varying fastest. Queries use multilinear
+interpolation. Discrete fragment coordinates require an exact match.
+
 | Group | Fields and units | Producer and use |
 |---|---|---|
-| stream | rate in bytes/ns per SM by page bytes, in-flight bytes and active fraction. first_hbm and first_l2 in ns | P2. Weight throughput, residual row sharing and first-page latency |
-| retention | default, evict_first, evict_last, both, prefetch. Probability by working set bytes and age in ns | P7 cold/hot latency classification. Default curve weights the first-page estimate. Other curves document the retained probe |
-| launch | gap, pdl in ns | P1. The layer model charges gap. PDL timing is diagnostic |
-| step | ss and fixed for one group in flight, ss_k2 and fixed_k2 for two. ns/page and ns/chain by S and N | P10 resident WGMMA. Compute and fixed lower bounds |
-| sync | gpu, cluster, barrier in ns | P6. GPU signal cost for polling and completion. Cluster values are probe observations |
-| pool | pair in ns, rate in bytes/ns per active SM by depth, peak_depth in pages | P13 allocation and release. P2 transfer curve limits projected throughput |
-| lease | cas, race, mail, progress in ns | P13 uncontended issue, competing issue and migration, mailbox exchange and progress publication. Fixed work and handoff costs |
-| control | round and transfer in ns by worker count | P13 single decision with a synthetic imbalance and CAS-to-receiver issue. Hysteresis and pool threshold |
-| reconf | a_to_b_ns, b_to_a_ns, drain_a_to_b_ns, drain_b_to_a_ns | P12 persistent transitions. Larger directional cost including arrival spread sets the switching threshold |
-| strategy | gather, tma in ns per tile, permute in ns for the complete copy by N and hidden width | P13. Movement bounds and packing cost per token |
-| reduce | write, release, sum in ns by parts and FP32 bytes per part | P13 last arrival. Amortized merge surcharge for a two-part split |
-| dispatch | sass in bytes and entry in cycles by compiled variant count | Production external trace and cuobjdump. Code budget and work selection bound. A singleton entry is charged the first measured pair |
-| unit | matrix_N_S_strategy_mode followed by page in ns/page, fixed in ns/chain or r2 | Production chain intervals joined to lease logs. Per-strategy prices and signed register mode benefit |
-| prologue | H_E_k_source_form followed by route, select, hop, bootstrap or total in ns by B | Production trace. Total spans x ready through bootstrap. Exact H, E, k matches take precedence. Other shapes use inverse log-distance weighting |
+| stream | rate_64, rate_128, rate_256 in B/ns/SM by bytes in flight and active fraction | P15 cold weight pages of 64 rows and PageK BF16 columns. Depth runs from one through the opt-in shared memory limit. Bounds both projections. |
+| fragment | One median ns/page per key `K_D_pre_N_S_token_pair_source_delegate_full` | P14 uses the production fragment loop. The source codes 0, 1 and 2 denote gather, dense and resident. Pair codes 0, 1 and 2 denote single, shared weight and shared activation. Full is zero for a single SM and one for the device. The chooser ranks layouts using the full grid. Single-SM results diagnose latency. |
+| step | row_page, row_fixed, token_page, token_fixed by S, N, PageK and MMA inflight | P10 measures resident MMA. Time per page and fixed ns per chain bound service. The end-point fit uses 8 and 64 pages. R² includes 36-page observations. |
+| feed | pickup | P13 times publication to an immediately eligible executor. Charged once per delegated fragment. |
+| gather | gather by token count and PageK | P13 measures the segmented 16-byte copies and the operand barrier. Used for the resident fill. |
+| strategy | pack in ns/token by row count and tma in ns/page by width | P15 distributes 4096-column rows across the grid. P13 measures a dense page at PageK 64. The chooser scales pack service by the hidden size and uses the dense fragment grid for traversal. |
+| reduce | write, release and sum by parts and bytes, combine by top k | P13 times FP32 partials and an ordered BF16 slot reduction for 64 output columns. The model uses two-part merge costs and the number of output panels. |
+| prologue | `H_E_k_source_form_splits_field` by batch | Optional production timestamps on W1–W5. Fields are entry, route, select_hop, bootstrap, issue and total. Select includes waiting for publication. Total runs from input readiness until bootstrap and the first observed page have both occurred. |
+| dispatch | sass in bytes and entry_ns by variant count | Disassemble complete entries with cuobjdump and time entry to input readiness. Code size limits the entry partition. Entry time is diagnostic. |
+| control | round and transfer by worker count | P13 uses an imbalanced synthetic progress sample and an idle receiver. One parallel decision and CAS-to-issue time inform migration hysteresis and the move limit. |
+| lease | cas, race, progress, mail, insert and repeat | P13 times issue, competing issue and migration, progress update, mailbox delivery, ordered insertion and repeated migration. These supply the fixed and handoff costs. |
+| reconf | a_to_b_ns, b_to_a_ns, drain_a_to_b_ns, drain_b_to_a_ns | P12 measures register changes and drain. The larger direction sets the switch threshold. |
+| sync | gpu, cluster and barrier | P6 times synchronization primitives. GPU signaling determines polling, prefetch distance and the dependency term. Other values are diagnostic. |
+| retention | default, evict_last, evict_first, both and prefetch | P7 estimates hit probability from cold and hot latency samples by working set bytes and age in ns. Diagnostic only. |
+| launch | gap and pdl | P1 measures a launch and overlap. The prediction charges the gap. PDL is diagnostic. |
 
-The standalone grids use 30 repetitions. Production traces use five
-observations after warmup. The select counter is released before the
-last select trace is written. A negative hop measures overlap between
-publication and logging. The total uses independent endpoint timestamps.
-Dispatch includes broadcast and instrumentation. SASS size is measured
-on a traced entry. Measure latency separately on an uninstrumented build.
+## From samples to prices
 
-The unit regression fits medians over four page counts and clips negative
-coefficients to zero. R² is recomputed after clipping. The step estimator
-uses differences of two resident-chain lengths. Its two endpoint scores
-do not establish accuracy at other lengths. The other groups use direct
-measurements. [The E5 script](../reports/m5/experiments/E5/fits.py)
-checks group provenance and reconstructs the fit tables.
+The model estimates the active expert count and conditional occupancy
+for each sample. It checks candidate shapes against complete fragment
+measurements. A page costs the maximum of observed fragment service,
+resident MMA time and weight bytes divided by the measured stream rate.
+The fixed term includes issue, progress publication and optional feed
+pickup. The activation strategy accounts separately for initial gathering
+or packing. Device tables contain integer prices per variant and phase.
 
-The chooser evaluates a closed-form work estimate on equal-weight
-uniform, Zipf and hot samples. The compiler emits integer nanosecond
-costs for bootstrap. Lease ownership and migration run only on the
-GPU. See [Schedule v2](schedule.md) for the individual fields.
+The whole-layer estimate sums launch, opening, two projection times,
+dependency, packing, combine and the last incomplete wave. Each phase
+compares expected work and streaming demand across workers. The
+dependency estimate uses one upstream unit and dispersion of expected
+expert activity. It is an estimate of readiness skew. It does not run
+the device scheduling algorithm on the host. The compiler report
+contains the individual terms for each batch and routing sample.
+No production chain interval is used to set a page price.
+
+P14 includes segment transitions and a reduction that keeps the MMA
+result live. Its eight-page segments can behave differently from
+longer chains. P10's fixed term describes the MMA region. Activation
+and reduction costs outside that region require separate probes.
+An early shared transfer can hide the first routed issue from the
+first-page timestamp. These limitations matter when interpreting E5.

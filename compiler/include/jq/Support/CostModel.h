@@ -22,8 +22,8 @@ public:
   static llvm::Expected<CostModel> parse(llvm::StringRef groups);
   llvm::Expected<double> query(llvm::StringRef key, llvm::ArrayRef<double> point = {}) const;
   llvm::Expected<double> dispatchBytes(double count) const;
-  llvm::Expected<double> dispatchCycles(double count) const;
+  llvm::Expected<double> dispatchEntry(double count) const;
   llvm::Expected<double> opening(unsigned hidden, unsigned experts, unsigned k, bool internal,
-                                 bool mma, double batch) const;
+                                 bool mma, unsigned splits, double batch) const;
 };
 } // namespace jq

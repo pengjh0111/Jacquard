@@ -156,6 +156,21 @@ def test_activation_invariance(matrix, device, dist, b):
 
 
 def test_mode_transitions(matrix, device):
+    engines, block = matrix
+    routed_engine = engines["external"]
+    if len(routed_engine.artifact.schedule["compile"]["modes"]) == 1:
+        # Keep the transition test on a dual-mode layout when
+        # the chosen wide menu only has one legal register cap.
+        config = {
+            "kernel": {"warpgroups": 3},
+            "controllers": routed_engine.artifact.schedule["compile"]["controllers"],
+        }
+        artifact = jq.compile(
+            routed(block.spec, "external"), device=device.index, schedule={"compile": config}
+        )
+        dual = jq.Engine(artifact, device.index)
+        dual.set_layer(0, weights_from_block(block, artifact.manifest))
+        matrix = ({"external": dual}, block)
     engine, args, call, expected = prepare(matrix, device, 128, "zipf:1.2")
     base = engine.runtime_schedule()
     # Exercise both register classes even if calibration favors one strategy.
@@ -266,6 +281,7 @@ def test_stress(device):
         engine.set_runtime_schedule(
             {
                 "debug": {"delay_ns": 257, "timeout_ms": 4000},
+                "tables": {"feed": ["delegate"] * len(engine.runtime_schedule()["tables"]["feed"])},
                 "phi": 256,
                 "control": {"horizon": 0, "move_limit": 128, "hysteresis": [{"end": b, "ns": 0}]},
             }

@@ -42,10 +42,10 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
 | WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07, D21 and D24. E3 pending |
 | WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
-| WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Token-major production path, D30. Both forms of pairing executable, D31. Family search pending |
+| WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Token-major production path, D30. Both forms of pairing executable, D31. Uniform-cap token menu competes with the mixed menu, D37. Pair selection by explicit schedule |
 | WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28. Final stress campaign pending |
-| WP9 | Chooser and schedule v3 | Handler probes and legality integrated, D32. Schedule v3, per-projection page sizes, variable slots, D33. Sparse layout search and policy cleanup, D34. Integrated cost search pending |
-| WP10 | Isolated calibration and cost model | Collector integrated, D35. Reader and clean measurements pending |
+| WP9 | Chooser and schedule v3 | Handler probes and legality integrated, D32. Schedule v3, per-projection page sizes, variable slots, D33. Sparse layout search and policy cleanup, D34. Weighted phase search integrated, D36–D38 |
+| WP10 | Isolated calibration and cost model | Schema 5 and phase predictions integrated, D35–D38. E5 errors pending |
 | WP11 | Removal and design audit | Pending |
 | WP12 | Coverage and clean verification | Pending |
 | WP13 | Final campaign and audit | Pending |
@@ -60,14 +60,14 @@ Prompt 5. No final performance or correctness result is available yet.
 | 4 | Serial packing | Gather and packing | E0, E1 | Parallel row publication integrated, D12 and D19, E1 pending |
 | 5 | Router and first issue latency | Static opening and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Static distribution and direct preissue integrated. Final E3 pending |
 | 6 | Global polling in selection | Local accounting | Audit 8, E3 | Local completion and timed idle polling in dispatch.cuh, D22. E3 pending |
-| 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Parallel FP32 decision and reusable inbox, D23 and D27–D28. E2 and E3 pending |
-| 8 | Waiting in price estimates | Calibration and model | E5 | Isolated probes in p10, p13–p15. Reader pending |
+| 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Parallel FP32 decision and reusable inbox, D23, D27–D28 and D39. E2 and E3 pending |
+| 8 | Waiting in price estimates | Calibration and model | E5 | CostModel and RuntimeTables use isolated prices, D35–D38. Error analysis pending |
 | 9 | Coarse small-batch leases | Phase targets | E2, E4 | Device phase targets integrated, D21. E2 and E4 pending |
 | 10 | Identical executor shapes | Register modes | E2 | Cap lookup and collective selection, D29. E2 pending |
 | 11 | Contention under open masks | Fragment selection | E2 | Pending |
 | 12 | Instrumentation overhead | Runtime timestamps and trace | E6 | Nine columns and phase wait totals, D20. Overhead pending |
 | 13 | Late shared work | Static preissue | W5 E3 | test_static_leases, D24. E3 pending |
-| 14 | Incomplete bandwidth grid | Stream calibration | E0, WP10 | Cold grid measured, calibration integration pending |
+| 14 | Incomplete bandwidth grid | Stream calibration | E0, WP10 | P15 full grid integrated into schema 5 |
 | 15 | FP32 combine traffic | BF16 slots and ordered vector sum | E4, E6 | BF16 storage integrated, test_combine_unit passed |
 
 ## Decisions
@@ -358,6 +358,38 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 will need independent communication measurements. M7 must remeasure fragment service and packing for its formats.
   - Commit: [bench] collect isolated fragment and phase service times
 
+- M5.1-D36 Rank complete layouts by predicted layer time
+  - Where: Prompt 5 §§9.1 and 10.3, ChooseCapabilities and RuntimeTables. The dependency estimator is unmarked.
+  - Options: Rank fragment traversal alone or include opening, dependent phases and indivisible work in the weighted score. Bound prices using independent maxima or each actually selected shape.
+  - Choice: Rank the weighted batch and routing samples by layer time. Use the full-grid sparse service cell, resident MMA bound and stream curve per phase. Add an upstream unit and active-set dispersion in quadrature for the dependency term, capped by upstream duration. Charge the last down unit as residue. Use the smallest affine upper bound over integer slopes for the per-count phase cost. For F(0)=0 and total assignments at most kB, any slope a gives a safe bound a·kB + E·max(F(n)−an). Search by convexity. Price cuts independently of the controller count.
+  - Evidence: tests/lit/specs/costs.mlir, calibration.mlir, warp/choose_capabilities.mlir and emit/entries.mlir cover service interpolation, malformed input, overflow and deterministic import. E5 collects prediction errors separately from the service fits.
+  - Impact: M6 can change the sample distribution without a host scheduler. M7 requires byte counts for its storage formats and new services.
+  - Commit: [compiler] price phase layouts with isolated service measurements
+
+- M5.1-D37 Separate wide and mixed register menus
+  - Where: Prompt 5 §§6.2–6.3 and 9.1–9.2, measured family and register choice.
+  - Options: Combine token-major handlers with the mixed register regions or use a uniform-cap entry for wide handlers.
+  - Choice: Compare a mixed-cap row menu against a uniform-cap menu with a token-major tile that fits the existing maximum row height. Use the measured grid to choose a supply path. Keep the complete cubin check in addition to the individual handler probes. Explicit row menus remain available for controlled comparisons.
+  - Evidence: E0 fragment and probe tables and the production check in driver.py. Integration trials rejected mixed entries containing token-major handlers for spills despite isolated probe success. Both operand orders passed the two-group test. The experiment scripts collect resource records for final entries.
+  - Impact: M6 can still bind compact input rows. M7 needs combined-region validation for its wider operands.
+  - Commit: [compiler] price phase layouts with isolated service measurements
+
+- M5.1-D38 Link scheduling intervals to service costs
+  - Where: Prompt 5 §§3.3, 4.3–4.4, 5.6 and 7.2. The default formulas are unmarked.
+  - Options: Use layout counts as proxies or derive the defaults from the measured operations.
+  - Choice: Minimize summed opening time across forms and legal split counts. Balance an indivisible row divided by the number of leases against their total issue service. Set migration limit by round time divided by handoff service. Set the polling interval from GPU signal time. Prefetch enough down pages to cover one signal, limited by the window and reduction extent.
+  - Evidence: E5 groups prologue, lease, control, sync and fragment. E2 must separately test sensitivity to these choices.
+  - Impact: M6 needs a separate cost for remote readiness. M7 changes row and page service.
+  - Commit: [compiler] price phase layouts with isolated service measurements
+
+- M5.1-D39 Check transfer bookkeeping before changing ownership
+  - Where: Prompt 5 §§4.5 and 7.2–7.3, unmarked capacity invariant in controller.cuh.
+  - Options: Size the transfer index for every possible returned grant or impose backpressure when its live entries fill the bound.
+  - Choice: Check both the ring and the destination price index during reduction. Each controller thread compacts expired credits of its own worker. The single writer checks capacity again inside a suffix before migration CAS. A pool grant uses the checked slot in the elected phase. A skipped transfer leaves ownership unchanged.
+  - Evidence: CUDA-GDB stopped at the controller trap in W4 external. A returning key can be absorbed in an implicit range after the inbox read, while the controller still needs its price. test_controller cases 8 and 9 saturate credits with an empty ring, free one credit and check suffix and pool admission.
+  - Impact: M6 must budget metadata separately from transport. M7 changes prices without changing admission.
+  - Commit: [compiler] price phase layouts with isolated service measurements
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -528,7 +560,42 @@ static first-page sample cannot identify a later routed issue.
 The control probe uses one synthetic progress record read by
 all lanes and times one transfer to an idle receiver.
 
+WP10b searches a bounded subset. Uniform-cap token menus use
+the row height already reserved for outer products. Paired menus
+need an explicit schedule. The default search does not vary controller
+count, MMA inflight, register delta, prefix pages, entry partition
+or every control field jointly. It uses the mixed layout for the
+row-only default candidate and accounts for internal MMA scratch
+before choosing the router. The first pricing pass uses gathered
+w13 service for the bootstrap table even when the activation
+chooser favors packing. The final assembly check can reject a
+combined menu even if each independent probe passed. The model
+uses two-part merge costs capped at the largest calibrated partial
+size, an eight-page segment and one active chain per SM. Predictions
+for manual strategy overrides still describe the cost-selected
+strategy for that compiled menu.
+
 ## Test results
+
+The first WP10b gate failed in test_workload external W4, one
+controller, B=256. CUDA-GDB caught a controller trap and nvdisasm
+mapped the preceding instruction to Incoming::insert. B=1024 also
+failed after the context fault. The next 45 parameterizations failed
+during setup on that context. The first run had 323 passes and one
+optional checkpoint skip. D39 fixes credit admission and adds a
+reproducer to the CUDA suite. The unpublished WP11 and WP12 trees
+also received the correction and had their prior gate results discarded.
+
+WP10a passed 24 lit, 37 CUDA and 370 pytest tests. The checkpoint
+test skipped because the local checkpoint path was unset.
+
+The initial collector trial could not price a sixth row handler in
+the preceding profile. The collector now measures six handlers with
+two paired variants. An early trace test relied on delegation being
+chosen automatically and failed when no feed records were produced.
+It now requests delegation explicitly. The transition test requests
+a mixed menu on devices where the selected menu is uniform.
+
 
 WP9c passed 24 lit cases, 37 CUDA tests and 370 pytest cases.
 The optional checkpoint was skipped.
@@ -657,7 +724,7 @@ Pending clean verification. No tolerances changed.
 | E2 | Single-field controls | Pending | Pending |
 | E3 | Opening and mechanism timestamps | Pending | Pending |
 | E4 | Worker timelines and attribution | Pending | Pending |
-| E5 | Service and prediction errors | Pending | Pending |
+| E5 | Service and prediction errors | [Measured groups](experiments/E5/raw), [step fits](experiments/E5/fits.md) | Layer comparison pending |
 | E6 | Correctness and instrumentation | Pending | Pending |
 
 ### E0 service measurements
@@ -701,6 +768,25 @@ splits reduce its critical path while the number of queue jobs stays
 fixed. These eager diagnostic invocations use a shorter trace buffer.
 They cannot establish graph latency, nor the benefit of removing queues.
 
+### E5 calibration
+
+**Setup.** Use the clean WP10a checkout at 84a3b91, build with
+`scripts/build.sh` and follow [the collection command](../../docs/calibration.md).
+The first idle check rejected a busy device before any measurement.
+All fifteen groups were then collected together on an idle H800.
+
+**Results.** The [raw group records](experiments/E5/raw) contain their
+commands and revision. The [step fits](experiments/E5/fits.md) include
+the midpoint validation samples. Every step fit exceeds R² of 0.9.
+All other groups report direct samples or quantiles. Interpolation
+between table entries has no regression R².
+
+**Observations.** Fragment measurements include the P14 reduction
+sink. The opening grid uses repeated external choices and includes
+worker waiting for the opening publications. These elapsed times
+are used only for the opening. Isolated service prices use no
+production chain intervals.
+
 ## Gap analysis
 
 Pending the matched baseline campaign.
@@ -737,4 +823,5 @@ Pending the final source and data audit.
 | WP9a | [compiler] validate executor menus with assembled handler probes | Passed 8d48950 in 2207 s |
 | WP9b | [compiler] encode projection costs and fragment windows in schedule v3 | Passed fe94188 in 2231 s |
 | WP9c | [compiler] search calibrated windows and remove structural policy | Passed adcfd87 in 1946 s |
-| WP10a | [bench] collect isolated fragment and phase service times | Result and elapsed time in the commit body |
+| WP10a | [bench] collect isolated fragment and phase service times | Passed 84a3b91 in 1943 s |
+| WP10b | [compiler] price phase layouts with isolated service measurements | Result and elapsed time in the commit body |

@@ -47,7 +47,7 @@ def test_static_leases(build_engine, device):
 
 
 def test_live_table(build_engine, device):
-    engine, block = build_engine("synthetic")
+    engine, block = build_engine("synthetic", schedule={"compile": {"kernel": {"warpgroups": 3}}})
     x, valid = inputs(block, 41, device)
     ref = engine.forward(0, x, valid)
     check_internal(ref, x, block, len(x))
@@ -114,12 +114,19 @@ def test_item_trace(build_engine, device, tmp_path):
     from jqbench.trace import summarize
 
     engine, block = build_engine(
-        "synthetic", trace=True, overrides={"capabilities.trace_records": 1024}
+        "synthetic",
+        trace=True,
+        overrides={"capabilities.trace_records": 1024},
+        schedule={"compile": {"kernel": {"warpgroups": 3}}},
     )
     modes = engine.artifact.schedule["compile"]["modes"]
     assert set(modes[0]["executors"]) == {"mma"}
     assert set(modes[1]["executors"]) == {"mma", "warp"}
-    engine.set_runtime_schedule({"ablation": {"mode": "compute"}})
+    # Force pickup even on a device where self-supply is cheaper.
+    count = len(engine.runtime_schedule()["tables"]["feed"])
+    engine.set_runtime_schedule(
+        {"ablation": {"mode": "compute"}, "tables": {"feed": ["delegate"] * count}}
+    )
     x, valid = inputs(block, 17, device)
     plan = engine.dump_plan(len(x), dict(hidden=x, valid_tokens=valid))
     check(plan)

@@ -18,7 +18,7 @@ replace the whole array. Use `jq-compile --schedule FILE` to apply the
 same patch at the command line. The resolved `schedule.json` includes
 `schema` (3), `device` and `limits`. These identify the target, available
 resources and layer dimensions. They must match on import. Inputs from older versions are rejected with the first unknown field. The compiler also writes `compile_report.json`
-with the entry size estimates, dispatch cycles, modes and tables.
+with the entry size estimates, entry time, modes and tables.
 
 ## Field reference
 
@@ -31,10 +31,10 @@ events. The engine owns one workspace.
 
 | Path | Type and domain | Reader | Default source |
 |---|---|---|---|
-| `compile.kernel.warpgroups` | integer ≥2 within CTA limit | worker layout | groups |
+| `compile.kernel.warpgroups` | integer ≥2 within CTA limit | worker layout | legal launch caps and weighted layout search |
 | `compile.kernel.threads` | integer, 128 per group | launch | group count |
 | `compile.pool.page_k` | pair of 64, 128 or 256 BF16 elements, ordered w13 and w2 | tile visitor and lease decoder | legal panel geometry and stream calibration |
-| `compile.kernel.max_parts` | integer 2–8 | partial storage | max_parts |
+| `compile.kernel.max_parts` | integer 2–8 | partial storage | frame capacity clamped to 2–8 |
 | `compile.modes` | all-MMA mode with optional stream or pair mode | register protocol | legal launch and redistribution probes |
 | `compile.pool.window` | integer greater than inflight and at most 32 | cyclic fragment window | occupancy and in-flight byte budget |
 | `compile.pool.unit_bytes` | positive multiple of 1024 dividing a maximum page | bitmap allocator | smallest legal allocation unit under 64 units |
@@ -42,32 +42,32 @@ events. The engine owns one workspace.
 | `compile.variants` | ordered array of family, N and S | chain dispatch | calibrated width menu and variant budget |
 | `compile.strategies` | ordered list stream, outer, resident, packed | strategy decoder | activation menu |
 | `compile.entries` | ordered array of end and widths | launch, variant visitor | dispatch SASS estimate and code_budget |
-| `compile.controllers` | integer 0 or 1, leave a worker | grid | available control grid |
+| `compile.controllers` | integer 0 or 1, leave a worker | grid | one when the grid can leave a worker |
 | `compile.inbox.capacity` | positive grants per worker per phase ring | mailboxes | worker capacity and expert count |
 | `compile.cluster` | integer 1 | launch | one CTA per SM |
 | `compile.pdl` | supported boolean | launch and device wait | target support |
 | `compile.route.form` | gemv or mma | opening | minimum total calibrated opening time |
-| `compile.route.splits` | integer 1–8, no more than hidden panels | opening and select | one |
+| `compile.route.splits` | 1, 2, 4 or 8 internal splits within the panel count, one for external | opening and select | measured opening grid |
 | `compile.static.placement` | round_robin | shared expert bootstrap | cyclic key ownership |
 | `compile.prefix.pages` | integer through number of hidden panels | L2 prefetch | initial prefetch disabled |
 | `compile.fragments.capacity` | integer 1–64, subject to P6 | dispatch frames | feasible concurrent windows |
 | `compile.fragments.scan_limit` | integer 1 through capacity | validation | capacity |
 | `compile.trace_records` | integer 1–1048576 per warp | trace storage | trace_records |
-| `runtime.tables.page_cost` | positive ns per page, two per variant | bootstrap | unit, stream, pool, step, strategy and dispatch |
-| `runtime.tables.chain_fixed` | nonnegative ns per chain, two per variant | bootstrap | unit, lease and step |
+| `runtime.tables.page_cost` | positive ns per page, two per variant | bootstrap | maximum of fragment service, stream time and resident MMA time |
+| `runtime.tables.chain_fixed` | nonnegative ns per chain, two per variant | bootstrap | step setup, lease issue, progress and optional feed pickup |
 | `runtime.tables.merge_cost` | nonnegative amortized merge ns per unit, two per variant | bootstrap fixed term | reduce |
 | `runtime.tables.strategy` | expert count ranges per entry | bootstrap | cheapest calibrated strategy and legal forced widths |
-| `runtime.tables.lease_target` | batch ranges with positive cost | bootstrap | mean work divided by lease_waves, bounded below by target_rows rows |
+| `runtime.tables.lease_target` | batch ranges with positive cost | bootstrap | mean per-SM work across routes divided by min_per_worker, at least one row |
 | `runtime.tables.sigma` | Q16 fraction of a row | cut snapping | no snapping |
 | `runtime.tables.static_load` | two nonnegative integers per grid CTA, controller suffix ignored | initial load balancing | zeros plus actual shared work |
-| `runtime.tables.feed` | one of self or delegate per compiled variant in menu order | fragment publication | E0 supply comparison |
-| `runtime.tables.mode` | signed benefit for each variant in order | mode selection | difference in unit costs |
+| `runtime.tables.feed` | one of self or delegate per compiled variant in menu order | fragment publication | fragment grid and pickup cost |
+| `runtime.tables.mode` | signed benefit for each variant in order | mode selection | service difference between supply paths |
 | `runtime.tables.reconf` | integer switching cost | mode selection | reconf including drain |
 | `runtime.mode_lookahead` | integer 1 through capacity | local mode selection | smaller of preissue depth and frame count |
 | `runtime.mode_hysteresis` | Q16 multiplier | mode selection | one switching cost |
 | `runtime.control.hysteresis` | batch ranges with ns | migration threshold | control round and handoff |
 | `runtime.control.alpha` | Q16 fraction greater than zero | measured speed filter | inverse of one plus lookahead |
-| `runtime.control.move_limit` | integer migrations per round | controller | number of active window pages |
+| `runtime.control.move_limit` | integer migrations per round | controller | controller round divided by handoff time |
 | `runtime.control.horizon` | integer leases protected after issue cursor | controller | preissue lookahead |
 | `runtime.control.pool_threshold` | positive remaining cost | suffix grant | maximum of row and handoff cost |
 | `runtime.control.spin` | integer ns | controller loop | sync.gpu |
@@ -75,11 +75,11 @@ events. The engine owns one workspace.
 | `runtime.control.min_time` | positive ns | forecast sample filter | sync calibration |
 | `runtime.phi` | Q16 fraction, zero without controller | unassigned suffix | zero |
 | `runtime.worker.spin` | integer ns | idle worker | sync calibration |
-| `runtime.pool.preissue.depth` | integer 0 through window depth | pages supplied before a chain is published | selected window depth |
+| `runtime.pool.preissue.depth` | integer 0 through window depth | pages supplied before a chain is published | measured preissue candidates in the layout search |
 | `runtime.pool.preissue.fragments` | integer 1 through frame capacity | parallel opening and outstanding preissues | smaller of frame count and MMA executor count |
 | `runtime.worker.poll` | positive ns | idle completion poll | calibrated sync time |
-| `runtime.lease.min_per_worker` | positive integer | per-phase bootstrap target | active pages per worker |
-| `runtime.prefetch.w2_pages` | integer 0 through w2 extent | first blocked issue attempt | window depth clipped to w2 |
+| `runtime.lease.min_per_worker` | positive integer | per-phase bootstrap target | row and issue service balance |
+| `runtime.prefetch.w2_pages` | integer 0 through w2 extent | first blocked issue attempt | one GPU signal divided by the fastest page, clipped to the window and w2 extent |
 | `runtime.fragments.scan_limit` | integer 1 through compile limit | selection | capacity |
 | `runtime.ablation.migrate` | boolean | controller | true |
 | `runtime.ablation.strategy` | auto or a compiled strategy | strategy expansion | auto |
@@ -185,7 +185,7 @@ resource costs. Unsafe WGMMA diagnostics fail every build.
 
 The policy controls the number of row variants explored and the code
 budget per entry. Uniform, Zipf and hot weights apply to expected
-expert occupancy at powers of two through the maximum batch. The
+expert occupancy at the measured batch grid through the maximum batch. The
 trace record limit and debug defaults bound diagnostic collection.
 To constrain an entry, supply the desired `compile.kernel.warpgroups`,
 `compile.fragments.capacity`, `compile.pool.window` or

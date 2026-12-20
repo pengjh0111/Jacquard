@@ -508,14 +508,21 @@ llvm::Error Capabilities::validate() {
   };
   // Amortized merge surcharge per row. Folding it into the fixed term
   // preserves the exact integer cost coordinates used by bootstrap.
-  int64_t worst[2]{}, staticWorst[2]{};
+  int64_t staticWorst[2]{};
   for (size_t j = 0; j < prices.size(); ++j) {
     unsigned p = j % 2;
     fixedCosts[j] += merge[j];
     auto cost = (p ? inner / downK : hidden / pageK) * prices[j] + fixedCosts[j];
     if (cost > INT32_MAX)
       return invalid("runtime.tables.chain_fixed", "row cost overflows the lease target");
-    worst[p] = std::max(worst[p], cost);
+    // Even a variant omitted from this strategy table must support
+    // one complete token block when selected by a runtime override.
+    const auto &v = *variants[j / 2].getAsObject();
+    int64_t span =
+        v.getString("family") == "token" ? *v.getInteger("N") / 64 : (p ? 1 : *v.getInteger("S"));
+    if (cost > (UINT32_MAX - grid) / std::max<int64_t>(1, (p ? hidden : 2 * inner) / 64 / span))
+      return invalid("runtime.tables.page_cost",
+                     Twine("32-bit phase price overflow at projection ") + Twine(p));
     staticWorst[p] =
         std::max(staticWorst[p], (p ? shared / downK : hidden / pageK) * prices[j] + fixedCosts[j]);
   }
@@ -602,27 +609,49 @@ llvm::Error Capabilities::validate() {
   });
   if (!message.empty())
     return invalid("validation", message);
-  // For each candidate divisor bound ceil(n/N) by n/d plus
-  // the maximum residual over all legal counts. Sum the affine
-  // bound over experts, then take the tightest valid divisor.
+  // For any non-negative slope a, F(n) <= a*n + max_i(F(i)-a*i).
+  // Use the actual variant for each count. Bounding independent maxima
+  // of price and block count rejects safe wide menus at long lengths.
   auto pairs = maxTokens * limits.number("top_k", 1, 32);
   for (unsigned i = 0; i < entries.size(); ++i) {
     auto first = variantOffset() + i * (maxTokens + 1) * 6;
-    int64_t blocks = pairs;
-    for (int64_t d : entries[i].widths) {
-      int64_t residual = 0;
-      for (int64_t n = 1; n <= maxTokens; ++n) {
-        auto width = words[first + 6 * n] & 0xffffu;
-        residual = std::max(residual, ((n + width - 1) / width) * d - n);
-      }
-      blocks = std::min(blocks, (pairs + experts * residual) / d);
-    }
     for (unsigned p = 0; p < 2; ++p) {
       auto rows = (p ? hidden : 2 * inner) / 64;
-      auto service = worst[p];
-      if (service > (UINT32_MAX - grid) / blocks / rows)
+      auto pages = p ? inner / downK : hidden / pageK;
+      auto failure = [&] {
         return invalid("runtime.tables.page_cost",
                        Twine("32-bit phase price overflow at projection ") + Twine(p));
+      };
+      std::vector<int64_t> services(maxTokens + 1);
+      int64_t hi = 0;
+      for (int64_t n = 1; n <= maxTokens; ++n) {
+        auto v = &words[first + 6 * n];
+        auto width = v[0] & 0xffffu;
+        auto span = v[5] ? v[5] / 64 : (p ? 1u : ((v[0] >> 16) & 255u));
+        int64_t units = rows / span * ((n + width - 1) / width);
+        int64_t price = pages * v[1 + p] + v[3 + p];
+        if (!units || price > (UINT32_MAX - grid) / units)
+          return failure();
+        services[n] = price * units;
+        hi = std::max(hi, (services[n] + n - 1) / n);
+      }
+      auto bound = [&](int64_t a) {
+        int64_t bias = 0;
+        for (int64_t n = 1; n <= maxTokens; ++n)
+          bias = std::max(bias, services[n] - a * n);
+        return pairs * a + experts * bias;
+      };
+      // A maximum of affine functions is convex.
+      int64_t lo = 0;
+      while (lo < hi) {
+        auto mid = lo + (hi - lo) / 2;
+        if (bound(mid) <= bound(mid + 1))
+          hi = mid;
+        else
+          lo = mid + 1;
+      }
+      if (bound(lo) > UINT32_MAX - grid)
+        return failure();
       if (shared) {
         auto width = entries[i].widths.back();
         auto units = (maxTokens + width - 1) / width * ((p ? hidden : 2 * shared) / 64);

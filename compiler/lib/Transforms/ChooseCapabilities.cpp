@@ -102,29 +102,27 @@ struct Search {
   const DeviceInfo &device;
   int64_t h, inner, experts, k, maxTokens, shared, window, requestedUp, requestedDown;
   std::array<int64_t, 3> weights;
+  int64_t codeBudget;
+  bool fixedMenu;
   struct Layout {
     int64_t groups = 0, active = 0, page = 0, down = 0, depth = 0, prime = 0, unit = 0;
     double score = std::numeric_limits<double>::infinity();
+    int64_t tokenRows = 0;
     std::vector<bool> supply;
     Array report;
   };
   llvm::Expected<Layout> run(const std::vector<int64_t> &widths, int64_t outer, int64_t groupFilter,
                              int64_t frameFilter, int64_t inflight, bool mmaRoute) const {
-    std::map<int64_t, double> sample;
-    for (unsigned index = 0; StringRef route : {"uniform", "zipf:1.2", "hot:8"}) {
-      auto probabilities = RuntimeTables::demand(route, experts, k);
-      for (int64_t batch = 1;; batch = std::min(maxTokens, 2 * batch)) {
-        for (auto prob : probabilities) {
-          auto live = 1 - std::pow(1 - prob, batch);
-          if (live > 0)
-            sample[std::max<int64_t>(1, std::llround(batch * prob / live))] +=
-                weights[index] * live;
-        }
-        if (batch == maxTokens)
-          break;
-      }
-      ++index;
+    Array menu, axis;
+    for (auto n : widths) {
+      axis.push_back(n);
+      for (int states = 1; states <= (n <= outer ? 2 : 1); ++states)
+        menu.push_back(Object{{"family", "row"}, {"N", n}, {"S", states}});
     }
+    Array entries{Object{{"end", maxTokens}, {"widths", std::move(axis)}}};
+    auto pickup = model.query("feed.pickup");
+    if (!pickup)
+      return pickup.takeError();
     Layout best;
     std::set<std::tuple<int64_t, int64_t, int64_t>> windows;
     for (auto &[axis, time] : model.fragments)
@@ -158,83 +156,111 @@ struct Search {
       // suppliers and all-MMA operation. An explicit smaller launch
       // can constrain the search to the compute-only mode.
       bool mixed = low >= range.min && high <= range.max && legal(low, false) && legal(high, true);
-      if (!groupFilter && !mixed)
-        continue;
+      // Wide handlers use a uniform cap. The final compilation
+      // also verifies combined register pressure at that cap.
+      std::set<int64_t> shapes;
+      if (groupFilter || mixed)
+        shapes.insert(0);
+      if (!fixedMenu && !groupFilter && !mixed) {
+        auto size = model.dispatchBytes(menu.size() + 1);
+        if (!size)
+          return size.takeError();
+        if (*size <= codeBudget)
+          for (auto &[axis, time] : model.fragments) {
+            auto n = axis[3];
+            if (axis[5] && !axis[6] && !(h % n) && !((2 * inner) % n) && n == 2 * target.mma.m &&
+                probes.supports(threads, cap, cap, "chain", "token", n, 1))
+              shapes.insert(n);
+          }
+      }
       auto active = frameFilter ? frameFilter : groups - 1;
       if (active <= 0 || active >= groups)
         continue;
-      for (auto [page, depth, prime] : windows) {
-        if (h % page || (window && depth != window) || (requestedUp && requestedUp != page))
-          continue;
-        for (auto [down, d, pre] : windows) {
-          if (d != depth || pre != prime || inner % down || shared % down ||
-              (requestedDown && requestedDown != down))
+      for (auto tokenRows : shapes)
+        for (auto [page, depth, prime] : windows) {
+          if (h % page || (window && depth != window) || (requestedUp && requestedUp != page))
             continue;
-          auto slots = active == 1 ? depth + 1 : depth * active;
-          int64_t bytes = std::max(page, down) * (2 * target.mma.m + widths.back()) * 2;
-          auto unit = llvm::alignTo((bytes * active * depth + 63) / 64, 1024);
-          while (unit < bytes && bytes % unit)
-            unit += 1024;
-          auto fixed = Capabilities::metadataBytes(experts, device.numSms, threads, active, depth,
-                                                   slots, slots, active * depth * bytes / unit);
-          auto opening = mmaRoute ? groups * 2 * (target.mma.m + target.mma.n.min) * panelBytes : 0;
-          if (fixed + slots * bytes + widths.front() * h * 2 + opening >
-              std::min(target.smemPerCtaMax, device.smemPerBlockOptin))
-            continue;
-          std::vector<bool> supply;
-          std::map<int64_t, double> cost;
-          bool incomplete = false;
-          for (auto n : widths) {
-            for (int64_t s = 1; s <= (n <= outer ? 2 : 1); ++s) {
+          for (auto [down, d, pre] : windows) {
+            if (d != depth || pre != prime || inner % down || shared % down ||
+                (requestedDown && requestedDown != down))
+              continue;
+            auto slots = active == 1 ? depth + 1 : depth * active;
+            auto width = tokenRows ? target.mma.m : widths.back();
+            int64_t bytes = std::max(page, down) * (2 * target.mma.m + width) * 2;
+            auto unit = llvm::alignTo((bytes * active * depth + 63) / 64, 1024);
+            while (unit < bytes && bytes % unit)
+              unit += 1024;
+            auto fixed = Capabilities::metadataBytes(experts, device.numSms, threads, active, depth,
+                                                     slots, slots, active * depth * bytes / unit);
+            auto opening =
+                mmaRoute ? groups * 2 * (target.mma.m + target.mma.n.min) * panelBytes : 0;
+            if (fixed + slots * bytes + widths.front() * h * 2 + opening >
+                std::min(target.smemPerCtaMax, device.smemPerBlockOptin))
+              continue;
+            auto options = Array(menu);
+            if (tokenRows)
+              options.push_back(Object{{"family", "token"}, {"N", tokenRows}, {"S", 1}});
+            std::vector<bool> supply;
+            for (auto &tile : options) {
+              auto &o = *tile.getAsObject();
+              auto n = *o.getInteger("N"), s = *o.getInteger("S");
+              bool token = o.getString("family") == "token";
               double bestTime = std::numeric_limits<double>::infinity();
               bool delegate = false;
               for (int64_t feed : {0, 1}) {
-                auto up = model.fragments.find({page, depth, prime, n, s, 0, 0, 0, feed, 1});
-                auto tail = model.fragments.find({down, depth, prime, n, 1, 0, 0, 1, feed, 1});
-                if (up == model.fragments.end() || tail == model.fragments.end())
+                auto up = model.fragments.find({page, depth, prime, n, s, token, 0, 0, feed, 1});
+                auto tail = model.fragments.find({down, depth, prime, n, 1, token, 0, 1, feed, 1});
+                if (up == model.fragments.end() || tail == model.fragments.end() ||
+                    !model.fragments.count({down, depth, prime, n, s, token, 0, 1, feed, 1}))
                   continue;
-                double time = double(h / page) * (2 * inner / (64 * s)) * up->second +
-                              double(inner / down) * (h / 64) * tail->second;
+                auto rows = token ? n : target.mma.m;
+                double time =
+                    (double(h / page) * up->second + feed * *pickup) * (2 * inner / (rows * s));
+                // S=2 uses the matching S=1 handler on w2.
+                if (s == 1)
+                  time += (double(inner / down) * tail->second + feed * *pickup) * (h / rows);
                 if (time < bestTime) {
                   bestTime = time;
                   delegate = feed;
                 }
               }
               if (!std::isfinite(bestTime))
-                incomplete = true;
+                break;
               supply.push_back(delegate);
-              if (!cost.count(n) || cost[n] > bestTime)
-                cost[n] = bestTime;
+            }
+            if (supply.size() != options.size())
+              continue;
+            Pricing params{
+                h,        inner, shared, experts, k,    maxTokens, device.numSms, device.numSms,
+                inflight, slots, depth,  prime,   page, down,      outer,         widths.front(),
+                mmaRoute, mixed, supply};
+            RuntimeTables trial;
+            if (auto err = trial.build(model, params, entries, options))
+              return std::move(err);
+            double score = 0;
+            for (auto [index, pred] : llvm::enumerate(trial.predictions))
+              score +=
+                  double(weights[index % weights.size()]) * *pred.getAsObject()->getInteger("ns");
+            best.report.push_back(Object{{"groups", groups},
+                                         {"window", depth},
+                                         {"preissue", prime},
+                                         {"page_k", Array{page, down}},
+                                         {"token_rows", tokenRows},
+                                         {"weighted_latency_ns", score}});
+            if (score < best.score) {
+              best.groups = groups;
+              best.tokenRows = tokenRows;
+              best.active = active;
+              best.page = page;
+              best.down = down;
+              best.depth = depth;
+              best.prime = prime;
+              best.unit = unit;
+              best.supply = supply;
+              best.score = score;
             }
           }
-          if (incomplete)
-            continue;
-          double score = 0;
-          for (auto [tokens, mass] : sample) {
-            double bestExpert = std::numeric_limits<double>::infinity();
-            for (auto [width, time] : cost)
-              bestExpert = std::min(bestExpert, time * ((tokens + width - 1) / width));
-            score += mass * bestExpert;
-          }
-          score /= active * device.numSms;
-          best.report.push_back(Object{{"groups", groups},
-                                       {"window", depth},
-                                       {"preissue", prime},
-                                       {"page_k", Array{page, down}},
-                                       {"weighted_service_ns", score}});
-          if (score < best.score) {
-            best.groups = groups;
-            best.active = active;
-            best.page = page;
-            best.down = down;
-            best.depth = depth;
-            best.prime = prime;
-            best.unit = unit;
-            best.supply = supply;
-            best.score = score;
-          }
         }
-      }
     }
     if (!best.groups)
       return llvm::createStringError("no legal ptxas probe and calibrated fragment layout for "
@@ -391,7 +417,9 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                        forceUp,
                        forceDown,
                        {num(policy, "uniform_weight"), num(policy, "zipf_weight"),
-                        num(policy, "hot_weight")}}
+                        num(policy, "hot_weight")},
+                       budget,
+                       requested.getArray("variants") != nullptr}
                     .run(widths, outerWidth, groupFilter, frameFilter, inflight,
                          layer.getMode() == graph::Mode::internal);
     if (!plan)
@@ -404,7 +432,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto residentWidth = widths.front();
     auto mask = ((1LL << mma) - 1) << (groups - mma);
     auto maxParts = std::max<int64_t>(2, std::min<int64_t>(8, active));
-    int64_t targetRows = 1, sigma = 0, prefix = 0;
+    int64_t sigma = 0, prefix = 0;
     if (!problem.empty())
       return llvm::createStringError("%s", problem.c_str());
     Array variants, entries;
@@ -455,6 +483,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       count += added;
     }
     flush(widths.size());
+    if (plan->tokenRows)
+      variants.push_back(Object{{"family", "token"}, {"N", plan->tokenRows}, {"S", 1}});
     auto shared = layer.getDims().getAs<IntegerAttr>(schema::Is);
     Object limits{{"workers", workers},
                   {"max_tokens", b},
@@ -475,7 +505,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     Object mode{{"caps", uniform(groups, cap)},
                 {"executors", Array()},
                 {"slots", slots},
-                {"activation_bytes", slots * widths.back() * largest * 2},
+                {"activation_bytes",
+                 slots * (plan->tokenRows ? target->mma.m : widths.back()) * largest * 2},
                 {"resident_bytes", residentWidth * h * 2},
                 {"reserved_slots", depth},
                 {"reserved_activation", depth},
@@ -513,20 +544,22 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                            workers,
                            inflight,
                            slots,
-                           device->smClockKHz,
-                           targetRows,
-                           std::max<int64_t>(1, depth * active),
+                           depth,
+                           plan->prime,
+                           pageK,
+                           downK,
                            outerWidth,
                            residentWidth,
                            layer.getMode() == graph::Mode::internal,
-                           dual};
+                           dual,
+                           plan->supply};
     if (auto err = estimates.build(*model, pricing, entries, variants))
       return err;
     auto lookahead = std::min(active, plan->prime);
     auto cost = estimates.switchCost;
     int64_t factor = 1 << 16;
     Object control{{"alpha", (1 << 16) / (1 + lookahead)},
-                   {"move_limit", active * depth},
+                   {"move_limit", estimates.moveLimit},
                    {"horizon", lookahead},
                    {"pool_threshold", estimates.threshold},
                    {"spin", estimates.spin},
@@ -550,7 +583,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         {"inbox", Object{{"capacity", std::max<int64_t>(dim(schema::E) * active, depth * active)}}},
         {"cluster", 1},
         {"pdl", pdl},
-        {"route", Object{{"form", estimates.mmaRoute ? "mma" : "gemv"}, {"splits", 1}}},
+        {"route",
+         Object{{"form", estimates.mmaRoute ? "mma" : "gemv"}, {"splits", estimates.splits}}},
         {"static", Object{{"placement", "round_robin"}}},
         {"prefix", Object{{"pages", prefix}}}};
     if (!problem.empty())
@@ -558,19 +592,12 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     Array feed;
     for (size_t v = 0; v < compile.getArray("variants")->size(); ++v)
       feed.push_back(plan->supply[v] ? "delegate" : "self");
-    auto phasePrices = [&](auto &values) {
-      Array costs;
-      for (size_t v = 0; v < compile.getArray("variants")->size(); ++v)
-        for (auto p : {0, 1})
-          costs.push_back(values[p]);
-      return costs;
-    };
     Object tables{{"feed", std::move(feed)},
                   {"mode", std::move(estimates.mode)},
                   {"reconf", cost},
-                  {"page_cost", phasePrices(estimates.page)},
-                  {"chain_fixed", phasePrices(estimates.fixed)},
-                  {"merge_cost", phasePrices(estimates.merge)},
+                  {"page_cost", std::move(estimates.page)},
+                  {"chain_fixed", std::move(estimates.fixed)},
+                  {"merge_cost", std::move(estimates.merge)},
                   {"strategy", std::move(estimates.strategy)},
                   {"lease_target", std::move(estimates.targets)},
                   {"static_load", uniform(2 * workers, 0)},
@@ -583,10 +610,10 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         {"mode_lookahead", lookahead},
         {"worker",
          Object{{"spin", estimates.spin}, {"poll", std::max<int64_t>(1, estimates.spin)}}},
-        {"lease", Object{{"min_per_worker", pricing.leaseWaves}}},
+        {"lease", Object{{"min_per_worker", estimates.minimum}}},
         {"pool", Object{{"preissue",
                          Object{{"depth", plan->prime}, {"fragments", std::min(active, mma)}}}}},
-        {"prefetch", Object{{"w2_pages", std::min(depth, i / downK)}}},
+        {"prefetch", Object{{"w2_pages", estimates.future}}},
         {"debug", Object{{"timeout_ms", timeout},
                          {"delay_ns", num(root.getAs<DictionaryAttr>("debug"), "delay_ns", 0)}}},
         {"fragments", Object{{"scan_limit", active}}},
@@ -619,6 +646,15 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       pricing.workers = cfg.workers;
       pricing.slots = cfg.slots;
       pricing.inflight = cfg.inflight;
+      pricing.upK = cfg.pageK;
+      pricing.downK = cfg.downK;
+      pricing.depth = cfg.depth;
+      pricing.splits = cfg.splits;
+      auto &runtime = *cfg.document.getObject("runtime");
+      pricing.prime = *runtime.getObject("pool")->getObject("preissue")->getInteger("depth");
+      pricing.delegated.clear();
+      for (auto &x : *runtime.getObject("tables")->getArray("feed"))
+        pricing.delegated.push_back(x.getAsString() == "delegate");
       pricing.outer = cfg.outerWidths.back();
       pricing.resident = cfg.residentBytes / (2 * h);
       pricing.dual = !cfg.streamCaps.empty();
@@ -637,14 +673,14 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       auto bytes = model->dispatchBytes(count);
       if (!bytes)
         return bytes.takeError();
-      auto cycles = model->dispatchCycles(count);
-      if (!cycles)
-        return cycles.takeError();
+      auto entryNs = model->dispatchEntry(count);
+      if (!entryNs)
+        return entryNs.takeError();
       report.push_back(Object{{"first", entry.first},
                               {"last", entry.last},
                               {"variants", count},
                               {"sass_bytes", *bytes},
-                              {"dispatch_cycles", *cycles}});
+                              {"entry_ns", *entryNs}});
     }
     Object summary{{"layout_search", std::move(plan->report)},
                    {"legal_menu", std::move(probes.legal)},

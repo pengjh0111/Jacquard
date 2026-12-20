@@ -9,14 +9,20 @@ namespace jq {
 namespace {
 using json::Array;
 using json::Object;
+struct Service {
+  double page, fixed, merge, bytes;
+};
 struct Candidate {
   int64_t width, states;
   StringRef strategy;
-  double cost, once;
+  std::array<double, 2> work, traffic, unit;
+  double once;
+  int64_t tokenRows = 0;
+  StringRef sharing;
   double forTokens(int64_t n) const {
     if (strategy == "resident" && n > width)
       return std::numeric_limits<double>::infinity();
-    return ((n + width - 1) / width) * cost + once * n;
+    return ((n + width - 1) / width) * (work[0] + work[1]) + once * n;
   }
 };
 struct Choice {
@@ -82,51 +88,75 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
     }
     return int64_t(std::llround(v));
   };
-  const double bytes = 64 * 64 * 2;
-  // Keep arithmetic boundaries independent of the number of controller CTAs.
-  auto bandwidth = [&](double active) {
-    return get("stream.rate", {bytes, std::clamp(bytes * p.slots, 4 * bytes, 24 * bytes),
-                               std::clamp(active, 0.25, 1.)});
+  // The same cuts must result with or without the controller. Only
+  // the prediction below uses the actual worker count.
+  auto bandwidth = [&](int64_t k, double fraction) {
+    return get(formatv("stream.rate_{0}", k).str(), {double(64 * 2 * k * p.slots), fraction});
   };
-  auto speed = bandwidth(1.);
-  auto peak = get("pool.peak_depth");
-  auto capacity = get("pool.rate", {std::min(double(p.slots), peak)});
-  if (!(speed > 0 && capacity > 0))
-    return createStringError("%s", error.empty() ? "expected positive stream and pool rates"
-                                                 : error.c_str());
-  speed = std::min(speed, capacity);
-  double occupancy = get("retention.default",
-                         {std::clamp(bytes * p.slots * p.sms, 512. * 1024, 16384. * 1024), 0.});
-  double miss = std::lerp(get("stream.first_hbm"), get("stream.first_l2"), occupancy);
-  double acquire = get("pool.pair"), issue = get("lease.cas") + get("lease.progress");
-  double handoff = get("lease.mail") + get("lease.race") +
+  auto issue = get("lease.cas") + get("lease.progress");
+  double handoff = get("lease.mail") + get("lease.race") + get("lease.insert") +
+                   get("lease.repeat") +
                    get("control.transfer", {double(std::max<int64_t>(4, p.workers))});
   double round = get("control.round", {double(std::max<int64_t>(4, p.workers))});
-  double sync = get("sync.gpu");
-  double start = get("launch.gap") + miss;
+  double pickup = get("feed.pickup"), sync = get("sync.gpu"), launch = get("launch.gap");
+  double combine = get("reduce.combine", {double(p.k)});
   switchCost = integer(std::max(get("reconf.a_to_b_ns") + get("reconf.drain_a_to_b_ns"),
                                 get("reconf.b_to_a_ns") + get("reconf.drain_b_to_a_ns")));
-  rate = 1 << 16; // one nanosecond of predicted service per nanosecond
-  spin = integer(sync);
-  auto unit = [&](StringRef projection, int n, int states, StringRef strategy, StringRef mode,
-                  StringRef field) {
-    if (strategy == "packed")
-      strategy = "permute";
-    return get(formatv("unit.{0}_{1}_{2}_{3}_{4}_{5}", projection, n, states, strategy, mode, field)
-                   .str());
-  };
-  auto gain = [&](int n, int states, StringRef strategy) {
-    auto time = [&](StringRef mode) {
-      return p.h / 64 * unit("w13", n, states, strategy, mode, "page") +
-             unit("w13", n, states, strategy, mode, "fixed");
+  rate = 1 << 16;
+  spin = std::max<int64_t>(1, integer(sync));
+  auto service = [&](unsigned v, unsigned phase, int64_t source,
+                     bool delegate) -> std::optional<Service> {
+    auto &o = *variants[v].getAsObject();
+    auto family = *o.getString("family");
+    auto n = *o.getInteger("N"), s = *o.getInteger("S");
+    bool token = family == "token";
+    int pair = family == "share_weight" ? 1 : family == "share_activation" ? 2 : 0;
+    auto k = phase ? p.downK : p.upK;
+    CostModel::FragmentKey key{
+        k, p.depth, source == 2 ? 0 : p.prime, n, s, token, pair, source, delegate, 1};
+    auto cell = model.fragments.find(key);
+    if (cell == model.fragments.end())
+      return std::nullopt;
+    auto step = [&](StringRef field) {
+      return get(formatv("step.{0}_{1}", token ? "token" : "row", field).str(),
+                 {double(s), double(n), double(k), double(p.inflight)});
     };
-    return time("compute") - time("stream");
+    double bytes = (token ? n : 64 * s * (1 + (pair == 2))) * k * 2;
+    double compute = step("page");
+    double fixed = std::max(0., step("fixed")) + issue + (delegate ? pickup : 0.);
+    double mergeNs = 0;
+    for (StringRef component : {"write", "release", "sum"})
+      mergeNs +=
+          get(("reduce." + component).str(), {2., double(std::min<int64_t>(64, n * s) * 64 * 4)});
+    auto blocks = phase ? p.h / 64 : 2 * p.inner / (64 * s);
+    double ns = std::max({cell->second, bytes / bandwidth(k, 1.), compute});
+    return Service{ns, fixed, mergeNs / blocks, bytes};
   };
-  for (auto &v : variants) {
-    int n = *v.getAsObject()->getInteger("N"), s = *v.getAsObject()->getInteger("S");
-    mode.push_back(p.dual && v.getAsObject()->getString("family") != "token"
-                       ? integer(gain(n, s, s == 2 ? "outer" : "stream"))
-                       : 0);
+  double row = 0;
+  for (unsigned v = 0; v < variants.size(); ++v) {
+    auto &o = *variants[v].getAsObject();
+    bool delegate = v < p.delegated.size() && p.delegated[v];
+    double gain = 0;
+    for (unsigned phase : {0, 1}) {
+      auto s = service(v, phase, phase, delegate);
+      if (!s)
+        return createStringError("cost model: missing fragment service for variant %u, phase %u, "
+                                 "K=%lld, D=%lld, preissue=%lld",
+                                 v, phase, (long long)(phase ? p.downK : p.upK), (long long)p.depth,
+                                 (long long)p.prime);
+      auto pages = phase ? p.inner / p.downK : p.h / p.upK;
+      auto cost = pages * s->page + s->fixed + s->merge;
+      row = std::max(row, cost);
+      page.push_back(std::max<int64_t>(1, integer(s->page)));
+      fixed.push_back(integer(s->fixed));
+      merge.push_back(integer(s->merge));
+      if (p.dual && o.getString("family") == "row") {
+        auto other = service(v, phase, phase, !delegate);
+        if (other)
+          gain += (delegate ? 1 : -1) * ((other->page - s->page) * pages + other->fixed - s->fixed);
+      }
+    }
+    mode.push_back(integer(gain));
   }
   std::vector<Choice> choices;
   for (auto &e : entries) {
@@ -134,62 +164,76 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
     Choice choice;
     choice.last = *entry->getInteger("end");
     auto &widths = *entry->getArray("widths");
-    int count = widths.size();
-    for (auto &w : widths)
-      count += *w.getAsInteger() <= p.outer;
-    auto dispatch = value(model.dispatchCycles(count)) * 1e6 / p.clock;
     for (auto &w : widths) {
       auto n = *w.getAsInteger();
       if (n <= p.outer)
         choice.outer = n;
       if (n <= p.resident)
         choice.resident = n;
+    }
+    for (auto [v, item] : llvm::enumerate(variants)) {
+      auto &o = *item.getAsObject();
+      auto family = *o.getString("family");
+      auto n = *o.getInteger("N");
+      bool token = family == "token", weights = family == "share_weight",
+           activation = family == "share_activation";
+      auto width = token ? 64 : weights ? 2 * n : n;
+      auto states = activation ? 2 : *o.getInteger("S");
+      if (!token && !llvm::any_of(widths, [&](auto &w) { return w.getAsInteger() == width; }))
+        continue;
+      auto down = v;
+      if (states == 2) {
+        auto d = llvm::find_if(variants, [&](auto &x) {
+          auto &t = *x.getAsObject();
+          return t.getString("family") == "row" && t.getInteger("S") == 1 &&
+                 t.getInteger("N") == width;
+        });
+        if (d == variants.end())
+          return createStringError("missing row down projection for variant %u", unsigned(v));
+        down = d - variants.begin();
+      }
       for (StringRef kind : {"stream", "outer", "resident", "packed"}) {
-        if ((kind == "outer" && n > p.outer) || (kind == "resident" && n > p.resident))
+        if ((kind == "outer") != (states == 2) || (weights && kind != "stream") ||
+            (kind == "resident" && (token || width > p.resident)))
           continue;
-        int states = kind == "outer" ? 2 : 1;
-        double width = n, depth = std::clamp(double(p.h), 1024., 4096.);
-        auto gather = get("strategy.gather", {width, depth});
-        auto packed = get("strategy.tma", {width, depth});
-        double once = kind == "packed" ? get("strategy.permute", {width, depth}) / n : 0;
-        double work = 0;
-        for (unsigned proj = 0; proj < 2; ++proj) {
-          auto matrix = proj ? "w2" : "w13";
-          auto act = proj ? StringRef("tma") : kind;
-          int s = proj ? 1 : states;
-          auto blocks = proj ? p.h / 64 : 2 * p.inner / (64 * s);
-          auto pages = proj ? p.inner / 64 : p.h / 64;
-          auto smem = proj || kind == "packed" ? packed
-                      : kind == "resident"     ? gather / blocks
-                                               : gather;
-          auto compute = get(p.inflight == 2 ? "step.ss_k2" : "step.ss", {double(s), width});
-          auto load = std::max(s * bytes / speed, smem);
-          auto best = std::numeric_limits<double>::infinity();
-          for (StringRef m : {"compute", "stream"}) {
-            if (!p.dual && m == "stream")
-              continue;
-            auto measured = unit(matrix, n, s, act, m, "page");
-            auto fixedNs =
-                std::max(unit(matrix, n, s, act, m, "fixed"),
-                         get(p.inflight == 2 ? "step.fixed_k2" : "step.fixed", {double(s), width}));
-            auto pageNs = std::max({load, compute, measured, acquire + dispatch});
-            best = std::min(best, pageNs * pages + fixedNs + issue);
-            // Charge intrinsic service per 64-row panel. Production
-            // intervals include idle time and are not phase prices.
-            page[proj] = std::max(page[proj], integer(std::max(bytes / bandwidth(1.), compute)));
-            fixed[proj] = std::max(
-                fixed[proj], integer(issue + get(p.inflight == 2 ? "step.fixed_k2" : "step.fixed",
-                                                 {double(s), width})));
+        Candidate a{width,
+                    states,
+                    kind,
+                    {},
+                    {},
+                    {},
+                    0,
+                    token ? n : 0,
+                    weights      ? StringRef("weight")
+                    : activation ? StringRef("activation")
+                                 : StringRef{}};
+        bool complete = true;
+        for (unsigned phase : {0, 1}) {
+          auto index = phase ? down : v;
+          auto source = phase || kind == "packed" ? 1 : kind == "resident" ? 2 : 0;
+          auto t = service(index, phase, source, p.delegated[index]);
+          if (!t) {
+            complete = false;
+            break;
           }
-          double mergeNs = 0;
-          for (StringRef component : {"write", "release", "sum"})
-            mergeNs += get(("reduce." + component).str(), {2., width * s * 64 * 4});
-          merge[proj] = std::max(merge[proj], integer(mergeNs / blocks));
-          work += blocks * best + mergeNs;
+          auto blocks = (phase ? p.h : 2 * p.inner) / (token ? n : phase ? 64 : 64 * a.states);
+          auto pages = phase ? p.inner / p.downK : p.h / p.upK;
+          a.unit[phase] = pages * t->page + t->fixed + t->merge;
+          a.work[phase] = blocks * a.unit[phase];
+          a.traffic[phase] = blocks * pages * t->bytes;
+          if (!phase && source == 2)
+            a.work[phase] += pages * get("gather.gather", {double(width), double(p.upK)});
+          if (!phase && source == 1) {
+            a.once = get("strategy.pack", {double(width)}) * p.h / 4096.;
+            a.work[phase] += get("strategy.tma", {double(width)});
+          }
         }
-        choice.candidates.push_back({n, states, kind, work, once});
+        if (complete)
+          choice.candidates.push_back(a);
       }
     }
+    if (choice.candidates.empty())
+      return createStringError("cost model: no complete fragment candidate for entry");
     const Candidate *prev = nullptr;
     for (int64_t i = 1; i <= p.maxTokens; ++i) {
       auto &best = choice.best(i);
@@ -202,57 +246,110 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
                                   {"outer_width", choice.outer},
                                   {"resident_width", choice.resident},
                                   {"S", best.states}});
+      if (best.tokenRows)
+        (*strategy.back().getAsObject())["token_rows"] = best.tokenRows;
+      if (!best.sharing.empty())
+        (*strategy.back().getAsObject())["sharing"] = best.sharing;
       prev = &best;
     }
     choices.push_back(std::move(choice));
   }
   if (!error.empty())
     return createStringError("%s", error.c_str());
-  auto row = std::max(p.h / 64 * page[0] + fixed[0] + merge[0],
-                      p.inner / 64 * page[1] + fixed[1] + merge[1]);
-  threshold = integer(std::max(double(row), handoff));
+  threshold = integer(std::max(row, handoff));
+  if (!(issue > 0 && handoff > 0 && sync > 0))
+    return createStringError("cost model: lease, handoff and sync costs must be positive");
+  // Balance the last indivisible row divided across m leases
+  // against the issue work for those m leases.
+  minimum = std::max<int64_t>(1, integer(std::sqrt(row / issue)));
+  moveLimit = std::max<int64_t>(1, integer(round / handoff));
+  double firstDown = std::numeric_limits<double>::infinity();
+  for (unsigned i = 1; i < page.size(); i += 2)
+    firstDown = std::min(firstDown, double(*page[i].getAsInteger()));
+  future = std::clamp<int64_t>(integer(std::ceil(sync / firstDown)), 1,
+                               std::min(p.depth, p.inner / p.downK));
   std::vector<int64_t> grid;
   for (auto i : {1, 2, 3, 4, 8, 16, 24, 32, 64, 128, 200, 256, 512, 700, 1024})
     if (i < p.maxTokens)
       grid.push_back(i);
   grid.push_back(p.maxTokens);
-  double gemv = 0, mma = 0;
-  for (auto b : grid) {
-    gemv += value(model.opening(p.h, p.experts, p.k, p.internal, false, b));
-    if (p.internal)
-      mma += value(model.opening(p.h, p.experts, p.k, true, true, b));
+  double fastest = std::numeric_limits<double>::infinity();
+  std::vector<double> opening;
+  for (bool mma : {false, true}) {
+    if ((mma && !p.internal) || (p.internal && routeOverride && *routeOverride != mma))
+      continue;
+    for (int split : {1, 2, 4, 8}) {
+      if ((!p.internal && split != 1) || split > p.h / p.upK ||
+          (p.internal && p.splits && p.splits != split))
+        continue;
+      std::vector<double> times;
+      for (auto b : grid)
+        times.push_back(value(model.opening(p.h, p.experts, p.k, p.internal, mma, split, b)));
+      auto sum = std::accumulate(times.begin(), times.end(), 0.);
+      if (sum < fastest) {
+        fastest = sum;
+        mmaRoute = mma;
+        splits = split;
+        opening = std::move(times);
+      }
+    }
   }
-  mmaRoute = p.internal && routeOverride.value_or(mma < gemv);
-  for (auto b : grid) {
+  if (!error.empty())
+    return createStringError("%s", error.c_str());
+  if (opening.empty())
+    return createStringError("cost model: missing calibrated route.splits=%lld",
+                             (long long)p.splits);
+  for (auto [index, b] : enumerate(grid)) {
     auto &choice = *llvm::find_if(choices, [&](auto &c) { return c.last >= b; });
-    double opening = value(model.opening(p.h, p.experts, p.k, p.internal, mmaRoute, b));
     double cost = 0;
     for (StringRef route : {"uniform", "zipf:1.2", "hot:8"}) {
-      double work = 0, largest = 0;
+      double work[2]{}, traffic[2]{}, tail[2]{}, variance = 0, pack = 0;
+      auto add = [&](int64_t n, double live, double scale) {
+        auto &a = choice.best(n);
+        auto blocks = (n + a.width - 1) / a.width;
+        for (unsigned phase : {0, 1}) {
+          work[phase] += live * scale * blocks * a.work[phase];
+          traffic[phase] += live * scale * blocks * a.traffic[phase];
+          tail[phase] = std::max(tail[phase], a.unit[phase]);
+        }
+        variance += live * (1 - live) * std::pow(blocks * a.work[0] * scale, 2);
+        pack += live * a.once * n;
+      };
       for (auto prob : demand(route, p.experts, p.k)) {
-        double mean = b * prob;
-        double active = 1 - std::pow(1 - prob, b);
-        if (!active)
-          continue;
-        auto n = std::clamp<int64_t>(integer(mean / active), 1, b);
-        double term = choice.best(n).forTokens(n);
-        work += active * term;
-        largest = std::max(largest, term);
+        double live = 1 - std::pow(1 - prob, b);
+        if (live > 0)
+          add(std::clamp<int64_t>(integer(b * prob / live), 1, b), live, 1.);
       }
       if (p.shared)
-        work += choice.best(b).forTokens(b) * p.shared / p.inner;
-      double parallel = work / p.workers;
-      double tail = std::min(double(row), largest) * speed / bandwidth(1. / p.workers);
-      double time = start + opening + parallel + tail + sync;
-      cost += work / (3 * p.sms);
+        add(b, 1., double(p.shared) / p.inner);
+      double phaseNs[2];
+      for (unsigned phase : {0, 1}) {
+        double stream = bandwidth(phase ? p.downK : p.upK, double(p.workers) / p.sms);
+        phaseNs[phase] = std::max(work[phase], traffic[phase] / stream) / p.workers;
+      }
+      // Estimate the exposed wait using one unbalanced upstream
+      // unit and the dispersion of the active expert set.
+      auto dependency =
+          sync + std::min(phaseNs[0], std::hypot(tail[0], std::sqrt(variance) / p.workers));
+      auto reduce = combine * b * (p.h / 64) / p.workers;
+      auto residue = tail[1];
+      double parallel = phaseNs[0] + phaseNs[1];
+      double time = launch + opening[index] + parallel + dependency + pack + reduce + residue;
+      cost += (work[0] + work[1]) / (3 * p.sms);
       predictions.push_back(Object{{"tokens", b},
                                    {"route", route},
                                    {"ns", integer(time)},
-                                   {"opening_ns", integer(opening)},
+                                   {"launch_ns", integer(launch)},
+                                   {"opening_ns", integer(opening[index])},
+                                   {"w13_ns", integer(phaseNs[0])},
+                                   {"w2_ns", integer(phaseNs[1])},
                                    {"work_ns", integer(parallel)},
-                                   {"tail_ns", integer(tail)}});
+                                   {"dependency_ns", integer(dependency)},
+                                   {"packing_ns", integer(pack)},
+                                   {"combine_ns", integer(reduce)},
+                                   {"tail_ns", integer(residue)}});
     }
-    auto target = std::max(p.minRows * row, integer(cost / p.leaseWaves));
+    auto target = std::max(integer(row), integer(cost / minimum));
     targets.push_back(Object{{"end", b}, {"cost", target}});
     hysteresis.push_back(Object{{"end", b}, {"ns", integer(handoff + std::min(round, cost))}});
   }

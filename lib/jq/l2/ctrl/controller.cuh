@@ -12,7 +12,9 @@ struct Incoming {
   unsigned &size;
   unsigned capacity;
   __device__ unsigned sum(unsigned n) const { return n ? entries[n - 1].prefix : 0; }
-  __device__ void insert(unsigned id, unsigned cost, l1::LeaseTable table, unsigned worker) {
+  // A worker can absorb a returned key into an implicit interval and
+  // advance its inbox without releasing the corresponding credit.
+  __device__ bool space(l1::LeaseTable table, unsigned worker) {
     if (size == capacity) {
       unsigned n = 0, removed = 0;
       for (unsigned i = 0; i < size; ++i) {
@@ -24,8 +26,9 @@ struct Incoming {
       }
       size = n;
     }
-    if (size == capacity)
-      __trap();
+    return size < capacity;
+  }
+  __device__ void insert(unsigned id, unsigned cost) {
     unsigned i = size++;
     while (i && entries[i - 1].id > id) {
       entries[i] = {entries[i - 1].id, entries[i - 1].prefix + cost};
@@ -117,7 +120,7 @@ template <unsigned Workers> struct Controller {
     }
     __syncthreads();
   }
-  __device__ Candidates reduce(Mailboxes mail, ControlParams p) {
+  __device__ Candidates reduce(l1::LeaseTable table, Mailboxes mail, ControlParams p) {
     auto better = [&](unsigned a, unsigned b, bool late) {
       if (a >= Workers)
         return b;
@@ -133,10 +136,14 @@ template <unsigned Workers> struct Controller {
     auto lane = threadIdx.x % warpSize, warp = threadIdx.x / warpSize;
     Candidates list{Workers, Workers, Workers};
     for (unsigned i = threadIdx.x; i < Workers; i += blockDim.x) {
-      bool space = mail.at(i, 0).space() && mail.at(i, 1).space();
-      auto poolPhase = unsigned(pool[0] >= end[0]);
-      bool room = mail.at(i, poolPhase).space();
       auto &f = workers[i];
+      auto canReceive = [&](unsigned phase) {
+        return mail.at(i, phase).space() &&
+               mail.incoming(i, phase, f.received[phase]).space(table, i);
+      };
+      bool first = canReceive(0), second = canReceive(1);
+      bool space = first && second;
+      bool room = pool[0] >= end[0] ? second : first;
       bool eligible = f.remaining() < p.threshold || f.idle;
       list = merge(list, {i, space ? i : Workers, room && eligible ? i : Workers});
     }
@@ -214,7 +221,7 @@ template <unsigned Workers> struct Controller {
           continue;
         }
         while (endKey > lo) {
-          if (!box.space())
+          if (!box.space() || out.size == out.capacity)
             return moved;
           unsigned idx = --endKey;
           auto id = extra ? in.entries[idx].id : idx;
@@ -232,7 +239,7 @@ template <unsigned Workers> struct Controller {
           if (!won)
             continue;
           auto ticket = log.transfer(id, late, early, before, after, false, when);
-          out.insert(id, cost, table, early);
+          out.insert(id, cost);
           src.total -= cost;
           dst.total += cost;
           --src.granted;
@@ -251,7 +258,7 @@ template <unsigned Workers> struct Controller {
                              ControlParams p, unsigned hysteresis, Log log) {
     unsigned moves = 0;
     while (true) {
-      auto pair = reduce(mail, p);
+      auto pair = reduce(table, mail, p);
       if (!threadIdx.x) {
         batch = move(b, table, mail, p, hysteresis, pair, p.limit - moves, log);
         stop = !batch;
@@ -265,7 +272,7 @@ template <unsigned Workers> struct Controller {
               __trap();
             auto ticket = log.transfer(id, Workers, target, 0, dst.duration(), true, when);
             auto cost = b.price(phase, id + 1) - b.price(phase, id);
-            mail.incoming(target, phase, dst.received[phase]).insert(id, cost, table, target);
+            mail.incoming(target, phase, dst.received[phase]).insert(id, cost);
             ++dst.granted;
             dst.total += cost;
             if (!mail.at(target, phase).publish(id, ticket))
