@@ -9,40 +9,48 @@ import numpy as np
 FIELDS = (
     "id owner executor projection expert block begin end rows pages count offset "
     "cost width issue_ns end_ns start_ns first_parts last_parts publish_ns issues states "
-    "strategy switch_ns mode transfer_ns source destination late_ns early_ns transfer_kind "
-    "done_cost completed issued idle page stop blocks part selection_ns blocked_ns receive_ns"
+    "strategy switch_ns mode "
+    "done_cost completed issued idle page stop blocks part selection_ns blocked_ns"
 ).split()
+
+
+TRANSFERS = "id transfer_ns source destination late_ns early_ns transfer_kind receive_ns".split()
 
 
 def decode(snapshot: np.ndarray, manifest: dict) -> dict[str, Any]:
     words = snapshot.view("<u8")
     header = manifest["plan_header_words"]
-    if manifest["lease_words"] != len(FIELDS) or len(words) != header + int(words[0]) * len(FIELDS):
+    tail = header + int(words[0]) * len(FIELDS)
+    moves = int(words[header - 1])
+    if (
+        manifest["lease_words"] != len(FIELDS)
+        or manifest["transfer_words"] != len(TRANSFERS)
+        or max(moves, int(words[0])) > manifest["plan_capacity"]
+        or len(words) != tail + moves * len(TRANSFERS)
+    ):
         raise ValueError("lease log disagrees with compiled layout")
-    rows = words[header:].reshape(-1, len(FIELDS))
+    rows = words[header:tail].reshape(-1, len(FIELDS))
+    transfers = words[tail:].reshape(-1, len(TRANSFERS))
     kernel = manifest["kernels"][0]
     leases = [dict(zip(FIELDS, row, strict=True)) for row in rows.tolist()]
     end = 2 + 2 * kernel["workers"]
     packs = end + manifest["layer"]["experts"]
     return {
         "pack_ns": words[end:packs].tolist(),
-        "hidden_ns": words[packs:header].tolist(),
+        "hidden_ns": words[packs : header - 1].tolist(),
         "generation": int(words[1]),
         "forecasts": [
             dict(bootstrap_ns=a, predicted_end_ns=b)
             for a, b in words[2:end].reshape(-1, 2).tolist()
         ],
         "leases": leases,
-        "progress": [{k: r[k] for k in ["executor", "end_ns", *FIELDS[31:35]]} for r in leases],
+        "progress": [{k: r[k] for k in ["executor", "end_ns", *FIELDS[25:29]]} for r in leases],
         "mode_changes": [
             {k: r[k] for k in ["executor", "switch_ns", "mode", "id"]}
             for r in leases
             if r["switch_ns"]
         ],
-        "migrations": sorted(
-            [{k: r[k] for k in ["id", *FIELDS[25:31]]} for r in leases if r["transfer_kind"]],
-            key=lambda r: r["transfer_ns"],
-        ),
+        "migrations": [dict(zip(TRANSFERS, row, strict=True)) for row in transfers.tolist()],
         "inbox_capacity": kernel["inbox_capacity"],
         "layer": manifest["layer"],
         "page_k": manifest["page_k"],
@@ -74,6 +82,15 @@ def check(plan: dict[str, Any]) -> None:
     cuts = {}
     cursor = defaultdict(int)
     timeline = defaultdict(list)
+    eligible = defaultdict(list)
+    history = defaultdict(list)
+    stamp = 0
+    for event in plan["migrations"]:
+        i = event["id"]
+        require(0 <= i < len(plan["leases"]), "transfer lease id", i)
+        require(0 < event["transfer_ns"] and stamp <= event["transfer_ns"], "transfer order", i)
+        stamp = event["transfer_ns"]
+        history[i].append(event)
     previous = None
     for i, lease in enumerate(plan["leases"]):
         e, p = lease["expert"], lease["projection"]
@@ -142,26 +159,39 @@ def check(plan: dict[str, Any]) -> None:
         if e != shared:
             require(ownership.get(p, 0) <= owner, "discontiguous phase assignment", key)
             ownership[p] = owner
-        kind = lease["transfer_kind"]
-        if kind:
+        holder = owner
+        arrived = 0
+        intervals = []
+        for event in history[i]:
+            kind = event["transfer_kind"]
+            target = event["destination"]
             require(
                 kind in (1, 2)
-                and owner == lease["source"]
-                and worker == lease["destination"] != owner,
+                and holder == event["source"]
+                and 0 <= target < workers
+                and target != holder,
                 "transfer endpoints",
                 key,
             )
-            require(0 < lease["transfer_ns"] <= lease["issue_ns"], "transfer after issue", key)
+            require(event["transfer_ns"] <= lease["issue_ns"], "transfer after issue", key)
             if kind == 1:
                 require(
-                    owner < workers and lease["late_ns"] >= lease["early_ns"],
+                    holder < workers
+                    and event["late_ns"] >= event["early_ns"] >= event["transfer_ns"],
                     "invalid migration",
                     key,
                 )
             else:
-                require(owner == workers, "pool ownership", key)
-        else:
-            require(owner == worker, "ownership", key)
+                require(holder == workers, "pool ownership", key)
+            if holder < workers and arrived < event["transfer_ns"]:
+                intervals.append((holder, arrived, event["transfer_ns"]))
+            arrived = event["receive_ns"]
+            require(not arrived or arrived >= event["transfer_ns"], "receipt before transfer", i)
+            if not arrived:
+                # A second CAS can leave a stale message in flight at shutdown.
+                arrived = lease["issue_ns"]
+            holder = target
+        require(holder == worker, "ownership", key)
         require(0 < lease["issue_ns"] <= lease["start_ns"] <= lease["end_ns"], "lifetime", key)
         ready = 0
         if p:
@@ -173,6 +203,11 @@ def check(plan: dict[str, Any]) -> None:
             ready = plan["pack_ns"][e]
             require(0 < ready <= lease["issue_ns"], "packed activation dependency", key)
         lease["ready_ns"] = ready
+        intervals.append((worker, arrived, lease["issue_ns"]))
+        for w, lower, upper in intervals:
+            blocked = lease["blocked_ns"]
+            observed = blocked if lower <= blocked < upper else 0
+            eligible[w].append((max(ready, observed, lower), i, upper))
         timeline[worker].append(lease)
     require(len(plan["forecasts"]) == workers, "forecast count", workers)
     for w, forecast in enumerate(plan["forecasts"]):
@@ -190,10 +225,7 @@ def check(plan: dict[str, Any]) -> None:
                 cursor[e, p] == rows * pages * ((counts[e] + n - 1) // n), "missing pages", (e, p)
             )
     for w, entries in timeline.items():
-        arrivals = sorted(
-            (max(r["ready_ns"], r["blocked_ns"], r["receive_ns"]), r["id"], r["issue_ns"])
-            for r in entries
-        )
+        arrivals = sorted(eligible[w])
         pending = []
         pos = 0
         for entry in sorted(entries, key=lambda item: item["issue_ns"]):

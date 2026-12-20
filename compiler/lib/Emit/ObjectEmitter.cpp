@@ -87,9 +87,9 @@ struct Generator {
     if (executor.empty() || widths.empty())
       return llvm::createStringError("jq-emit: missing worker dispatch binding");
     auto lcount = workspace.getAs<DenseI64ArrayAttr>("leases")[1] / 8;
-    constexpr int64_t logWords = 42;
+    constexpr int64_t logWords = 35, transferWords = 8;
     const int64_t headerWords =
-        2 + 2 * c.workers + dim(schema::E) + c.maxTokens * (dim(schema::K) + bool(dim(schema::Is)));
+        3 + 2 * c.workers + dim(schema::E) + c.maxTokens * (dim(schema::K) + bool(dim(schema::Is)));
     for (auto [idx, kernel] : llvm::enumerate(kernels)) {
       auto &entry = c.entries[idx];
       out << "#include <jq/l2/ctrl/controller.cuh>\n#include <jq/l2/ctrl/opening.cuh>\nnamespace "
@@ -151,6 +151,7 @@ struct Generator {
       constant("controllers", c.controllers);
       constant("controlParams", c.controlOffset());
       constant("inboxCapacity", c.inbox);
+      constant("credits", std::max<int64_t>(0, offset(workspace, "credits")));
       constant("workersReady", offset(events, "workers_ready"));
       constant("mail", std::max<int64_t>(0, offset(events, "mail")));
       constant("inboxes", std::max<int64_t>(0, offset(workspace, "inboxes")));
@@ -172,6 +173,7 @@ struct Generator {
       constant("prefix", c.prefix);
       constant("sharedWidth", entry.widths.back());
       constant("logWords", logWords);
+      constant("transferWords", transferWords);
       constant("headerWords", headerWords);
       constant("leaseCount", lcount);
       constant("spin", Capabilities::Spin);
@@ -274,8 +276,10 @@ struct Generator {
                                                               : json::Value(nullptr)}});
       writer.attribute("runtime_bytes", c.binary().size());
       writer.attribute("plan_header_words", headerWords);
-      writer.attribute("plan_bytes", 8 * (headerWords + logWords * lcount));
+      writer.attribute("plan_bytes", 8 * (headerWords + (logWords + transferWords) * lcount));
       writer.attribute("lease_words", logWords);
+      writer.attribute("transfer_words", transferWords);
+      writer.attribute("plan_capacity", lcount);
       writer.attribute("page_k", c.pageK);
       writer.attribute("inputs", std::move(inputs));
       writer.attribute("outputs", std::move(outputs));

@@ -2,12 +2,62 @@
 #include "jq/l2/ctrl/dispatch.cuh"
 
 namespace jq::l2::ctrl {
+struct Credit {
+  unsigned id, prefix;
+};
+// A transferred grant belongs to either side of the owner's uncut
+// interval. Keep cumulative prices for the two ordered tails in one array.
+struct Incoming {
+  Credit *entries;
+  unsigned &size;
+  unsigned capacity;
+  __device__ unsigned sum(unsigned n) const { return n ? entries[n - 1].prefix : 0; }
+  __device__ void insert(unsigned id, unsigned cost, l1::LeaseTable table, unsigned worker) {
+    if (size == capacity) {
+      unsigned n = 0, removed = 0;
+      for (unsigned i = 0; i < size; ++i) {
+        auto item = entries[i];
+        if (table.read(item.id, table.unassigned()) != table.grant(worker))
+          removed = item.prefix - (n ? entries[n - 1].prefix : 0);
+        else
+          entries[n++] = {item.id, item.prefix - removed};
+      }
+      size = n;
+    }
+    if (size == capacity)
+      __trap();
+    unsigned i = size++;
+    while (i && entries[i - 1].id > id) {
+      entries[i] = {entries[i - 1].id, entries[i - 1].prefix + cost};
+      --i;
+    }
+    entries[i] = {id, sum(i) + cost};
+  }
+  __device__ unsigned split(unsigned boundary) const {
+    unsigned a = 0, b = size;
+    while (a < b) {
+      unsigned i = a + (b - a) / 2;
+      if (entries[i].id < boundary)
+        a = i + 1;
+      else
+        b = i;
+    }
+    return a;
+  }
+};
 struct Mailboxes {
   unsigned *data, *indices, capacity;
+  Credit *credits;
+  unsigned bound;
+  unsigned *tickets = nullptr;
+  __device__ Incoming incoming(unsigned worker, unsigned phase, unsigned &size) const {
+    return {credits + (2 * worker + phase) * bound, size, bound};
+  }
   __device__ l1::Inbox at(unsigned worker, unsigned phase) const {
     worker = 2 * worker + phase;
     auto *first = indices + 2 * worker;
-    return {data + worker * capacity, capacity, first, first + 1};
+    return {data + worker * capacity, capacity, first, first + 1,
+            tickets ? tickets + worker * capacity : nullptr};
   }
 };
 struct ControlParams {
@@ -17,7 +67,7 @@ struct Forecast {
   Cost total, done, stamp;
   float speed;
   PhaseRange range[2];
-  unsigned issued, idle;
+  unsigned issued, idle, granted, received[2];
   __device__ Cost remaining() const { return total - min(total, done); }
   __device__ float duration() const { return float(remaining()) / speed; }
   __device__ void update(const l1::Progress &p, ControlParams params) {
@@ -39,12 +89,12 @@ struct Forecast {
 };
 template <unsigned Workers> struct Controller {
   Forecast workers[Workers];
-  unsigned pool[2], end[2], stop;
+  unsigned pool[2], end[2], stop, batch;
   struct Candidates {
     unsigned late, early, free;
   };
   Candidates leaders[warpSize], selected;
-  __device__ void init(const Bootstrap &b, unsigned capacity) {
+  __device__ void init(const Bootstrap &b) {
     auto i = threadIdx.x;
     if (!i) {
       for (unsigned p = 0; p < 2; ++p) {
@@ -61,6 +111,9 @@ template <unsigned Workers> struct Controller {
                     {b.interval(b.params, 0, i), b.interval(b.params, 1, i)},
                     0,
                     0};
+      auto &f = workers[i];
+      for (auto r : f.range)
+        f.granted += r.end - r.first;
     }
     __syncthreads();
   }
@@ -111,45 +164,87 @@ template <unsigned Workers> struct Controller {
     return selected;
   }
 
+  // A suffix may span both incoming runs, the uncut interval and
+  // both phases. Search a contiguous run at a time, in descending key
+  // order. The lease CAS rejects raced issues and holes in the interval.
   template <class Log>
-  __device__ bool move(const Bootstrap &b, l1::LeaseTable table, Mailboxes mail, ControlParams p,
-                       unsigned hysteresis, Candidates pair, Log &log) {
+  __device__ unsigned move(const Bootstrap &b, l1::LeaseTable table, Mailboxes mail,
+                           ControlParams p, unsigned hysteresis, Candidates pair, unsigned limit,
+                           Log &log) {
     unsigned late = pair.late, early = pair.early;
-    if (!p.migrate || early == Workers || late == early)
-      return false;
+    if (!p.migrate || early == Workers || late == early || !limit)
+      return 0;
     auto &src = workers[late], &dst = workers[early];
     auto delay = src.duration(), lead = dst.duration();
     if (!(delay > lead + hysteresis))
-      return false;
+      return 0;
     auto budget = (delay - lead) / (1.f / src.speed + 1.f / dst.speed);
-    for (int phase = 1; phase >= 0; --phase) {
+    unsigned available = src.granted - min(src.granted, src.issued);
+    limit = min(limit, available - min(available, p.horizon));
+    unsigned moved = 0;
+    for (int phase = 1; phase >= 0 && moved < limit; --phase) {
       auto &range = src.range[phase];
-      if (range.first >= range.end)
-        continue;
-      unsigned minimum = src.issued + p.horizon;
-      unsigned prior = phase ? src.range[0].end - src.range[0].first : 0;
-      unsigned lower = range.first + (minimum - min(prior, minimum));
-      while (range.end > lower) {
-        auto id = range.end - 1;
-        if (table.read(id, table.grant(late)) != table.grant(late)) {
-          --range.end;
+      auto in = mail.incoming(late, phase, src.received[phase]);
+      auto out = mail.incoming(early, phase, dst.received[phase]);
+      auto box = mail.at(early, phase);
+      while (moved < limit && (in.size || range.first < range.end)) {
+        bool extra =
+            range.first == range.end || (in.size && in.entries[in.size - 1].id >= range.end);
+        unsigned endKey = extra ? in.size : range.end;
+        unsigned first = extra ? (range.first == range.end ? 0 : in.split(range.end)) : range.first;
+        auto price = [&](unsigned index) { return extra ? in.sum(index) : b.price(phase, index); };
+        auto last = price(endKey);
+        auto lo = max(first, endKey - min(endKey, limit - moved)), hi = endKey;
+        while (lo < hi) {
+          auto mid = lo + (hi - lo) / 2;
+          if (float(last - price(mid)) <= budget)
+            hi = mid;
+          else
+            lo = mid + 1;
+        }
+        // A stale high key must not hide a cheaper live suffix.
+        if (lo == endKey) {
+          auto id = extra ? in.entries[endKey - 1].id : endKey - 1;
+          if (table.read(id, table.grant(late)) == table.grant(late))
+            return moved;
+          if (extra)
+            --in.size;
+          else
+            --range.end;
           continue;
         }
-        auto price = b.price(phase, range.end) - b.price(phase, id);
-        if (price > budget || !(max(delay - price / src.speed, lead + price / dst.speed) < delay))
-          return false;
-        if (!table.migrate(id, table.grant(late), late, early))
-          continue;
-        range.end = id;
-        src.total -= price;
-        dst.total += price;
-        log.transfer(id, late, early, delay, lead, false);
-        if (!mail.at(early, phase).publish(id))
-          __trap();
-        return true;
+        while (endKey > lo) {
+          if (!box.space())
+            return moved;
+          unsigned idx = --endKey;
+          auto id = extra ? in.entries[idx].id : idx;
+          auto next = price(idx), cost = last - next;
+          last = next;
+          auto before = src.duration(), after = dst.duration();
+          if (!(max(before - cost / src.speed, after + cost / dst.speed) < before))
+            return moved;
+          auto when = l0::globaltimer_ns();
+          bool won = table.migrate(id, table.grant(late), late, early);
+          if (extra)
+            --in.size;
+          else
+            --range.end;
+          if (!won)
+            continue;
+          auto ticket = log.transfer(id, late, early, before, after, false, when);
+          out.insert(id, cost, table, early);
+          src.total -= cost;
+          dst.total += cost;
+          --src.granted;
+          ++dst.granted;
+          if (!box.publish(id, ticket))
+            __trap();
+          ++moved;
+          budget -= cost;
+        }
       }
     }
-    return false;
+    return moved;
   }
   template <class Log>
   __device__ unsigned decide(const Bootstrap &b, l1::LeaseTable table, Mailboxes mail,
@@ -158,17 +253,22 @@ template <unsigned Workers> struct Controller {
     while (true) {
       auto pair = reduce(mail, p);
       if (!threadIdx.x) {
-        stop = moves == p.limit || !move(b, table, mail, p, hysteresis, pair, log);
+        batch = move(b, table, mail, p, hysteresis, pair, p.limit - moves, log);
+        stop = !batch;
         if (stop && pair.free < Workers) {
           auto phase = unsigned(pool[0] >= end[0]);
           if (pool[phase] < end[phase]) {
             auto id = pool[phase]++, target = pair.free;
             auto &dst = workers[target];
+            auto when = l0::globaltimer_ns();
             if (!table.assign(id, target))
               __trap();
-            log.transfer(id, Workers, target, 0, dst.duration(), true);
-            dst.total += b.create(id).cost;
-            if (!mail.at(target, phase).publish(id))
+            auto ticket = log.transfer(id, Workers, target, 0, dst.duration(), true, when);
+            auto cost = b.price(phase, id + 1) - b.price(phase, id);
+            mail.incoming(target, phase, dst.received[phase]).insert(id, cost, table, target);
+            ++dst.granted;
+            dst.total += cost;
+            if (!mail.at(target, phase).publish(id, ticket))
               __trap();
           }
         }
@@ -176,7 +276,7 @@ template <unsigned Workers> struct Controller {
       __syncthreads();
       if (stop)
         break;
-      ++moves;
+      moves += batch;
     }
     __syncthreads();
     return moves;
@@ -200,7 +300,7 @@ template <unsigned Workers> struct Controller {
                                       Log log) {
     auto params = *pt;
     unsigned total = b.total();
-    init(b, mail.capacity);
+    init(b);
     while (!events.ready(ready, Workers)) {
     }
     for (unsigned i = threadIdx.x; i < Workers; i += blockDim.x)

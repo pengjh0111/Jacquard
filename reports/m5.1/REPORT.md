@@ -43,7 +43,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07, D21 and D24. E3 pending |
 | WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
 | WP7 | Modes, families and activation | Shared context and compact descriptors, D25. Mode and family search pending |
-| WP8 | Parallel controller | FP32 reductions live. Repeated transfers pending |
+| WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28. Final stress campaign pending |
 | WP9 | Chooser and schedule v3 | Pending |
 | WP10 | Isolated calibration and cost model | Pending |
 | WP11 | Removal and design audit | Pending |
@@ -60,7 +60,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | 4 | Serial packing | Gather and packing | E0, E1 | Parallel row publication integrated, D12 and D19, E1 pending |
 | 5 | Router and first issue latency | Static opening and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Static distribution and direct preissue integrated. Final E3 pending |
 | 6 | Global polling in selection | Local accounting | Audit 8, E3 | Local completion and timed idle polling in dispatch.cuh, D22. E3 pending |
-| 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Parallel FP32 decision and reusable inbox, D23. Repeated migration pending |
+| 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Parallel FP32 decision and reusable inbox, D23 and D27–D28. E2 and E3 pending |
 | 8 | Waiting in price estimates | Calibration and model | E5 | Pending |
 | 9 | Coarse small-batch leases | Phase targets | E2, E4 | Device phase targets integrated, D21. E2 and E4 pending |
 | 10 | Identical executor shapes | Register modes | E2 | Pending |
@@ -286,6 +286,22 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 still needs its input published before issue. M7 can reuse the handoff if one supplier covers the new operand layout.
   - Commit: [lib] delegate fragment supply to an eligible warp
 
+- M5.1-D27 Index received grants beside the shrinking intervals
+  - Where: Prompt 5 §7.2, controller.cuh and leases.cuh. Supersedes the single-transfer and append-only restrictions in M5-D19 and the temporary donor in M5.1-D23.
+  - Options: Expand every worker interval, or keep interval endpoints and a sorted price prefix for the received keys in each phase.
+  - Choice: Keep the implicit interval and an ordered array per phase in workspace. Received keys lie outside the remaining interval because only its suffix can move. Search each run by cumulative price, visiting the down phase first. The mailbox, local incoming set and a pending insertion bound each array. Compact issued entries at capacity. Only a successful ownership CAS debits the sender and publishes to the receiver. Reserve the horizon using the issued sample and grant balance. Charge a static issue against the horizon conservatively. A worker without an issued lease in flight reports idle so the pool can release a prerequisite even if every down interval is blocked.
+  - Evidence: test_controller exercises a stale issued suffix, a protected horizon, full mailboxes, repeated transfer to the first donor, two transfers per round and a pool grant. test_migration uses all five W1 distributions. E2 and E3 timing remain pending.
+  - Impact: M6 can retain the lease index if grants still originate at one controller. M7 needs new prices for the same prefix queries.
+  - Commit: [lib] migrate priced suffixes and audit repeated transfers
+
+- M5.1-D28 Give every ownership change a separate receipt
+  - Where: Prompt 5 §§7.3, 11.2 and 13.6. Diagnostic encoding is unmarked.
+  - Options: Store the last destination on each lease or use a single-writer event stream and a diagnostic ticket in each ring entry.
+  - Choice: Append the successful CAS events in controller order after the actual lease rows. Sample the clock immediately before CAS and retain both predicted finish times. The receiver uses the ticket to mark the corresponding event. A later CAS can make an undelivered message stale. Check the owner chain, event chronology and eligibility during each period of local ownership. The event budget equals the maximum compiled lease count. Report overflow explicitly. Ordinary launches never write the ticket array or the event stream.
+  - Evidence: The migration test checks controller invariance and rejects corrupt source and receipt data. The CUDA controller test forces a second move of the same ID.
+  - Impact: M6 would need a controller identifier for multiple writers. M7 does not affect the log layout.
+  - Commit: [lib] migrate priced suffixes and audit repeated transfers
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -356,7 +372,7 @@ divisor d, d times the number of blocks is at most B times top-k
 plus E times the maximum residual over counts. Use the smallest
 valid upper bound. D21 documents the fixed grid divisor in the
 grain formula. Mode lookahead prices only the current lease's
-remaining fragments. The controller moves one suffix key at a
+remaining fragments. At WP6e the controller moved one suffix key at a
 time and still lacks a repeatable transfer index. Incoming keys
 are inserted in order. A full incoming set can defer receipt.
 The log records one transfer per key. Direct worker preissue,
@@ -382,7 +398,25 @@ The active consumer condition prevents a feed from blocking on a
 fragment that cannot be selected. The assembler menu for individual
 low-capability handlers remains incomplete.
 
+WP8 removes the WP6e single-transfer restriction. A grant can
+be transferred repeatedly before issue, including after a pool grant.
+The controller visits the phases in descending order and uses
+binary search within each contiguous price run. Stale grants can
+require another search after a lost CAS. Static issues make the
+horizon conservative. The completion poll also treats a worker
+with only blocked leases as idle for pool assignment. A diagnostic
+ticket maps each message to its transfer, including stale messages.
+The CAS time is the sample immediately preceding the atomic operation.
+The controller still estimates speed from progress samples.
+
 ## Test results
+
+WP6f passed 24 lit, 37 CUDA and 354 pytest cases with the optional
+checkpoint test skipped. The first WP8 transfer-format change passed
+the five migration cases. An intermediate W4 run mixed a loaded
+Python decoder with the newly built receipt layout and failed at
+the layout check. The gate rebuilds and loads a single revision.
+
 
 WP6e completed the full gate including migration, stress and W2–W5.
 WP6f initially subtracted a reserve twice in the emitted pool layout.
@@ -526,5 +560,6 @@ Pending the final source and data audit.
 | WP6c | [lib] distribute activation packing across the grid | Passed d525086 in 1206 s |
 | WP6d | [runtime] record fragment phases and production timing endpoints | Passed c4c9691 in 1254 s |
 | WP6e | [lib] issue ready leases from two projection intervals | Passed 76bd325 in 1391 s |
-| WP6f | [lib] prime static and routed windows before worker selection | Result and elapsed time in the commit body |
+| WP6f | [lib] prime static and routed windows before worker selection | Passed 67d8dcc in 880 s |
 | WP6g | [lib] delegate fragment supply to an eligible warp | Result and elapsed time in the commit body |
+| WP8 | [lib] migrate priced suffixes and audit repeated transfers | Result and elapsed time in the commit body |

@@ -1514,6 +1514,8 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Impact: M6 needs the same residency check with its receive scratch. M7 must re-evaluate register classes and variant selection with dequantization.
   - Commit: [lib] switch register budgets at drained lease boundaries
 
+The ownership restrictions in M5-D19 are superseded by M5.1-D27.
+
 - M5-D19 Serialize ownership changes and reserve space for unassigned work
   - Where: Prompt 4 §§7.1–7.5, participation in the opening, sampling and transfer order.
   - Options: Exclude the controller from the opening or include it until bootstrap. Use independent transfer decisions or elect one decision maker over parallel samples.
@@ -1819,3 +1821,19 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: E0 results in D13, test_worker priority, test_supply_invariance, test_item_trace and the missing feed capability rejection in choose_capabilities.mlir. End-to-end E2 is pending.
   - Impact: M6 still needs its input published before issue. M7 can reuse the handoff if one supplier covers the new operand layout.
   - Commit: [lib] delegate fragment supply to an eligible warp
+
+- M5.1-D27 Index received grants beside the shrinking intervals
+  - Where: Prompt 5 §7.2, controller.cuh and leases.cuh. Supersedes the single-transfer and append-only restrictions in M5-D19 and the temporary donor in M5.1-D23.
+  - Options: Expand every worker interval, or keep interval endpoints and a sorted price prefix for the received keys in each phase.
+  - Choice: Keep the implicit interval and an ordered array per phase in workspace. Received keys lie outside the remaining interval because only its suffix can move. Search each run by cumulative price, visiting the down phase first. The mailbox, local incoming set and a pending insertion bound each array. Compact issued entries at capacity. Only a successful ownership CAS debits the sender and publishes to the receiver. Reserve the horizon using the issued sample and grant balance. Charge a static issue against the horizon conservatively. A worker without an issued lease in flight reports idle so the pool can release a prerequisite even if every down interval is blocked.
+  - Evidence: test_controller exercises a stale issued suffix, a protected horizon, full mailboxes, repeated transfer to the first donor, two transfers per round and a pool grant. test_migration uses all five W1 distributions. E2 and E3 timing remain pending.
+  - Impact: M6 can retain the lease index if grants still originate at one controller. M7 needs new prices for the same prefix queries.
+  - Commit: [lib] migrate priced suffixes and audit repeated transfers
+
+- M5.1-D28 Give every ownership change a separate receipt
+  - Where: Prompt 5 §§7.3, 11.2 and 13.6. Diagnostic encoding is unmarked.
+  - Options: Store the last destination on each lease or use a single-writer event stream and a diagnostic ticket in each ring entry.
+  - Choice: Append the successful CAS events in controller order after the actual lease rows. Sample the clock immediately before CAS and retain both predicted finish times. The receiver uses the ticket to mark the corresponding event. A later CAS can make an undelivered message stale. Check the owner chain, event chronology and eligibility during each period of local ownership. The event budget equals the maximum compiled lease count. Report overflow explicitly. Ordinary launches never write the ticket array or the event stream.
+  - Evidence: The migration test checks controller invariance and rejects corrupt source and receipt data. The CUDA controller test forces a second move of the same ID.
+  - Impact: M6 would need a controller identifier for multiple writers. M7 does not affect the log layout.
+  - Commit: [lib] migrate priced suffixes and audit repeated transfers

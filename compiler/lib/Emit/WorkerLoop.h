@@ -5,10 +5,11 @@ inline constexpr llvm::StringLiteral workerLoop = R"cuda(
 struct LeaseLog {
   uint64_t *words;
   const unsigned *desired;
+  unsigned count=0;
 #ifdef JQ_KERNEL_TRACE
   TraceWriter *writer=nullptr;
 #endif
-  __device__ void transfer(unsigned id,unsigned from,unsigned to,float late,float early,bool pool){
+  __device__ unsigned transfer(unsigned id,unsigned from,unsigned to,float late,float early,bool pool,uint64_t when){
 #ifdef JQ_KERNEL_TRACE
     if(writer){
       writer->start();
@@ -19,14 +20,20 @@ struct LeaseLog {
       writer->emit(pool?16:15,item);
     }
 #endif
-    if(!words)return;
-    auto row=words+Config::logWords*id;
-    row[25]=l0::globaltimer_ns();
-    row[26]=from;
-    row[27]=to;
-    row[28]=pool?0:row[25]+uint64_t(late);
-    row[29]=row[25]+uint64_t(early);
-    row[30]=pool?2:1;
+    if(!words)return 0;
+    // One controller writer. The final header word counts attempts
+    // even on overflow, so decoding cannot accept a truncated history.
+    auto i=words[-1]++;
+    if(i>=Config::leaseCount)return 0;
+    auto row=words+uint64_t(Config::logWords)*count+Config::transferWords*i;
+    row[0]=id;
+    row[1]=when;
+    row[2]=from;
+    row[3]=to;
+    row[4]=pool?0:when+uint64_t(late);
+    row[5]=when+uint64_t(early);
+    row[6]=pool?2:1;
+    return unsigned(i);
   }
   __device__ void transition(const Lease &l,unsigned target){
     if(words)words[Config::logWords*l.id+23]=l0::globaltimer_ns();
@@ -51,10 +58,12 @@ struct LeaseLog {
   uint64_t decision=0;
   __device__ void selecting(){if(words)decision=l0::globaltimer_ns();}
   __device__ void blocked(unsigned id){
-    if(words)atomicMax(reinterpret_cast<unsigned long long*>(words+Config::logWords*id+40),l0::globaltimer_ns());
+    if(words)atomicMax(reinterpret_cast<unsigned long long*>(words+Config::logWords*id+34),l0::globaltimer_ns());
   }
-  __device__ void receive(unsigned id){
-    if(words)words[Config::logWords*id+41]=l0::globaltimer_ns();
+  __device__ void receive(unsigned ticket){
+    if(!words)return;
+    auto *row=words+uint64_t(Config::logWords)*count+uint64_t(Config::transferWords)*ticket;
+    row[7]=l0::globaltimer_ns();
   }
   __device__ void start(const Lease &l){
     if(!words)return;
@@ -78,21 +87,21 @@ struct LeaseLog {
     row[12]=l.cost;
     row[13]=l.variant.width;
     row[14]=l0::globaltimer_ns();
-    row[35]=l.page;
-    row[36]=l.stop;
-    row[37]=l.blocks;
-    row[38]=l.part.index;
-    row[39]=decision;
+    row[29]=l.page;
+    row[30]=l.stop;
+    row[31]=l.blocks;
+    row[32]=l.part.index;
+    row[33]=decision;
   }
   __device__ void complete(const Lease &l,l1::Progress *progress){
     if(!words)return;
     auto sample=progress->sample();
     auto row=words+Config::logWords*l.id;
     row[15]=sample.time;
-    row[31]=sample.cost;
-    row[32]=sample.completed;
-    row[33]=sample.issued;
-    row[34]=sample.idle;
+    row[25]=sample.cost;
+    row[26]=sample.completed;
+    row[27]=sample.issued;
+    row[28]=sample.idle;
   }
 };
 struct Storage {
@@ -147,7 +156,9 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   auto *leases=address<uint64_t>(p,C::leases);
   auto *progress=address<l1::Progress>(p,C::progress);
   l1::LeaseTable table{leases,epoch?epoch:1};
-  Mailboxes mail{address<unsigned>(p,C::inboxes),events.base+C::mail,C::inboxCapacity};
+  Mailboxes mail{address<unsigned>(p,C::inboxes),events.base+C::mail,C::inboxCapacity,
+    address<Credit>(p,C::credits),C::inboxCapacity+C::capacity+2,
+    plan?address<unsigned>(p,C::inboxes)+2*C::workers*C::inboxCapacity:nullptr};
   auto &context=sm.context;
   auto &data=sm.data;
   if(!threadIdx.x){
@@ -205,6 +216,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
     );
   boot.build(boot.params,events.base+C::counts);
   stamp(p,4);
+  log.count=boot.total();
 #ifdef JQ_KERNEL_TRACE
   trace.mark(12);
 #endif
@@ -222,7 +234,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   if constexpr(C::controllers){
     if(blockIdx.x>=C::workers){
       auto *control=rt+C::controlParams;
-      LeaseLog transfers{plan?plan+C::headerWords:nullptr,nullptr};
+      LeaseLog transfers{plan?plan+C::headerWords:nullptr,nullptr,boot.total()};
 #ifdef JQ_KERNEL_TRACE
       transfers.writer=&trace;
 #endif

@@ -104,7 +104,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     local.ranges[2 * p + 1] = {a.first, a.end, 1};
   }
   __device__ void activate(const DispatchContext &c) {
-    c.progress->publish(0, 0, issued, local.empty() && !issued);
+    c.progress->publish(0, 0, issued, !issued);
     Item item{};
     item.kind = WorkKind::control;
     enqueue(item);
@@ -122,7 +122,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
           __trap();
         doneCost += f.lease.cost;
         ++completed;
-        c.progress->publish(doneCost, completed, issued, issued == completed && local.empty());
+        c.progress->publish(doneCost, completed, issued, issued == completed);
         log.complete(f.lease, c.progress);
         c.counters.notify(c.globalDone);
       }
@@ -135,16 +135,16 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
   template <class Log> __device__ bool start(const DispatchContext &c, Log &log) {
     if constexpr (requires { log.selecting(); })
       log.selecting();
-    unsigned incoming;
+    unsigned incoming, ticket = 0;
     // Keep one incoming position for a prerequisite even if all
     // other positions contain blocked down projections.
     for (unsigned phase = 0; phase < 2; ++phase)
       while (c.inbox[phase].capacity && local.count < Capacity + 1 - phase &&
-             c.inbox[phase].receive(incoming)) {
+             c.inbox[phase].receive(incoming, &ticket)) {
         if (!local.insert(incoming))
           __trap();
-        if constexpr (requires { log.receive(incoming); })
-          log.receive(incoming);
+        if constexpr (requires { log.receive(ticket); })
+          log.receive(ticket);
       }
     auto &b = c.bootstrap;
     if (local.empty()) {

@@ -208,6 +208,17 @@ def test_migration(configurations, device, dist):
             check(plan)
             kinds = {r["transfer_kind"] for r in plan["migrations"]}
             assert kinds == ({1, 2} if migrate else {2})
+            if migrate and dist == "all-same":
+                event = next(r for r in plan["migrations"] if r["transfer_kind"] == 1)
+                original = event.copy()
+                event["source"] = event["destination"]
+                with pytest.raises(ValueError, match="transfer endpoints"):
+                    check(plan)
+                event.update(original)
+                event["receive_ns"] = event["transfer_ns"] - 1
+                with pytest.raises(ValueError, match="receipt before transfer"):
+                    check(plan)
+                event.update(original)
             assert torch.equal(plan["output"].view(torch.uint8), expected.view(torch.uint8))
             assert torch.equal(call().view(torch.uint8), expected.view(torch.uint8))
     finally:

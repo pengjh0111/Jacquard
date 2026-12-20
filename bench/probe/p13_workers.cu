@@ -16,6 +16,7 @@ struct Trial {
   uint64_t ns[5];
   unsigned events[4 * 256], ids[iterations], mail[2 * 256], pairs[64];
   uint64_t words[iterations * 2];
+  Credit index[2 * 256];
   Progress progress;
   Variant variants[2];
   unsigned loads[2 * 256], count;
@@ -70,14 +71,16 @@ __global__ void costs(Trial *t) {
 }
 struct Transfer {
   Trial *t;
-  __device__ void transfer(unsigned id, unsigned from, unsigned to, float, float, bool) {
-    t->ns[1] = globaltimer_ns();
+  __device__ unsigned transfer(unsigned id, unsigned from, unsigned to, float, float, bool,
+                               uint64_t when) {
+    t->ns[1] = when;
+    return 0;
   }
 };
 template <unsigned W> __global__ void roundTrip(Trial *t) {
   __shared__ Controller<W> controller;
   __shared__ PhaseStorage<1, W, 256> storage;
-  Mailboxes mail{t->mail, t->events, 1};
+  Mailboxes mail{t->mail, t->events, 1, t->index, 1};
   LeaseTable table{t->words, 1};
   if (blockIdx.x) {
     if (!threadIdx.x) {
@@ -92,7 +95,7 @@ template <unsigned W> __global__ void roundTrip(Trial *t) {
   }
   Bootstrap b(storage, {t->variants, t->loads, {{16, 16}, {1, 1}}, 1, W, 1, 1, 1, 0, 0});
   b.build(b.params, &t->count);
-  controller.init(b, 1);
+  controller.init(b);
   auto i = threadIdx.x;
   ControlParams p{1, 1u << 15, 1, 0, 1, 0, 1u << 16, 1};
   if (i < W)

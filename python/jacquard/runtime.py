@@ -184,10 +184,13 @@ class Engine:
         snapshot, output, selected = _C.dump_plan(
             self._handle, routing.get("layer", 0), x, valid, ids, weights
         )
-        size = int(snapshot[:8].view(torch.int64).item())
-        used = 8 * (manifest["plan_header_words"] + size * manifest["lease_words"])
-        if size < 0 or used > snapshot.numel():
+        header = manifest["plan_header_words"]
+        size, moves = snapshot.view(torch.int64)[: header : header - 1].tolist()
+        if not 0 <= size <= manifest["plan_capacity"]:
             raise DeviceError(f"invalid lease count {size}")
+        if not 0 <= moves <= manifest["plan_capacity"]:
+            raise DeviceError(f"transfer log overflow at {moves} records")
+        used = 8 * (header + size * manifest["lease_words"] + moves * manifest["transfer_words"])
         plan = decode(snapshot[:used].cpu().numpy(), manifest)
         plan["ids"] = selected[:count].tolist()
         plan["output"] = output
