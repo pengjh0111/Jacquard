@@ -22,8 +22,17 @@ template <class T> struct RouterRows {
     for (int i = warp; i < valid * count; i += warps) {
       int token = i / count, row = start + i % count;
       float value = 0;
-      for (int h = begin + lane; h < end; h += warpSize)
-        value = fmaf(float(x[token * hidden + h]), float(w[row * hidden + h]), value);
+      constexpr int width = sizeof(uint4) / sizeof(T);
+      struct alignas(16) Chunk {
+        T v[width];
+      };
+      for (int h = begin + lane * width; h < end; h += warpSize * width) {
+        auto a = *reinterpret_cast<const Chunk *>(x + token * hidden + h);
+        auto b = *reinterpret_cast<const Chunk *>(w + row * hidden + h);
+#pragma unroll
+        for (int j = 0; j < width; ++j)
+          value = fmaf(float(a.v[j]), float(b.v[j]), value);
+      }
       for (int d = warpSize / 2; d; d /= 2)
         value += __shfl_down_sync(fullWarpMask, value, d);
       if (!lane)

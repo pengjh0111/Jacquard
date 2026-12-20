@@ -109,3 +109,24 @@ def test_debug(build_engine, device):
     result = engine.forward(0, x, count)
     engine.synchronize()
     check_internal(result, x, block, 7)
+
+
+def test_opening_timestamps(build_engine, device):
+    engine, block = build_engine("synthetic")
+    x, count = inputs(block, 7, device)
+    sms = torch.cuda.get_device_properties(device).multi_processor_count
+    times = torch.zeros((sms, 9), dtype=torch.int64, device=device)
+    expected = engine.forward(0, x, count)
+    stream = torch.cuda.Stream(device=device)
+    stream.wait_stream(torch.cuda.current_stream(device))
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph, stream=stream):
+        output = engine.observe(0, x, count, times)
+    graph.replay()
+    assert torch.equal(output[0], expected[0])
+    assert (times[:, 0] > 0).all()
+    assert (times[:, 1:5] >= times[:, :4]).all()
+    assert (times[:, 8] >= times[:, 4]).all()
+    first = times.clone()
+    graph.replay()
+    assert (times[:, 0] > first[:, 8]).all()

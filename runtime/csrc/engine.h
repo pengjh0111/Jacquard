@@ -31,7 +31,7 @@ struct Engine {
   void setWeight(int layer, int index, const at::Tensor &tensor, int bk, int bm);
   Outputs forward(int64_t layer, const at::Tensor &x, const at::Tensor &valid,
                   const at::Tensor &ids = {}, const at::Tensor &weights = {},
-                  at::Tensor *plan = nullptr);
+                  at::Tensor *plan = nullptr, const at::Tensor &timestamps = {});
   at::Tensor readTrace(int64_t offset, int64_t size) const;
 
   std::mutex mutex;

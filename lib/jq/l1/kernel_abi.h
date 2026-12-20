@@ -14,6 +14,7 @@ struct DebugRecord {
   uint32_t head, tail, next, end, issued, completed;
 };
 
+inline constexpr unsigned timestampCount = 9;
 struct KernelParams {
   const void *x;
   void *out;
@@ -28,5 +29,6 @@ struct KernelParams {
   const void *const *weights = nullptr;
   const int32_t *schedule = nullptr;
   uint8_t *plan = nullptr;
+  uint64_t *timestamps = nullptr;
 };
 } // namespace jq

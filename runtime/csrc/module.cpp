@@ -111,6 +111,12 @@ PYBIND11_MODULE(_C, module) {
     result["workers"] = workers;
     return result;
   });
+  module.def("observe", [](int64_t handle, int64_t layer, const at::Tensor &x,
+                           const at::Tensor &valid, const at::Tensor &times,
+                           std::optional<at::Tensor> ids, std::optional<at::Tensor> weights) {
+    return engineFor(handle)->forward(layer, x, valid, ids.value_or(at::Tensor{}),
+                                      weights.value_or(at::Tensor{}), nullptr, times);
+  });
   module.def("dump_plan",
              [](int64_t handle, int64_t layer, const at::Tensor &x, const at::Tensor &valid,
                 const at::Tensor &ids, const at::Tensor &weights) {

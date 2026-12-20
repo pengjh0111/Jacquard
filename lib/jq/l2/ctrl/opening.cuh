@@ -6,13 +6,13 @@
 #include "jq/l2/route/topk_select.cuh"
 
 namespace jq::l2::ctrl {
+__device__ __forceinline__ void stamp(const KernelParams &p, unsigned slot) {
+  if (p.timestamps && !threadIdx.x)
+    p.timestamps[blockIdx.x * timestampCount + slot] = l0::globaltimer_ns();
+}
 template <class C> struct Opening {
   using T = typename C::Element;
   static constexpr unsigned units = C::threads / warpSize;
-  WorkQueues<units> queue;
-  Selection mail[units];
-  unsigned remaining;
-  unsigned masks[units];
   route::RouterMma<T> panels[C::internal && C::routeMma ? C::threads / threadsPerGroup : 1];
 
   __device__ static void prefetch(KernelParams p) {
@@ -33,71 +33,8 @@ template <class C> struct Opening {
     }
   }
 
-  template <WorkKind Kind, class Run>
-  __device__ __forceinline__ void stage(unsigned mask, unsigned scan, unsigned size, Run run
-#ifdef JQ_KERNEL_TRACE
-                                        ,
-                                        TraceWriter &trace
-#endif
-  ) {
-    constexpr int threads = Kind == WorkKind::route && C::routeMma ? threadsPerGroup : warpSize;
-    if constexpr (threads == threadsPerGroup) {
-      if (!(threadIdx.x % warpSize))
-        masks[threadIdx.x / warpSize] = mask;
-    }
-    if (!threadIdx.x) {
-      queue.init();
-      remaining = size;
-      for (unsigned i = 0; i < size; ++i) {
-        Item item{};
-        item.kind = Kind;
-        item.key = i;
-        queue.publish(item);
-      }
-    }
-    __syncthreads();
-    auto group = threadIdx.x / threads;
-    if constexpr (threads == threadsPerGroup) {
-      for (unsigned i = 0; i < warpsPerGroup; ++i)
-        mask &= masks[group * warpsPerGroup + i];
-    }
-    while (true) {
-#ifdef JQ_KERNEL_TRACE
-      trace.start();
-#endif
-      auto s = broadcast<threads>(mail[group], group + 1, [&]() {
-        Selection job{};
-        if (!atomicAdd(&remaining, 0u))
-          job.stop = true;
-        else
-          job = queue.select(mask & capability(Kind), scan, [](Item, Ticket &) { return true; });
-        return job;
-      });
-      if (s.stop)
-        break;
-      if (s.found) {
-#ifdef JQ_KERNEL_TRACE
-        trace.dispatch = clock64() - trace.cycle;
-#endif
-        run(unsigned(s.item.key));
-#ifdef JQ_KERNEL_TRACE
-        if (threadIdx.x % threads == 0)
-          trace.emit(unsigned(Kind), s.item, threads / warpSize);
-#endif
-        if constexpr (threads == warpSize)
-          __syncwarp();
-        else
-          l0::named_bar_sync(group + 1, threads);
-        if (threadIdx.x % threads == 0)
-          atomicSub(&remaining, 1u);
-      }
-    }
-    __syncthreads();
-  }
-
   __device__ __forceinline__ void run(KernelParams p, l1::Counters counters, float *logits,
-                                      unsigned *pairs, unsigned *targets, unsigned mask,
-                                      unsigned scan, int valid
+                                      unsigned *pairs, unsigned *targets, int valid
 #ifdef JQ_KERNEL_TRACE
                                       ,
                                       TraceWriter &trace
@@ -108,29 +45,24 @@ template <class C> struct Opening {
     auto *weights = p.topk_weights;
     if constexpr (C::internal) {
       auto *router = static_cast<const T *>(p.weights[p.layer * C::numWeights + C::router]);
-      stage<WorkKind::route>(
-          mask, scan, units,
-          [&](unsigned i) {
-            auto index = blockIdx.x + i * gridDim.x;
-            auto split = index % C::splits;
-            auto work = index / C::splits;
-            auto workers = (gridDim.x * units + C::splits - 1 - split) / C::splits;
-            if constexpr (C::routeMma) {
-              auto group = threadIdx.x / threadsPerGroup;
-              panels[group].run(x, router, logits, C::hidden, C::experts, valid, p.tokens, split,
-                                C::splits, work, workers, group + 1);
-            } else {
-              route::RouterRows<T>::run(x, router, logits + split * p.tokens * C::experts,
-                                        C::hidden, C::experts, valid, 0, C::experts, work, workers,
-                                        C::hidden * split / C::splits,
-                                        C::hidden * (split + 1) / C::splits);
-            }
-          }
-#ifdef JQ_KERNEL_TRACE
-          ,
-          trace
-#endif
-      );
+      constexpr unsigned width = C::routeMma ? threadsPerGroup : warpSize;
+      auto group = threadIdx.x / width;
+      unsigned index = (blockIdx.x * blockDim.x + threadIdx.x) / width;
+      unsigned total = gridDim.x * (blockDim.x / width);
+      for (unsigned job = index; job < max(total, unsigned(C::splits)); job += total) {
+        unsigned split = job % C::splits;
+        auto work = job / C::splits;
+        auto workers = (max(total, unsigned(C::splits)) + C::splits - 1 - split) / C::splits;
+        if constexpr (C::routeMma)
+          panels[group].run(x, router, logits, C::hidden, C::experts, valid, p.tokens, split,
+                            C::splits, work, workers, group + 1);
+        else
+          route::RouterRows<T>::run(x, router, logits + split * p.tokens * C::experts, C::hidden,
+                                    C::experts, valid, 0, C::experts, work, workers,
+                                    (C::hidden / 8) * split / C::splits * 8,
+                                    (C::hidden / 8) * (split + 1) / C::splits * 8);
+      }
+      __syncthreads();
       if (!threadIdx.x)
         counters.arrive_last(C::logitsDone, 1, gridDim.x);
       while (!counters.ready(C::logitsDone, gridDim.x)) {
@@ -139,45 +71,37 @@ template <class C> struct Opening {
 #ifdef JQ_KERNEL_TRACE
     trace.mark(10);
 #endif
+    stamp(p, 2);
     route::TokenLists lists{counters.base + C::counts, pairs, C::maxTokens, counters,
                             C::selectDone};
-    unsigned count = (p.tokens + gridDim.x - 1 - blockIdx.x) / gridDim.x;
-    stage<WorkKind::select>(
-        mask, scan, min(count, units),
-        [&](unsigned i) {
-          for (unsigned token = blockIdx.x + i * gridDim.x; token < unsigned(p.tokens);
-               token += gridDim.x * units) {
-            auto lane = threadIdx.x % warpSize;
-            unsigned assigned = C::topK;
-            if constexpr (!C::internal) {
-              int id = lane < C::topK && token < valid ? ids[token * C::topK + lane] : -1;
+    unsigned first = (blockIdx.x * blockDim.x + threadIdx.x) / warpSize;
+    for (unsigned token = first; token < unsigned(p.tokens); token += gridDim.x * units) {
+      auto lane = threadIdx.x % warpSize;
+      unsigned assigned = C::topK;
+      if constexpr (!C::internal) {
+        int id = lane < C::topK && token < valid ? ids[token * C::topK + lane] : -1;
 #ifdef JQ_KERNEL_DEBUG
-              if (id < -1 || id >= C::experts)
-                DebugState{p.debug}.fail(FailureKind::routeId, token * C::topK + lane, C::experts,
-                                         id, l0::globaltimer_ns());
+        if (id < -1 || id >= C::experts)
+          DebugState{p.debug}.fail(FailureKind::routeId, token * C::topK + lane, C::experts, id,
+                                   l0::globaltimer_ns());
 #endif
-              assigned = __popc(__ballot_sync(fullWarpMask, id >= 0));
-            }
-            if (!lane)
-              targets[token] = assigned + unsigned(C::sharedIntermediate > 0);
-            if ((!assigned && !C::sharedIntermediate) || token >= valid)
-              for (unsigned h = lane; h < C::hidden; h += warpSize)
-                static_cast<T *>(p.out)[token * C::hidden + h] = T(0.f);
-            route::TopkSelect<16, 32>::template select<typename C::Logit, C::splits, C::internal>(
-                logits, ids, weights, token, token + 1, valid, p.tokens, C::experts, C::topK,
-                C::renorm, lists);
-          }
-        }
-#ifdef JQ_KERNEL_TRACE
-        ,
-        trace
-#endif
-    );
+        assigned = __popc(__ballot_sync(fullWarpMask, id >= 0));
+      }
+      if (!lane)
+        targets[token] = assigned + unsigned(C::sharedIntermediate > 0);
+      if ((!assigned && !C::sharedIntermediate) || token >= valid)
+        for (unsigned h = lane; h < C::hidden; h += warpSize)
+          static_cast<T *>(p.out)[token * C::hidden + h] = T(0.f);
+      route::TopkSelect<16, 32>::template select<typename C::Logit, C::splits, C::internal>(
+          logits, ids, weights, token, token + 1, valid, p.tokens, C::experts, C::topK, C::renorm,
+          lists);
+    }
     while (!counters.ready(C::selectDone, p.tokens)) {
     }
 #ifdef JQ_KERNEL_TRACE
     trace.mark(11);
 #endif
+    stamp(p, 3);
   }
 };
 } // namespace jq::l2::ctrl

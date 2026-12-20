@@ -150,6 +150,20 @@ class Engine:
             self._handle, layer, hidden, topk_ids, topk_weights, valid_tokens
         )
 
+    def observe(
+        self,
+        layer: int,
+        hidden: Tensor,
+        valid_tokens: Tensor,
+        timestamps: Tensor,
+        topk_ids: Tensor | None = None,
+        topk_weights: Tensor | None = None,
+    ) -> tuple[Tensor, Tensor, Tensor]:
+        """Write globaltimer samples to a contiguous CUDA int64 tensor of shape [grid, 9]."""
+        return _C.observe(
+            self._handle, layer, hidden, valid_tokens, timestamps, topk_ids, topk_weights
+        )
+
     def dump_plan(self, tokens: int, routing: dict[str, Any]) -> dict[str, Any]:
         """Run a layer and decode its lease log. Supply hidden, valid_tokens,
         optional layer and, for external routing, topk_ids and topk_weights.

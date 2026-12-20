@@ -40,7 +40,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP2 | Isolated reference and route attribution | Measured on c24225e, D01 |
 | WP3 | Fragment primitives and numerical tests | CUDA tests passed, D02–D04 |
 | WP4 | E0 and assembler probe | Collectors and D05 ready, measurements pending |
-| WP5 | Opening and phase bootstrap | Pending |
+| WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines tested in isolation, D06–D07 |
 | WP6 | Worker cutover | Pending |
 | WP7 | Modes, families and activation | Pending |
 | WP8 | Parallel controller | Pending |
@@ -113,6 +113,22 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 can rerun the test with a different register context. M7 must probe its own operand types.
   - Commit: [bench] measure fragment service and probe register regions
 
+- M5.1-D06 Keep phase and expert prefixes together
+  - Where: Prompt 5 §3.4. The handling of short snapped edge pieces is unmarked.
+  - Options: Allocate one thread per phase or scan a pair of phase totals per expert.
+  - Choice: Partition experts and workers into contiguous thread ranges. Store paired inclusive costs and counts plus the token end in an E+1 array. Use a separate paired capacity prefix. Number units by row first, then token block. When a short edge would snap to the boundary, decrease the number of equal page pieces until both edges meet the threshold.
+  - Evidence: test_phase_line checks three independently computed CTA plans, including W and E greater than the thread count. It verifies complete coverage, price conservation, uniform cuts, zero counts, skew and pool suffixes. Five paired scans and two publication barriers give twelve block barriers independent of E and W.
+  - Impact: M6 may change the source of counts. M7 must validate integer price bounds for its own page shapes.
+  - Commit: [lib] distribute opening work statically and build phase prefixes
+
+- M5.1-D07 Capture production timestamps in a caller-owned tensor
+  - Where: Prompt 5 §§3.2, 3.6 and 11.1. The indexing of GEMV splits is unmarked.
+  - Options: Extend the registered inference operators or expose a separate diagnostic method.
+  - Choice: Engine.observe uses the same launch with a contiguous int64 CUDA array of nine columns per CTA. The ordinary ABI passes a null pointer. Allocate router panels per participating group for MMA. Assign global warp ranks to vector GEMV and select. MMA uses a global group rank for its collective step.
+  - Evidence: test_opening_timestamps replays a graph twice, checks progress of the production clock and compares the result to an ordinary launch. test_router_rows covers a partial warp of aligned vectors.
+  - Impact: M6 can expose transport times separately. M7 needs new vector widths if it changes the router input type.
+  - Commit: [lib] distribute opening work statically and build phase prefixes
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -134,7 +150,18 @@ The dense alternative uses a separate parallel pack measurement.
 The stream probe measures cold disjoint weight rows. Fragment activation
 rows may be reused across SMs. Neither experiment measures graph latency.
 
+WP5 stages the two-phase decoder separately until the worker consumes
+its intervals. The live executor still has a single interval. Direct
+issue, the distinct shared pool, early shared fragments and timestamp
+columns 5–7 must land with that executor. D06 reduces the piece count
+and redistributes pages when snapping, instead of deleting a single
+boundary. Integer overflow checks remain a schedule validation task.
+
 ## Test results
+
+WP1 and WP2 each passed 23 lit tests, 33 CUDA tests and 352 pytest
+cases. The checkpoint test skipped because JQ_QWEN3_30B_A3B_PATH was
+unset.
 
 The initial E0 fragment sink discarded most of the accumulator and
 ptxas reported C7511. Consuming all results removed that diagnostic
@@ -198,7 +225,8 @@ Pending the final source and data audit.
 
 | Package | Subject | Gate |
 |---|---|---|
-| WP1 | [docs] archive the M5.1 plan and clarify register cap lookup | Result and elapsed time in the commit body |
-| WP2 | [reports] isolate the M5 router critical path on W1 | Result and elapsed time in the commit body |
+| WP1 | [docs] archive the M5.1 plan and clarify register cap lookup | Passed 0cddf26 in 2724 s |
+| WP2 | [reports] isolate the M5 router critical path on W1 | Passed 932208a in 2731 s |
 | WP3 | [lib] pipeline complete fragment windows and combine BF16 slots | Result and elapsed time in the commit body |
 | WP4a | [bench] measure fragment service and probe register regions | Result and elapsed time in the commit body |
+| WP5a | [lib] distribute opening work statically and build phase prefixes | Result and elapsed time in the commit body |

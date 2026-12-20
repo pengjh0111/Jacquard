@@ -99,8 +99,10 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
 #ifdef JQ_KERNEL_TRACE
   auto entered=l0::globaltimer_ns();
 #endif
+  stamp(p,0);
   Opening<C>::prefetch(p);
   if constexpr(C::pdl)l0::wait_dependency();
+  stamp(p,1);
   auto *rt=reinterpret_cast<const unsigned*>(p.schedule);
 #ifdef JQ_KERNEL_TRACE
   TraceWriter trace{address<TraceRecord>(p,C::trace)+(blockIdx.x*C::threads+threadIdx.x)/warpSize*(C::traceRecords+1),C::traceRecords};
@@ -121,7 +123,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
   if(valid<0||valid>p.tokens)
     debug.fail(FailureKind::validTokens,0,p.tokens,valid,l0::globaltimer_ns());
 #endif
-  sm.opening.run(p,events,address<float>(p,C::logits),pairs,targets,mask,scan,valid
+  sm.opening.run(p,events,address<float>(p,C::logits),pairs,targets,valid
 #ifdef JQ_KERNEL_TRACE
     ,trace
 #endif
@@ -131,6 +133,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
     C::experts,C::workers,rt[C::leaseTarget+valid],rt[C::sigma],rt[C::phi]},
     events.base+C::counts,sm.lines,sm.limits,sm.scratch,2*C::sharedIntermediate/64,C::sharedIntermediate/C::pageK,unsigned(valid),C::sharedWidth};
   boot.build();
+  stamp(p,4);
 #ifdef JQ_KERNEL_TRACE
   trace.mark(12);
 #endif
@@ -163,7 +166,8 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
       trace.mark(13);
 #endif
       events.resetLastCTA(C::departure,gridDim.x,generation,leases,C::leaseCount);
-      if constexpr(C::pdl)l0::launch_dependents();
+      stamp(p,8);
+  if constexpr(C::pdl)l0::launch_dependents();
       return;
     }
   }
@@ -208,6 +212,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
   }
   executor.execute(C::mmaMask & (1u<<(threadIdx.x/threadsPerGroup)),mask,rt[C::spin],log);
   events.resetLastCTA(C::departure,gridDim.x,generation,leases,C::leaseCount);
+  stamp(p,8);
   if constexpr(C::pdl)l0::launch_dependents();
 }
 } // namespace jq::generated

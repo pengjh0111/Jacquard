@@ -1651,3 +1651,19 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: Some warnings precede the symbol name. test_probe_isolates_diagnostics checks that a warning affects only the offending candidate and frame bytes independently prevent acceptance. emit/probe.mlir checks region generation and rejects a malformed transposed shape.
   - Impact: M6 can rerun the test with a different register context. M7 must probe its own operand types.
   - Commit: [bench] measure fragment service and probe register regions
+
+- M5.1-D06 Keep phase and expert prefixes together
+  - Where: Prompt 5 §3.4. The handling of short snapped edge pieces is unmarked.
+  - Options: Allocate one thread per phase or scan a pair of phase totals per expert.
+  - Choice: Partition experts and workers into contiguous thread ranges. Store paired inclusive costs and counts plus the token end in an E+1 array. Use a separate paired capacity prefix. Number units by row first, then token block. When a short edge would snap to the boundary, decrease the number of equal page pieces until both edges meet the threshold.
+  - Evidence: test_phase_line checks three independently computed CTA plans, including W and E greater than the thread count. It verifies complete coverage, price conservation, uniform cuts, zero counts, skew and pool suffixes. Five paired scans and two publication barriers give twelve block barriers independent of E and W.
+  - Impact: M6 may change the source of counts. M7 must validate integer price bounds for its own page shapes.
+  - Commit: [lib] distribute opening work statically and build phase prefixes
+
+- M5.1-D07 Capture production timestamps in a caller-owned tensor
+  - Where: Prompt 5 §§3.2, 3.6 and 11.1. The indexing of GEMV splits is unmarked.
+  - Options: Extend the registered inference operators or expose a separate diagnostic method.
+  - Choice: Engine.observe uses the same launch with a contiguous int64 CUDA array of nine columns per CTA. The ordinary ABI passes a null pointer. Allocate router panels per participating group for MMA. Assign global warp ranks to vector GEMV and select. MMA uses a global group rank for its collective step.
+  - Evidence: test_opening_timestamps replays a graph twice, checks progress of the production clock and compares the result to an ordinary launch. test_router_rows covers a partial warp of aligned vectors.
+  - Impact: M6 can expose transport times separately. M7 needs new vector widths if it changes the router input type.
+  - Commit: [lib] distribute opening work statically and build phase prefixes

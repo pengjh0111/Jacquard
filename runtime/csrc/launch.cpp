@@ -41,7 +41,7 @@ CUlaunchConfig Launch::config(CUlaunchAttribute (&attrs)[3], CUstream stream) co
 
 Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &valid,
                         const at::Tensor &externalIds, const at::Tensor &externalWeights,
-                        at::Tensor *plan) {
+                        at::Tensor *plan, const at::Tensor &timestamps) {
   std::lock_guard lock(mutex);
   TORCH_CHECK(external == externalIds.defined() && external == externalWeights.defined(),
               "jacquard engine routing mode is ", external ? "external" : "internal",
@@ -93,6 +93,14 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
                       reinterpret_cast<const void *const *>(addresses.data_ptr()),
                       reinterpret_cast<const int32_t *>(schedule.data_ptr())};
   const auto &launch = *entry;
+  if (timestamps.defined()) {
+    checkTensor(timestamps, "timestamps", device, at::kLong);
+    TORCH_CHECK(timestamps.dim() == 2 && timestamps.size(0) == launch.grid &&
+                    timestamps.size(1) == timestampCount,
+                "jacquard timestamps expected [", launch.grid, ", ", timestampCount, "], got ",
+                timestamps.sizes());
+    params.timestamps = reinterpret_cast<uint64_t *>(timestamps.data_ptr<int64_t>());
+  }
   if (plan) {
     *plan = at::zeros({planBytes}, x.options().dtype(at::kByte));
     params.plan = plan->data_ptr<uint8_t>();
