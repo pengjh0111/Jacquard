@@ -206,10 +206,23 @@ llvm::Error Capabilities::validate() {
   auto &variants = compile.array("variants");
   widths.clear();
   outerWidths.clear();
+  tokenRows.clear();
   for (unsigned i = 0; i < variants.size(); ++i) {
-    auto variant = compile.at("variants", i, 2);
+    auto variant = compile.at("variants", i, 3);
+    if (!message.empty())
+      return invalid("validation", message);
     auto n = variant.number("N", limits.number("n_min", 1), limits.number("n_max", 1));
     auto states = variant.number("S", 1, 2);
+    auto family = variant.obj->getString("family");
+    if (family == "token") {
+      if (n < 128 || n > 256 || n % 64 || n / 2 >= registers || states != 1 || hidden % n ||
+          (2 * inner) % n || llvm::is_contained(tokenRows, n))
+        variant.fail("N", Twine("illegal token_m weight rows ") + Twine(n));
+      tokenRows.push_back(n);
+      continue;
+    }
+    if (family != "row")
+      variant.fail("family", "expected row or token");
     if (!std::has_single_bit(uint64_t(n)) || n * states / 2 >= registers)
       variant.fail("N", "illegal accumulator width");
     if (states == 1) {
@@ -296,10 +309,11 @@ llvm::Error Capabilities::validate() {
   auto scanMax = ready.number("scan_limit", 1, std::min<int64_t>(32, active));
   if (!message.empty())
     return invalid("validation", message);
-  maxWidth = widths.back();
+  maxWidth = std::max<int64_t>(widths.back(), tokenRows.empty() ? 0 : 64);
   if (maxWidth / 2 >= registers)
     return invalid("compile.variants", "accumulator exceeds mode cap");
-  slotBytes = pool.number("slot_bytes", 128 * pageK * 2, 128 * pageK * 2);
+  auto maxRows = tokenRows.empty() ? 128 : *std::max_element(tokenRows.begin(), tokenRows.end());
+  slotBytes = pool.number("slot_bytes", maxRows * pageK * 2, maxRows * pageK * 2);
   actBytes = maxWidth * pageK * 2;
   auto area = mode.number("activation_bytes", (reserveAct + 1) * actBytes, 64 * actBytes);
   actSlots = area / actBytes;
@@ -408,7 +422,9 @@ llvm::Error Capabilities::validate() {
           break;
         }
       }
-      auto range = parent.at(field, i, field == "strategy" ? 6 : 2);
+      bool transposed = field == "strategy" && array[i].getAsObject() &&
+                        array[i].getAsObject()->get("token_rows");
+      auto range = parent.at(field, i, field == "strategy" ? 6 + transposed : 2);
       auto end = range.number("end", previous + 1, maxTokens);
       if (!message.empty())
         break;
@@ -433,7 +449,10 @@ llvm::Error Capabilities::validate() {
   expand(tables, "strategy", [&](Reader range, int64_t length) {
     auto n = range.number("width", 1, maxWidth);
     auto &subset = entries[segment].widths;
-    if (!llvm::is_contained(subset, n))
+    int64_t transposed = range.obj->get("token_rows") ? range.number("token_rows", 128, 256) : 0;
+    if (transposed && (n != 64 || !llvm::is_contained(tokenRows, transposed)))
+      range.fail("token_rows", "requires width 64 and a matching token_m variant");
+    if (!transposed && !llvm::is_contained(subset, n))
       range.fail("width", Twine("uncompiled width ") + Twine(n));
     auto type = range.obj->getString("kind");
     if (!type || !llvm::is_contained(names, *type)) {
@@ -466,10 +485,12 @@ llvm::Error Capabilities::validate() {
     }
     if (*type == "resident" && std::min(range.number("end"), entries[segment].last) > n)
       range.fail("width", "resident activation requires a single token block");
+    if (transposed && (*type == "resident" || *type == "outer"))
+      range.fail("kind", "token_m requires gather or dense input");
     auto strategy = std::distance(std::begin(names), llvm::find(names, *type));
     for (int64_t i = 0; i < length; ++i)
       for (auto value : {n | (states << 16) | (strategy << 24), prices[0], prices[1], fixedCosts[0],
-                         fixedCosts[1]})
+                         fixedCosts[1], transposed})
         words.push_back(value);
   });
   if (!message.empty())
@@ -479,12 +500,12 @@ llvm::Error Capabilities::validate() {
   // bound over experts, then take the tightest valid divisor.
   auto pairs = maxTokens * limits.number("top_k", 1, 32);
   for (unsigned i = 0; i < entries.size(); ++i) {
-    auto first = variantOffset() + i * (maxTokens + 1) * 5;
+    auto first = variantOffset() + i * (maxTokens + 1) * 6;
     int64_t blocks = pairs;
     for (int64_t d : entries[i].widths) {
       int64_t residual = 0;
       for (int64_t n = 1; n <= maxTokens; ++n) {
-        auto width = words[first + 5 * n] & 0xffffu;
+        auto width = words[first + 6 * n] & 0xffffu;
         residual = std::max(residual, ((n + width - 1) / width) * d - n);
       }
       blocks = std::min(blocks, (pairs + experts * residual) / d);
@@ -510,15 +531,20 @@ llvm::Error Capabilities::validate() {
   words.push_back(cost);
   words.push_back(factor);
   auto base = words.size();
-  words.resize(base + 128);
+  words.resize(base + 256);
+  auto code = [](const j::Object &variant) {
+    auto n = *variant.getInteger("N");
+    return variant.getString("family") == "token" ? 128 + n / 64
+                                                  : n / 8 + 64 * (*variant.getInteger("S") - 1);
+  };
   for (unsigned i = 0; i < variants.size(); ++i) {
     auto *v = variants[i].getAsObject();
-    words[base + *v->getInteger("N") / 8 + 64 * (*v->getInteger("S") - 1)] = gains[i];
+    words[base + code(*v)] = gains[i];
   }
   auto &feeds = tables.array("feed", variants.size());
   if (!message.empty())
     return invalid("validation", message);
-  words.resize(feedOffset() + 128);
+  words.resize(feedOffset() + 256);
   for (unsigned i = 0; i < variants.size(); ++i) {
     auto v = variants[i].getAsObject();
     auto source = feeds[i].getAsString();
@@ -528,8 +554,7 @@ llvm::Error Capabilities::validate() {
     if (*source == "delegate" && !safeFeed)
       return invalid("runtime.ablation.capability_masks",
                      "missing feed executor for delegated variant");
-    words[feedOffset() + *v->getInteger("N") / 8 + 64 * (*v->getInteger("S") - 1)] =
-        *source == "delegate";
+    words[feedOffset() + code(*v)] = *source == "delegate";
   }
   words.push_back(*migrate);
   words.push_back(control.number("alpha", 1, 1 << 16));

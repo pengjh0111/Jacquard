@@ -13,6 +13,7 @@
 // CHECK-SAME: #jq_tile.option<line, 1, 256, 1, page>
 // CHECK-SAME: #jq_tile.option<line, 1, 256, 2, row_tile>
 // CHECK-SAME: #jq_tile.option<line, 2, 128, 2, row_tile>
+// CHECK-SAME: #jq_tile.option<token_m, 1, 128, 1, page>
 // STATIC: #jq_tile.option<static, 1, 256, 1, row_tile>
 // EXCLUDE: @down S=1 group=2 excluded: requires a pair
 // SYN: @up @w13

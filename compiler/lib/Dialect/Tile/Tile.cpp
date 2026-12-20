@@ -234,6 +234,11 @@ LogicalResult Dep::verify() {
 namespace jq::tile {
 LogicalResult OptionAttr::verify(Diagnostic emit, Form form, int64_t states, int64_t maxN,
                                  int64_t actGroup, Cut cut) {
+  if (form == Form::token_m) {
+    if (states != 1 || maxN < 128 || maxN > 256 || maxN % 64 || actGroup != 1)
+      return emit() << "invalid token_m option at N=" << maxN;
+    return success();
+  }
   if (cut == Cut::page && form != Form::line)
     return emit() << "page cuts require a routed line";
   if ((states != 1 && states != 2) || maxN < 1 || !llvm::isPowerOf2_64(maxN) ||

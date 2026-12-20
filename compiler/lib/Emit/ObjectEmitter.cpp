@@ -78,7 +78,7 @@ struct Generator {
         return llvm::createStringError("unknown registry impl %s", type.getImpl().str().c_str());
       if (type.getKind() == WorkKind::control)
         executor = string(impl, "cpp").str();
-      if (type.getKind() == WorkKind::chain)
+      if (type.getKind() == WorkKind::chain && string(type.getParams(), "family") == "row")
         widths.emplace_back(integer(type.getParams(), "N"), integer(type.getParams(), "S"));
       types.push_back(json::Object{{"name", stringifyWorkKind(type.getKind())},
                                    {"id", int64_t(code.getCode())},
@@ -87,7 +87,7 @@ struct Generator {
     if (executor.empty() || widths.empty())
       return llvm::createStringError("jq-emit: missing worker dispatch binding");
     auto lcount = workspace.getAs<DenseI64ArrayAttr>("leases")[1] / 8;
-    constexpr int64_t logWords = 35, transferWords = 8;
+    constexpr int64_t logWords = 36, transferWords = 8;
     const int64_t headerWords =
         3 + 2 * c.workers + dim(schema::E) + c.maxTokens * (dim(schema::K) + bool(dim(schema::Is)));
     for (auto [idx, kernel] : llvm::enumerate(kernels)) {
@@ -192,7 +192,7 @@ struct Generator {
       constant("masks", Capabilities::Masks);
       constant("sigma", Capabilities::Sigma);
       constant("phi", Capabilities::Phi);
-      constant("variants", c.variantOffset() + idx * (c.maxTokens + 1) * 5);
+      constant("variants", c.variantOffset() + idx * (c.maxTokens + 1) * 6);
       constant("loads", c.loadsOffset());
       constant("leaseTarget", c.targetOffset());
       for (auto key : {"counts", "combine", "departure", "cut"})
@@ -216,6 +216,8 @@ struct Generator {
         if (llvm::is_contained(entry.widths, n))
           out << "case " << n / 8 + 64 * (states - 1) << ":fn.template operator()<" << n << ","
               << states << ">();break;\n";
+      for (auto n : c.tokenRows)
+        out << "case " << 128 + n / 64 << ":fn.template operator()<" << n << ",1,true>();break;\n";
       out << "default:__trap();}}\n};\nusing Executor=" << executor << "<Config>;\n"
           << workerLoop << kernel.getSymName() << workerBody;
       launches.push_back(json::Object{{"name", kernel.getSymName()},

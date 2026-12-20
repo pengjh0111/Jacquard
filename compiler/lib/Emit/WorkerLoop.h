@@ -92,6 +92,7 @@ struct LeaseLog {
     row[31]=l.blocks;
     row[32]=l.part.index;
     row[33]=decision;
+    row[35]=l.variant.tokenRows;
   }
   __device__ void complete(const Lease &l,l1::Progress *progress){
     if(!words)return;

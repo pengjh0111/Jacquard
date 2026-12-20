@@ -122,7 +122,9 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
   };
   for (auto &v : variants) {
     int n = *v.getAsObject()->getInteger("N"), s = *v.getAsObject()->getInteger("S");
-    mode.push_back(p.dual ? integer(gain(n, s, s == 2 ? "outer" : "stream")) : 0);
+    mode.push_back(p.dual && v.getAsObject()->getString("family") != "token"
+                       ? integer(gain(n, s, s == 2 ? "outer" : "stream"))
+                       : 0);
   }
   std::vector<Choice> choices;
   for (auto &e : entries) {

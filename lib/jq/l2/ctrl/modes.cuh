@@ -13,9 +13,7 @@ struct ModeTable {
       return 0;
     if (entries[0])
       return entries[0] - 1;
-    auto gain = [&](const TileChoice &v) {
-      return int(entries[4 + v.width / 8 + 64 * (v.states - 1)]);
-    };
+    auto gain = [&](const TileChoice &v) { return int(entries[4 + v.code()]); };
     long long score = int64_t(gain(first.variant)) * min(entries[1], first.end - first.begin);
     auto threshold = Cost(entries[2]) * entries[3];
     return initial || (Cost(score < 0 ? -score : score) << 16) > threshold ? unsigned(score > 0)

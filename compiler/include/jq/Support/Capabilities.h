@@ -25,16 +25,16 @@ struct Capabilities {
   int64_t workers, maxTokens, groups, threads, pageK, inflight, depth, active, slots, actSlots,
       reserve, reserveAct, slotBytes, actBytes, maxWidth, maxParts, prefix, smem, registers,
       timeout, traceRecords, residentBytes;
-  std::vector<int64_t> outerWidths, streamCaps;
+  std::vector<int64_t> outerWidths, streamCaps, tokenRows;
   int64_t lowCap, highCap, controllers, inbox;
   struct Entry {
     int64_t first, last;
     std::vector<int64_t> widths;
   };
   std::vector<Entry> entries;
-  int64_t feedOffset() const { return modesOffset() + 4 + 128; }
-  int64_t controlOffset() const { return feedOffset() + 128; }
-  int64_t modesOffset() const { return variantOffset() + (maxTokens + 1) * 5 * entries.size(); }
+  int64_t feedOffset() const { return modesOffset() + 4 + 256; }
+  int64_t controlOffset() const { return feedOffset() + 256; }
+  int64_t modesOffset() const { return variantOffset() + (maxTokens + 1) * 6 * entries.size(); }
   int64_t splits;
   bool pdl, routeMma;
   std::vector<int64_t> widths, caps;

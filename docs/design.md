@@ -1845,3 +1845,11 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
   - Evidence: test_expert, test_mode_transitions, test_item_trace and choose_capabilities.mlir. A local cap array caused a stack allocation on production entries. Recompilation with the emitted constant array eliminated it. The production resource assertions cover the workload grid. The full candidate search and E2 comparisons remain pending.
   - Impact: M6 will need to account for any additional blocking item. M7 can reuse the election if the selected caps cover the new handlers.
   - Commit: [lib] let MMA executors claim warp work between fragments
+
+- M5.1-D30 Keep 64-row completion events for token-major tiles
+  - Where: Prompt 5 §§4.2, 5.7, 6.2 and 9.5. Encoding and event granularity are unmarked.
+  - Options: Require one common weight height throughout the layer, or let the token-major tail publish multiple aligned combine contributions.
+  - Choice: An optional token_rows in an expert range selects a token-major shape compiled in the entry. Derive unit count, price coverage, partial footprints, first row, hidden target and prefetch extent from its true height. Handle a tail covering several combine events with the existing 64-row vector reduction. This keeps events compatible with row-major experts and a shared contribution. Store the height in the lease log. Use a separate variant index for mode and feed tables. The two-group test requests the token-major variant explicitly.
+  - Evidence: test_token_m compares both orders with identical cuts, checks forced splits with the reference and exercises both orders in one plan. test_fragment exercises token positions independently. The full production menu still needs preselection probing.
+  - Impact: M6 can consume a compact list with the same addressing. M7 must supply both operand orders and corresponding weight alignment.
+  - Commit: [lib] execute token-major leases through both expert projections

@@ -74,7 +74,7 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
         return fill.takeError();
     }
     auto add = [&](WorkKind kind, Executor executor, StringRef micro,
-                   ArrayRef<NamedAttribute> params = {}, int64_t n = 0) {
+                   ArrayRef<NamedAttribute> params = {}, int64_t n = 0, StringRef family = {}) {
       auto impl = registry.select(micro, params, {}, 0, 0);
       if (!impl) {
         auto msg = llvm::toString(impl.takeError());
@@ -85,6 +85,7 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       auto name = stringifyWorkKind(kind).str() + std::to_string(index);
       auto attrs = NamedAttrList(params);
       if (n) {
+        attrs.set("family", b.getStringAttr(family));
         attrs.set("strategy", b.getStringAttr("table"));
         attrs.set("weight_impl", ref(string(*weight, "name")));
       }
@@ -102,7 +103,8 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       auto n = *v.getAsObject()->getInteger("N");
       auto states = *v.getAsObject()->getInteger("S");
       add(WorkKind::chain, Executor::warpgroup, "jq_warp.step",
-          {dtype, num("M", target->mma.m), num("N", n), num("S", states)}, n * states);
+          {dtype, num("M", target->mma.m), num("N", n), num("S", states)}, n * states,
+          *v.getAsObject()->getString("family"));
     }
     add(WorkKind::feed, Executor::warp, "jq_warp.feed");
     add(WorkKind::combine, Executor::warp, "jq_warp.reduce.combine", {dtype});

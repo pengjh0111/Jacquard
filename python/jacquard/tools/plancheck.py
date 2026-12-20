@@ -10,7 +10,7 @@ FIELDS = (
     "id owner executor projection expert block begin end rows pages count offset "
     "cost width issue_ns end_ns start_ns first_parts last_parts publish_ns issues states "
     "strategy switch_ns mode "
-    "done_cost completed issued idle page stop blocks part selection_ns blocked_ns"
+    "done_cost completed issued idle page stop blocks part selection_ns blocked_ns token_rows"
 ).split()
 
 
@@ -106,22 +106,32 @@ def check(plan: dict[str, Any]) -> None:
         pages = (inner if p else layer["hidden"]) // plan["page_k"]
         n, states = lease["width"], lease["states"]
         require(n > 0 and states in (1, 2) and (not p or states == 1), "tile shape", i)
+        transposed = lease["token_rows"]
+        if transposed:
+            require(
+                e != shared and n == 64 and states == 1 and transposed in (128, 192, 256),
+                "token tile",
+                i,
+            )
+        span = transposed // 64 if transposed else states
         blocks = (counts[e] + n - 1) // n
         require(
-            lease["blocks"] == blocks
-            and lease["pages"] == pages
-            and lease["rows"] * states == rows,
+            lease["blocks"] == blocks and lease["pages"] == pages and lease["rows"] * span == rows,
             "matrix extent",
             i,
         )
-        shape = (n, states, lease["first_parts"])
+        shape = (n, span, lease["first_parts"], transposed)
         require(
             geometry.setdefault((e, p), shape) == shape and lease["last_parts"] == shape[2],
             "inconsistent cut target",
             i,
         )
         if p:
-            require((e, 0) in geometry and geometry[e, 0][0] == n, "projection mismatch", key)
+            require(
+                (e, 0) in geometry and geometry[e, 0][0] == n and geometry[e, 0][3] == transposed,
+                "projection mismatch",
+                key,
+            )
         first = begin % blocks
         require(
             lease["block"] == first
@@ -217,9 +227,9 @@ def check(plan: dict[str, Any]) -> None:
     for e in counts:
         for p in range(2):
             require((e, p) in geometry, "missing tokens", e)
-            n, states, _ = geometry[e, p]
+            n, span, _, _ = geometry[e, p]
             inner = layer["shared_intermediate"] if e == shared else layer["intermediate"]
-            rows = (layer["hidden"] if p else 2 * inner) // (64 * states)
+            rows = (layer["hidden"] if p else 2 * inner) // (64 * span)
             pages = (inner if p else layer["hidden"]) // plan["page_k"]
             require(
                 cursor[e, p] == rows * pages * ((counts[e] + n - 1) // n), "missing pages", (e, p)

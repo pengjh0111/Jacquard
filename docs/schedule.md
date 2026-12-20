@@ -90,7 +90,14 @@ events. The engine owns one workspace.
 
 ### Geometry and resources
 
-N is a power of two in the target menu. S is one or two. A width
+For a `row` variant, N is a power of two in the target menu.
+S is one or two. A `token` variant uses S=1, 64 tokens and N
+weight rows. Each routed matrix must have a whole number of
+these tiles. A strategy range with `token_rows` selects that N
+and requires `width` 64 and gather or packed input. The family
+field is required on each compiled variant. The runtime checks
+the new shape against the compiled menu before uploading the table.
+ A width
 starts with S=1 and may add S=2 for the up projection. An entry
 covers batch sizes after the preceding inclusive end, starting at one.
 The final end must equal max_tokens. Concatenating the width subsets

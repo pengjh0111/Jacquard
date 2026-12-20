@@ -11,6 +11,10 @@ struct Variant {
   unsigned char states;
   Strategy strategy;
   unsigned pageCost[2], fixed[2];
+  unsigned tokenRows;
+  __device__ unsigned span(unsigned p) const {
+    return tokenRows ? tokenRows / 64 : (p ? 1 : states);
+  }
 };
 struct Shape {
   unsigned rows[2], pages[2];
@@ -56,6 +60,10 @@ struct TileChoice {
   unsigned short width;
   unsigned char states;
   Strategy strategy;
+  unsigned tokenRows;
+  __device__ unsigned code() const {
+    return tokenRows ? 128 + tokenRows / 64 : width / 8 + (states - 1) * 64;
+  }
 };
 struct Lease {
   unsigned id, owner, projection, expert, begin, end, page, stop, blocks, cost;
@@ -101,7 +109,7 @@ struct Bootstrap {
   __device__ static UnitCuts cuts(const PhaseConfig &c, unsigned p, const Variant &v,
                                   unsigned count, unsigned target) {
     unsigned pages = c.shape.pages[p], blocks = ceilDiv(count, v.width);
-    unsigned units = (c.shape.rows[p] / (p ? 1 : v.states)) * blocks;
+    unsigned units = (c.shape.rows[p] / v.span(p)) * blocks;
     unsigned unit = pages * v.pageCost[p] + v.fixed[p];
     unsigned parts = min(min(c.maxParts, pages), ceilDiv(unit, target));
     unsigned exclude = q16(unit, c.sigma) + unsigned((unit * c.sigma & 0xffffu) != 0);
@@ -329,11 +337,12 @@ struct Bootstrap {
   __device__ unsigned offset(unsigned e) const { return e == E ? 0 : prefix[e].tokens; }
   __device__ unsigned hOffset(unsigned e) const { return e == E ? tokens() : offset(e); }
   __device__ unsigned hTarget(unsigned e) const {
-    return e == E ? params.sharedRows : params.shape.rows[0] / params.byCount[counts[e]].states;
+    return e == E ? params.sharedRows : params.shape.rows[0] / params.byCount[counts[e]].span(0);
   }
   __device__ void locate(Lease &l, unsigned unit) const {
     l.block = unit % l.blocks;
-    l.rows = l.projection ? params.shape.rows[1] : hTarget(l.expert);
+    l.rows =
+        l.projection ? params.shape.rows[1] / max(1u, l.variant.tokenRows / 64) : hTarget(l.expert);
     bool shared = l.expert == E;
     l.pages = shared && l.projection ? params.sharedPages : params.shape.pages[l.projection];
     unsigned count = shared ? params.valid : counts[l.expert];
@@ -379,7 +388,7 @@ struct Bootstrap {
         r = m;
     }
     unsigned part = local % u.parts;
-    TileChoice v{variant.width, variant.states, variant.strategy};
+    TileChoice v{variant.width, variant.states, variant.strategy, variant.tokenRows};
     if (p) {
       v.states = 1;
       v.strategy = Strategy::stream;

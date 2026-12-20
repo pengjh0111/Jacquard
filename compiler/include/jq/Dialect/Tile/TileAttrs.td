@@ -87,7 +87,8 @@ def Tile_Form : JqTile_Enum<"Form", [
   I32EnumAttrCase<"rows_gemv", 0>,
   I32EnumAttrCase<"mma_splitk", 1>,
   I32EnumAttrCase<"line", 2>,
-  I32EnumAttrCase<"static_", 3, "static">]>;
+  I32EnumAttrCase<"static_", 3, "static">,
+  I32EnumAttrCase<"token_m", 4>]>;
 def Tile_FormAttr : EnumAttr<JqTile_Dialect, Tile_Form, "form">;
 
 def Tile_Cut : JqTile_Enum<"Cut", [

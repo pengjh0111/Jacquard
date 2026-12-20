@@ -8,6 +8,7 @@
 #include "jq/l2/xform/epi_swiglu_store.cuh"
 #include "jq/l2/xform/epi_weighted_slot.cuh"
 #include "jq/l2/xform/partial.cuh"
+#include "jq/l2/xform/token_m.cuh"
 
 namespace jq::l2::ctrl {
 // Partition compact token rows across the whole grid, including the
@@ -128,15 +129,15 @@ template <class C> struct Expert {
   __device__ CsrPairs pairs(const Lease &l) {
     return {int(l.expert * C::maxTokens + l.block * l.variant.width), data.pairs, C::topK};
   }
-  template <int N, int S>
+  template <int N, int S, bool Token>
   __device__ __forceinline__ void supplyPage(Item item, const Lease &l, uint8_t *dst, uint64_t *bar,
                                              unsigned page) {
-    using Shape = mma::Tile<T, N, S, C::pageK>;
+    using Shape = mma::Tile<T, N, S, C::pageK, Token>;
     bool isShared = shared(l);
     auto weight = l.projection ? (isShared ? data.sharedDown : data.down)
                                : (isShared ? data.sharedUp : data.up);
     auto dense = l.projection ? (isShared ? data.sharedHidden : data.hidden) : data.packedMap;
-    unsigned row = ((isShared ? 0u : unsigned(item.expert)) * l.rows + item.row) * rows * S;
+    unsigned row = ((isShared ? 0u : unsigned(item.expert)) * l.rows + item.row) * Shape::height;
 
     auto emit = [&]<mma::Input I, class List>(List list) {
       typename Shape::template Supply<I, List> src{
@@ -163,9 +164,9 @@ template <class C> struct Expert {
     auto &pool = d.pool;
     mma::Pipe<C::depth> pipe{d.windows[index % C::capacity], pool.full, pool.empty, sm.pages,
                              C::weightBytes + C::actBytes,   item.page, item.pages};
-    C::visit(item.variant, [&]<int N, int S>() {
+    C::visit(item.variant, [&]<int N, int S, bool Token = false>() {
       pipe.prime([&](uint8_t *dst, uint64_t *bar,
-                     unsigned page) { supplyPage<N, S>(item, f.lease, dst, bar, page); },
+                     unsigned page) { supplyPage<N, S, Token>(item, f.lease, dst, bar, page); },
                  0, depth);
     });
     __syncwarp();
@@ -257,29 +258,30 @@ template <class C> struct Expert {
     trace->phase = f.lease.projection;
     trace->firstWait = l0::globaltimer_ns() - f.published;
 #endif
-    C::visit(item.variant, [&]<int N, int S>() {
+    C::visit(item.variant, [&]<int N, int S, bool Token = false>() {
       pipe.feed([&](uint8_t *dst, uint64_t *bar,
-                    unsigned page) { supplyPage<N, S>(item, f.lease, dst, bar, page); },
+                    unsigned page) { supplyPage<N, S, Token>(item, f.lease, dst, bar, page); },
                 start);
     });
     __syncwarp();
     if (!(threadIdx.x % warpSize))
       Fragment::Ref(f.started).store(2, cuda::memory_order_release);
   }
-  template <int N, int S, class Log> __device__ __forceinline__ void chain(Selection job, Log log) {
+  template <int N, int S, bool Token, class Log>
+  __device__ __forceinline__ void chain(Selection job, Log log) {
     auto item = job.item;
     auto &fragment = sm.dispatch.fragment(item);
     auto &l = fragment.lease;
     if (!(threadIdx.x % threadsPerGroup))
       log.chain(fragment);
     unsigned group = threadIdx.x / threadsPerGroup, barrier = group + 1;
-    using Shape = mma::Tile<T, N, S, C::pageK>;
+    using Shape = mma::Tile<T, N, S, C::pageK, Token>;
     auto &pool = sm.dispatch.pool;
     auto w = sm.dispatch.windows[item.key % C::capacity];
     mma::Pipe<C::depth> pipe{
         w, pool.full, pool.empty, sm.pages, C::weightBytes + C::actBytes, item.page, item.pages};
     bool isShared = shared(l);
-    bool resident = l.variant.strategy == Strategy::resident;
+    bool resident = !Token && l.variant.strategy == Strategy::resident;
     if (resident) {
       if (threadIdx.x % threadsPerGroup < warpSize) {
         unsigned claim = 0;
@@ -294,7 +296,7 @@ template <class C> struct Expert {
       l0::mbar_wait_parity(&sm.dispatch.residentFull, sm.dispatch.residentPhase);
     }
     auto supply = [&](uint8_t *dst, uint64_t *bar, unsigned page) {
-      supplyPage<N, S>(item, l, dst, bar, page);
+      supplyPage<N, S, Token>(item, l, dst, bar, page);
     };
     if (data.times && !(threadIdx.x % threadsPerGroup))
       atomicMin(&sm.firstChain, l0::globaltimer_ns());
@@ -337,9 +339,9 @@ template <class C> struct Expert {
     if (fragment.part.target > 1) {
       // Each compact block starts at a distinct token offset. Add a
       // padding allowance for the last partial vector of every expert.
-      unsigned row = (l.projection ? C::upRows : 0) + item.row * S;
+      unsigned row = (l.projection ? C::upRows : 0) + item.row * (Shape::height / rows);
       auto tile = uint64_t(l.offset + l.expert * (C::maxWidth - 1)) * (C::upRows + C::downRows);
-      auto ptr = data.partials + (tile + row * N) * rows * C::maxParts;
+      auto ptr = data.partials + (tile + row * Shape::width) * rows * C::maxParts;
       unsigned event = data.cutBase + l.offset * (C::upRows + C::downRows) + row;
       xform::LastArrival merge{ptr, context.counters, event, int(barrier), sm.winners + group};
       tail = merge.merge(fragment.part.index, fragment.part.target, math.acc);
@@ -350,8 +352,12 @@ template <class C> struct Expert {
         if constexpr (C::sharedIntermediate)
           if (shared(l))
             ld = C::sharedIntermediate;
-        xform::EpiSwiGLUStore<T, rows, N>::finish(math.acc, shared(l) ? data.sharedH : data.h, ld,
-                                                  Dense{int(l.offset)}, l.count, item.row);
+        if constexpr (Token)
+          xform::TokenM<T, N>::finish(math.acc[0], data.h, ld, Dense{int(l.offset)}, l.count,
+                                      item.row);
+        else
+          xform::EpiSwiGLUStore<T, rows, N>::finish(math.acc, shared(l) ? data.sharedH : data.h, ld,
+                                                    Dense{int(l.offset)}, l.count, item.row);
         // Publish ordinary stores to the async proxy before the h event.
         asm volatile("fence.proxy.async.global;" ::: "memory");
         l0::named_bar_sync(barrier, threadsPerGroup);
@@ -359,6 +365,9 @@ template <class C> struct Expert {
           log.publish(l, item.event);
           context.counters.arrive_last(data.hBase + item.event, 1, l.rows);
         }
+      } else if constexpr (Token) {
+        xform::TokenM<T, N>::store(math.acc[0], data.slots, C::hidden, pairs(l), l.count, item.row,
+                                   data.weights);
       } else if (shared(l)) {
         xform::EpiWeightedSlot<rows, S, N>::run(math.acc, Dense{int(l.offset)}, l.count, item.row,
                                                 nullptr, data.sharedOut, C::hidden);
@@ -441,7 +450,8 @@ template <class C> struct Expert {
 #endif
       if (job.item.kind == WorkKind::chain) {
         if constexpr (Threads == threadsPerGroup)
-          C::visit(job.item.variant, [&]<int N, int S>() { chain<N, S>(job, log); });
+          C::visit(job.item.variant,
+                   [&]<int N, int S, bool Token = false>() { chain<N, S, Token>(job, log); });
         else
           __trap();
       } else if (threadIdx.x % Threads < warpSize) {
@@ -457,7 +467,8 @@ template <class C> struct Expert {
           if (shared(l))
             data.combine.arrive(Dense{int(l.offset)}, l.count, job.item.row);
           else
-            data.combine.arrive(CsrTokens{pairs(l)}, l.count, job.item.row);
+            for (unsigned i = 0, panels = max(1u, l.variant.tokenRows / rows); i < panels; ++i)
+              data.combine.arrive(CsrTokens{pairs(l)}, l.count, job.item.row * panels + i);
           __syncwarp();
           if (!(threadIdx.x % warpSize)) {
             if (data.times)

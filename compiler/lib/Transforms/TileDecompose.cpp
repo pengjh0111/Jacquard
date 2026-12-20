@@ -123,6 +123,13 @@ class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
                     OptionAttr::get(&getContext(), Form::line, states, n, group, Cut::page));
             }
           }
+        if (routed && t->has({"copy.tma"}) && t->has({"copy.cp_async"})) {
+          for (int64_t n = 128; n <= 256; n += t->mma.m)
+            if (t->mma.n.contains(n) && !(c.getRows() % n) && n / 2 < t->regs.maxPerThread) {
+              add(Form::token_m, 1, n, 1);
+              menu.push_back(OptionAttr::get(&getContext(), Form::token_m, 1, n, 1, Cut::page));
+            }
+        }
         if (menu.empty())
           return llvm::createStringError("no legal decomposition for @%s",
                                          c.getSymName().str().c_str());

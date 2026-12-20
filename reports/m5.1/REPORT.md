@@ -42,7 +42,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
 | WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07, D21 and D24. E3 pending |
 | WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
-| WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Family search pending |
+| WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Token-major production path, D30. Pairing and family search pending |
 | WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28. Final stress campaign pending |
 | WP9 | Chooser and schedule v3 | Pending |
 | WP10 | Isolated calibration and cost model | Pending |
@@ -56,7 +56,7 @@ Prompt 5. No final performance or correctness result is available yet.
 |---|---|---|---|---|
 | 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Live self-supply in expert.cuh, E0 and D18. E3 and E1 pending |
 | 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Two independent phase axes in bootstrap.cuh, D21. E4 pending |
-| 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders and paired fragments tested |
+| 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders in production, D30. Pairing tested in isolation |
 | 4 | Serial packing | Gather and packing | E0, E1 | Parallel row publication integrated, D12 and D19, E1 pending |
 | 5 | Router and first issue latency | Static opening and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Static distribution and direct preissue integrated. Final E3 pending |
 | 6 | Global polling in selection | Local accounting | Audit 8, E3 | Local completion and timed idle polling in dispatch.cuh, D22. E3 pending |
@@ -310,6 +310,14 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 will need to account for any additional blocking item. M7 can reuse the election if the selected caps cover the new handlers.
   - Commit: [lib] let MMA executors claim warp work between fragments
 
+- M5.1-D30 Keep 64-row completion events for token-major tiles
+  - Where: Prompt 5 §§4.2, 5.7, 6.2 and 9.5. Encoding and event granularity are unmarked.
+  - Options: Require one common weight height throughout the layer, or let the token-major tail publish multiple aligned combine contributions.
+  - Choice: An optional token_rows in an expert range selects a token-major shape compiled in the entry. Derive unit count, price coverage, partial footprints, first row, hidden target and prefetch extent from its true height. Handle a tail covering several combine events with the existing 64-row vector reduction. This keeps events compatible with row-major experts and a shared contribution. Store the height in the lease log. Use a separate variant index for mode and feed tables. The two-group test requests the token-major variant explicitly.
+  - Evidence: test_token_m compares both orders with identical cuts, checks forced splits with the reference and exercises both orders in one plan. test_fragment exercises token positions independently. The full production menu still needs preselection probing.
+  - Impact: M6 can consume a compact list with the same addressing. M7 must supply both operand orders and corresponding weight alignment.
+  - Commit: [lib] execute token-major leases through both expert projections
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -425,7 +433,25 @@ paired shape and the full selection search are pending. A collective
 executor claims a warp-sized item by consensus, which restricts
 asymmetric mask experiments to modes that retain coverage.
 
+WP7b wires token-major expert tiles into runtime tables and
+the production path. The current tiled loads require a multiple
+of 64 weight rows. Token-major tiles are opt-in until probe-driven
+selection. Three-group trial assemblies of the full N=128 handler
+spilled despite legal isolated MMA probes. Wider two-group trials
+also spilled. These configurations cannot establish a legal
+production menu. Current predictions still use the row-major
+isolated dispatch model and M5 strategy ranking. They do not
+price an explicitly requested token-major variant.
+
 ## Test results
+
+WP8 passed 24 lit, 37 CUDA and 356 pytest cases with the optional
+checkpoint skipped. The WP7a targeted run passed 27 activation,
+migration and mode cases and the forced all-MMA trace test. The
+WP7b token-major test passed both operand orders for identical cuts
+on W1 external at 7, 65, 200 and 1024 tokens. The split version
+passed the unchanged oracle. Its mixed plan exercised both families.
+
 
 WP6g passed 24 lit, 37 CUDA and 356 pytest cases with the optional
 checkpoint skipped. WP8 passed the isolated five migration and one
@@ -586,5 +612,6 @@ Pending the final source and data audit.
 | WP6e | [lib] issue ready leases from two projection intervals | Passed 76bd325 in 1391 s |
 | WP6f | [lib] prime static and routed windows before worker selection | Passed 67d8dcc in 880 s |
 | WP6g | [lib] delegate fragment supply to an eligible warp | Passed 967d8b4 in 1041 s |
-| WP8 | [lib] migrate priced suffixes and audit repeated transfers | Result and elapsed time in the commit body |
+| WP8 | [lib] migrate priced suffixes and audit repeated transfers | Passed 311480b in 1348 s |
 | WP7a | [lib] let MMA executors claim warp work between fragments | Result and elapsed time in the commit body |
+| WP7b | [lib] execute token-major leases through both expert projections | Result and elapsed time in the commit body |

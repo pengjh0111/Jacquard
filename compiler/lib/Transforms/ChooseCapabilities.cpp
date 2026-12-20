@@ -133,7 +133,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
               (states > 1 && c.getEpilogue() != tile::Finish::swiglu))
             continue;
           if (!llvm::any_of(c.getMenuAttr().getAsRange<tile::OptionAttr>(), [&](auto opt) {
-                return opt.getMaxN() == n && opt.getStates() == states && opt.getActGroup() == 1;
+                return opt.getForm() == tile::Form::line && opt.getMaxN() == n &&
+                       opt.getStates() == states && opt.getActGroup() == 1;
               }))
             return llvm::createStringError("no legal menu entry for N=%lld S=%d", (long long)n,
                                            states);
@@ -143,7 +144,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
               return llvm::createStringError("incomplete activation menu");
           }
         }
-        variants.push_back(Object{{"N", n}, {"S", states}});
+        variants.push_back(Object{{"family", "row"}, {"N", n}, {"S", states}});
       }
       auto size = model->dispatchBytes(count + added);
       if (!size)
@@ -292,6 +293,14 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto input = module->getAttrOfType<StringAttr>("jq.schedule_file");
     if (auto err = cfg.patch(input ? input.getValue() : StringRef(schedule.getValue()), false))
       return err;
+    for (auto n : cfg.tokenRows) {
+      for (auto c : layer.getOps<tile::Contract>())
+        if (c.getExperts() == tile::Experts::routed &&
+            !llvm::any_of(c.getMenuAttr().getAsRange<tile::OptionAttr>(), [&](auto opt) {
+              return opt.getForm() == tile::Form::token_m && opt.getMaxN() == n;
+            }))
+          return llvm::createStringError("missing token_m candidate at N=%lld", (long long)n);
+    }
     auto *compiled = cfg.document.getObject("compile");
     // A schedule import can change the entry partition independently
     // of the local budget. Report the resolved menu on both round trips.
@@ -310,7 +319,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     }
     Array report;
     for (auto &entry : cfg.entries) {
-      int64_t count = entry.widths.size();
+      int64_t count = entry.widths.size() + cfg.tokenRows.size();
       for (auto n : entry.widths)
         count += llvm::is_contained(cfg.outerWidths, n);
       auto bytes = model->dispatchBytes(count);

@@ -40,10 +40,11 @@ struct DispatchContext {
     __device__ void prefetch(const Lease &l, unsigned experts, unsigned n) const {
       bool local = l.expert == experts;
       auto base = local ? shared : routed;
-      auto row = (local ? 0 : l.expert * hidden) + 64 * (l.begin / l.blocks);
+      auto height = max(64u, l.variant.tokenRows);
+      auto row = (local ? 0 : l.expert * hidden) + height * (l.begin / l.blocks);
       auto stride = 2 * (local ? sharedInner : inner);
       unsigned size = min(n, l.stop - l.page) * bytes;
-      for (unsigned i = 0; i < 64; ++i)
+      for (unsigned i = 0; i < height; ++i)
         l0::prefetch_l2(base + uint64_t(row + i) * stride + l.page * bytes, size);
     }
   } down{};
@@ -240,7 +241,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     item.row = f.row;
     item.page = f.page;
     item.pages = f.pages;
-    item.variant = l.variant.width / 8 + (l.variant.states - 1) * 64;
+    item.variant = l.variant.code();
     item.event = l.block * l.variant.width;
     item.kind = WorkKind::chain;
     return item;
