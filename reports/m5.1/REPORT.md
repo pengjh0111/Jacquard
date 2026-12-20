@@ -44,7 +44,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
 | WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Token-major production path, D30. Both forms of pairing executable, D31. Family search pending |
 | WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28. Final stress campaign pending |
-| WP9 | Chooser and schedule v3 | Pending |
+| WP9 | Chooser and schedule v3 | Handler probes and legality integrated, D32. Search and schema pending |
 | WP10 | Isolated calibration and cost model | Pending |
 | WP11 | Removal and design audit | Pending |
 | WP12 | Coverage and clean verification | Pending |
@@ -56,7 +56,7 @@ Prompt 5. No final performance or correctness result is available yet.
 |---|---|---|---|---|
 | 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Live self-supply in expert.cuh, E0 and D18. E3 and E1 pending |
 | 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Two independent phase axes in bootstrap.cuh, D21. E4 pending |
-| 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders in production, D30. Pairing tested in production on W1 external, D31 |
+| 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders in production, D30. Pairing tested in production on W1 external, D31. Driver rejects illegal handlers, D32 |
 | 4 | Serial packing | Gather and packing | E0, E1 | Parallel row publication integrated, D12 and D19, E1 pending |
 | 5 | Router and first issue latency | Static opening and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Static distribution and direct preissue integrated. Final E3 pending |
 | 6 | Global polling in selection | Local accounting | Audit 8, E3 | Local completion and timed idle polling in dispatch.cuh, D22. E3 pending |
@@ -326,6 +326,14 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 must retain both halves when assigning a rectangle. M7 must size the shared operand for the joint extent.
   - Commit: [lib] execute shared operands with a coupled warpgroup pair
 
+- M5.1-D32 Cache the assembler evidence outside the project
+  - Where: Prompt 5 §9.2. This extends D05 for production selection.
+  - Options: Assemble every candidate for each layer, cache in memory or persist under the user cache directory.
+  - Choice: Store JSON atomically in ~/.cache/jacquard/probes. Include the target, register budget, complete driver and generator, installed headers, compiler and assembler versions, invocation flags and nvcc environment flags in the key. Copy the input into each artifact. Reject missing or dirty resource records in the chooser and check the complete production assembly separately. Compile one real handler at a time with a synthetic context. Isolate C7602 by bisection alongside the earlier diagnostics.
+  - Evidence: test_probe_cache_key checks reuse, option, version and header changes. The STACK lit case rejects a synthetic record even with legal set. A four-group token tile caused a fatal insufficient-register diagnostic during the first batch trial. Isolation retained the other results. The previous minimal MMA probe missed production spills in D30.
+  - Impact: M6 must include any additional handler in the generator. M7 will need separate handler instantiations and their element types in the key.
+  - Commit: [compiler] validate executor menus with assembled handler probes
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -458,7 +466,24 @@ with one group for w2. Selection of these variants and their
 end-to-end benefit still require WP9 and E2. They currently
 require explicit schedule selection.
 
+WP9a replaces the initial isolated math probe with the actual
+chain, feed, combine and control handlers, including two-group
+cooperation. Trial geometry uses a minimal layer, one window
+geometry and a representative variant for warp operations.
+Compile-time capability checks currently reject an entire mode
+if an assigned operation lacks a probe. They do not search all
+possible register allocations or all target widths. The chooser
+still needs to price the legal candidates. The current E0 menu
+describes its collection revision, not the new full handlers.
+
 ## Test results
+
+WP9a initially encountered C7602 in a four-group token trial.
+Recompilation by subdivision isolated this candidate. The two
+probe tests passed, including cache invalidation. Synthetic lit
+checks reject an invalid stack record independently of its
+reported legality.
+
 
 WP7c test_pairs passed both forms on W1 external with 7, 17, 65
 and 200 tokens. Both matched single-group output bitwise with
@@ -639,3 +664,4 @@ Pending the final source and data audit.
 | WP7a | [lib] let MMA executors claim warp work between fragments | Result and elapsed time in the commit body |
 | WP7b | [lib] execute token-major leases through both expert projections | Result and elapsed time in the commit body |
 | WP7c | [lib] execute shared operands with a coupled warpgroup pair | Result and elapsed time in the commit body |
+| WP9a | [compiler] validate executor menus with assembled handler probes | Result and elapsed time in the commit body |

@@ -57,6 +57,8 @@ private:
                                      ops.getValue().c_str());
 
     auto module = getOperation();
+    if (!probes.getValue().empty())
+      module->setAttr("jq.probes", StringAttr::get(context, probes.getValue()));
     module->setAttr("jq.calibration_path", StringAttr::get(context, calibration.getValue()));
     module->setAttr("jq.target", *targetAttrs);
     module->setAttr("jq.device", *deviceAttrs);

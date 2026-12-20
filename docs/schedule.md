@@ -166,3 +166,16 @@ Set `sharing` in a strategy interval to `weight` with a stream
 width of twice N, or `activation` with an outer width of N and
 S=2. Each requires the corresponding non-paired row shape.
 The pair supplies its own pages. Use automatic mode changes.
+
+### Assembly evidence
+
+The driver compiles isolated production handlers before selecting a
+schedule. The artifact contains the full probe record in `probes.json`
+and accepted entries in `compile_report.json`. The chooser requires a
+matching register region for each shape and operation in a mode.
+Handwritten schedules go through the same check. The launch allocation
+and the cap reached through setmaxnreg are separate dimensions. A
+successful isolated probe cannot establish legality of a whole entry.
+The driver also checks the final production entry for spills, stack
+usage and diagnostic C7515. Diagnostic builds still record their
+resource costs. Unsafe WGMMA diagnostics fail every build.

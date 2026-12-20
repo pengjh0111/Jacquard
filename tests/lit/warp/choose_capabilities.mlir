@@ -68,3 +68,6 @@
 // SINGLE: resident activation requires a single token block
 // RUN: echo '{"runtime":{"ablation":{"capability_masks":[240,240,240,240,224,224,224,224,224,224,224,224]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=FED
+// RUN: sed 's/"stack_bytes": 0/"stack_bytes": 8/g' %probes > %t.bad
+// RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="probes=%t.bad calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-decompose --jq-choose-capabilities 2>&1 | FileCheck %s --check-prefix=STACK
+// STACK: missing legal ptxas probe for control at cap 168

@@ -15,8 +15,8 @@ inline llvm::Error emitProbe(llvm::StringRef path) {
   if (!menu || menu->empty())
     return llvm::createStringError("expected nonempty probe array");
   auto &out = llvm::outs();
-  out << R"cuda(#include "jq/l2/mma/region.cuh"
-using namespace jq::l2::mma;
+  out << R"cuda(#include "jq/l2/ctrl/region.cuh"
+using namespace jq::l2::ctrl;
 )cuda";
   unsigned i = 0;
   for (auto &entry : *menu) {
@@ -29,12 +29,20 @@ using namespace jq::l2::mma;
     if (n <= 0 || n % 8 || s < 1 || s > 2 || !token || (*token && (s != 1 || n % 64 || n < 128)) ||
         n > 256 || cap <= 0 || cap % 8 || launch <= 0 || launch % 8)
       return llvm::createStringError("invalid probe shape at %u", i);
-    out << "extern \"C\" __global__ __launch_bounds__(128,1) void candidate_" << i++
+    auto kind = item->getString("kind");
+    auto share = item->getString("share");
+    auto threads = item->getInteger("threads");
+    if (!kind ||
+        (*kind != "chain" && *kind != "control" && *kind != "combine" && *kind != "feed") ||
+        !share || (*share != "none" && *share != "activation" && *share != "weight") ||
+        (*share != "none" && (*token || s != 1 || *kind != "chain")) || !threads ||
+        *threads < 128 || *threads > 1024 || *threads % 128)
+      return llvm::createStringError("invalid probe handler at %u", i);
+    out << "extern \"C\" __global__ __launch_bounds__(" << *threads << ",1) void candidate_" << i++
         << "(const __grid_constant__ Trial p) {\n"
         << "extern __shared__ __align__(1024) unsigned char bytes[];\n"
-        << "__shared__ jq::l1::PagePool<3> pool; pool.init(); __syncthreads();\n"
         << "trial<" << n << "," << s << "," << int(*token) << "," << cap << "," << launch
-        << ">(p,bytes,pool.full,pool.empty);\n}\n";
+        << ",WorkKind::" << *kind << ",jq::l2::mma::Share::" << *share << ">(p,bytes);\n}\n";
   }
   return llvm::Error::success();
 }

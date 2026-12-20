@@ -21,6 +21,7 @@ cl::opt<std::string> source(cl::Positional, cl::Required, cl::desc("INPUT.mlir")
 cl::opt<std::string> target("target", cl::Required, cl::desc("Target YAML file"));
 cl::opt<std::string> device("device", cl::Required, cl::desc("Device JSON file"));
 cl::opt<std::string> calibration("calibration", cl::Required, cl::desc("Device calibration file"));
+cl::opt<std::string> probes("probes", cl::Required, cl::desc("Assembled capability probes"));
 cl::opt<std::string> policy("policy", cl::Required, cl::desc("Policy YAML file"));
 cl::opt<std::string> ops("ops", cl::Required, cl::desc("Operation registry JSON file"));
 cl::opt<std::string> output("out-dir", cl::Required, cl::desc("Output directory"));
@@ -45,7 +46,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (llvm::is_contained(llvm::ArrayRef(argv + 1, argc - 1), StringRef("--runtime-only"))) {
-    for (auto *arg : {&source, &target, &device, &calibration, &policy, &ops})
+    for (auto *arg : {&source, &target, &device, &calibration, &probes, &policy, &ops})
       arg->setNumOccurrencesFlag(cl::Optional);
   }
   cl::getRegisteredOptions().erase("debug");
@@ -76,6 +77,7 @@ int main(int argc, char **argv) {
   specs.policy = policy;
   specs.ops = ops;
   specs.calibration = calibration;
+  specs.probes = probes;
   passes.push_back(jq::createAttachSpecs(specs));
   passes.push_back(jq::createGraphNormalize());
   passes.push_back(jq::createGraphLayout());

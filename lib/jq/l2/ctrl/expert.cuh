@@ -402,6 +402,22 @@ template <class C> struct Expert {
     }
   }
 
+  __device__ __forceinline__ void combine(Item item) {
+    auto &fragment = sm.dispatch.fragment(item);
+    auto &l = fragment.lease;
+    if (shared(l))
+      data.combine.arrive(Dense{int(l.offset)}, l.count, item.row);
+    else
+      for (unsigned i = 0, panels = max(1u, l.variant.tokenRows / rows); i < panels; ++i)
+        data.combine.arrive(CsrTokens{pairs(l)}, l.count, item.row * panels + i);
+    __syncwarp();
+    if (!(threadIdx.x % warpSize)) {
+      if (data.times)
+        atomicMax(&sm.lastFragment, l0::globaltimer_ns());
+      fragment.finish();
+    }
+  }
+
   // The mode supplies executor shape. Both forms acquire work through
   // select(). One election covers the whole decision including shutdown.
   template <int Threads, class Log>
@@ -481,19 +497,7 @@ template <class C> struct Expert {
           feed(job.item);
           break;
         case WorkKind::combine: {
-          auto &fragment = sm.dispatch.fragment(job.item);
-          auto &l = fragment.lease;
-          if (shared(l))
-            data.combine.arrive(Dense{int(l.offset)}, l.count, job.item.row);
-          else
-            for (unsigned i = 0, panels = max(1u, l.variant.tokenRows / rows); i < panels; ++i)
-              data.combine.arrive(CsrTokens{pairs(l)}, l.count, job.item.row * panels + i);
-          __syncwarp();
-          if (!(threadIdx.x % warpSize)) {
-            if (data.times)
-              atomicMax(&sm.lastFragment, l0::globaltimer_ns());
-            fragment.finish();
-          }
+          combine(job.item);
           break;
         }
         case WorkKind::control:

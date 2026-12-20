@@ -49,9 +49,42 @@ config.substitutions.insert(
     0,
     (
         "%program",
-        '--jq-attach-specs="calibration=%inputs/calibration_synthetic.json '
+        '--jq-attach-specs="probes=%probes calibration=%inputs/calibration_synthetic.json '
         "target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json "
         'policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout '
         "--jq-graph-to-tile",
     ),
 )
+
+probes = []
+for cap in (152, 168, 176):
+    for kind, n, s in [
+        ("control", 8, 1),
+        ("combine", 8, 1),
+        ("feed", 8, 1),
+        ("chain", 8, 1),
+        ("chain", 8, 2),
+        ("chain", 16, 1),
+        ("chain", 32, 1),
+    ]:
+        probes.append(
+            dict(
+                kind=kind,
+                n=n,
+                s=s,
+                cap=cap,
+                launch=168,
+                threads=384,
+                token=False,
+                share="none",
+                stack_bytes=0,
+                spill_load_bytes=0,
+                spill_store_bytes=0,
+                codes=[],
+                legal=True,
+                registers=64,
+            )
+        )
+path = Path(config.test_exec_root) / "probes.json"
+path.write_text(json.dumps(probes))
+config.substitutions.append(("%probes", shlex.quote(str(path))))

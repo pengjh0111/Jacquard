@@ -9,6 +9,7 @@ def AttachSpecs : Pass<"jq-attach-specs", "::mlir::ModuleOp"> {
     Option<"target", "target", "std::string", "\"\"", "Target YAML file">,
     Option<"device", "device", "std::string", "\"\"", "Device JSON file">,
     Option<"policy", "policy", "std::string", "\"\"", "Policy YAML file">,
+    Option<"probes", "probes", "std::string", "\"\"", "Assembled capability probes">,
     Option<"calibration", "calibration", "std::string", "\"\"", "Device cost measurements">,
     Option<"ops", "ops", "std::string", "\"\"", "Operation registry JSON file">
   ];

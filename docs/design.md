@@ -1861,3 +1861,11 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
   - Evidence: test_pairs covers both forms, incomplete last blocks, repeated graph replay, forced cuts, ordinary cuts, and switching back to one group. The PAIR lit case rejects a three-member configuration.
   - Impact: M6 must retain both halves when assigning a rectangle. M7 must size the shared operand for the joint extent.
   - Commit: [lib] execute shared operands with a coupled warpgroup pair
+
+- M5.1-D32 Cache the assembler evidence outside the project
+  - Where: Prompt 5 §9.2. This extends D05 for production selection.
+  - Options: Assemble every candidate for each layer, cache in memory or persist under the user cache directory.
+  - Choice: Store JSON atomically in ~/.cache/jacquard/probes. Include the target, register budget, complete driver and generator, installed headers, compiler and assembler versions, invocation flags and nvcc environment flags in the key. Copy the input into each artifact. Reject missing or dirty resource records in the chooser and check the complete production assembly separately. Compile one real handler at a time with a synthetic context. Isolate C7602 by bisection alongside the earlier diagnostics.
+  - Evidence: test_probe_cache_key checks reuse, option, version and header changes. The STACK lit case rejects a synthetic record even with legal set. A four-group token tile caused a fatal insufficient-register diagnostic during the first batch trial. Isolation retained the other results. The previous minimal MMA probe missed production spills in D30.
+  - Impact: M6 must include any additional handler in the generator. M7 will need separate handler instantiations and their element types in the key.
+  - Commit: [compiler] validate executor menus with assembled handler probes

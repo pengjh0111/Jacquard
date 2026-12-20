@@ -6,6 +6,7 @@
 #include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
 #include "llvm/Support/FormatVariadic.h"
+#include "llvm/Support/MemoryBuffer.h"
 
 using namespace mlir;
 namespace jq {
@@ -16,6 +17,81 @@ namespace {
 namespace j = llvm::json;
 using Object = j::Object;
 using Array = j::Array;
+// Keep hardware legality separate from measured service prices.
+struct ProbeMenu {
+  Array legal;
+  llvm::Error load(ModuleOp module) {
+    auto path = module->getAttrOfType<StringAttr>("jq.probes");
+    if (!path)
+      return llvm::createStringError("missing ptxas probes");
+    auto buf = llvm::MemoryBuffer::getFile(path.getValue());
+    if (!buf)
+      return llvm::createFileError(path.getValue(), buf.getError());
+    auto json = j::parse((*buf)->getBuffer());
+    if (!json)
+      return json.takeError();
+    auto *rows = json->getAsArray();
+    if (!rows)
+      return llvm::createStringError("expected an array of ptxas probes");
+    for (auto &entry : *rows) {
+      auto *o = entry.getAsObject();
+      if (!o || !o->getString("kind") || !o->getString("share") || !o->getBoolean("token") ||
+          !o->getInteger("n") || !o->getInteger("s") || !o->getInteger("cap") ||
+          !o->getInteger("launch") || !o->getInteger("threads") || !o->getArray("codes"))
+        return llvm::createStringError("malformed ptxas probe record");
+      if (o->getBoolean("legal") != true || !o->getArray("codes")->empty() ||
+          o->getInteger("stack_bytes") != 0 || o->getInteger("spill_load_bytes") != 0 ||
+          o->getInteger("spill_store_bytes") != 0 || o->getInteger("registers").value_or(0) <= 0 ||
+          *o->getInteger("registers") > std::max(*o->getInteger("cap"), *o->getInteger("launch")))
+        continue;
+      legal.push_back(std::move(entry));
+    }
+    return llvm::Error::success();
+  }
+  bool supports(int64_t threads, int64_t launch, int64_t cap, StringRef kind,
+                StringRef family = "row", int64_t n = 0, int64_t s = 0) const {
+    StringRef share = family == "share_weight"       ? "weight"
+                      : family == "share_activation" ? "activation"
+                                                     : "none";
+    return llvm::any_of(legal, [&](const j::Value &entry) {
+      auto &v = *entry.getAsObject();
+      return v.getInteger("threads") == threads && v.getInteger("launch") == launch &&
+             v.getInteger("cap") == cap && v.getString("kind") == kind &&
+             (!n ||
+              (v.getInteger("n") == n && v.getInteger("s") == s &&
+               v.getBoolean("token") == (family == "token") && v.getString("share") == share));
+    });
+  }
+  llvm::Error validate(Capabilities &cfg) const {
+    auto &c = *cfg.document.getObject("compile");
+    for (auto &m : *c.getArray("modes")) {
+      auto &caps = *m.getAsObject()->getArray("caps");
+      auto &shapes = *m.getAsObject()->getArray("executors");
+      for (unsigned i = 0; i < caps.size(); ++i) {
+        int64_t cap = *caps[i].getAsInteger();
+        auto executor = *shapes[i].getAsString();
+        for (StringRef k : {"control", "combine", "feed"})
+          if ((k != "feed" || executor != "pair") && !supports(cfg.threads, cfg.registers, cap, k))
+            return llvm::createStringError("missing legal ptxas probe for %s at cap %lld",
+                                           k.str().c_str(), (long long)cap);
+        if (executor == "warp")
+          continue;
+        for (auto &v : *c.getArray("variants")) {
+          auto &tile = *v.getAsObject();
+          auto family = *tile.getString("family");
+          if ((executor == "pair") != family.starts_with("share_"))
+            continue;
+          auto n = *tile.getInteger("N"), s = *tile.getInteger("S");
+          if (!supports(cfg.threads, cfg.registers, cap, "chain", family, n, s))
+            return llvm::createStringError(
+                "missing legal ptxas probe for %s N=%lld S=%lld at cap %lld", family.str().c_str(),
+                (long long)n, (long long)s, (long long)cap);
+        }
+      }
+    }
+    return llvm::Error::success();
+  }
+};
 struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
   using Base::Base;
   void runOnOperation() override {
@@ -112,6 +188,9 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto model = CostModel::read(calibration.getValue(), *device);
     if (!model)
       return model.takeError();
+    ProbeMenu probes;
+    if (auto err = probes.load(module))
+      return err;
     auto budget = num(policy, "code_budget");
     Array variants, entries;
     int64_t first = 0;
@@ -293,6 +372,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto input = module->getAttrOfType<StringAttr>("jq.schedule_file");
     if (auto err = cfg.patch(input ? input.getValue() : StringRef(schedule.getValue()), false))
       return err;
+    if (auto err = probes.validate(cfg))
+      return err;
     for (auto n : cfg.tokenRows) {
       for (auto c : layer.getOps<tile::Contract>())
         if (c.getExperts() == tile::Experts::routed &&
@@ -335,7 +416,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                               {"sass_bytes", *bytes},
                               {"dispatch_cycles", *cycles}});
     }
-    Object summary{{"entries", std::move(report)},
+    Object summary{{"legal_menu", std::move(probes.legal)},
+                   {"entries", std::move(report)},
                    {"predictions", std::move(estimates.predictions)},
                    {"variants", *compiled->get("variants")},
                    {"modes", *compiled->get("modes")},

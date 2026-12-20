@@ -1,5 +1,6 @@
 """Compile a captured MoE layer to a device-specific CUDA artifact."""
 
+import hashlib
 import json
 import os
 import re
@@ -74,24 +75,30 @@ def _resources(manifest: dict[str, Any], diagnostics: str) -> None:
         kernel["resources"] = rows[name]
 
 
-def _assemble(directory: Path, arch: str, options: list[str]) -> str:
+def _toolchain(arch: str, options: list[str]) -> list[str]:
     pkg = package_dir()
     cuda = os.environ.get("CUDA_HOME")
     nvcc = str(Path(cuda) / "bin" / "nvcc") if cuda else shutil.which("nvcc")
     if nvcc is None:
         raise CompileError("jacquard compile could not find nvcc on PATH")
+    return [
+        nvcc,
+        "-Xptxas=-v",
+        "-std=c++20",
+        "-O3",
+        f"-arch={arch}",
+        "-cubin",
+        "--expt-relaxed-constexpr",
+        "-lineinfo",
+        f"-I{(pkg / 'include').resolve()}",
+        *options,
+    ]
+
+
+def _assemble(directory: Path, arch: str, options: list[str]) -> str:
     return _run(
         [
-            nvcc,
-            "-Xptxas=-v",
-            "-std=c++20",
-            "-O3",
-            f"-arch={arch}",
-            "-cubin",
-            "--expt-relaxed-constexpr",
-            "-lineinfo",
-            f"-I{pkg / 'include'}",
-            *options,
+            *_toolchain(arch, options),
             "-o",
             str(directory / "kernel.cubin"),
             str(directory / "kernel.cu"),
@@ -110,18 +117,31 @@ def probe_menu(target: dict, info: dict, options: list[str]) -> list[dict]:
     def limit(groups):
         return min(regs["max"], budget // (groups * 128) // quantum * quantum)
 
-    launch = limit(3)
-    caps = sorted(
-        {limit(i) for i in (2, 3, 4)} | {launch + (launch - regs["min"]) // (4 * quantum) * quantum}
-    )
     axis = target["mma"]["n"]
-    rows = [
-        dict(n=n, s=s, token=token, cap=cap, launch=launch)
-        for cap in caps
-        for token, s in [(False, 1), (False, 2), (True, 1)]
-        for n in range(axis["min"], axis["max"] + 1, axis["step"])
-        if (token and n >= 128 and n % 64 == 0) or (not token and n <= 64)
-    ]
+    rows = []
+    for groups in (2, 3, 4):
+        launch = limit(groups)
+        caps = {launch}
+        if groups == 3:
+            caps.update((launch - 2 * quantum, launch + quantum))
+        for cap in sorted(caps):
+            if cap < regs["min"] or cap > regs["max"]:
+                continue
+            base = dict(cap=cap, launch=launch, threads=groups * 128)
+            for kind in ("control", "combine", "feed"):
+                rows.append(dict(**base, kind=kind, share="none", token=False, n=axis["min"], s=1))
+            if cap < launch:
+                continue
+            for token, s in [(False, 1), (False, 2), (True, 1)]:
+                for n in range(axis["min"], axis["max"] + 1, axis["step"]):
+                    if token and (n < 128 or n % 64) or not token and n > 64:
+                        continue
+                    for share in (
+                        ("none", "weight", "activation")
+                        if groups == 2 and not token and s == 1
+                        else ("none",)
+                    ):
+                        rows.append(dict(**base, kind="chain", share=share, n=n, token=token, s=s))
 
     def compile_batch(batch):
         with tempfile.TemporaryDirectory(prefix="jq-region-") as tmp:
@@ -130,7 +150,15 @@ def probe_menu(target: dict, info: dict, options: list[str]) -> list[dict]:
             menu.write_text(json.dumps(batch))
             source = _run([str(package_dir() / "bin" / "jq-compile"), "--probe-kernels", str(menu)])
             (directory / "kernel.cu").write_text(source)
-            log = _assemble(directory, target["nvcc_arch"], options)
+            try:
+                log = _assemble(directory, target["nvcc_arch"], options)
+            except CompileError as error:
+                if "C7602" not in str(error):
+                    raise
+                if len(batch) == 1:
+                    return [dict(**batch[0], legal=False, codes=["C7602"])]
+                mid = len(batch) // 2
+                return compile_batch(batch[:mid]) + compile_batch(batch[mid:])
         codes = sorted(set(re.findall(r"\bC75(?:07|08|09|10|15)\b", log)))
         if codes and len(batch) > 1:
             mid = len(batch) // 2
@@ -151,9 +179,57 @@ def probe_menu(target: dict, info: dict, options: list[str]) -> list[dict]:
             results.append(dict(**row, **usage, codes=codes, legal=legal))
         return results
 
+    # Group similar register demands so one unassemblable shape
+    # cannot force repeated subdivision of unrelated batches.
+    rows.sort(key=lambda row: (row["threads"], row["token"], row["s"], row["n"]))
     batches = [rows[i : i + 6] for i in range(0, len(rows), 6)]
     with ThreadPoolExecutor(max_workers=8) as pool:
         return [entry for batch in pool.map(compile_batch, batches) for entry in batch]
+
+
+def _probe_file(directory: Path, target: dict, info: dict, options: list[str]) -> Path:
+    """Cache only isolated assembly results. Reassemble each emitted layer."""
+    pkg = package_dir()
+    args = _toolchain(target["nvcc_arch"], options)
+    compiler = Path(args[0]).resolve()
+    digest = hashlib.sha256()
+
+    def add(data: bytes):
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+
+    for tool in (compiler, compiler.with_name("ptxas")):
+        add(_run([str(tool), "--version"]).encode())
+    add(
+        json.dumps(
+            [
+                target,
+                info["regs_per_sm"],
+                args,
+                os.getenv("NVCC_PREPEND_FLAGS"),
+                os.getenv("NVCC_APPEND_FLAGS"),
+            ],
+            sort_keys=True,
+        ).encode()
+    )
+    add(Path(__file__).read_bytes())
+    add((pkg / "bin" / "jq-compile").read_bytes())
+    headers = pkg / "include"
+    for path in sorted(headers.rglob("*")):
+        if path.is_file():
+            add(str(path.relative_to(headers)).encode())
+            add(path.read_bytes())
+    cache = Path.home() / ".cache" / "jacquard" / "probes"
+    cache.mkdir(parents=True, exist_ok=True)
+    path = cache / (digest.hexdigest() + ".json")
+    if not path.exists():
+        data = json.dumps(probe_menu(target, info, options), sort_keys=True)
+        with tempfile.NamedTemporaryFile(mode="w", dir=cache, delete=False) as tmp:
+            tmp.write(data)
+        os.replace(tmp.name, path)
+    artifact = directory / "probes.json"
+    shutil.copyfile(path, artifact)
+    return artifact
 
 
 def compile(
@@ -214,9 +290,12 @@ def compile(
     if trace:
         dev_options.append("--trace")
         nvcc_options.append("-DJQ_KERNEL_TRACE")
+    probes = _probe_file(directory, yaml.safe_load(target_path.read_text()), info, nvcc_options)
     log = _run(
         [
             str(pkg / "bin" / "jq-compile"),
+            "--probes",
+            str(probes),
             str(directory / "input.mlir"),
             "--target",
             str(target_path),
@@ -241,15 +320,13 @@ def compile(
     (directory / "ptxas.log").write_text(diagnostics)
     _resources(manifest, diagnostics)
     if not (debug or trace):
-        compiled = json.loads((directory / "schedule.json").read_text())["compile"]
-        if any(v["family"] != "row" for v in compiled["variants"]):
-            for kernel in manifest["kernels"]:
-                usage = kernel["resources"]
-                if "C7515" in diagnostics or any(
-                    usage[k] for k in ("stack_bytes", "spill_store_bytes", "spill_load_bytes")
-                ):
-                    raise CompileError(
-                        f"ptxas rejected extended menu for {kernel['name']}\n{diagnostics}"
-                    )
+        for kernel in manifest["kernels"]:
+            usage = kernel["resources"]
+            if "C7515" in diagnostics or any(
+                usage[k] for k in ("stack_bytes", "spill_store_bytes", "spill_load_bytes")
+            ):
+                raise CompileError(
+                    f"ptxas rejected production menu for {kernel['name']}\n{diagnostics}"
+                )
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return Artifact(directory, manifest, temporary)

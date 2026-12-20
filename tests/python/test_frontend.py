@@ -57,6 +57,7 @@ def test_missing_calibration(monkeypatch, tmp_path):
 
     package = driver.package_dir()
     (tmp_path / "targets").symlink_to(package / "targets", target_is_directory=True)
+    (tmp_path / "include").symlink_to(package / "include", target_is_directory=True)
     (tmp_path / "bin").symlink_to(package / "bin", target_is_directory=True)
     (tmp_path / "data").mkdir()
     for name in ("ops.json", "policy.yaml"):
