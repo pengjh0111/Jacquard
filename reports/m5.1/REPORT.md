@@ -37,7 +37,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | Package | Scope | Status |
 |---|---|---|
 | WP1 | Archive, executor rule and tracking | Included in this revision |
-| WP2 | Isolated reference and route attribution | Pending |
+| WP2 | Isolated reference and route attribution | Measured on c24225e, D01 |
 | WP3 | Fragment primitives and numerical tests | Pending |
 | WP4 | E0 and assembler probe | Pending |
 | WP5 | Opening and phase bootstrap | Pending |
@@ -58,7 +58,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Pending |
 | 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Pending |
 | 4 | Serial packing | Gather and packing | E0, E1 | Pending |
-| 5 | Router and first issue latency | Opening and bootstrap | WP2, E3 | Pending |
+| 5 | Router and first issue latency | Opening::stage and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Diagnosed, rewrite pending |
 | 6 | Global polling in selection | Local accounting | Audit 8, E3 | Pending |
 | 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Pending |
 | 8 | Waiting in price estimates | Calibration and model | E5 | Pending |
@@ -71,6 +71,14 @@ Prompt 5. No final performance or correctness result is available yet.
 | 15 | FP32 combine traffic | BF16 slots and ordered vector sum | E4, E6 | Pending |
 
 ## Decisions
+
+- M5.1-D01 Attribute the W1 opening before changing the router
+  - Where: Prompt 5 §3.3, c24225e Opening::stage and RouterMma::run.
+  - Options: Queue and publication costs, or a long K traversal in the selected handler. Compare the two forms and change only the split count within each form.
+  - Choice: Treat the unsplit MMA handler as the dominant source at one token. Measure form and split count together in the new prologue grid. Retain the arithmetic oracle and ascending split reduction.
+  - Evidence: reports/m5.1/experiments/E3/reference.md and reference.json, clean c24225e. With the same 12 jobs per CTA, the median logits marker relative to input readiness was 57.056 µs for default MMA, 14.272 µs for eight MMA splits and 12.640 µs for one GEMV split. The median maximum handler duration fell from 81,183 to 11,833 cycles with eight MMA splits. Only two of the default jobs in the entire grid process live tiles. Each traverses 32 K panels with a group rendezvous per panel. Empty jobs still consume queue operations. These timestamps do not separate individual memory stalls from arithmetic.
+  - Impact: M6 can keep the static internal router before any transport. M7 must remeasure the opening if the router input format changes.
+  - Commit: [reports] isolate the M5 router critical path on W1
 
 ## Deviations
 
@@ -98,6 +106,26 @@ Pending clean verification. No tolerances changed.
 | E5 | Service and prediction errors | Pending | Pending |
 | E6 | Correctness and instrumentation | Pending | Pending |
 
+### E3 reference diagnosis
+
+**Setup.** Install the clean c24225e worktree separately with
+`scripts/build.sh`. In that environment, set `JQ_M5` to its root and
+run `bash reports/m5.1/experiments/E3/reference.sh /tmp/m5-opening`
+from the M5.1 tree. Use W1 internal routing, B=1, one random layer,
+five warmups and fifteen traced invocations per configuration.
+
+**Results.** [Generated table](experiments/E3/reference.md) and
+[device timestamps](experiments/E3/reference.json). The three time
+columns are in µs from the first x-ready marker. Last route uses the
+latest handler end across all CTAs. The logits marker uses the first
+observation after publication. Each timeline tuple holds start and end
+in ns, dispatch cycles and total cycles.
+
+**Observations.** D01 isolates a long unsplit MMA handler. Eight K
+splits reduce its critical path while the number of queue jobs stays
+fixed. These eager diagnostic invocations use a shorter trace buffer.
+They cannot establish graph latency, nor the benefit of removing queues.
+
 ## Gap analysis
 
 Pending the matched baseline campaign.
@@ -115,3 +143,4 @@ Pending the final source and data audit.
 | Package | Subject | Gate |
 |---|---|---|
 | WP1 | [docs] archive the M5.1 plan and clarify register cap lookup | Result and elapsed time in the commit body |
+| WP2 | [reports] isolate the M5 router critical path on W1 | Result and elapsed time in the commit body |

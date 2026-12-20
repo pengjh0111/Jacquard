@@ -1609,3 +1609,13 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: E6 measures perturbation explicitly. The driver refused hardware profiling. E4 retains a residual because concurrent work and wait intervals are not additive on the critical path.
   - Impact: M6 must include communication in its lower bound. M7 needs a format-specific stream measurement. Neither extension is implemented here.
   - Commit: [reports] measure M5 scheduling and audit the worker runtime
+
+## M5.1 decisions
+
+- M5.1-D01 Attribute the W1 opening before changing the router
+  - Where: Prompt 5 §3.3, c24225e Opening::stage and RouterMma::run.
+  - Options: Queue and publication costs, or a long K traversal in the selected handler. Compare the two forms and change only the split count within each form.
+  - Choice: Treat the unsplit MMA handler as the dominant source at one token. Measure form and split count together in the new prologue grid. Retain the arithmetic oracle and ascending split reduction.
+  - Evidence: reports/m5.1/experiments/E3/reference.md and reference.json, clean c24225e. With the same 12 jobs per CTA, the median logits marker relative to input readiness was 57.056 µs for default MMA, 14.272 µs for eight MMA splits and 12.640 µs for one GEMV split. The median maximum handler duration fell from 81,183 to 11,833 cycles with eight MMA splits. Only two of the default jobs in the entire grid process live tiles. Each traverses 32 K panels with a group rendezvous per panel. Empty jobs still consume queue operations. These timestamps do not separate individual memory stalls from arithmetic.
+  - Impact: M6 can keep the static internal router before any transport. M7 must remeasure the opening if the router input format changes.
+  - Commit: [reports] isolate the M5 router critical path on W1
