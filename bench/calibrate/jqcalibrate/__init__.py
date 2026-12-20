@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -12,7 +13,8 @@ import torch
 from jacquard.spec import calibration_key, query_device
 from jqbench.env import require_idle, stamp
 
-from .production import control, dispatch, lease, pool, prologue, reconf, reduce, strategy, unit
+from .fragment import reduce_grid
+from .production import control, dispatch, feed, gather, lease, prologue, reconf, reduce, strategy
 
 BIN = Path("build/bench/probe")
 REPS = 30
@@ -21,7 +23,7 @@ KIB = 1024
 
 def write(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
+    path.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False) + "\n")
 
 
 class Session:
@@ -33,14 +35,16 @@ class Session:
         self.rows = []
         self.probes = {}
 
-    def run(self, probe: str, grid: list[dict]) -> list[dict]:
+    def run(self, probe: str, grid: list[dict], *, sparse=False) -> list[dict]:
         command = [str(BIN / probe), f"device={self.index}", "batch=1", f"reps={REPS}"]
         lines = [" ".join(f"{k}={v}" for k, v in point.items()) for point in grid]
         data = subprocess.check_output(command, input="\n".join(lines) + "\n", text=True)
         device, *results = map(json.loads, data.splitlines())
         self.probes[probe] = {"command": command, "device": device}
         for point, row in zip(grid, results, strict=True):
-            if row["status"] != "ok":
+            if row["status"] != "ok" and not (
+                sparse and row["status"] in ("infeasible", "register_budget")
+            ):
                 raise RuntimeError(f"{probe} {point}: {row}")
             self.rows.append({"probe": probe, "args": point, **row})
         return results
@@ -51,21 +55,47 @@ def table(axes: list[list], values: list[float]) -> dict:
 
 
 def stream(s: Session) -> dict:
-    pages = [8, 16, 32]
-    inflight = list(range(32, 193, 32))
-    active = [25, 50, 100]
-    cases = [
-        dict(variant="V0", k=1, kb=p, depth=b // p, percent=a)
-        for p, b, a in product(pages, inflight, active)
-    ]
-    first = [dict(variant="V0", k=1, kb=16, depth=1, percent=0, first=1, hot=h) for h in (0, 1)]
-    rows = s.run("p2_pages", cases + first)
-    axes = [[p * KIB for p in pages], [b * KIB for b in inflight], [a / 100 for a in active]]
-    return {
-        "rate": table(axes, [r["per_sm"]["median"] for r in rows[:-2]]),
-        "first_hbm": rows[-2]["first_ns"]["median"],
-        "first_l2": rows[-1]["first_ns"]["median"],
-    }
+    sms = s.device["num_sms"]
+    active = sorted({1, sms // 8, sms // 4, sms // 2, 3 * sms // 4, sms} - {0})
+    result = {}
+    for k in (64, 128, 256):
+        size = k * 64 * 2
+        depth = range(1, 1 + s.device["smem_per_block_optin"] // (size + 8))
+        rows = s.run(
+            "p15_service", [dict(k=k, depth=d, active=a) for d, a in product(depth, active)]
+        )
+        result[f"rate_{k}"] = table(
+            [[size * d for d in depth], [a / sms for a in active]], [r["rate"] for r in rows]
+        )
+    return result
+
+
+def fragment(s: Session) -> dict:
+    cases = []
+    sms = s.device["num_sms"]
+    for line in Path("bench/probe/fragment_grid.inc").read_text().splitlines():
+        n, states, k, d, token, pair = map(int, re.findall(r"\d+", line))
+        for active, delegate, source, pre in product(
+            (1, sms), (0, 1), range(3), sorted({0, 1, d // 2, d})
+        ):
+            if source == 2 and pre:
+                continue
+            cases.append(
+                dict(
+                    n=n,
+                    s=states,
+                    k=k,
+                    depth=d,
+                    token=token,
+                    pair=pair,
+                    active=active,
+                    delegate=delegate,
+                    source=source,
+                    pre=pre,
+                )
+            )
+    rows = s.run("p14_fragments", cases, sparse=True)
+    return reduce_grid([args | row for args, row in zip(cases, rows, strict=True)], sms)
 
 
 def sync(s: Session) -> dict:
@@ -84,15 +114,16 @@ def sync(s: Session) -> dict:
 
 
 def step(s: Session) -> dict:
-    axes = [[1, 2], [8, 16, 32, 64, 128, 256]]
     result = {}
-    for k in (1, 2):
-        grid = [dict(s=states, n=n, inflight=k) for states, n in product(*axes)]
-        rows = s.run("p10_step", grid)
-        for key, field in (("ss", "page_ns"), ("fixed", "command_ns")):
-            result[key if k == 1 else f"{key}_k{k}"] = table(
-                axes, [row[field]["median"] for row in rows]
-            )
+    for family, widths, states in (
+        ("row", [8, 16, 32, 64], [1, 2]),
+        ("token", [128, 192, 256], [1]),
+    ):
+        axes = [states, widths, [64, 128, 256], [1, 2]]
+        cases = [dict(s=st, n=n, page=k, inflight=i) for st, n, k, i in product(*axes)]
+        rows = s.run("p10_step", cases)
+        for name, key in (("page", "page_ns"), ("fixed", "command_ns")):
+            result[f"{family}_{name}"] = table(axes, [r[key]["median"] for r in rows])
     return result
 
 
@@ -177,13 +208,14 @@ def retention(s: Session) -> dict:
 
 
 GROUPS = {
-    "pool": pool,
+    "fragment": fragment,
     "lease": lease,
     "strategy": strategy,
     "control": control,
     "reconf": reconf,
     "reduce": reduce,
-    "unit": unit,
+    "gather": gather,
+    "feed": feed,
     "prologue": prologue,
     "dispatch": dispatch,
     "stream": stream,
@@ -199,7 +231,7 @@ def main() -> None:
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--groups", required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--results", type=Path, default=Path("reports/m5/experiments/E5/raw"))
+    parser.add_argument("--results", type=Path, default=Path("reports/m5.1/experiments/E5/raw"))
     args = parser.parse_args()
     names = args.groups.split(",")
     if len(names) != len(set(names)) or set(names) - GROUPS.keys():
@@ -211,11 +243,12 @@ def main() -> None:
     s = Session(args.device)
     out = args.out
     previous = json.loads(out.read_text()) if out.exists() else None
-    if previous and (previous["schema"] != 4 or previous["device"]["key"] != s.device["key"]):
+    if previous and (previous["schema"] != 5 or previous["device"]["key"] != s.device["key"]):
         parser.error(f"incompatible calibration {out} for {s.device['key']}")
     groups = previous["groups"] if previous else {}
     stamps = previous["stamps"] if previous else {}
     for name in names:
+        print(f"Measuring {name}", flush=True)
         stamps[name] = meta
         s.rows.clear()
         s.probes.clear()
@@ -233,4 +266,4 @@ def main() -> None:
                 "group": groups[name],
             },
         )
-        write(out, {"schema": 4, "device": s.device, "stamps": stamps, "groups": groups})
+        write(out, {"schema": 5, "device": s.device, "stamps": stamps, "groups": groups})

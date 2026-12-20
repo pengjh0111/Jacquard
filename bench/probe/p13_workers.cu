@@ -1,9 +1,9 @@
 #include "common/streamer.cuh"
-#include "jq/l1/pool.cuh"
+#include "jq/l1/rows.cuh"
 #include "jq/l2/ctrl/controller.cuh"
 #include "jq/l2/mem/gather_rows.cuh"
-#include "jq/l2/mem/pack_rows.cuh"
 #include "jq/l2/mem/tma_rows.cuh"
+#include "jq/l2/route/combine_unit.cuh"
 #include "jq/l2/xform/partial.cuh"
 
 using namespace probe;
@@ -13,7 +13,7 @@ using T = cutlass::bfloat16_t;
 using namespace jq::l1;
 constexpr unsigned iterations = 64;
 struct Trial {
-  uint64_t ns[5];
+  uint64_t ns[6];
   unsigned events[4 * 256], ids[iterations], mail[2 * 256], pairs[64];
   uint64_t words[iterations * 2];
   Credit index[2 * 256];
@@ -22,18 +22,19 @@ struct Trial {
   unsigned loads[2 * 256], count;
 };
 __global__ void costs(Trial *t) {
-  __shared__ Pool<8> pool;
+  __shared__ LocalSet<8> pending;
   if (!threadIdx.x) {
-    pool.init(8);
+    pending = {};
     auto begin = globaltimer_ns();
 #pragma unroll 1
-    for (int i = 0; i < iterations; ++i) {
-      auto token = pool.acquire(1, false);
-      if (!token)
+    for (unsigned i = 0; i < iterations; ++i) {
+      if (!(i % 8))
+        pending.count = 0;
+      if (!pending.insert(iterations - i))
         __trap();
-      pool.release(token);
     }
     t->ns[0] = globaltimer_ns() - begin;
+    t->ids[0] = pending.keys[0];
     LeaseTable table{t->words, 1};
     begin = globaltimer_ns();
     for (int i = 0; i < iterations; ++i)
@@ -52,6 +53,13 @@ __global__ void costs(Trial *t) {
     for (unsigned i = 0; i < iterations; ++i)
       t->progress.publish(i, i, i, false);
     t->ns[3] = globaltimer_ns() - begin;
+    begin = globaltimer_ns();
+    auto grant = table.grant(0);
+    for (unsigned i = 0; i < iterations; ++i)
+      if (!table.migrate(iterations, grant, i % 2, 1 - i % 2))
+        __trap();
+    t->ns[5] = globaltimer_ns() - begin;
+    t->words[iterations] = 0;
   }
   __syncwarp();
   LeaseTable table{t->words + iterations, 1};
@@ -68,6 +76,38 @@ __global__ void costs(Trial *t) {
   }
   if (!threadIdx.x)
     t->ns[4] = globaltimer_ns() - begin;
+}
+// Time an immediately eligible supplier without a running chain.
+__global__ void pickup(Trial *t) {
+  __shared__ WorkQueues<2> queues;
+  __shared__ unsigned published;
+  if (!threadIdx.x)
+    queues.init();
+  __syncthreads();
+  unsigned lane = threadIdx.x % jq::warpSize;
+  if (!lane) {
+    auto job = Item{};
+    job.kind = WorkKind::feed;
+    if (!threadIdx.x) {
+      published = globaltimer_ns();
+      while (!queues.publish(job)) {
+      }
+    } else {
+      while (!queues.select(capability(WorkKind::feed), 1, [](Item) { return true; }).found) {
+      }
+      t->ns[0] = unsigned(globaltimer_ns()) - published;
+    }
+  }
+}
+__global__ void bf16Sum(Trial *t, T *slots, T *out, int k) {
+  auto ids = reinterpret_cast<int *>(t->events);
+  jq::l2::route::CombineUnit<T> op{ids, slots, nullptr, out, nullptr, {nullptr}, 0,
+                                   64,  k,     1,       1,   1,       64};
+  auto begin = globaltimer_ns();
+  op.sum(0, 0);
+  __syncwarp();
+  if (!threadIdx.x)
+    t->ns[0] = globaltimer_ns() - begin;
 }
 struct Transfer {
   Trial *t;
@@ -139,9 +179,9 @@ template <int N> __global__ void reduceParts(Trial *t, float *slots, int parts) 
       t->ns[i] = t->ns[i + 1] - t->ns[i];
 }
 
-template <int N, int H>
-__global__ void activate(Trial *t, T *src, T *packed, const CUtensorMap *map) {
-  __shared__ __align__(1024) uint8_t tile[N * 128];
+template <int N, int H, int PageK>
+__global__ void activate(Trial *t, T *src, const CUtensorMap *map) {
+  __shared__ __align__(1024) uint8_t tile[N * PageK * sizeof(T)];
   __shared__ uint64_t bar;
   if (!threadIdx.x) {
     mbar_init(&bar, jq::warpSize);
@@ -153,13 +193,11 @@ __global__ void activate(Trial *t, T *src, T *packed, const CUtensorMap *map) {
   jq::CsrTokens rows{{0, t->pairs, 1}};
   auto start = globaltimer_ns();
   for (int i = 0; i < iterations; ++i) {
-    jq::l2::mem::GatherRows<T, N, 64>::template issue<1>(tile, src, H, rows, N, i % (H / 64), &bar);
+    jq::l2::mem::GatherRows<T, N, 64>::template issue<PageK / 64>(tile, src, H, rows, N,
+                                                                  i % (H / PageK), &bar);
     mbar_wait_parity(&bar, i % 2);
   }
   auto gathered = globaltimer_ns();
-  jq::l2::mem::pack_rows(packed, src, rows, N, H, 0, 1);
-  __syncwarp();
-  auto permuted = globaltimer_ns();
   for (int i = 0; i < iterations; ++i) {
     jq::l2::mem::TmaRows<T, N, 64>::issue(tile, map, &bar, i % (H / 64) * N, 0, N);
     mbar_wait_parity(&bar, i % 2);
@@ -167,8 +205,7 @@ __global__ void activate(Trial *t, T *src, T *packed, const CUtensorMap *map) {
   auto end = globaltimer_ns();
   if (!threadIdx.x) {
     t->ns[0] = (gathered - start) / iterations;
-    t->ns[1] = permuted - gathered;
-    t->ns[2] = (end - permuted) / iterations;
+    t->ns[1] = (end - gathered) / iterations;
   }
 }
 template <class Run>
@@ -186,10 +223,11 @@ Json sample(Device &d, Trial &init, Run run, vector<string> keys, int divisor = 
     out.add(keys[i], series[i]);
   return out;
 }
-template <int N = 8> Json point(Device &d, Trial &init, string kind, int n, int h, int parts) {
+template <int N = 8>
+Json point(Device &d, Trial &init, string kind, int n, int h, int parts, int page) {
   if (n != N) {
     if constexpr (N < 64)
-      return point<N * 2>(d, init, kind, n, h, parts);
+      return point<N * 2>(d, init, kind, n, h, parts, page);
     throw std::runtime_error("unsupported probe width");
   }
   if (kind == "reduce") {
@@ -206,21 +244,29 @@ template <int N = 8> Json point(Device &d, Trial &init, string kind, int n, int 
   Buffer<T> src(N * h);
   src.zero();
   auto map = packed.encode(N);
-  return sample(
-      d, init,
-      [&](Trial *t) {
-        auto measure = [&]<int H>() {
-          check(Launch(1, jq::warpSize)
-                    .launch(activate<N, H>, t, src.p, reinterpret_cast<T *>(packed.src.p), map));
-        };
-        if (h == 1024)
-          measure.template operator()<1024>();
-        else if (h == 4096)
-          measure.template operator()<4096>();
-        else
-          throw std::runtime_error("invalid strategy depth");
-      },
-      {"gather", "permute", "tma"});
+  return sample(d, init,
+                [&](Trial *t) {
+                  auto measure = [&]<int H>() {
+                    auto launch = [&]<int K>() {
+                      check(Launch(1, jq::warpSize).launch(activate<N, H, K>, t, src.p, map));
+                    };
+                    if (page == 64)
+                      launch.template operator()<64>();
+                    else if (page == 128)
+                      launch.template operator()<128>();
+                    else if (page == 256)
+                      launch.template operator()<256>();
+                    else
+                      throw std::runtime_error("invalid gather PageK");
+                  };
+                  if (h == 1024)
+                    measure.template operator()<1024>();
+                  else if (h == 4096)
+                    measure.template operator()<4096>();
+                  else
+                    throw std::runtime_error("invalid strategy depth");
+                },
+                {"gather", "tma"});
 }
 } // namespace
 int main(int argc, char **argv) {
@@ -228,10 +274,25 @@ int main(int argc, char **argv) {
     handle([&](Args &a) {
       Trial init{};
       string kind = a.get("kind");
+      if (kind == "feed")
+        return sample(d, init,
+                      [](Trial *t) { check(Launch(1, 2 * jq::warpSize).launch(pickup, t)); },
+                      {"pickup"});
+      if (kind == "combine") {
+        int k = a.num("k");
+        if (k < 1 || k > 32)
+          throw std::runtime_error("unsupported top-k");
+        Buffer<T> slots(k * 64), out(64);
+        slots.zero();
+        return sample(
+            d, init,
+            [&](Trial *t) { check(Launch(1, jq::warpSize).launch(bf16Sum, t, slots.p, out.p, k)); },
+            {"combine"});
+      }
       if (kind == "lease")
         return sample(
             d, init, [](Trial *t) { check(Launch(1, jq::warpSize).launch(costs, t)); },
-            {"pool", "cas", "mail", "progress", "race"}, iterations);
+            {"insert", "cas", "mail", "progress", "race", "repeat"}, iterations);
       if (kind == "control") {
         auto run = [&]<unsigned W>() {
           init.variants[1] = {8, 1, Strategy::stream, {1, 1}, {0, 0}};
@@ -259,7 +320,7 @@ int main(int argc, char **argv) {
       auto parts = a.num("parts", 2);
       if (parts < 2 || parts > 8)
         throw std::runtime_error("invalid partial count");
-      return point(d, init, kind, a.num("n"), a.num("h", 1024), parts);
+      return point(d, init, kind, a.num("n"), a.num("h", 1024), parts, a.num("page", 64));
     });
   });
 }
