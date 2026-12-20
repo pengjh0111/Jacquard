@@ -122,9 +122,9 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         workspace.add("hidden", 2 * pairs * i, 128);
         if (dim(schema::Is)) {
           workspace.add("shared_h", 2 * batch * dim(schema::Is), 128);
-          workspace.add("shared_out", 4 * batch * h, 128);
+          workspace.add("shared_out", 2 * batch * h, 128);
         }
-        workspace.add("slots", 4 * pairs * h, 16);
+        workspace.add("slots", 2 * pairs * h, 16);
         workspace.add("partials", 4 * (pairs + e * (c.maxWidth - 1)) * (2 * i + h) * c.maxParts,
                       128);
         workspace.add(schema::events, 4 * events.bytes(), 16);

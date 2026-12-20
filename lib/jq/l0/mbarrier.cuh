@@ -13,6 +13,14 @@ __device__ __forceinline__ void mbar_arrive(uint64_t *barrier) {
   asm volatile("mbarrier.arrive.shared::cta.b64 _, [%0];" : : "r"(address) : "memory");
 }
 
+template <unsigned Count> __device__ __forceinline__ void mbar_arrive_count(uint64_t *barrier) {
+  auto address = static_cast<uint32_t>(__cvta_generic_to_shared(barrier));
+  asm volatile("mbarrier.arrive.shared::cta.b64 _, [%0], %1;"
+               :
+               : "r"(address), "n"(Count)
+               : "memory");
+}
+
 __device__ __forceinline__ void mbar_arrive_expect_tx(uint64_t *barrier, uint32_t bytes) {
   auto address = static_cast<uint32_t>(__cvta_generic_to_shared(barrier));
   asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], %1;"

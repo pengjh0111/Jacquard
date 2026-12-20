@@ -39,7 +39,7 @@ template <class T, int M, int S, int N> struct MmaStep {
   }
 
   // All panels and states of one page form a single FIFO retirement unit.
-  template <int Panels = 1>
+  template <int Panels = 1, int StrideM = M * S, int StrideN = N>
   __device__ __forceinline__ void step(const void *weightPage, const void *actPage) {
     fence();
     l0::wgmma_fence();
@@ -48,9 +48,9 @@ template <class T, int M, int S, int N> struct MmaStep {
 #pragma unroll
       for (int i = 0; i < S; ++i) {
         auto a = l0::desc_sw128_kmajor(static_cast<const uint8_t *>(weightPage) +
-                                       (part * S + i) * M * swizzleSpanBytes);
+                                       (part * StrideM + i * M) * swizzleSpanBytes);
         auto b = l0::desc_sw128_kmajor(static_cast<const uint8_t *>(actPage) +
-                                       part * N * swizzleSpanBytes);
+                                       part * StrideN * swizzleSpanBytes);
 #pragma unroll
         for (int k = 0; k < swizzleSpanBytes / 32; ++k) {
           l0::wgmma_ss<T, N>(a, b, acc[i], true);

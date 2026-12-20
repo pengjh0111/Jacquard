@@ -38,7 +38,7 @@ Prompt 5. No final performance or correctness result is available yet.
 |---|---|---|
 | WP1 | Archive, executor rule and tracking | Included in this revision |
 | WP2 | Isolated reference and route attribution | Measured on c24225e, D01 |
-| WP3 | Fragment primitives and numerical tests | Pending |
+| WP3 | Fragment primitives and numerical tests | CUDA tests passed, D02–D04 |
 | WP4 | E0 and assembler probe | Pending |
 | WP5 | Opening and phase bootstrap | Pending |
 | WP6 | Worker cutover | Pending |
@@ -54,9 +54,9 @@ Prompt 5. No final performance or correctness result is available yet.
 
 | # | M5 issue | Implementation area | Required evidence | Status |
 |---|---|---|---|---|
-| 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Pending |
+| 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Pipeline tested in test_fragment, cutover pending |
 | 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Pending |
-| 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Pending |
+| 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders and paired fragments tested |
 | 4 | Serial packing | Gather and packing | E0, E1 | Pending |
 | 5 | Router and first issue latency | Opening::stage and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Diagnosed, rewrite pending |
 | 6 | Global polling in selection | Local accounting | Audit 8, E3 | Pending |
@@ -68,7 +68,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | 12 | Instrumentation overhead | Runtime timestamps and trace | E6 | Pending |
 | 13 | Late shared work | Static preissue | W5 E3 | Pending |
 | 14 | Incomplete bandwidth grid | Stream calibration | E0, WP10 | Pending |
-| 15 | FP32 combine traffic | BF16 slots and ordered vector sum | E4, E6 | Pending |
+| 15 | FP32 combine traffic | BF16 slots and ordered vector sum | E4, E6 | BF16 storage integrated, test_combine_unit passed |
 
 ## Decisions
 
@@ -79,6 +79,31 @@ Prompt 5. No final performance or correctness result is available yet.
   - Evidence: reports/m5.1/experiments/E3/reference.md and reference.json, clean c24225e. With the same 12 jobs per CTA, the median logits marker relative to input readiness was 57.056 µs for default MMA, 14.272 µs for eight MMA splits and 12.640 µs for one GEMV split. The median maximum handler duration fell from 81,183 to 11,833 cycles with eight MMA splits. Only two of the default jobs in the entire grid process live tiles. Each traverses 32 K panels with a group rendezvous per panel. Empty jobs still consume queue operations. These timestamps do not separate individual memory stalls from arithmetic.
   - Impact: M6 can keep the static internal router before any transport. M7 must remeasure the opening if the router input format changes.
   - Commit: [reports] isolate the M5 router critical path on W1
+
+
+- M5.1-D02 Reserve contiguous storage and account for all readers
+  - Where: Prompt 5 §§5.2–5.4, page_pool.cuh and fragment.cuh. Window representation is unmarked.
+  - Options: Reserve a count or protect a contiguous run. Reinitialize barriers between users or keep fixed arrival counts.
+  - Choice: Protect a contiguous prefix. One mask CAS acquires the whole run. The stride counts units per slot. Each slot keeps its phase across releases. Full counts one weight transaction arrival and 32 activation arrivals. Dense loads count their own transaction bytes. A resident page supplies the missing arrivals at once. Empty counts eight arrivals, two per warp for a single group and one per warp for a pair. The elected supplier refills a retired slot directly.
+  - Evidence: test_page_pool races twelve warps and checks cancellation and reservation. test_fragment uses partial initial fills, three page sizes, both sharing directions and both suppliers on the H800. E0 will compare slot sizes and depths.
+  - Impact: M6 must acquire transport storage without pinning a partial window. M7 must count the actual transaction bytes of its packed operands.
+  - Commit: [lib] pipeline complete fragment windows and combine BF16 slots
+
+- M5.1-D03 Preserve token order freedom for the transposed product
+  - Where: Prompt 5 §6.2, token_m.cuh and test_fragment.cu.
+  - Options: Sort each expert list or leave atomic append order unconstrained after testing token placement.
+  - Choice: Exchange the operand descriptors in the existing MMA step. Pair gate and up columns eight apart within each lane. Keep atomic list order.
+  - Evidence: The CUDA test puts the same token at three positions, changes the other rows and compares every FP32 result and BF16 tail to the host. N=128 and 256 matched bitwise for the tested token across permutations and suppliers. Other shapes and arithmetic groupings need separate evidence.
+  - Impact: M6 can supply arbitrary list order under the same arithmetic assumptions. M7 must retest formats with shared scaling.
+  - Commit: [lib] pipeline complete fragment windows and combine BF16 slots
+
+- M5.1-D04 Keep combination separate from the last matrix step
+  - Where: Prompt 5 §5.7, CombineUnit and EpiWeightedSlot.
+  - Options: Inline combination into the matrix tail or enqueue a combine item at the last partial arrival.
+  - Choice: Keep one combine item per completed output tile. Use the same store for routed and shared rows. Round once at slot publication, load eight BF16 elements together, add choices in order in FP32 and add the shared output last.
+  - Evidence: test_combine_unit varies contributor timing, uses nonexact weights and checks the exact rounded answer. test_expert exercises split reductions. The unchanged layer oracle passed all 53 cases in test_moe_layer.py. E4 and E6 will measure the traffic and error.
+  - Impact: M6 must preserve choice order across arrivals. M7 can retain the BF16 combination interface after dequantization.
+  - Commit: [lib] pipeline complete fragment windows and combine BF16 slots
 
 ## Deviations
 
@@ -91,6 +116,13 @@ in §4.2 also places shared work first within each projection. Sections
 M5 performance thresholds do not apply.
 
 ## Test results
+
+WP3 development caught an implicit float assignment to the BF16 test
+buffer and a FileCheck diagnostic missing MLIR type quotes. Both were
+corrected. A preliminary ordering test exposed a precedence error in
+an experimental packed key. That unused representation was discarded.
+The live scheduler still uses the M5 queues until WP6. WP3 changes
+only the live combine path and introduces the fragment primitives.
 
 Pending clean verification. No tolerances changed.
 
@@ -144,3 +176,4 @@ Pending the final source and data audit.
 |---|---|---|
 | WP1 | [docs] archive the M5.1 plan and clarify register cap lookup | Result and elapsed time in the commit body |
 | WP2 | [reports] isolate the M5 router critical path on W1 | Result and elapsed time in the commit body |
+| WP3 | [lib] pipeline complete fragment windows and combine BF16 slots | Result and elapsed time in the commit body |

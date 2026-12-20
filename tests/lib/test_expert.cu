@@ -37,7 +37,8 @@ struct State {
   CUtensorMap maps[2 + 2 * N];
   float
       partials[(B * K + E * (N - 1)) * (Config::upRows + Config::downRows) * 64 * Config::maxParts];
-  float slots[B * K][H], weights[B * K];
+  T slots[B * K][H];
+  float weights[B * K];
   int ids[B * K];
   unsigned counters[departure + 1], pairs[E * B], targets[B], load[W], generation;
   uint64_t leases[B * K * (Config::upRows + Config::downRows) * Config::maxParts];
@@ -169,7 +170,7 @@ int main() {
             for (int j = 0; j < K; ++j) {
               float gate = (s->ids[b * K + j] + 1) * float(b + 1) / 16;
               T h = T(gate / (1 + expf(-gate)) * 2 * gate);
-              sum += s->weights[b * K + j] * float(h) * (1 + r % 2);
+              sum += float(T(s->weights[b * K + j] * float(h) * (1 + r % 2)));
             }
             if (s->y[b][r].raw() != T(sum).raw()) {
               fprintf(stderr, "B=%d row=%d target=%u got=%g expected=%g\n", b, r, target,

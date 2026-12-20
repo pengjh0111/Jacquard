@@ -13,7 +13,7 @@ def traffic(spec: MoESpec, ids: torch.Tensor, splits: int) -> dict:
     h, i, e = spec.hidden, spec.intermediate, spec.num_experts
     size = TORCH_DTYPES[spec.dtype].itemsize
     weights = 3 * h * size * (active * i + (spec.shared.intermediate if spec.shared else 0))
-    extra = 2 * (pairs * i * size + (pairs + (valid if spec.shared else 0)) * h * 4)
+    extra = 2 * (pairs * i * size + (pairs + (valid if spec.shared else 0)) * h * size)
     io = 2 * valid * h * size
     if spec.routing.mode == RoutingMode.internal:
         weights += e * h * size

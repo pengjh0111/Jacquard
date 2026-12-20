@@ -95,10 +95,10 @@ public:
       buffer("local_weights", BufferKind::route_weights, {tokens, n(k)}, f32);
     }
     buffer("hidden", BufferKind::h, {pairs, n(i)}, shape.dtype);
-    buffer("slots", BufferKind::slots, {pairs, n(h)}, f32);
+    buffer("slots", BufferKind::slots, {pairs, n(h)}, shape.dtype);
     if (shared) {
       buffer("shared_h", BufferKind::h, {tokens, n(is)}, shape.dtype);
-      buffer("shared_out", BufferKind::shared_out, {tokens, n(h)}, f32);
+      buffer("shared_out", BufferKind::shared_out, {tokens, n(h)}, shape.dtype);
     }
     auto contract = [&](StringRef name, StringRef w, StringRef a, StringRef dst, int64_t rows,
                         int64_t depth, Finish finish, bool routed, ActsIndex index) {
@@ -124,7 +124,7 @@ public:
     if (shared) {
       contract("shared_up", "ws13", "x", "shared_h", 2 * is, h, Finish::swiglu, false,
                ActsIndex::token);
-      contract("shared_down", "ws2", "shared_h", "shared_out", h, is, Finish::store_f32, false,
+      contract("shared_down", "ws2", "shared_h", "shared_out", h, is, Finish::shared_slot, false,
                ActsIndex::token);
     }
     createOp<Plan>(b, loc,

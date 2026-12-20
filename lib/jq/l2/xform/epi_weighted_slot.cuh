@@ -14,9 +14,10 @@ template <int M, int S, int N> struct EpiWeightedSlot {
       .params = R"({"M":[64],"S":[1,2],"N":{"min":8,"max":256,"step":8}})",
       .implements = "jq_warp.finish.weighted_slot",
       .templ = "M,S,N"};
+  template <class Rows, class T>
   __device__ __forceinline__ static void run(const float (&acc)[S][M * N / threadsPerGroup],
-                                             CsrPairs rows, int len, int tile, const float *weights,
-                                             float *slots, int hidden) {
+                                             Rows rows, int len, int tile, const float *weights,
+                                             T *slots, int hidden) {
     auto lane = AccumulatorLane::get();
 #pragma unroll
     for (int j = 0; j < N / 8; ++j) {
@@ -26,14 +27,14 @@ template <int M, int S, int N> struct EpiWeightedSlot {
         if (token >= len)
           continue;
         int pair = rows.row(token);
-        float weight = weights[pair];
+        float weight = weights ? weights[pair] : 1.0f;
 #pragma unroll
         for (int s = 0; s < S; ++s) {
 #pragma unroll
           for (int r = 0; r < 2; ++r) {
             int h = (tile * S + s) * M + lane.row + 8 * r;
             if (h < hidden)
-              slots[int64_t(pair) * hidden + h] = weight * acc[s][j * 4 + t + 2 * r];
+              slots[int64_t(pair) * hidden + h] = T(weight * acc[s][j * 4 + t + 2 * r]);
           }
         }
       }

@@ -1,17 +1,19 @@
 #include "harness.cuh"
 #include "jq/l2/xform/epi_weighted_slot.cuh"
 #include <array>
-using T = cutlass::half_t;
+using T = cutlass::bfloat16_t;
 constexpr int b = 8, valid = 7, k = 3, h = 96;
 struct Data {
   int ids[b * k];
-  float weights[b * k], slots[b * k * h], shared[b * h];
+  float weights[b * k];
+  alignas(16) T slots[b * k * h], shared[b * h];
   uint32_t events[2];
   int owners;
-  T output[b * h];
+  alignas(16) T output[b * h];
 };
 __global__ void combine(Data *d) {
   int j = blockIdx.x;
+  __nanosleep((clock64() ^ (j * 733u)) % 1000);
   __shared__ uint32_t pairs[b], targets[2];
   if (!threadIdx.x) {
     targets[0] = 4 * (k + 1) - 1;
@@ -31,11 +33,11 @@ __global__ void combine(Data *d) {
     for (int s = 0; s < 2; ++s)
       for (float &v : acc[s])
         v = float(j + s + 1);
-    jq::l2::xform::EpiWeightedSlot<64, 2, 8>::run(acc, {0, pairs, k}, valid - (j == 1), 0,
-                                                  d->weights, d->slots, h);
+    jq::l2::xform::EpiWeightedSlot<64, 2, 8>::run(acc, jq::CsrPairs{0, pairs, k}, valid - (j == 1),
+                                                  0, d->weights, d->slots, h);
   } else {
     for (int i = threadIdx.x; i < valid * h; i += blockDim.x)
-      d->shared[i] = 0.5f;
+      d->shared[i] = T(0.5f);
   }
   __syncthreads();
   if (threadIdx.x >= jq::warpSize)
@@ -51,7 +53,7 @@ int main() {
   check(cudaMallocManaged(&d, sizeof(Data)));
   for (int i = 0; i < b * k; i++) {
     d->ids[i] = i == 1 ? -1 : i % k;
-    d->weights[i] = float(i + 1) / 16;
+    d->weights[i] = float(i + 1) / 19;
   }
   for (int r = 0; r < 6; ++r) {
     d->events[0] = d->events[1] = d->owners = 0;
@@ -65,7 +67,7 @@ int main() {
         if (t < valid) {
           for (int j = 0; j < k; j++)
             if (d->ids[t * k + j] >= 0)
-              ref += d->weights[t * k + j] * (j + 1 + m / 64);
+              ref += float(T(d->weights[t * k + j] * (j + 1 + m / 64)));
           ref += 0.5f;
         }
         if (d->output[t * h + m].raw() != T(ref).raw())

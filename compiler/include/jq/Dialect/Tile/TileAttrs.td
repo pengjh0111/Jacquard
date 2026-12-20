@@ -58,7 +58,7 @@ def Tile_Finish : JqTile_Enum<"Finish", [
   I32EnumAttrCase<"logits", 0>,
   I32EnumAttrCase<"swiglu", 1>,
   I32EnumAttrCase<"weighted_slot", 2>,
-  I32EnumAttrCase<"store_f32", 3>]>;
+  I32EnumAttrCase<"shared_slot", 3>]>;
 def Tile_FinishAttr : EnumAttr<JqTile_Dialect, Tile_Finish, "finish">;
 
 def Tile_SelectPlace : JqTile_Enum<"SelectPlace", [

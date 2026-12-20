@@ -15,28 +15,44 @@ template <class T> struct CombineUnit {
                                          .templ = "T"};
 
   const int32_t *ids;
-  const float *slots, *shared;
+  const T *slots, *shared;
   T *out;
   const uint32_t *targets;
   l1::Counters counters;
   int base, hidden, k, length, valid, tokens, width;
 
+  // Workspace rows and tile boundaries are aligned to a complete vector.
+  static constexpr int lengthV = sizeof(uint4) / sizeof(T);
+  struct alignas(16) Vector {
+    T x[lengthV];
+  };
   __device__ __forceinline__ void sum(int block, int tile) const {
     int lane = threadIdx.x % warpSize;
     for (int t = block * tokens; t < min((block + 1) * tokens, length); ++t) {
-      for (int h = tile * width + lane; h < min(hidden, (tile + 1) * width); h += warpSize) {
-        float value = 0;
-        auto index = int64_t(t) * hidden + h;
+      for (int h = tile * width + lane * lengthV; h < min(hidden, (tile + 1) * width);
+           h += warpSize * lengthV) {
+        float sum[lengthV] = {};
+        auto add = [&](const T *row) {
+          auto values = *reinterpret_cast<const Vector *>(row + h);
+#pragma unroll
+          for (int i = 0; i < lengthV; ++i)
+            sum[i] += float(values.x[i]);
+        };
+        auto index = int64_t(t) * hidden;
         if (t < valid) {
           for (int j = 0; j < k; ++j) {
             int p = t * k + j;
             if (ids[p] >= 0)
-              value += slots[int64_t(p) * hidden + h];
+              add(slots + int64_t(p) * hidden);
           }
           if (shared)
-            value += shared[index];
+            add(shared + index);
         }
-        out[index] = T(value);
+        Vector values;
+#pragma unroll
+        for (int i = 0; i < lengthV; ++i)
+          values.x[i] = T(sum[i]);
+        *reinterpret_cast<Vector *>(out + index + h) = values;
       }
     }
   }

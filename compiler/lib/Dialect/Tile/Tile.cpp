@@ -155,7 +155,7 @@ LogicalResult Contract::verify() {
   if ((getEpilogue() == Finish::swiglu && kind != BufferKind::h) ||
       (getEpilogue() == Finish::weighted_slot && (!routed || kind != BufferKind::slots)) ||
       (getEpilogue() == Finish::logits && (routed || kind != BufferKind::logits)) ||
-      (getEpilogue() == Finish::store_f32 && (routed || kind != BufferKind::shared_out)))
+      (getEpilogue() == Finish::shared_slot && (routed || kind != BufferKind::shared_out)))
     return emitOpError("incompatible epilogue and destination");
   auto layer = (*this)->getParentOfType<Layer>();
   auto elements = dest.getDims();
@@ -190,6 +190,10 @@ LogicalResult Combine::verify() {
       !bufferAt(*this, getOut()) || (getSharedOut() && !bufferAt(*this, *getSharedOut())) ||
       getKAttr().getInt() < 1)
     return emitOpError("expected valid combine bindings and top-k");
+  auto dtype = bufferAt(*this, getOut()).getDtype();
+  if (slots.getDtype() != dtype ||
+      (getSharedOut() && bufferAt(*this, *getSharedOut()).getDtype() != dtype))
+    return emitOpError("expected slots with output dtype ") << dtype;
   return success();
 }
 } // namespace jq::tile

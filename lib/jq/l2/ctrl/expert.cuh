@@ -15,7 +15,8 @@ template <class T> struct ExpertData {
   T *h;
   const uint32_t *pairs;
   const float *weights;
-  float *slots, *partials;
+  T *slots;
+  float *partials;
   const CUtensorMap *up, *down, *hidden;
   route::CombineUnit<T> combine;
   unsigned hBase, cutBase;
@@ -23,7 +24,7 @@ template <class T> struct ExpertData {
   const CUtensorMap *packedMap = nullptr;
   unsigned permuteDone = 0;
   T *sharedH = nullptr;
-  float *sharedOut = nullptr;
+  T *sharedOut = nullptr;
   const CUtensorMap *sharedUp = nullptr, *sharedDown = nullptr, *sharedHidden = nullptr;
 };
 
@@ -178,10 +179,8 @@ template <class C> struct Expert {
           context.counters.arrive_last(data.hBase + item.event, 1, l.rows);
         }
       } else if (shared(l)) {
-        Dense dense{int(l.offset)};
-        for (int s = 0; s < S; ++s)
-          xform::EpiStoreF32<rows, N>::run(math.acc[s], s, data.sharedOut, C::hidden, dense,
-                                           l.count, item.row * S * rows, C::hidden);
+        xform::EpiWeightedSlot<rows, S, N>::run(math.acc, Dense{int(l.offset)}, l.count, item.row,
+                                                nullptr, data.sharedOut, C::hidden);
 
       } else {
         xform::EpiWeightedSlot<rows, S, N>::run(math.acc, pairs(l), l.count, item.row, data.weights,

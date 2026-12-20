@@ -174,8 +174,8 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
     if constexpr(C::controllers)events.notify(C::workersReady);
   }
   __syncthreads();
-  auto *slots=address<float>(p,C::slotsBase);
-  auto *shared=C::sharedIntermediate?address<float>(p,C::sharedOut):nullptr;
+  auto *slots=address<T>(p,C::slotsBase);
+  auto *shared=C::sharedIntermediate?address<T>(p,C::sharedOut):nullptr;
   route::CombineUnit<T> combine{p.topk_ids,slots,shared,static_cast<T*>(p.out),targets,events,
      C::combine,C::hidden,C::topK,p.tokens,valid,1,64};
   auto *maps=p.tmaps+C::maxWidth*(2+(C::sharedIntermediate>0))+C::numWeights*p.layer;
