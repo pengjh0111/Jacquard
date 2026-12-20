@@ -55,6 +55,9 @@ Read docs/design.md before changing any interface.
     index. Work items carry capability requirements; executors take items through the
     worker selection function and capability masks. Index comparisons are allowed only
     to elect a leader or a lane within one item.
+    A register mode may assign per-warpgroup register caps by warpgroup index; the work
+    a group executes is still determined only by its capabilities and the selection
+    function.
 
 ## Milestone reports
 
