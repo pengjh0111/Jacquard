@@ -178,21 +178,26 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                   {"threads", target->threadsPerCtaMax},
                   {"pdl", int(target->has({"launch.pdl"}))}};
     Object mode{{"caps", uniform(groups, cap)},
-                {"mma_mask", int64_t(mask)},
+                {"executors", Array()},
                 {"slots", slots},
                 {"activation_bytes", slots * widths.back() * pageK * 2},
                 {"resident_bytes", residentWidth * h * 2},
                 {"reserved_slots", depth},
                 {"reserved_activation", depth},
                 {"mma_inflight", inflight}};
+    for (int g = 0; g < groups; ++g)
+      mode.getArray("executors")->push_back("mma");
     Array modes{Object(mode)};
     auto delta = num(policy, "mode_delta_steps", 1, range.max / range.step) * range.step;
     auto low = cap - delta * mma, high = cap + delta * (groups - mma);
     bool dual = low >= range.min && high <= range.max;
     if (dual) {
       Array caps;
-      for (int g = 0; g < groups; ++g)
-        caps.push_back(mask & (1LL << g) ? high : low);
+      for (int g = 0; g < groups; ++g) {
+        auto limit = mask & (1LL << g) ? high : low;
+        caps.push_back(limit);
+        (*mode.getArray("executors"))[g] = limit >= cap ? "mma" : "warp";
+      }
       mode["caps"] = std::move(caps);
       modes.push_back(std::move(mode));
     }

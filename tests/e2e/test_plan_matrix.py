@@ -27,6 +27,15 @@ def configurations(device):
                 device=device.index,
                 policy_overrides={"capabilities.controllers": controllers},
             )
+            if controllers:
+                for kernel in artifact.manifest["kernels"]:
+                    usage = kernel["resources"]
+                    assert (
+                        usage["stack_bytes"]
+                        == usage["spill_store_bytes"]
+                        == usage["spill_load_bytes"]
+                        == 0
+                    ), (mode, usage)
             engine = jq.Engine(artifact, device.index)
             engine.set_layer(0, weights_from_block(block, artifact.manifest))
             engines[mode] = engine
@@ -93,8 +102,8 @@ def test_plan_matrix(matrix, device, b, dist, compare_controllers):
 
 
 @pytest.mark.parametrize("dist", ROUTES)
-def test_activation_invariance(matrix, device, dist):
-    b = 64
+@pytest.mark.parametrize("b", [8, 64])
+def test_activation_invariance(matrix, device, dist, b):
     engine, args, call, _ = prepare(matrix, device, b, dist)
     original = engine.runtime_schedule()
     end = engine.artifact.schedule["limits"]["max_tokens"]
@@ -121,11 +130,23 @@ def test_activation_invariance(matrix, device, dist):
         with torch.cuda.graph(graph):
             output = call()
         for code, strategy in enumerate(("stream", "outer", "resident", "permute")):
-            engine.set_runtime_schedule({"ablation": {"strategy": strategy}})
+            table = fixed["tables"]["strategy"]
+            if strategy == "resident":
+                entry = dict(table[0], end=8, kind=strategy)
+                engine.set_runtime_schedule(
+                    {"ablation": {"strategy": "auto"}, "tables": {"strategy": [entry, *table]}}
+                )
+            else:
+                engine.set_runtime_schedule(
+                    {"ablation": {"strategy": strategy}, "tables": {"strategy": table}}
+                )
             graph.replay()
             plan = engine.dump_plan(b, args)
             check(plan)
-            assert {r["strategy"] for r in plan["leases"] if not r["projection"]} == {code}
+            for lease in plan["leases"]:
+                if not lease["projection"]:
+                    multi = lease["blocks"] > 1 and strategy == "resident"
+                    assert lease["strategy"] == (0 if multi else code)
             if expected is None:
                 expected = output.clone()
             assert torch.equal(output.view(torch.uint8), expected.view(torch.uint8))

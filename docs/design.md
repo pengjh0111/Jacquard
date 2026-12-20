@@ -1837,3 +1837,11 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
   - Evidence: The migration test checks controller invariance and rejects corrupt source and receipt data. The CUDA controller test forces a second move of the same ID.
   - Impact: M6 would need a controller identifier for multiple writers. M7 does not affect the log layout.
   - Commit: [lib] migrate priced suffixes and audit repeated transfers
+
+- M5.1-D29 Admit warp-sized items between MMA fragments
+  - Where: Prompt 5 §§5.6 and 6.3. Capability priority and the eligibility check for delegated supply.
+  - Options: Make a group unavailable until a chain appears, or allow one election for any eligible item and use the leading warp of that item for scalar-width work.
+  - Choice: Compute mode has an MMA executor at each launch cap. In the redistributed mode the lower cap has independent warp executors. The remaining groups still take warp items. Use the intersection of each group's masks for collective elections. Order eligible feed, chain, combine and control. A delegated mode requires an independent supplier or more feed-capable executors than the maximum number of live frames. Store the schedule's cap vector in constant memory. Only the cap lookup depends on the group index.
+  - Evidence: test_expert, test_mode_transitions, test_item_trace and choose_capabilities.mlir. A local cap array caused a stack allocation on production entries. Recompilation with the emitted constant array eliminated it. The production resource assertions cover the workload grid. The full candidate search and E2 comparisons remain pending.
+  - Impact: M6 will need to account for any additional blocking item. M7 can reuse the election if the selected caps cover the new handlers.
+  - Commit: [lib] let MMA executors claim warp work between fragments

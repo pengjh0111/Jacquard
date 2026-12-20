@@ -394,7 +394,7 @@ template <class C> struct Expert {
         return stop;
       }
       constexpr auto chainMask = capability(WorkKind::chain);
-      return select(mask & (Threads == threadsPerGroup ? chainMask : ~chainMask));
+      return select(Threads == threadsPerGroup ? mask : mask & ~chainMask);
     };
 #ifdef JQ_KERNEL_DEBUG
     auto begin = l0::globaltimer_ns();
@@ -439,9 +439,14 @@ template <class C> struct Expert {
       trace->dispatch = clock64() - trace->cycle;
       bool useful = true;
 #endif
-      if constexpr (Threads == threadsPerGroup) {
-        C::visit(job.item.variant, [&]<int N, int S>() { chain<N, S>(job, log); });
-      } else {
+      if (job.item.kind == WorkKind::chain) {
+        if constexpr (Threads == threadsPerGroup)
+          C::visit(job.item.variant, [&]<int N, int S>() { chain<N, S>(job, log); });
+        else
+          __trap();
+      } else if (threadIdx.x % Threads < warpSize) {
+        // The group claimed a warp-sized item. Its leading warp executes
+        // the item and meets the rest of the group at the next broadcast.
         switch (job.item.kind) {
         case WorkKind::feed:
           feed(job.item);
@@ -509,26 +514,21 @@ template <class C> struct Expert {
   }
 
   template <class Log>
-  __device__ __forceinline__ void execute(bool mma, unsigned mask, unsigned spin, Log log) {
+  __device__ __forceinline__ void execute(unsigned streamCap, unsigned groupMask, unsigned warpMask,
+                                          unsigned spin, Log log) {
     auto &state = sm.dispatch.mode;
     while (true) {
       if constexpr (C::dual) {
         if (state.active) {
-          if (mma)
-            stream<C::highCap>(mask, spin, log);
+          if (streamCap == C::highCap)
+            stream<C::highCap>(groupMask, spin, log);
           else
-            stream<C::lowCap>(mask, spin, log);
+            stream<C::lowCap>(warpMask, spin, log);
         } else {
-          if (mma)
-            run<threadsPerGroup>(mask, spin, log);
-          else
-            run<warpSize>(mask, spin, log);
+          run<threadsPerGroup>(groupMask, spin, log);
         }
       } else {
-        if (mma)
-          run<threadsPerGroup>(mask, spin, log);
-        else
-          run<warpSize>(mask, spin, log);
+        run<threadsPerGroup>(groupMask, spin, log);
       }
       __syncthreads();
       bool change = state.requested();

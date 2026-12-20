@@ -97,7 +97,10 @@ struct Generator {
           << idx
           << " {\nusing namespace "
              "l2;\nusing namespace l2::ctrl;\nusing T = "
-          << typeName(layer.getDtype()) << ";\nstruct Config {\nusing Element=T;\n";
+          << typeName(layer.getDtype()) << ";\n__constant__ unsigned streamCaps[]={";
+      for (auto cap : c.streamCaps.empty() ? c.caps : c.streamCaps)
+        out << cap << ",";
+      out << "};\nstruct Config {\nusing Element=T;\n";
       auto constant = [&](StringRef name, int64_t value) {
         out << "static constexpr " << (value > INT32_MAX ? "uint64_t" : "int") << " " << name << "="
             << value << ";\n";
@@ -160,7 +163,6 @@ struct Generator {
       constant("pageK", c.pageK);
       constant("depth", c.depth);
       constant("capacity", c.active);
-      constant("mmaMask", c.mmaMask);
       constant("initialCap", c.registers);
       constant("lowCap", c.lowCap);
       constant("highCap", c.highCap);

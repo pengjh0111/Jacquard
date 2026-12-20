@@ -34,7 +34,9 @@ def configured(request, workload, controllers, device):
     if controllers == 1:
         for kernel in artifact.manifest["kernels"]:
             usage = kernel["resources"]
-            assert usage["spill_store_bytes"] == usage["spill_load_bytes"] == 0, (spec, mode, usage)
+            assert (
+                usage["stack_bytes"] == usage["spill_store_bytes"] == usage["spill_load_bytes"] == 0
+            ), (spec, mode, usage)
     engine = jq.Engine(artifact, device.index)
     engine.set_layer(0, weights_from_block(block, artifact.manifest))
     return {mode: engine}, block

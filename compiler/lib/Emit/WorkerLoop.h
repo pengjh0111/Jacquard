@@ -251,13 +251,11 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   }
   executor.launch(log);
   if constexpr(C::controllers)if(!threadIdx.x)events.notify(C::workersReady);
-  if(C::mmaMask & (1u<<(threadIdx.x/threadsPerGroup))){
-    unsigned groupMask=mask;
-    for(unsigned w=0;w<warpsPerGroup;++w)
-      groupMask&=rt[C::masks+threadIdx.x/threadsPerGroup*warpsPerGroup+w];
-    mask=groupMask;
-  }
-  executor.execute(C::mmaMask & (1u<<(threadIdx.x/threadsPerGroup)),mask,rt[C::spin],log);
+  auto group=threadIdx.x/threadsPerGroup;
+  unsigned groupMask=mask;
+  for(unsigned w=0;w<warpsPerGroup;++w)
+    groupMask&=rt[C::masks+group*warpsPerGroup+w];
+  executor.execute(streamCaps[group],groupMask,mask,rt[C::spin],log);
   if(data.times){
     __syncthreads();
     if(!threadIdx.x && sm.experts.lastFragment){

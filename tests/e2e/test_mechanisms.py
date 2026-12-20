@@ -55,7 +55,7 @@ def test_live_table(build_engine, device):
     with torch.cuda.graph(graph):
         result = engine.forward(0, x, valid)
     base = engine.runtime_schedule()
-    mask = [211, 4, 8, 8] + [33] * 8
+    mask = [208] * 4 + [32] * 8
     updated = jq.schedule.override(
         base,
         {
@@ -116,6 +116,10 @@ def test_item_trace(build_engine, device, tmp_path):
     engine, block = build_engine(
         "synthetic", trace=True, overrides={"capabilities.trace_records": 1024}
     )
+    modes = engine.artifact.schedule["compile"]["modes"]
+    assert set(modes[0]["executors"]) == {"mma"}
+    assert set(modes[1]["executors"]) == {"mma", "warp"}
+    engine.set_runtime_schedule({"ablation": {"mode": "compute"}})
     x, valid = inputs(block, 17, device)
     plan = engine.dump_plan(len(x), dict(hidden=x, valid_tokens=valid))
     check(plan)
@@ -125,6 +129,9 @@ def test_item_trace(build_engine, device, tmp_path):
     assert 0 <= summary["tail_fraction"] <= 1
     chains = records[records["kind"] == 5]
     assert set(chains["phase"]) == {0, 1}
+    for kind in [4, 5, 6, 7]:
+        selected = records[records["kind"] == kind]
+        assert len(selected) and (selected["executors"] == 4).all()
     feeds = records[records["kind"] == 4]
     assert len(feeds) == int(chains["delegated"].sum()) > 0
     assert (feeds["feed_pickup_ns"] > 0).all()

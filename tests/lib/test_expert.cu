@@ -6,7 +6,7 @@
 namespace {
 using namespace jq::l2::ctrl;
 using T = cutlass::bfloat16_t;
-constexpr unsigned B = 17, K = 2, E = 3, H = 256, I = 128, W = 4, N = 8;
+constexpr unsigned B = 17, K = 2, E = 5, H = 256, I = 128, W = 4, N = 8;
 struct Config {
   using Element = T;
   // Synthetic two-class test allocation. The compiled layer derives caps from its device.
@@ -97,8 +97,9 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
   executor.launch(Log{&s->changes});
   unsigned seed = clock64() ^ (warp * 0x9e3779b9u);
   __nanosleep(__shfl_sync(0xffffffff, seed, 0) & 1023);
-  executor.execute(groupMask & (1u << (threadIdx.x / jq::threadsPerGroup)), ~0u, 16,
-                   Log{&s->changes});
+  unsigned cap =
+      groupMask & (1u << (threadIdx.x / jq::threadsPerGroup)) ? Config::highCap : Config::lowCap;
+  executor.execute(cap, ~0u, ~0u, 16, Log{&s->changes});
   counters.resetLastCTA(departure, W, &s->generation, s->leases, std::size(s->leases));
 }
 void encode(CUtensorMap &map, T *base, unsigned rows, unsigned cols, unsigned n) {

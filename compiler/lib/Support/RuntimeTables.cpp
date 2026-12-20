@@ -13,7 +13,11 @@ struct Candidate {
   int64_t width, states;
   StringRef strategy;
   double cost, once;
-  double forTokens(int64_t n) const { return ((n + width - 1) / width) * cost + once * n; }
+  double forTokens(int64_t n) const {
+    if (strategy == "resident" && n > width)
+      return std::numeric_limits<double>::infinity();
+    return ((n + width - 1) / width) * cost + once * n;
+  }
 };
 struct Choice {
   std::vector<Candidate> candidates;

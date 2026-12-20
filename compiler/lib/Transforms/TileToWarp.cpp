@@ -114,12 +114,13 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
                     num("page_activation", c.actBytes),
                     num("fixed_bytes", c.smem - c.slots * c.slotBytes - c.actBytes * c.actSlots -
                                            c.residentBytes)});
-    SmallVector<Attribute> allowed;
-    for (int g = 0; g < c.groups; ++g)
-      allowed.push_back(b.getArrayAttr(c.mmaMask & (1 << g) ? mma : simt));
+    mma.append(simt.begin(), simt.end());
     for (auto &caps : {c.caps, c.streamCaps}) {
       if (caps.empty())
         continue;
+      SmallVector<Attribute> allowed;
+      for (auto cap : caps)
+        allowed.push_back(b.getArrayAttr(cap >= c.registers ? mma : simt));
       createOp<Mode>(
           b, loc,
           {sym(caps == c.caps ? "compute" : "stream"), named("caps", b.getDenseI64ArrayAttr(caps)),

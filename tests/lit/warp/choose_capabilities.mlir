@@ -10,7 +10,7 @@
 // RUN: echo '{"runtime":{"ablation":{"capability_masks":[255,255,255,255,255,255,255,0,255,255,255,0]}}}' > %t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=MASK
 // CHECK: jq.capabilities =
-// CHECK-SAME: mma_mask
+// CHECK-SAME: executors
 // CHECK-SAME: lease_target
 // OLD: schedule v2 schema: unknown schema value, expected version 2, first unknown field buckets
 // POOL: runtime.phi
@@ -63,3 +63,8 @@
 // RUN: echo '{"runtime":{"ablation":{"capability_masks":[224,224,224,224,224,224,224,224,224,224,224,224]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=FED
 // FED: missing feed executor
+// RUN: echo '{"runtime":{"tables":{"strategy":[{"end":256,"S":1,"kind":"resident","width":8,"outer_width":8,"resident_width":8}]}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=SINGLE
+// SINGLE: resident activation requires a single token block
+// RUN: echo '{"runtime":{"ablation":{"capability_masks":[240,240,240,240,224,224,224,224,224,224,224,224]}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=FED

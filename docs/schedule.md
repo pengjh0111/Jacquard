@@ -97,19 +97,19 @@ The final end must equal max_tokens. Concatenating the width subsets
 must reproduce the increasing list of S=1 widths. Entries share the
 workspace, activation descriptors and launch geometry.
 
-A mode has per-group `caps` in registers per thread, a group bitset
-`mma_mask`, `slots`, `activation_bytes`, `resident_bytes`,
-`reserved_slots`, `reserved_activation` in slots and `mma_inflight`
-of one or two. Caps are aligned to the target quantum. The stream
-mode conserves their sum. Both modes use the same storage and MMA
-group mask. Preserve at least one operand window for the oldest
-work and a spare page. For multiple live frames the validator also
-reserves a full window for each frame.
+A mode has per-group `caps` in registers per thread and
+`executors` with one shape per cap. The launch mode uses all
+`mma`. The stream mode redistributes the same budget between
+higher `mma` and lower `warp` caps. Both use `slots`,
+`activation_bytes`, `resident_bytes`, `reserved_slots`,
+`reserved_activation` in slots and `mma_inflight` of one or two.
+All frames share the layout and each active frame needs a full window.
 
-The current mask uses bits 4 through 7 for feed, chain, combine and
-control. Every warp of an MMA group must allow chain. The remaining
-warps must cover combine, control and any delegated feed. Route and select are distributed
-by data index before the worker loop.
+Mask bits 4 through 7 allow feed, chain, combine and control.
+An MMA group intersects its four masks before choosing work.
+It can claim a warp-sized item between chains. A delegated variant
+requires a supplier in every mode even if all live frames hold
+consumer groups. Route and select use data-parallel loops.
 
 ### Tables and units
 
@@ -124,7 +124,7 @@ End at max_tokens, even for short entries. The zero case shares the
 first value. Batch tables have one sequence. The strategy table has
 one sequence per entry in entry order, each indexed by the number
 of tokens at a single expert. Specify `width`, `S`, `kind`,
-`resident_width` and `outer_width`. Only outer uses S=2. A forced
+`resident_width` and `outer_width`. Only outer uses S=2. A resident range must fit in a single token block throughout the entry. A forced
 width of zero makes that override unavailable. Runtime overrides
 cannot enable missing handlers.
 

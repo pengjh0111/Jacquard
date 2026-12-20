@@ -42,7 +42,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
 | WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07, D21 and D24. E3 pending |
 | WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
-| WP7 | Modes, families and activation | Shared context and compact descriptors, D25. Mode and family search pending |
+| WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Family search pending |
 | WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28. Final stress campaign pending |
 | WP9 | Chooser and schedule v3 | Pending |
 | WP10 | Isolated calibration and cost model | Pending |
@@ -63,7 +63,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Parallel FP32 decision and reusable inbox, D23 and D27–D28. E2 and E3 pending |
 | 8 | Waiting in price estimates | Calibration and model | E5 | Pending |
 | 9 | Coarse small-batch leases | Phase targets | E2, E4 | Device phase targets integrated, D21. E2 and E4 pending |
-| 10 | Identical executor shapes | Register modes | E2 | Pending |
+| 10 | Identical executor shapes | Register modes | E2 | Cap lookup and collective selection, D29. E2 pending |
 | 11 | Contention under open masks | Fragment selection | E2 | Pending |
 | 12 | Instrumentation overhead | Runtime timestamps and trace | E6 | Nine columns and phase wait totals, D20. Overhead pending |
 | 13 | Late shared work | Static preissue | W5 E3 | test_static_leases, D24. E3 pending |
@@ -302,6 +302,14 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 would need a controller identifier for multiple writers. M7 does not affect the log layout.
   - Commit: [lib] migrate priced suffixes and audit repeated transfers
 
+- M5.1-D29 Admit warp-sized items between MMA fragments
+  - Where: Prompt 5 §§5.6 and 6.3. Capability priority and the eligibility check for delegated supply.
+  - Options: Make a group unavailable until a chain appears, or allow one election for any eligible item and use the leading warp of that item for scalar-width work.
+  - Choice: Compute mode has an MMA executor at each launch cap. In the redistributed mode the lower cap has independent warp executors. The remaining groups still take warp items. Use the intersection of each group's masks for collective elections. Order eligible feed, chain, combine and control. A delegated mode requires an independent supplier or more feed-capable executors than the maximum number of live frames. Store the schedule's cap vector in constant memory. Only the cap lookup depends on the group index.
+  - Evidence: test_expert, test_mode_transitions, test_item_trace and choose_capabilities.mlir. A local cap array caused a stack allocation on production entries. Recompilation with the emitted constant array eliminated it. The production resource assertions cover the workload grid. The full candidate search and E2 comparisons remain pending.
+  - Impact: M6 will need to account for any additional blocking item. M7 can reuse the election if the selected caps cover the new handlers.
+  - Commit: [lib] let MMA executors claim warp work between fragments
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -409,7 +417,23 @@ ticket maps each message to its transfer, including stale messages.
 The CAS time is the sample immediately preceding the atomic operation.
 The controller still estimates speed from progress samples.
 
+WP7a removes the fixed group mask and enforces one token block
+for resident activations. The compiler still classifies register
+capacities relative to the launch cap pending the full production
+probe. The two layouts have different executor sets. The third,
+paired shape and the full selection search are pending. A collective
+executor claims a warp-sized item by consensus, which restricts
+asymmetric mask experiments to modes that retain coverage.
+
 ## Test results
+
+WP6g passed 24 lit, 37 CUDA and 356 pytest cases with the optional
+checkpoint skipped. WP8 passed the isolated five migration and one
+stress cases after adding receipts. W3 internal, W4 external and W5
+both sources passed all 20 targeted cases with the same log decoder.
+WP7a first failed to build after accidentally dropping the mode
+table reads. Restoring the four reads resolved that failure.
+
 
 WP6f passed 24 lit, 37 CUDA and 354 pytest cases with the optional
 checkpoint test skipped. The first WP8 transfer-format change passed
@@ -561,5 +585,6 @@ Pending the final source and data audit.
 | WP6d | [runtime] record fragment phases and production timing endpoints | Passed c4c9691 in 1254 s |
 | WP6e | [lib] issue ready leases from two projection intervals | Passed 76bd325 in 1391 s |
 | WP6f | [lib] prime static and routed windows before worker selection | Passed 67d8dcc in 880 s |
-| WP6g | [lib] delegate fragment supply to an eligible warp | Result and elapsed time in the commit body |
+| WP6g | [lib] delegate fragment supply to an eligible warp | Passed 967d8b4 in 1041 s |
 | WP8 | [lib] migrate priced suffixes and audit repeated transfers | Result and elapsed time in the commit body |
+| WP7a | [lib] let MMA executors claim warp work between fragments | Result and elapsed time in the commit body |

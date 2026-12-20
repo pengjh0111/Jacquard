@@ -254,7 +254,9 @@ llvm::Error Capabilities::validate() {
   for (auto cap : caps)
     if (cap % step || cap != registers)
       mode.fail("caps", Twine("compute cap must equal launch allocation ") + Twine(registers));
-  mmaMask = mode.number("mma_mask", 1, (1 << groups) - 2);
+  for (auto &shape : mode.array("executors", groups))
+    if (shape.getAsString() != "mma")
+      mode.fail("executors", "launch cap requires mma");
   inflight = mode.number("mma_inflight", 1, 2);
   depth = pool.number("depth", inflight + 1, 64);
   reserve = mode.number("reserved_slots", inflight + 1, 63);
@@ -269,15 +271,22 @@ llvm::Error Capabilities::validate() {
     if (!message.empty())
       return invalid("validation", message);
     for (auto &[key, value] : *mode.obj)
-      if (StringRef(key) != "caps" && (!other.obj->get(key) || *other.obj->get(key) != value))
-        return invalid("compile.modes", "shared layout and executor masks must match");
+      if (StringRef(key) != "caps" && StringRef(key) != "executors" &&
+          (!other.obj->get(key) || *other.obj->get(key) != value))
+        return invalid("compile.modes", "shared layouts must match");
+    auto &shapes = other.array("executors", groups);
+    if (!message.empty())
+      return invalid("validation", message);
     int64_t total = 0;
     for (int g = 0; g < groups; ++g) {
-      auto &expected = mmaMask & (1 << g) ? highCap : lowCap;
       auto cap = streamCaps[g];
-      if (cap % step || ((mmaMask & (1 << g)) ? cap <= registers : cap >= registers) ||
-          (expected != registers && expected != cap))
+      bool mma = cap > registers;
+      auto &expected = mma ? highCap : lowCap;
+      if (cap % step || cap == registers || (expected != registers && expected != cap))
         return invalid("compile.modes[1].caps", "inconsistent register class");
+      if (shapes[g].getAsString() != (mma ? "mma" : "warp"))
+        return invalid("compile.modes[1].executors",
+                       Twine("inconsistent shape at cap ") + Twine(cap));
       expected = cap;
       total += cap;
     }
@@ -332,23 +341,36 @@ llvm::Error Capabilities::validate() {
   if (!message.empty())
     return invalid("validation", message);
   auto bit = [](warp::WorkKind kind) { return 1u << unsigned(kind); };
-  unsigned allowed = 0;
-  bool chain = false;
-  for (int g = 0; g < groups; ++g) {
-    unsigned all = ~0u;
-    for (int w = 0; w < warpsPerGroup; ++w) {
-      unsigned bits = mask[g * warpsPerGroup + w];
-      all &= bits;
-      if (!(mmaMask & (1 << g)))
-        allowed |= bits;
+  bool safeFeed = true;
+  for (const auto &allocation : {caps, streamCaps}) {
+    if (allocation.empty())
+      continue;
+    unsigned allowed = 0, feedGroups = 0;
+    bool chain = false, independentFeed = false;
+    for (int g = 0; g < groups; ++g) {
+      unsigned all = ~0u, any = 0;
+      for (int w = 0; w < warpsPerGroup; ++w) {
+        auto bits = mask[g * warpsPerGroup + w];
+        all &= bits;
+        any |= bits;
+      }
+      bool mma = allocation[g] >= registers;
+      auto bits = mma ? all : any;
+      allowed |= bits;
+      bool takesChain = mma && (all & bit(warp::WorkKind::chain));
+      chain |= takesChain;
+      if (bits & bit(warp::WorkKind::feed)) {
+        ++feedGroups;
+        independentFeed |= !takesChain;
+      }
     }
-    if (mmaMask & (1 << g))
-      chain |= bool(all & bit(warp::WorkKind::chain));
+    auto required = bit(warp::WorkKind::combine) | bit(warp::WorkKind::control);
+    if (!chain || (allowed & required) != required)
+      return invalid("runtime.ablation.capability_masks",
+                     "missing complete chain group or combine/control executor");
+    // A started consumer can occupy at most one executor per frame.
+    safeFeed &= independentFeed || feedGroups > active;
   }
-  unsigned required = bit(warp::WorkKind::combine) | bit(warp::WorkKind::control);
-  if (!chain || (allowed & required) != required)
-    return invalid("runtime.ablation.capability_masks",
-                   "missing complete chain group or combine/control executor");
   auto gains = tables.numbers("mode", variants.size(), -INT32_MAX, INT32_MAX);
   auto cost = tables.number("reconf");
   auto factor = runtime.number("mode_hysteresis");
@@ -442,6 +464,8 @@ llvm::Error Capabilities::validate() {
       if (!n)
         range.fail("kind", "forced strategy unavailable in entry");
     }
+    if (*type == "resident" && std::min(range.number("end"), entries[segment].last) > n)
+      range.fail("width", "resident activation requires a single token block");
     auto strategy = std::distance(std::begin(names), llvm::find(names, *type));
     for (int64_t i = 0; i < length; ++i)
       for (auto value : {n | (states << 16) | (strategy << 24), prices[0], prices[1], fixedCosts[0],
@@ -501,7 +525,7 @@ llvm::Error Capabilities::validate() {
     if (!source || (*source != "self" && *source != "delegate"))
       return invalid("runtime.tables.feed",
                      Twine("expected self or delegate at index ") + Twine(i));
-    if (*source == "delegate" && !(allowed & bit(warp::WorkKind::feed)))
+    if (*source == "delegate" && !safeFeed)
       return invalid("runtime.ablation.capability_masks",
                      "missing feed executor for delegated variant");
     words[feedOffset() + *v->getInteger("N") / 8 + 64 * (*v->getInteger("S") - 1)] =
