@@ -1755,3 +1755,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_worker, test_dispatch and test_expert passed. test_moe_layer and test_mechanisms passed all 61 cases during cutover. The registry rejection test checks the weight implementation attached to the chain.
   - Impact: M6 must keep external work out of this page loop. M7 must supply byte counts and shape-specific layouts for its own page types.
   - Commit: [lib] replace operand tickets with self-supplied expert chains
+
+- M5.1-D19 Publish compact rows from the whole grid
+  - Where: Prompt 5 §6.4. Row ownership and publication granularity are unmarked.
+  - Options: Split the vectors of each row across CTAs or use a whole CTA for each selected row.
+  - Choice: Use a grid-stride loop over compact row ordinals. Find the expert by binary search in token prefixes. Each participating CTA copies one row with aligned vectors and publishes it with one release after the proxy fence. Require the full expert count on consumption.
+  - Evidence: D12 motivates keeping packing. The expert test exercises all four strategies. The activation invariance matrix passed both controller counts and all five distributions. E1 and E2 must establish the end-to-end crossover.
+  - Impact: M6 must preserve the row-ready publication when tokens arrive remotely. M7 must change the vector layout and transaction accounting for packed types.
+  - Commit: [lib] distribute activation packing across the grid

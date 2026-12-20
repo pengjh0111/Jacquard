@@ -3,7 +3,7 @@
 #include <cuda/atomic>
 
 namespace jq::l1 {
-enum class WorkKind : uint8_t { permute = 4, chain, combine, control };
+enum class WorkKind : uint8_t { chain = 5, combine, control };
 struct alignas(16) Item {
   uint64_t key;
   uint32_t lease;

@@ -1,7 +1,7 @@
 #pragma once
 #include "jq/l2/ctrl/dispatch.cuh"
 #include "jq/l2/mem/gather_rows.cuh"
-#include "jq/l2/mem/permute.cuh"
+#include "jq/l2/mem/pack_rows.cuh"
 #include "jq/l2/mem/tma_page.cuh"
 #include "jq/l2/mem/tma_rows.cuh"
 #include "jq/l2/mma/fragment.cuh"
@@ -10,6 +10,33 @@
 #include "jq/l2/xform/partial.cuh"
 
 namespace jq::l2::ctrl {
+// Partition compact token rows across the whole grid, including the
+// controller. The row owner publishes only after its last vector store.
+template <class T>
+__device__ __forceinline__ void packSelected(const Bootstrap &boot, const T *x, T *out,
+                                             const unsigned *pairs, unsigned stride, unsigned k,
+                                             unsigned hidden, l1::Counters events, unsigned first) {
+  auto n = boot.params.experts;
+  for (unsigned row = blockIdx.x; row < boot.lines[n - 1].tokens; row += gridDim.x) {
+    unsigned lo = 0, hi = n;
+    while (lo < hi) {
+      unsigned mid = (lo + hi) / 2;
+      if (boot.lines[mid].tokens <= row)
+        lo = mid + 1;
+      else
+        hi = mid;
+    }
+    unsigned e = lo;
+    if (boot.params.byCount[boot.counts[e]].strategy != Strategy::packed)
+      continue;
+    unsigned begin = e ? boot.lines[e - 1].tokens : 0;
+    CsrTokens rows{{int(e * stride + row - begin), pairs, int(k)}};
+    mem::pack_rows(out + row * hidden, x, rows, 1, hidden, 0, 1);
+    __syncthreads();
+    if (!threadIdx.x)
+      events.notify(first + e);
+  }
+}
 template <class T> struct ExpertData {
   const T *x;
   T *h;
@@ -22,7 +49,7 @@ template <class T> struct ExpertData {
   unsigned hBase, cutBase;
   T *packed = nullptr;
   const CUtensorMap *packedMap = nullptr;
-  unsigned permuteDone = 0;
+  unsigned packDone = 0;
   T *sharedH = nullptr;
   T *sharedOut = nullptr;
   const CUtensorMap *sharedUp = nullptr, *sharedDown = nullptr, *sharedHidden = nullptr;
@@ -77,8 +104,9 @@ template <class C> struct Expert {
       if (item.kind != WorkKind::chain)
         return true;
       bool ready = !item.target || context.counters.ready(data.hBase + item.event, item.target);
-      if (sm.dispatch.fragment(item).lease.variant.strategy == Strategy::permute)
-        ready = context.counters.ready(data.permuteDone + item.expert, 1);
+      if (sm.dispatch.fragment(item).lease.variant.strategy == Strategy::packed)
+        ready = context.counters.ready(data.packDone + item.expert,
+                                       context.bootstrap.counts[item.expert]);
 #ifdef JQ_KERNEL_TRACE
       blocked |= !ready;
 #endif
@@ -130,7 +158,7 @@ template <class C> struct Expert {
             l.count, C::hidden};
         src(dst, bar, page);
       };
-      if (l.projection || l.variant.strategy == Strategy::permute)
+      if (l.projection || l.variant.strategy == Strategy::packed)
         emit.template operator()<mma::Input::dense>(Dense{0});
       else if (resident)
         emit.template operator()<mma::Input::resident>(Dense{0});
@@ -260,13 +288,6 @@ template <class C> struct Expert {
         C::visit(job.item.variant, [&]<int N, int S>() { chain<N, S>(job, log); });
       } else {
         switch (job.item.kind) {
-        case WorkKind::permute: {
-          auto &l = sm.dispatch.fragment(job.item).lease;
-          mem::Permute::run<C::hidden>(data.packed + l.offset * C::hidden, data.x,
-                                       CsrTokens{pairs(l)}, context.bootstrap.counts[l.expert],
-                                       context.counters, data.permuteDone + l.expert);
-          break;
-        }
         case WorkKind::combine: {
           auto &fragment = sm.dispatch.fragment(job.item);
           auto &l = fragment.lease;

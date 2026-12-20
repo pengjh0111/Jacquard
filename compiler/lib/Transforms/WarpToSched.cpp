@@ -104,7 +104,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
           events.add("mail", 2 * c.workers);
           workspace.add("inboxes", 4 * c.workers * c.inbox, 16);
         }
-        events.add("permute_done", e);
+        events.add("pack_done", e);
         events.add("h", pairs + (dim(schema::Is) ? batch : 0));
         events.add("cut", pairs * rows);
         events.add("combine", batch * h / target->mma.m);

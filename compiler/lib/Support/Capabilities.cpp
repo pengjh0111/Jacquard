@@ -346,11 +346,10 @@ llvm::Error Capabilities::validate() {
     if (mmaMask & (1 << g))
       chain |= bool(all & bit(warp::WorkKind::chain));
   }
-  unsigned required =
-      bit(warp::WorkKind::permute) | bit(warp::WorkKind::combine) | bit(warp::WorkKind::control);
+  unsigned required = bit(warp::WorkKind::combine) | bit(warp::WorkKind::control);
   if (!chain || (allowed & required) != required)
     return invalid("runtime.ablation.capability_masks",
-                   "missing complete chain group or pack/combine/control executor");
+                   "missing complete chain group or combine/control executor");
   auto gains = tables.numbers("mode", variants.size(), -INT32_MAX, INT32_MAX);
   auto cost = tables.number("reconf");
   auto factor = runtime.number("mode_hysteresis");

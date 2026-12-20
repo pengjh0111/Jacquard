@@ -49,8 +49,7 @@ template <int Capacity> struct WorkQueues {
     auto take = [&](WorkKind kind) {
       return (mask & capability(kind)) && queues[unsigned(kind)].take(scan, ready, result.item);
     };
-    result.found = take(WorkKind::chain) || take(WorkKind::permute) || take(WorkKind::combine) ||
-                   take(WorkKind::control);
+    result.found = take(WorkKind::chain) || take(WorkKind::combine) || take(WorkKind::control);
     return result;
   }
 };

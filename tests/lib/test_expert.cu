@@ -30,7 +30,7 @@ struct Config {
 };
 constexpr unsigned hBase = E + 2, cutBase = hBase + B * K,
                    combineBase = cutBase + B * K * (Config::upRows + Config::downRows),
-                   permuteBase = combineBase + B * Config::downRows, departure = permuteBase + E;
+                   packBase = combineBase + B * Config::downRows, departure = packBase + E;
 struct State {
   alignas(128) T up[E][2 * I][H], down[E][H][I], x[B][H], h[B * K][I], y[B][H];
   alignas(128) T packed[B * K][H];
@@ -82,6 +82,7 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
                  limits,
                  scratch};
   boot.build();
+  packSelected(boot, s->x[0], s->packed[0], s->pairs, B, K, H, counters, packBase);
   DispatchContext context{
       boot,     {s->leases, s->generation}, s->progress + blockIdx.x, counters, E + 1, blockIdx.x,
       {s->mode}};
@@ -93,7 +94,7 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
                      s->maps, s->maps + 1, s->maps + 2, combine,    hBase,       cutBase};
   data.packed = s->packed[0];
   data.packedMap = s->maps + 2 + N;
-  data.permuteDone = permuteBase;
+  data.packDone = packBase;
   Expert<Config> executor{data, context, store, Config::capacity};
   unsigned seed = clock64() ^ (warp * 0x9e3779b9u);
   __nanosleep(__shfl_sync(0xffffffff, seed, 0) & 1023);
@@ -150,7 +151,7 @@ int main() {
   check(cudaMemcpy(d, s.get(), sizeof(State), cudaMemcpyHostToDevice));
   constexpr unsigned bytes = sizeof(ExpertStorage<Config>);
   check(cudaFuncSetAttribute(launch, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes));
-  for (auto strategy : {Strategy::stream, Strategy::outer, Strategy::resident, Strategy::permute}) {
+  for (auto strategy : {Strategy::stream, Strategy::outer, Strategy::resident, Strategy::packed}) {
     for (auto &v : s->variants) {
       v.strategy = strategy;
       v.states = strategy == Strategy::outer ? 2 : 1;

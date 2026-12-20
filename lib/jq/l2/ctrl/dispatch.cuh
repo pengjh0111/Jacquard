@@ -209,10 +209,6 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
                               : c.bootstrap.params.shape.rows[0] /
                                     c.bootstrap.params.byCount[c.bootstrap.counts[l.expert]].states)
                        : 0;
-      if (l.variant.strategy == Strategy::permute && !l.block && !row && !f.page) {
-        item.kind = WorkKind::permute;
-        enqueue(item);
-      }
       item.kind = WorkKind::chain;
       enqueue(item);
     }

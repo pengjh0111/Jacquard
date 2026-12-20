@@ -11,7 +11,7 @@ NAMES = (
     "",
     "",
     "",
-    "permute",
+    "",
     "chain",
     "combine",
     "control",

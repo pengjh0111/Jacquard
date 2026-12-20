@@ -195,7 +195,7 @@ struct Generator {
         constant(key, offset(workspace, key));
       constant("logits", std::max<int64_t>(0, offset(workspace, "logits")));
       constant("packed", offset(workspace, "packed"));
-      constant("permuteDone", offset(events, "permute_done"));
+      constant("packDone", offset(events, "pack_done"));
       constant("residentBytes", c.residentBytes);
       constant("h", offset(workspace, "hidden"));
       constant("slotsBase", offset(workspace, "slots"));

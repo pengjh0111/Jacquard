@@ -4,7 +4,7 @@
 
 namespace jq::l2::ctrl {
 using Cost = unsigned long long;
-enum class Strategy : unsigned char { stream, outer, resident, permute };
+enum class Strategy : unsigned char { stream, outer, resident, packed };
 
 struct Variant {
   unsigned short width;

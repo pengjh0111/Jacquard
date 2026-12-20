@@ -137,6 +137,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
 #ifdef JQ_KERNEL_TRACE
   trace.mark(12);
 #endif
+  packSelected(boot,static_cast<const T*>(p.x),address<T>(p,C::packed),pairs,C::maxTokens,C::topK,C::hidden,events,C::packDone);
   auto *leases=address<uint64_t>(p,C::leases);
   auto *plan=reinterpret_cast<uint64_t*>(p.plan);
   if(plan && !blockIdx.x && threadIdx.x<C::workers){
@@ -194,7 +195,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
   }
   data.packed=address<T>(p,C::packed);
   data.packedMap=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0));
-  data.permuteDone=C::permuteDone;
+  data.packDone=C::packDone;
   Executor executor{data,context,sm.experts,scan};
   LeaseLog log{plan?plan+C::headerWords:nullptr,&sm.experts.dispatch.mode.desired};
 #ifdef JQ_KERNEL_TRACE

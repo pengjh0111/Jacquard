@@ -98,7 +98,6 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       (executor == Executor::warpgroup ? mma : simt).push_back(id);
       return id;
     };
-    add(WorkKind::permute, Executor::warp, "jq_warp.permute");
     for (auto &v : *c.document.getObject("compile")->getArray("variants")) {
       auto n = *v.getAsObject()->getInteger("N");
       auto states = *v.getAsObject()->getInteger("S");

@@ -2,7 +2,7 @@
 #include "jq/l1/pool.cuh"
 #include "jq/l2/ctrl/controller.cuh"
 #include "jq/l2/mem/gather_rows.cuh"
-#include "jq/l2/mem/permute.cuh"
+#include "jq/l2/mem/pack_rows.cuh"
 #include "jq/l2/mem/tma_rows.cuh"
 #include "jq/l2/xform/partial.cuh"
 
@@ -159,7 +159,7 @@ __global__ void activate(Trial *t, T *src, T *packed, const CUtensorMap *map) {
     mbar_wait_parity(&bar, i % 2);
   }
   auto gathered = globaltimer_ns();
-  jq::l2::mem::Permute::run<H>(packed, src, rows, N, {t->events}, 0);
+  jq::l2::mem::pack_rows(packed, src, rows, N, H, 0, 1);
   __syncwarp();
   auto permuted = globaltimer_ns();
   for (int i = 0; i < iterations; ++i) {

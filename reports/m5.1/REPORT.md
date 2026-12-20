@@ -57,7 +57,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Live self-supply in expert.cuh, E0 and D18. E3 and E1 pending |
 | 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Pending |
 | 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders and paired fragments tested |
-| 4 | Serial packing | Gather and packing | E0, E1 | Isolated pack measured, D12, worker changes pending |
+| 4 | Serial packing | Gather and packing | E0, E1 | Parallel row publication integrated, D12 and D19, E1 pending |
 | 5 | Router and first issue latency | Opening::stage and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Diagnosed, rewrite pending |
 | 6 | Global polling in selection | Local accounting | Audit 8, E3 | Pending |
 | 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Pending |
@@ -220,6 +220,15 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 must keep external work out of this page loop. M7 must supply byte counts and shape-specific layouts for its own page types.
   - Commit: [lib] replace operand tickets with self-supplied expert chains
 
+
+- M5.1-D19 Publish compact rows from the whole grid
+  - Where: Prompt 5 §6.4. Row ownership and publication granularity are unmarked.
+  - Options: Split the vectors of each row across CTAs or use a whole CTA for each selected row.
+  - Choice: Use a grid-stride loop over compact row ordinals. Find the expert by binary search in token prefixes. Each participating CTA copies one row with aligned vectors and publishes it with one release after the proxy fence. Require the full expert count on consumption.
+  - Evidence: D12 motivates keeping packing. The expert test exercises all four strategies. The activation invariance matrix passed both controller counts and all five distributions. E1 and E2 must establish the end-to-end crossover.
+  - Impact: M6 must preserve the row-ready publication when tokens arrive remotely. M7 must change the vector layout and transaction accounting for packed types.
+  - Commit: [lib] distribute activation packing across the grid
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -268,7 +277,15 @@ intervals and direct preissue still require integration. Trace fields
 for weight and activation now hold total and first-page wait cycles.
 Trace consumers still need updated labels.
 
+WP6c removes the single-warp reordering op and uses CTA row
+publication. The old strategy spelling still occurs in the schedule
+and calibration pending their format changes. The final dependency
+check must move from selection to lease issue.
+
 ## Test results
+
+WP6c passed the ten forced-activation comparisons, including both
+controller counts. All 61 layer and mechanism cases also passed.
 
 During WP6b a transitive include removal broke p13_workers. It now
 includes its pool header directly. The first IR cleanup lost the
@@ -376,3 +393,4 @@ Pending the final source and data audit.
 | WP4b | [reports] record isolated fragment and stream measurements | Passed 6e14849 in 2726 s |
 | WP6a | [lib] order incoming leases and reserve windows before issue | Result and elapsed time in the commit body |
 | WP6b | [lib] replace operand tickets with self-supplied expert chains | Result and elapsed time in the commit body |
+| WP6c | [lib] distribute activation packing across the grid | Result and elapsed time in the commit body |
