@@ -13,9 +13,9 @@ using namespace llvm;
 
 namespace jq {
 Expected<CostModel> CostModel::read(StringRef path, const DeviceInfo &device) {
-  constexpr StringRef groups[] = {"stream", "sync",    "step",     "dispatch", "retention",
-                                  "reduce", "launch",  "unit",     "prologue", "pool",
-                                  "lease",  "control", "strategy", "reconf"};
+  constexpr StringRef groups[] = {"stream",    "fragment", "sync",    "step",     "dispatch",
+                                  "retention", "reduce",   "launch",  "unit",     "prologue",
+                                  "pool",      "lease",    "control", "strategy", "reconf"};
   auto key = device.key();
   std::string command = "PYTHONPATH=bench python -m jqcalibrate --device 0 --groups ";
   for (auto [i, name] : enumerate(groups)) {
@@ -65,6 +65,19 @@ Expected<CostModel> CostModel::parse(StringRef groups) {
       return createStringError("cost model: invalid group %s", group.str().c_str());
     for (auto &[name, data] : *fields) {
       auto key = (Twine(StringRef(group)) + "." + StringRef(name)).str();
+      if (group == "fragment") {
+        SmallVector<StringRef> fields;
+        StringRef(name).split(fields, '_');
+        FragmentKey dimensions{};
+        auto value = data.getAsNumber();
+        if (fields.size() != dimensions.size() || !value || !std::isfinite(*value) || *value <= 0)
+          return createStringError("cost model: invalid fragment service %s", key.c_str());
+        for (auto [i, s] : llvm::enumerate(fields))
+          if (s.getAsInteger(10, dimensions[i]) || dimensions[i] < 0)
+            return createStringError("cost model: invalid fragment axis %s", key.c_str());
+        model.fragments.emplace(dimensions, *value);
+        continue;
+      }
       auto &t = model.tables[key];
       auto invalid = [&] {
         return createStringError("cost model: invalid grid or values for %s", key.c_str());

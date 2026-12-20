@@ -43,6 +43,8 @@ struct Capabilities {
   int64_t loadsOffset() const { return Masks + threads / 32; }
   int64_t targetOffset() const { return loadsOffset() + 2 * workers; }
   int64_t variantOffset() const { return targetOffset() + maxTokens + 1; }
+  static int64_t metadataBytes(int64_t experts, int64_t workers, int64_t threads, int64_t active,
+                               int64_t depth, int64_t slots, int64_t actSlots, int64_t units);
   std::string dump() const;
   std::string binary() const;
   llvm::Error patch(llvm::StringRef file, bool runtimeOnly);

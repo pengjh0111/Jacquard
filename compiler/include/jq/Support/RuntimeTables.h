@@ -10,6 +10,7 @@ struct Pricing {
   bool internal, dual;
 };
 struct RuntimeTables {
+  static std::vector<double> demand(llvm::StringRef route, int64_t experts, int64_t k);
   llvm::json::Array strategy, mode, targets, hysteresis, predictions;
   int64_t page[2]{}, fixed[2]{}, merge[2]{};
   int64_t switchCost = 0, rate = 0, threshold = 0, spin = 0;

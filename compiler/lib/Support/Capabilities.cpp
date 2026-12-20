@@ -168,6 +168,13 @@ llvm::Expected<Capabilities> Capabilities::read(StringRef text) {
   return cfg;
 }
 
+int64_t Capabilities::metadataBytes(int64_t experts, int64_t workers, int64_t threads,
+                                    int64_t active, int64_t depth, int64_t slots, int64_t actSlots,
+                                    int64_t units) {
+  return llvm::alignTo(32 * experts + 8 * workers + 64 * (threads / warpSize) +
+                           active * (512 + 8 * depth) + 32 * (slots + actSlots) + 20 * units + 4096,
+                       1024);
+}
 llvm::Error Capabilities::validate() {
   std::string message;
   Reader root{&document, "", message};
@@ -377,10 +384,8 @@ llvm::Error Capabilities::validate() {
   // Shared metadata includes both prefix lines, water levels, mailboxes,
   // queue entries, pool barriers and fragment state. The generated TU
   // also asserts that the C++ storage fits this layout.
-  auto fixed = llvm::alignTo(32 * experts + 8 * workers + 64 * (threads / warpSize) +
-                                 active * (512 + 8 * depth) + 32 * (slots + actSlots) +
-                                 20 * active * depth * ((slotBytes + actBytes) / unitBytes) + 4096,
-                             1024);
+  auto fixed = metadataBytes(experts, workers, threads, active, depth, slots, actSlots,
+                             active * depth * ((slotBytes + actBytes) / unitBytes));
   residentBytes = mode.number("resident_bytes", widths.front() * hidden * 2, smemLimit);
   if (residentBytes % 1024)
     mode.fail("resident_bytes", "expected a multiple of 1024");

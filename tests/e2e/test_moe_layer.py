@@ -80,7 +80,7 @@ def test_external(build_engine, device, valid, routing):
 
 def test_multichain(build_engine, device):
     engine, block = build_engine(
-        "qwen3", True, buckets=(64,), overrides={"capabilities.widths": (8, 16)}
+        "qwen3", True, buckets=(64,), overrides={"capabilities.variant_budget": 3}
     )
     x, count = inputs(block, 64, device, True)
     check_internal(engine.forward(0, x, count), x, block, 64)

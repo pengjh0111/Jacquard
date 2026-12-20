@@ -29,7 +29,7 @@ def configured(request, workload, controllers, device):
     artifact = jq.compile(
         routed(spec, mode),
         device=device.index,
-        policy_overrides={"capabilities.controllers": controllers},
+        schedule={"compile": {"controllers": controllers}},
     )
     if controllers == 1:
         for kernel in artifact.manifest["kernels"]:

@@ -44,7 +44,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
 | WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Token-major production path, D30. Both forms of pairing executable, D31. Family search pending |
 | WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28. Final stress campaign pending |
-| WP9 | Chooser and schedule v3 | Handler probes and legality integrated, D32. Schedule v3, per-projection page sizes, variable slots, D33. Search pending |
+| WP9 | Chooser and schedule v3 | Handler probes and legality integrated, D32. Schedule v3, per-projection page sizes, variable slots, D33. Sparse layout search and policy cleanup, D34. Integrated cost search pending |
 | WP10 | Isolated calibration and cost model | Pending |
 | WP11 | Removal and design audit | Pending |
 | WP12 | Coverage and clean verification | Pending |
@@ -342,6 +342,14 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 can account for a different fixed load in each projection. M7 needs a different byte extent and alignment per operand.
   - Commit: [compiler] encode projection costs and fragment windows in schedule v3
 
+- M5.1-D34 Rank feasible layouts using a sparse service grid
+  - Where: Prompt 5 §§5.2–5.5 and 9.1–9.4. The initial search order is an implementation choice.
+  - Options: Interpolate across unmeasured shapes or enumerate only cells with complete service records and mode coverage.
+  - Choice: Import E0's isolated medians with the source stamp. Enumerate compatible K dimensions, window sizes, positive preissue counts and both supply methods. Account for opening, resident, metadata and page bytes before scoring. Weight expert block counts by expected occupancy across uniform, Zipf and hot samples. Require an all-MMA mode and a mixed mode by default. Explicit schedules can constrain the launch to compute or paired configurations. Publish the feasible candidates, service scores and isolated handler menu.
+  - Evidence: The synthetic chooser test checks deterministic generation and overrides. test_phase_pages and test_worker_configuration exercise schedule constraints. The input is experiments/E0/p14_fragments.json. Larger windows on the internal route are limited by concurrent router scratch. The full service model follows in WP10.
+  - Impact: M6 can supply a different distribution of local counts. M7 needs the service grid and page geometry for its operand types.
+  - Commit: [compiler] search calibrated windows and remove structural policy
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -491,7 +499,27 @@ It requires the previous calibration file until WP10. The schedule
 name for parallel packing is packed. The spelling of the input key
 for the previous measurement is unchanged.
 
+WP9c uses E0 to rank layouts for a bounded set of row widths.
+Automatic selection still requires a dual mode and one spare group
+for supply. Frame count, register delta, in-flight MMA count, static
+prefetch, controller count and control defaults use structural rules
+pending WP10. Groups without a dual mode, wider families and pairs
+are available by schedule. Widths are selected in increasing order
+within the search budget. The interim score omits dependency waits
+and does not yet vary the entry partition, expert strategies or
+controller settings jointly. The estimator charges internal routing
+for the larger router scratch even if GEMV wins. Calibration schema
+4 is temporarily extended with fragment data until the replacement
+of the old unit and pool groups. The previous calibration entry
+points still refer to removed policy fields until WP10.
+
 ## Test results
+
+WP7b passed 24 lit, 37 CUDA and 367 pytest cases. WP7c passed
+24 lit, 37 CUDA and 368 pytest cases. Both skipped only the
+optional checkpoint. WP9c passed 24 lit cases and the ten selected
+W1–W5 entries assembled with zero spill and zero stack.
+
 
 WP7a passed 24 lit, 37 CUDA and 366 pytest cases with the optional
 checkpoint skipped. WP9b initially failed eight lit cases after
@@ -685,7 +713,8 @@ Pending the final source and data audit.
 | WP6g | [lib] delegate fragment supply to an eligible warp | Passed 967d8b4 in 1041 s |
 | WP8 | [lib] migrate priced suffixes and audit repeated transfers | Passed 311480b in 1348 s |
 | WP7a | [lib] let MMA executors claim warp work between fragments | Passed 77fcf41 in 1783 s |
-| WP7b | [lib] execute token-major leases through both expert projections | Result and elapsed time in the commit body |
-| WP7c | [lib] execute shared operands with a coupled warpgroup pair | Result and elapsed time in the commit body |
+| WP7b | [lib] execute token-major leases through both expert projections | Passed 4996350 in 1797 s |
+| WP7c | [lib] execute shared operands with a coupled warpgroup pair | Passed 06c5244 in 1909 s |
 | WP9a | [compiler] validate executor menus with assembled handler probes | Result and elapsed time in the commit body |
 | WP9b | [compiler] encode projection costs and fragment windows in schedule v3 | Result and elapsed time in the commit body |
+| WP9c | [compiler] search calibrated windows and remove structural policy | Result and elapsed time in the commit body |

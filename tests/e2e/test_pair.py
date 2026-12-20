@@ -12,8 +12,14 @@ from test_plan_matrix import prepare
 
 def test_pairs(device):
     spec = routed(SPECS["qwen3"], "external")
-    options = {"capabilities.groups": 2, "capabilities.mma_groups": 1, "capabilities.active": 1}
-    schedule = jq.compile(spec, device=device.index, policy_overrides=options).schedule
+    options = {
+        "compile": {
+            "kernel": {"warpgroups": 2},
+            "fragments": {"capacity": 1},
+            "pool": {"window": 2, "page_k": [64, 64]},
+        }
+    }
+    schedule = jq.compile(spec, device=device.index, schedule=options).schedule
     built = schedule["compile"]
     tables = schedule["runtime"]["tables"]
     built["modes"].append(dict(built["modes"][0], executors=["pair", "pair"]))
@@ -23,7 +29,7 @@ def test_pairs(device):
             tables[key].extend(tables[key][-2:])
         tables["mode"].append(0)
         tables["feed"].append("self")
-    artifact = jq.compile(spec, device=device.index, policy_overrides=options, schedule=schedule)
+    artifact = jq.compile(spec, device=device.index, schedule=schedule)
     use = artifact.manifest["kernels"][0]["resources"]
     assert use["stack_bytes"] == use["spill_store_bytes"] == use["spill_load_bytes"] == 0, use
     block = jq.JqMoEBlock.random(spec, device, seed=13)

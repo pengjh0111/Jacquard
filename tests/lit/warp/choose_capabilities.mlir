@@ -60,17 +60,17 @@
 // RUN: echo '{"runtime":{"tables":{"feed":["invalid","self","self","self"]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=FEED
 // FEED: runtime.tables.feed: expected self or delegate at index 0
-// RUN: echo '{"runtime":{"ablation":{"capability_masks":[224,224,224,224,224,224,224,224,224,224,224,224]}}}' >%t.json
+// RUN: echo '{"runtime":{"tables":{"feed":["delegate","delegate","delegate","delegate"]},"ablation":{"capability_masks":[224,224,224,224,224,224,224,224,224,224,224,224]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=FED
 // FED: missing feed executor
 // RUN: echo '{"runtime":{"tables":{"strategy":[{"end":256,"S":1,"kind":"resident","width":8,"outer_width":8,"resident_width":8}]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=SINGLE
 // SINGLE: resident activation requires a single token block
-// RUN: echo '{"runtime":{"ablation":{"capability_masks":[240,240,240,240,224,224,224,224,224,224,224,224]}}}' >%t.json
+// RUN: echo '{"runtime":{"tables":{"feed":["delegate","delegate","delegate","delegate"]},"ablation":{"capability_masks":[240,240,240,240,224,224,224,224,224,224,224,224]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=FED
 // RUN: sed 's/"stack_bytes": 0/"stack_bytes": 8/g' %probes > %t.bad
 // RUN: not jq-opt %inputs/internal.mlir --jq-attach-specs="probes=%t.bad calibration=%inputs/calibration_synthetic.json target=%jq_targets/sm90a.yaml device=%inputs/device_cc90_132sm.json policy=%jq_policy ops=%jq_ops" --jq-graph-normalize --jq-graph-layout --jq-graph-to-tile --jq-tile-decompose --jq-choose-capabilities 2>&1 | FileCheck %s --check-prefix=STACK
-// STACK: missing legal ptxas probe for control at cap 168
+// STACK: no legal ptxas probe
 
 // RUN: echo '{"schema":2,"compile":{"kernel":{"page_k":64}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=V2
@@ -83,4 +83,4 @@
 // UNIT: compile.pool.unit_bytes
 // RUN: echo '{"compile":{"pool":{"window":3}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=RESERVE
-// RESERVE: reserved_slots
+// RESERVE: compile.pool.window

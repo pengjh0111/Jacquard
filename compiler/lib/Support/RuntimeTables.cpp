@@ -28,8 +28,9 @@ struct Choice {
         [&](const auto &a, const auto &b) { return a.forTokens(n) < b.forTokens(n); });
   }
 };
+} // namespace
 // Expected selections only. This model has no worker ownership, cut or migration state.
-std::vector<double> demand(StringRef route, int64_t experts, int64_t k) {
+std::vector<double> RuntimeTables::demand(StringRef route, int64_t experts, int64_t k) {
   std::vector<double> weights(experts);
   for (int64_t i = 0; i < experts; ++i)
     weights[i] = route == "uniform" ? 1.
@@ -59,7 +60,6 @@ std::vector<double> demand(StringRef route, int64_t experts, int64_t k) {
   }
   return mass;
 }
-} // namespace
 Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entries,
                            const Array &variants, std::optional<bool> routeOverride) {
   std::string error;

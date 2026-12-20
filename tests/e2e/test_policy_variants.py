@@ -7,15 +7,22 @@ from test_moe_layer import check_internal, inputs
 @pytest.mark.parametrize(
     "options",
     [
-        {"groups": 2, "mma_groups": 1, "active": 1, "prefix_pages": 1},
-        {"inflight": 2, "widths": (8, 16, 32), "pdl": False},
-        {"target_rows": 3, "sigma": 1 << 16, "inbox_capacity": 256, "max_parts": 3},
+        {
+            "compile": {
+                "kernel": {"warpgroups": 2},
+                "fragments": {"capacity": 1},
+                "prefix": {"pages": 1},
+            }
+        },
+        {"compile": {"pdl": False, "pool": {"window": 3}}},
+        {
+            "compile": {"kernel": {"max_parts": 3}, "inbox": {"capacity": 256}},
+            "runtime": {"tables": {"sigma": 1 << 16}},
+        },
     ],
 )
 def test_worker_configuration(build_engine, device, options):
-    engine, block = build_engine(
-        "synthetic", True, overrides={f"capabilities.{k}": v for k, v in options.items()}
-    )
+    engine, block = build_engine("synthetic", True, schedule=options)
     x, count = inputs(block, 127, device, skew=True)
     first = engine.forward(0, x, count)
     check_internal(first, x, block, len(x))

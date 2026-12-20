@@ -15,7 +15,10 @@ def test_distinct_entries(device):
     # Keep this test independent of measured device prices.
     schedule = {
         "compile": {
-            "entries": [{"end": 8, "widths": [8]}, {"end": max(spec.buckets), "widths": [16, 32]}]
+            "variants": [
+                dict(family="row", N=n, S=s) for n, s in [(8, 1), (8, 2), (16, 1), (16, 2), (32, 1)]
+            ],
+            "entries": [{"end": 8, "widths": [8]}, {"end": max(spec.buckets), "widths": [16, 32]}],
         },
         "runtime": {
             "tables": {
@@ -43,7 +46,6 @@ def test_distinct_entries(device):
     artifact = jq.compile(
         spec,
         device=device.index,
-        policy_overrides={"capabilities.outer_width": 16},
         schedule=schedule,
     )
     engine = jq.Engine(artifact, device.index)

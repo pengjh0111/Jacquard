@@ -33,8 +33,17 @@ def build_engine(device):
     artifacts = {}
     last = {}
 
-    def build(name, skew=False, *, buckets=None, overrides=None, debug=False, trace=False):
-        key = (name, skew, buckets, tuple(sorted((overrides or {}).items())), debug, trace)
+    def build(
+        name, skew=False, *, buckets=None, overrides=None, debug=False, trace=False, schedule=None
+    ):
+        key = (
+            name,
+            skew,
+            buckets,
+            (tuple(sorted((overrides or {}).items())), json.dumps(schedule, sort_keys=True)),
+            debug,
+            trace,
+        )
         if key in last:
             return last[key]
         # Keep compiled artifacts, but release the previous layer before packing a new one.
@@ -57,6 +66,7 @@ def build_engine(device):
                 source,
                 device=device.index,
                 policy_overrides=overrides,
+                schedule=schedule,
                 debug=debug,
                 trace=trace,
                 **options,

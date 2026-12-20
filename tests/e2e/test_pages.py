@@ -12,18 +12,20 @@ from test_plan_matrix import prepare
 def test_phase_pages(device):
     spec = routed(SPECS["synthetic"], "external")
     options = {
-        "capabilities.groups": 2,
-        "capabilities.mma_groups": 1,
-        "capabilities.active": 1,
-        "capabilities.widths": (8,),
+        "compile": {
+            "kernel": {"warpgroups": 2},
+            "fragments": {"capacity": 1},
+            "pool": {"window": 2, "page_k": [64, 64]},
+            "variants": [dict(family="row", N=8, S=i) for i in (1, 2)],
+        }
     }
-    schedule = jq.compile(spec, device=device.index, policy_overrides=options).schedule
+    schedule = jq.compile(spec, device=device.index, schedule=options).schedule
     built = schedule["compile"]
     pool = built["pool"]
     pool.update(page_k=[128, 64], unit_bytes=2048, slot_bytes=2 * 128 * 128)
     for mode in built["modes"]:
         mode["activation_bytes"] = mode["slots"] * 128 * 8 * 2
-    artifact = jq.compile(spec, device=device.index, policy_overrides=options, schedule=schedule)
+    artifact = jq.compile(spec, device=device.index, schedule=schedule)
     block = jq.JqMoEBlock.random(spec, device, seed=13)
     engine = jq.Engine(artifact, device.index)
     engine.set_layer(0, weights_from_block(block, artifact.manifest))

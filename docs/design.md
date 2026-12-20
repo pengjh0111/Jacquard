@@ -1877,3 +1877,11 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
   - Evidence: The v2, PAGE, UNIT and RESERVE lit cases exercise invalid changes. test_phase_pages runs unequal K extents and checks the decoded plan on the GPU. test_schedule_fields compares the schema against the documentation.
   - Impact: M6 can account for a different fixed load in each projection. M7 needs a different byte extent and alignment per operand.
   - Commit: [compiler] encode projection costs and fragment windows in schedule v3
+
+- M5.1-D34 Rank feasible layouts using a sparse service grid
+  - Where: Prompt 5 §§5.2–5.5 and 9.1–9.4. The initial search order is an implementation choice.
+  - Options: Interpolate across unmeasured shapes or enumerate only cells with complete service records and mode coverage.
+  - Choice: Import E0's isolated medians with the source stamp. Enumerate compatible K dimensions, window sizes, positive preissue counts and both supply methods. Account for opening, resident, metadata and page bytes before scoring. Weight expert block counts by expected occupancy across uniform, Zipf and hot samples. Require an all-MMA mode and a mixed mode by default. Explicit schedules can constrain the launch to compute or paired configurations. Publish the feasible candidates, service scores and isolated handler menu.
+  - Evidence: The synthetic chooser test checks deterministic generation and overrides. test_phase_pages and test_worker_configuration exercise schedule constraints. The input is experiments/E0/p14_fragments.json. Larger windows on the internal route are limited by concurrent router scratch. The full service model follows in WP10.
+  - Impact: M6 can supply a different distribution of local counts. M7 needs the service grid and page geometry for its operand types.
+  - Commit: [compiler] search calibrated windows and remove structural policy

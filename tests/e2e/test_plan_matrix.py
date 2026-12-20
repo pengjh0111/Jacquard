@@ -25,7 +25,7 @@ def configurations(device):
             artifact = jq.compile(
                 routed(spec, mode),
                 device=device.index,
-                policy_overrides={"capabilities.controllers": controllers},
+                schedule={"compile": {"controllers": controllers}},
             )
             if controllers:
                 for kernel in artifact.manifest["kernels"]:
@@ -253,7 +253,7 @@ def test_stress(device):
         spec,
         device=device.index,
         debug=True,
-        policy_overrides={"capabilities.controllers": 1, "capabilities.active": 1},
+        schedule={"compile": {"controllers": 1, "fragments": {"capacity": 1}}},
     )
     for mode in artifact.schedule["compile"]["modes"]:
         assert mode["slots"] == mode["reserved_slots"] + 1

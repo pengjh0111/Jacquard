@@ -7,6 +7,9 @@
 #include "jq/Transforms/Passes.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MemoryBuffer.h"
+#include <bit>
+#include <cmath>
+#include <set>
 
 using namespace mlir;
 namespace jq {
@@ -92,6 +95,155 @@ struct ProbeMenu {
     return llvm::Error::success();
   }
 };
+struct Search {
+  const ProbeMenu &probes;
+  const CostModel &model;
+  const TargetSpec &target;
+  const DeviceInfo &device;
+  int64_t h, inner, experts, k, maxTokens, shared, window, requestedUp, requestedDown;
+  std::array<int64_t, 3> weights;
+  struct Layout {
+    int64_t groups = 0, active = 0, page = 0, down = 0, depth = 0, prime = 0, unit = 0;
+    double score = std::numeric_limits<double>::infinity();
+    std::vector<bool> supply;
+    Array report;
+  };
+  llvm::Expected<Layout> run(const std::vector<int64_t> &widths, int64_t outer, int64_t groupFilter,
+                             int64_t frameFilter, int64_t inflight, bool mmaRoute) const {
+    std::map<int64_t, double> sample;
+    for (unsigned index = 0; StringRef route : {"uniform", "zipf:1.2", "hot:8"}) {
+      auto probabilities = RuntimeTables::demand(route, experts, k);
+      for (int64_t batch = 1;; batch = std::min(maxTokens, 2 * batch)) {
+        for (auto prob : probabilities) {
+          auto live = 1 - std::pow(1 - prob, batch);
+          if (live > 0)
+            sample[std::max<int64_t>(1, std::llround(batch * prob / live))] +=
+                weights[index] * live;
+        }
+        if (batch == maxTokens)
+          break;
+      }
+      ++index;
+    }
+    Layout best;
+    std::set<std::tuple<int64_t, int64_t, int64_t>> windows;
+    for (auto &[axis, time] : model.fragments)
+      if (axis[1] > inflight && axis[1] <= 32 && axis[2] > 0 && axis[2] <= axis[1] &&
+          (axis[0] == 64 || axis[0] == 128 || axis[0] == 256))
+        windows.emplace(axis[0], axis[1], axis[2]);
+    auto regs = std::min(device.regsPerSm, target.regs.filePerSm);
+    auto range = *target.regs.realloc;
+    for (int64_t groups = 2; groups * threadsPerGroup <= target.threadsPerCtaMax; ++groups) {
+      if (groupFilter && groupFilter != groups)
+        continue;
+      auto threads = groups * threadsPerGroup;
+      auto cap = regs / threads / range.step * range.step;
+      if (cap > range.max || cap < range.min)
+        continue;
+      auto high = cap + range.step, low = cap - (groups - 1) * range.step;
+      auto legal = [&](int64_t limit, bool mma) {
+        for (StringRef kind : {"control", "combine", "feed"})
+          if (!probes.supports(threads, cap, limit, kind))
+            return false;
+        if (mma)
+          for (auto n : widths)
+            for (int s = 1; s <= (n <= outer ? 2 : 1); ++s)
+              if (!probes.supports(threads, cap, limit, "chain", "row", n, s))
+                return false;
+        return true;
+      };
+      if (!legal(cap, true))
+        continue;
+      // Prefer a menu that covers both independently schedulable
+      // suppliers and all-MMA operation. An explicit smaller launch
+      // can constrain the search to the compute-only mode.
+      bool mixed = low >= range.min && high <= range.max && legal(low, false) && legal(high, true);
+      if (!groupFilter && !mixed)
+        continue;
+      auto active = frameFilter ? frameFilter : groups - 1;
+      if (active <= 0 || active >= groups)
+        continue;
+      for (auto [page, depth, prime] : windows) {
+        if (h % page || (window && depth != window) || (requestedUp && requestedUp != page))
+          continue;
+        for (auto [down, d, pre] : windows) {
+          if (d != depth || pre != prime || inner % down || shared % down ||
+              (requestedDown && requestedDown != down))
+            continue;
+          auto slots = active == 1 ? depth + 1 : depth * active;
+          int64_t bytes = std::max(page, down) * (2 * target.mma.m + widths.back()) * 2;
+          auto unit = llvm::alignTo((bytes * active * depth + 63) / 64, 1024);
+          while (unit < bytes && bytes % unit)
+            unit += 1024;
+          auto fixed = Capabilities::metadataBytes(experts, device.numSms, threads, active, depth,
+                                                   slots, slots, active * depth * bytes / unit);
+          auto opening = mmaRoute ? groups * 2 * (target.mma.m + target.mma.n.min) * panelBytes : 0;
+          if (fixed + slots * bytes + widths.front() * h * 2 + opening >
+              std::min(target.smemPerCtaMax, device.smemPerBlockOptin))
+            continue;
+          std::vector<bool> supply;
+          std::map<int64_t, double> cost;
+          bool incomplete = false;
+          for (auto n : widths) {
+            for (int64_t s = 1; s <= (n <= outer ? 2 : 1); ++s) {
+              double bestTime = std::numeric_limits<double>::infinity();
+              bool delegate = false;
+              for (int64_t feed : {0, 1}) {
+                auto up = model.fragments.find({page, depth, prime, n, s, 0, 0, 0, feed, 1});
+                auto tail = model.fragments.find({down, depth, prime, n, 1, 0, 0, 1, feed, 1});
+                if (up == model.fragments.end() || tail == model.fragments.end())
+                  continue;
+                double time = double(h / page) * (2 * inner / (64 * s)) * up->second +
+                              double(inner / down) * (h / 64) * tail->second;
+                if (time < bestTime) {
+                  bestTime = time;
+                  delegate = feed;
+                }
+              }
+              if (!std::isfinite(bestTime))
+                incomplete = true;
+              supply.push_back(delegate);
+              if (!cost.count(n) || cost[n] > bestTime)
+                cost[n] = bestTime;
+            }
+          }
+          if (incomplete)
+            continue;
+          double score = 0;
+          for (auto [tokens, mass] : sample) {
+            double bestExpert = std::numeric_limits<double>::infinity();
+            for (auto [width, time] : cost)
+              bestExpert = std::min(bestExpert, time * ((tokens + width - 1) / width));
+            score += mass * bestExpert;
+          }
+          score /= active * device.numSms;
+          best.report.push_back(Object{{"groups", groups},
+                                       {"window", depth},
+                                       {"preissue", prime},
+                                       {"page_k", Array{page, down}},
+                                       {"weighted_service_ns", score}});
+          if (score < best.score) {
+            best.groups = groups;
+            best.active = active;
+            best.page = page;
+            best.down = down;
+            best.depth = depth;
+            best.prime = prime;
+            best.unit = unit;
+            best.supply = supply;
+            best.score = score;
+          }
+        }
+      }
+    }
+    if (!best.groups)
+      return llvm::createStringError("no legal ptxas probe and calibrated fragment layout for "
+                                     "compile.pool.window and page_k for groups=%lld frames=%lld",
+                                     (long long)groupFilter, (long long)frameFilter);
+    return best;
+  }
+};
+
 struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
   using Base::Base;
   void runOnOperation() override {
@@ -127,36 +279,28 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       }
       return v.getInt();
     };
-    auto array = [&](StringRef key, int64_t lower) {
-      std::vector<int64_t> result;
-      if (auto a = policy.getAs<ArrayAttr>(key))
-        for (auto v : a) {
-          auto n = dyn_cast<IntegerAttr>(v);
-          if (!n || n.getInt() < lower || n.getInt() > INT32_MAX) {
-            problem = "invalid policy." + key.str();
-            break;
-          }
-          result.push_back(n.getInt());
-        }
-      if (result.empty())
-        problem = "missing policy." + key.str();
-      return result;
-    };
-    auto widths = array("widths", 1);
-    auto groups = num(policy, "groups", 2, 15), mma = num(policy, "mma_groups", 1, groups - 1);
-    auto inflight = num(policy, "inflight", 1, 7), active = num(policy, "active", 1, 64);
-    auto maxParts = num(policy, "max_parts", 2, 8), pageK = num(policy, "page_k", 1, UINT16_MAX);
-    auto targetRows = num(policy, "target_rows", 1, UINT16_MAX),
-         sigma = num(policy, "sigma", 0, 1 << 16);
-    auto spin = num(policy, "spin", 0), prefix = num(policy, "prefix_pages", 0);
-    auto residentWidth = num(policy, "resident_width");
-    auto outerWidth = num(policy, "outer_width");
     auto timeout = num(root.getAs<DictionaryAttr>("debug"), "timeout_ms");
-    auto pdl = policy.getAs<BoolAttr>("pdl");
-    if (!problem.empty())
-      return llvm::createStringError("%s", problem.c_str());
-    if (!pdl)
-      return llvm::createStringError("missing pdl boolean");
+    auto input = module->getAttrOfType<StringAttr>("jq.schedule_file");
+    auto path = input ? input.getValue() : StringRef(schedule.getValue());
+    Object requested;
+    if (!path.empty()) {
+      auto data = llvm::MemoryBuffer::getFile(path);
+      if (!data)
+        return llvm::createFileError(path, data.getError());
+      auto json = j::parse((*data)->getBuffer());
+      if (!json)
+        return json.takeError();
+      if (auto *top = json->getAsObject())
+        if (auto *c = top->getObject("compile"))
+          requested = std::move(*c);
+    }
+    auto constraint = [&](StringRef section, StringRef field) -> int64_t {
+      auto *obj = requested.getObject(section);
+      return obj ? obj->getInteger(field).value_or(0) : 0;
+    };
+    int64_t groupFilter = constraint("kernel", "warpgroups"),
+            frameFilter = constraint("fragments", "capacity");
+    auto pdl = target->has({"launch.pdl"});
     auto layers = module.getOps<tile::Layer>();
     if (!llvm::hasSingleElement(layers))
       return llvm::createStringError("expected one layer");
@@ -170,12 +314,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         return llvm::createStringError("missing jq-tile-decompose menu for %s",
                                        c.getSymName().str().c_str());
     auto workers = device->numSms;
-    auto threads = groups * threadsPerGroup;
     auto regs = std::min(device->regsPerSm, target->regs.filePerSm);
     auto range = *target->regs.realloc;
-    auto cap = regs / threads / range.step * range.step;
-    auto depth = inflight + 1, slots = active == 1 ? depth + 1 : active * depth;
-    auto mask = ((1LL << mma) - 1) << (groups - mma);
     auto uniform = [](int64_t n, int64_t x) {
       Array a;
       for (int64_t k = 0; k < n; ++k)
@@ -192,6 +332,81 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     if (auto err = probes.load(module))
       return err;
     auto budget = num(policy, "code_budget");
+    auto variantBudget = num(policy, "variant_budget", 2);
+    std::vector<int64_t> widths;
+    int64_t outerWidth = 0;
+    if (auto *menu = requested.getArray("variants")) {
+      for (auto &entry : *menu) {
+        auto *o = entry.getAsObject();
+        if (!o || o->getString("family") != "row")
+          continue;
+        auto n = o->getInteger("N").value_or(0);
+        if (o->getInteger("S") == 1)
+          widths.push_back(n);
+        else
+          outerWidth = std::max(outerWidth, n);
+      }
+    } else {
+      for (int64_t n = target->mma.n.min;
+           n <= target->mma.n.max && int64_t(widths.size()) + 1 < variantBudget; n *= 2) {
+        if (!llvm::any_of(model->fragments, [&](auto &item) {
+              auto &a = item.first;
+              return a[3] == n && a[4] == 1 && !a[5] && !a[6];
+            }))
+          continue;
+        widths.push_back(n);
+      }
+      if (!widths.empty())
+        outerWidth = widths.front();
+    }
+    if (widths.empty() || !outerWidth)
+      return llvm::createStringError("missing calibrated row and outer variants");
+    int64_t inflight = 1;
+    if (auto *m = requested.getArray("modes"); m && !m->empty() && m->front().getAsObject())
+      inflight = m->front().getAsObject()->getInteger("mma_inflight").value_or(1);
+    int64_t forceUp = 0, forceDown = 0;
+    if (auto *pool = requested.getObject("pool")) {
+      if (auto *pages = pool->getArray("page_k")) {
+        if (pages->size() != 2)
+          return llvm::createStringError("compile.pool.page_k: expected two page dimensions");
+        forceUp = pages->front().getAsInteger().value_or(0);
+        forceDown = pages->back().getAsInteger().value_or(0);
+        for (auto page : {forceUp, forceDown})
+          if (page != 64 && page != 128 && page != 256)
+            return llvm::createStringError("compile.pool.page_k: illegal page dimension %lld",
+                                           (long long)page);
+      }
+    }
+    auto plan = Search{probes,
+                       *model,
+                       *target,
+                       *device,
+                       h,
+                       i,
+                       dim(schema::E),
+                       dim(schema::K),
+                       b,
+                       layer.getDims().get(schema::Is) ? dim(schema::Is) : 0,
+                       constraint("pool", "window"),
+                       forceUp,
+                       forceDown,
+                       {num(policy, "uniform_weight"), num(policy, "zipf_weight"),
+                        num(policy, "hot_weight")}}
+                    .run(widths, outerWidth, groupFilter, frameFilter, inflight,
+                         layer.getMode() == graph::Mode::internal);
+    if (!plan)
+      return plan.takeError();
+    auto groups = plan->groups, active = plan->active, pageK = plan->page, downK = plan->down;
+    auto threads = groups * threadsPerGroup;
+    auto cap = regs / threads / range.step * range.step;
+    int64_t mma = groups - 1, depth = plan->depth, slots = active == 1 ? depth + 1 : active * depth;
+    auto largest = std::max(pageK, downK);
+    auto residentWidth = widths.front();
+    auto mask = ((1LL << mma) - 1) << (groups - mma);
+    auto maxParts = std::max<int64_t>(2, std::min<int64_t>(8, active));
+    int64_t targetRows = 1, sigma = 0, prefix = 0;
+    if (!problem.empty())
+      return llvm::createStringError("%s", problem.c_str());
     Array variants, entries;
     int64_t first = 0;
     auto flush = [&](unsigned stop) {
@@ -260,7 +475,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     Object mode{{"caps", uniform(groups, cap)},
                 {"executors", Array()},
                 {"slots", slots},
-                {"activation_bytes", slots * widths.back() * pageK * 2},
+                {"activation_bytes", slots * widths.back() * largest * 2},
                 {"resident_bytes", residentWidth * h * 2},
                 {"reserved_slots", depth},
                 {"reserved_activation", depth},
@@ -268,9 +483,11 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     for (int g = 0; g < groups; ++g)
       mode.getArray("executors")->push_back("mma");
     Array modes{Object(mode)};
-    auto delta = num(policy, "mode_delta_steps", 1, range.max / range.step) * range.step;
+    auto delta = range.step;
     auto low = cap - delta * mma, high = cap + delta * (groups - mma);
-    bool dual = low >= range.min && high <= range.max;
+    bool dual = low >= range.min && high <= range.max &&
+                probes.supports(threads, cap, low, "control") &&
+                probes.supports(threads, cap, high, "control");
     if (dual) {
       Array caps;
       for (int g = 0; g < groups; ++g) {
@@ -281,7 +498,10 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       mode["caps"] = std::move(caps);
       modes.push_back(std::move(mode));
     }
-    auto controllers = num(policy, "controllers", 0, std::min<int64_t>(1, workers - 1));
+    auto controllers = requested.getInteger("controllers").value_or(workers > 1);
+    if (controllers < 0 || controllers > 1 || controllers >= workers)
+      return llvm::createStringError("compile.controllers: invalid count %lld",
+                                     (long long)controllers);
     RuntimeTables estimates;
     auto pricing = Pricing{h,
                            i,
@@ -295,28 +515,25 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                            slots,
                            device->smClockKHz,
                            targetRows,
-                           num(policy, "lease_waves"),
+                           std::max<int64_t>(1, depth * active),
                            outerWidth,
                            residentWidth,
                            layer.getMode() == graph::Mode::internal,
                            dual};
     if (auto err = estimates.build(*model, pricing, entries, variants))
       return err;
-    auto lookahead = num(policy, "mode_lookahead", 1, active);
+    auto lookahead = std::min(active, plan->prime);
     auto cost = estimates.switchCost;
-    auto factor = num(policy, "mode_hysteresis", 0);
-    Object control{{"alpha", num(policy, "control_alpha")},
-                   {"move_limit", num(policy, "control_move_limit")},
-                   {"horizon", num(policy, "control_horizon", 0)},
+    int64_t factor = 1 << 16;
+    Object control{{"alpha", (1 << 16) / (1 + lookahead)},
+                   {"move_limit", active * depth},
+                   {"horizon", lookahead},
                    {"pool_threshold", estimates.threshold},
                    {"spin", estimates.spin},
                    {"initial_rate", estimates.rate},
-                   {"min_time", num(policy, "control_min_time")},
+                   {"min_time", std::max<int64_t>(1, estimates.spin)},
                    {"hysteresis", std::move(estimates.hysteresis)}};
-    auto bytes = pageK * (2 * target->mma.m + widths.back()) * 2;
-    auto unitBytes = llvm::alignTo((bytes * active * depth + 63) / 64, 1024);
-    while (unitBytes < bytes && bytes % unitBytes)
-      unitBytes += 1024;
+    auto unitBytes = plan->unit;
     Object compile{
         {"trace_records", num(policy, "trace_records", 1, 1 << 20)},
         {"kernel", Object{{"warpgroups", groups}, {"threads", threads}, {"max_parts", maxParts}}},
@@ -324,15 +541,15 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         {"variants", std::move(variants)},
         {"strategies", Array{"stream", "outer", "resident", "packed"}},
         {"entries", std::move(entries)},
-        {"pool", Object{{"page_k", Array{pageK, pageK}},
+        {"pool", Object{{"page_k", Array{pageK, downK}},
                         {"window", depth},
                         {"unit_bytes", unitBytes},
-                        {"slot_bytes", target->mma.m * pageK * 4}}},
+                        {"slot_bytes", target->mma.m * largest * 4}}},
         {"fragments", Object{{"capacity", active}, {"scan_limit", active}}},
         {"controllers", controllers},
-        {"inbox", Object{{"capacity", num(policy, "inbox_capacity")}}},
+        {"inbox", Object{{"capacity", std::max<int64_t>(dim(schema::E) * active, depth * active)}}},
         {"cluster", 1},
-        {"pdl", pdl.getValue()},
+        {"pdl", pdl},
         {"route", Object{{"form", estimates.mmaRoute ? "mma" : "gemv"}, {"splits", 1}}},
         {"static", Object{{"placement", "round_robin"}}},
         {"prefix", Object{{"pages", prefix}}}};
@@ -340,7 +557,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       return llvm::createStringError("%s", problem.c_str());
     Array feed;
     for (size_t v = 0; v < compile.getArray("variants")->size(); ++v)
-      feed.push_back("delegate");
+      feed.push_back(plan->supply[v] ? "delegate" : "self");
     auto phasePrices = [&](auto &values) {
       Array costs;
       for (size_t v = 0; v < compile.getArray("variants")->size(); ++v)
@@ -364,11 +581,12 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         {"control", std::move(control)},
         {"mode_hysteresis", factor},
         {"mode_lookahead", lookahead},
-        {"worker", Object{{"spin", spin}, {"poll", std::max<int64_t>(1, estimates.spin)}}},
+        {"worker",
+         Object{{"spin", estimates.spin}, {"poll", std::max<int64_t>(1, estimates.spin)}}},
         {"lease", Object{{"min_per_worker", pricing.leaseWaves}}},
-        {"pool",
-         Object{{"preissue", Object{{"depth", depth}, {"fragments", std::min(active, mma)}}}}},
-        {"prefetch", Object{{"w2_pages", std::min(depth, i / pageK)}}},
+        {"pool", Object{{"preissue",
+                         Object{{"depth", plan->prime}, {"fragments", std::min(active, mma)}}}}},
+        {"prefetch", Object{{"w2_pages", std::min(depth, i / downK)}}},
         {"debug", Object{{"timeout_ms", timeout},
                          {"delay_ns", num(root.getAs<DictionaryAttr>("debug"), "delay_ns", 0)}}},
         {"fragments", Object{{"scan_limit", active}}},
@@ -382,8 +600,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                           {"limits", std::move(limits)},
                           {"compile", std::move(compile)},
                           {"runtime", std::move(runtime)}};
-    auto input = module->getAttrOfType<StringAttr>("jq.schedule_file");
-    if (auto err = cfg.patch(input ? input.getValue() : StringRef(schedule.getValue()), false))
+    if (auto err = cfg.patch(path, false))
       return err;
     if (auto err = probes.validate(cfg))
       return err;
@@ -429,7 +646,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                               {"sass_bytes", *bytes},
                               {"dispatch_cycles", *cycles}});
     }
-    Object summary{{"legal_menu", std::move(probes.legal)},
+    Object summary{{"layout_search", std::move(plan->report)},
+                   {"legal_menu", std::move(probes.legal)},
                    {"entries", std::move(report)},
                    {"predictions", std::move(estimates.predictions)},
                    {"variants", *compiled->get("variants")},
