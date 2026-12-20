@@ -41,7 +41,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP3 | Fragment primitives and numerical tests | CUDA tests passed, D02–D04 |
 | WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
 | WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines tested in isolation, D06–D07 |
-| WP6 | Worker cutover | LocalSet and issue tested, production integration pending |
+| WP6 | Worker cutover | Self-supplied chains integrated, phase-line integration pending |
 | WP7 | Modes, families and activation | Pending |
 | WP8 | Parallel controller | Pending |
 | WP9 | Chooser and schedule v3 | Pending |
@@ -54,7 +54,7 @@ Prompt 5. No final performance or correctness result is available yet.
 
 | # | M5 issue | Implementation area | Required evidence | Status |
 |---|---|---|---|---|
-| 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Pipe measured in E0, cutover pending |
+| 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Live self-supply in expert.cuh, E0 and D18. E3 and E1 pending |
 | 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Pending |
 | 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders and paired fragments tested |
 | 4 | Serial packing | Gather and packing | E0, E1 | Isolated pack measured, D12, worker changes pending |
@@ -211,6 +211,15 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 can grant imported keys through the same bounded interface. M7 must account for the storage stride of each new page format.
   - Commit: [lib] order incoming leases and reserve windows before issue
 
+
+- M5.1-D18 Run the self-supplied chain on the live expert path
+  - Where: Prompt 5 §§5.1–5.4 and 9.5. Intermediate cutover order is unmarked.
+  - Options: Replace page movement together with distribution or validate the same arithmetic and modes before switching the lease representation.
+  - Choice: Use one complete window per live fragment. The control item reclaims windows in completion order at the head. The selected group owns the entire page loop. The first supplier to claim a resident key fills it. Validate opening and operand operations in the registry without emitting page work types.
+  - Evidence: test_worker, test_dispatch and test_expert passed. test_moe_layer and test_mechanisms passed all 61 cases during cutover. The registry rejection test checks the weight implementation attached to the chain.
+  - Impact: M6 must keep external work out of this page loop. M7 must supply byte counts and shape-specific layouts for its own page types.
+  - Commit: [lib] replace operand tickets with self-supplied expert chains
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -251,7 +260,20 @@ WP6 currently tests the new lease set and grant transaction in isolation.
 The production executor and its tests still use the M5 grant path.
 The schedule must restrict lookahead to the bitmap length.
 
+WP6b removes per-page jobs from the live executor. This intermediate
+revision still binds a window after the old lease CAS, checks hidden
+dependencies at fragment selection, polls global completion in selection,
+and uses the previous packing path. The pooled reservation, phase
+intervals and direct preissue still require integration. Trace fields
+for weight and activation now hold total and first-page wait cycles.
+Trace consumers still need updated labels.
+
 ## Test results
+
+During WP6b a transitive include removal broke p13_workers. It now
+includes its pool header directly. The first IR cleanup lost the
+registry rejection for an invalid weight transfer. Binding it as a
+chain parameter restored all 24 lit tests.
 
 The initial WP4 and WP5 snapshots passed their test suites and failed
 Ruff I001 on test_probe.py. After correcting the import group, both
@@ -353,3 +375,4 @@ Pending the final source and data audit.
 | WP5a | [lib] distribute opening work statically and build phase prefixes | Passed b0eddf7 in 2726 s |
 | WP4b | [reports] record isolated fragment and stream measurements | Passed 6e14849 in 2726 s |
 | WP6a | [lib] order incoming leases and reserve windows before issue | Result and elapsed time in the commit body |
+| WP6b | [lib] replace operand tickets with self-supplied expert chains | Result and elapsed time in the commit body |

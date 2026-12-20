@@ -1747,3 +1747,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_local_set checks skipped keys, an earlier arrival, lookahead across a long interval and prefetch suppression. test_issue checks a token block wrap, a denied allocation, CAS loss and successful return migration.
   - Impact: M6 can grant imported keys through the same bounded interface. M7 must account for the storage stride of each new page format.
   - Commit: [lib] order incoming leases and reserve windows before issue
+
+- M5.1-D18 Run the self-supplied chain on the live expert path
+  - Where: Prompt 5 §§5.1–5.4 and 9.5. Intermediate cutover order is unmarked.
+  - Options: Replace page movement together with distribution or validate the same arithmetic and modes before switching the lease representation.
+  - Choice: Use one complete window per live fragment. The control item reclaims windows in completion order at the head. The selected group owns the entire page loop. The first supplier to claim a resident key fills it. Validate opening and operand operations in the registry without emitting page work types.
+  - Evidence: test_worker, test_dispatch and test_expert passed. test_moe_layer and test_mechanisms passed all 61 cases during cutover. The registry rejection test checks the weight implementation attached to the chain.
+  - Impact: M6 must keep external work out of this page loop. M7 must supply byte counts and shape-specific layouts for its own page types.
+  - Commit: [lib] replace operand tickets with self-supplied expert chains

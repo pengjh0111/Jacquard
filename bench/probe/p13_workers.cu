@@ -1,4 +1,5 @@
 #include "common/streamer.cuh"
+#include "jq/l1/pool.cuh"
 #include "jq/l2/ctrl/controller.cuh"
 #include "jq/l2/mem/gather_rows.cuh"
 #include "jq/l2/mem/permute.cuh"

@@ -173,8 +173,8 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((KernelParams p){
   }
   DispatchContext context{boot,table,progress+blockIdx.x,events,C::globalDone,blockIdx.x,{rt+C::modeTable}};
   if constexpr(C::controllers)context.inbox=mail.at(blockIdx.x);
+  sm.experts.init(context);
   if(!threadIdx.x){
-    sm.experts.init(context);
     if constexpr(C::controllers)events.notify(C::workersReady);
   }
   __syncthreads();

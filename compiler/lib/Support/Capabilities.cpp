@@ -333,31 +333,24 @@ llvm::Error Capabilities::validate() {
   if (!message.empty())
     return invalid("validation", message);
   auto bit = [](warp::WorkKind kind) { return 1u << unsigned(kind); };
-  unsigned allowed = 0, opening = 0;
-  bool chain = false, routeGroup = false;
+  unsigned allowed = 0;
+  bool chain = false;
   for (int g = 0; g < groups; ++g) {
     unsigned all = ~0u;
     for (int w = 0; w < warpsPerGroup; ++w) {
       unsigned bits = mask[g * warpsPerGroup + w];
       all &= bits;
-      opening |= bits;
       if (!(mmaMask & (1 << g)))
         allowed |= bits;
     }
-    routeGroup |= bool(all & bit(warp::WorkKind::route));
     if (mmaMask & (1 << g))
       chain |= bool(all & bit(warp::WorkKind::chain));
   }
-  unsigned required = bit(warp::WorkKind::wload) | bit(warp::WorkKind::aload) |
-                      bit(warp::WorkKind::permute) | bit(warp::WorkKind::combine) |
-                      bit(warp::WorkKind::control);
-  if (!(opening & bit(warp::WorkKind::select)) || !(opening & bit(warp::WorkKind::route)))
-    return invalid("runtime.ablation.capability_masks", "missing opening executor");
-  if (routeMma && !routeGroup)
-    return invalid("runtime.ablation.capability_masks", "missing complete route group");
+  unsigned required =
+      bit(warp::WorkKind::permute) | bit(warp::WorkKind::combine) | bit(warp::WorkKind::control);
   if (!chain || (allowed & required) != required)
     return invalid("runtime.ablation.capability_masks",
-                   "missing complete chain group or load/combine/control executor");
+                   "missing complete chain group or pack/combine/control executor");
   auto gains = tables.numbers("mode", variants.size(), -INT32_MAX, INT32_MAX);
   auto cost = tables.number("reconf");
   auto factor = runtime.number("mode_hysteresis");

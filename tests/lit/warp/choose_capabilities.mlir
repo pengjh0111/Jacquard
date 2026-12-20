@@ -38,8 +38,7 @@
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=ENTRY
 // ENTRY: compile.entries: must partition
 // RUN: echo '{"compile":{"route":{"form":"mma"}},"runtime":{"ablation":{"capability_masks":[255,254,254,254,254,254,254,254,254,254,254,254]}}}' >%t.json
-// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=GROUP
-// GROUP: missing complete route group
+// RUN: jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" >/dev/null
 // RUN: echo '{"compile":{"route":{"splits":0}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=SPLITS
 // SPLITS: compile.route.splits

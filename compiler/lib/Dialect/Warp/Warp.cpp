@@ -62,12 +62,6 @@ LogicalResult WorkType::verify() {
   case WorkKind::chain:
     valid = getExecutor() == Executor::warpgroup;
     break;
-  case WorkKind::wload:
-    valid = getExecutor() == Executor::thread;
-    break;
-  case WorkKind::route:
-    valid = getExecutor() != Executor::thread;
-    break;
   default:
     valid = getExecutor() == Executor::warp;
     break;
@@ -100,9 +94,8 @@ LogicalResult LeaseLine::verify() {
 
 LogicalResult StaticLease::verify() {
   auto line = resolve<LeaseLine>(*this, getSource());
-  auto type = resolve<WorkType>(*this, getSource());
-  if (!(line && line.getIsStatic()) && !(type && type.getKind() == WorkKind::wload))
-    return emitOpError("expected a static line or weight prefetch, got @") << getSource();
+  if (!(line && line.getIsStatic()))
+    return emitOpError("expected a static line, got @") << getSource();
   return success();
 }
 

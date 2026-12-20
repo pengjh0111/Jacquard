@@ -7,10 +7,10 @@ from typing import Any
 import numpy as np
 
 NAMES = (
-    "route",
-    "select",
-    "wload",
-    "aload",
+    "",
+    "",
+    "",
+    "",
     "permute",
     "chain",
     "combine",

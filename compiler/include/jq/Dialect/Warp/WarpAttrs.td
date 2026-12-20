@@ -18,8 +18,6 @@ class JqWarp_Enum<string name, list<I32EnumAttrCase> cases> : I32EnumAttr<name, 
 }
 
 def Warp_WorkKind : JqWarp_Enum<"WorkKind", [
-  I32EnumAttrCase<"route", 0>, I32EnumAttrCase<"select", 1>,
-  I32EnumAttrCase<"wload", 2>, I32EnumAttrCase<"aload", 3>,
   I32EnumAttrCase<"permute", 4>, I32EnumAttrCase<"chain", 5>,
   I32EnumAttrCase<"combine", 6>, I32EnumAttrCase<"control", 7>]>;
 def Warp_WorkKindAttr : EnumAttr<JqWarp_Dialect, Warp_WorkKind, "work_kind">;

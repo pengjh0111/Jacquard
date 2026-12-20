@@ -85,8 +85,7 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
   DispatchContext context{
       boot,     {s->leases, s->generation}, s->progress + blockIdx.x, counters, E + 1, blockIdx.x,
       {s->mode}};
-  if (!threadIdx.x)
-    store.init(context);
+  store.init(context);
   __syncthreads();
   jq::l2::route::CombineUnit<T> combine{
       s->ids, s->slots[0], nullptr, s->y[0], s->targets, counters, combineBase, H, K, B, B, 1, 64};

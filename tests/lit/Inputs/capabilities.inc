@@ -1,7 +1,7 @@
 jq_warp.config @layer warps(12) attributes {choices = {}, realloc, warpgroups = 3 : i64, threads = 384 : i64, register_pool = 65536 : i64, smem_limit = 232448 : i64} {
-  jq_warp.worktype @load wload thread regs 32 smem 0 impl @tma_page cost 0 params {}
+  jq_warp.worktype @load combine warp regs 32 smem 0 impl @combine_unit cost 0 params {}
   jq_warp.worktype @mat chain warpgroup regs 144 smem 1024 impl @mma_step cost 1 params {n = 256 : i64, states = 1 : i64}
-  jq_warp.worktype @pick select warp regs 64 smem 256 impl @topk_select cost 2 params {}
+  jq_warp.worktype @pick control warp regs 64 smem 256 impl @worker cost 2 params {}
   jq_warp.mode @stream caps [88, 208, 208] allowed [[@load, @pick], [@mat], [@mat]] slots 5 activation 49152 reserve 2, 16384 inflight 1
   jq_warp.pool bytes 8192 slots 8 activation_page 8192 fixed 4096
   jq_warp.lease_line @shared w13 static after [] split 0 snap 0

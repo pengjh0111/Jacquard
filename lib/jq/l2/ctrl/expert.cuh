@@ -4,7 +4,7 @@
 #include "jq/l2/mem/permute.cuh"
 #include "jq/l2/mem/tma_page.cuh"
 #include "jq/l2/mem/tma_rows.cuh"
-#include "jq/l2/mma/mma_step.cuh"
+#include "jq/l2/mma/fragment.cuh"
 #include "jq/l2/xform/epi_swiglu_store.cuh"
 #include "jq/l2/xform/epi_weighted_slot.cuh"
 #include "jq/l2/xform/partial.cuh"
@@ -30,17 +30,16 @@ template <class T> struct ExpertData {
 
 template <class Config> struct ExpertStorage {
   Dispatch<Config::capacity, Config::depth> dispatch;
-  l1::Pool<Config::slots> weight;
-  l1::Pool<Config::actSlots> activation;
+
   Selection mail[Config::threads / warpSize];
   unsigned winners[Config::threads / threadsPerGroup];
-  alignas(1024) uint8_t w[Config::slots * Config::weightBytes];
-  alignas(1024) uint8_t a[Config::actSlots * Config::actBytes];
+  alignas(1024)
+      uint8_t pages[Config::capacity * Config::depth * (Config::weightBytes + Config::actBytes)];
   alignas(1024) uint8_t resident[Config::residentBytes];
   __device__ void init(DispatchContext context) {
-    weight.init(Config::slots);
-    activation.init(Config::actSlots, warpSize);
-    dispatch.init(context);
+    dispatch.pool.init();
+    if (!threadIdx.x)
+      dispatch.init(context);
   }
 };
 
@@ -74,16 +73,17 @@ template <class C> struct Expert {
                                      C::actSlots >= C::capacity * C::depth + C::reserveAct));
 
   __device__ __forceinline__ Selection select(unsigned mask) {
-    return sm.dispatch.select(
-        mask, scan, sm.weight, sm.activation, C::reserve, C::reserveAct, [&](Item item) {
-          bool ready = !item.target || context.counters.ready(data.hBase + item.event, item.target);
-          if (sm.dispatch.fragment(item).lease.variant.strategy == Strategy::permute)
-            ready = context.counters.ready(data.permuteDone + item.expert, 1);
+    return sm.dispatch.queues.select(mask, scan, [&](Item item) {
+      if (item.kind != WorkKind::chain)
+        return true;
+      bool ready = !item.target || context.counters.ready(data.hBase + item.event, item.target);
+      if (sm.dispatch.fragment(item).lease.variant.strategy == Strategy::permute)
+        ready = context.counters.ready(data.permuteDone + item.expert, 1);
 #ifdef JQ_KERNEL_TRACE
-          blocked |= !ready;
+      blocked |= !ready;
 #endif
-          return ready;
-        });
+      return ready;
+    });
   }
 
   __device__ bool shared(const Lease &l) const {
@@ -92,66 +92,65 @@ template <class C> struct Expert {
   __device__ CsrPairs pairs(const Lease &l) {
     return {int(l.expert * C::maxTokens + l.block * l.variant.width), data.pairs, C::topK};
   }
-  template <int S> __device__ __forceinline__ void wload(Selection job) {
-    static_assert(C::weightBytes >= S * rows * C::pageK * sizeof(T));
-    auto item = job.item;
-    auto t = job.ticket;
-    auto &l = sm.dispatch.fragment(item).lease;
-    auto map = l.projection ? data.down : data.up;
-    if (shared(l))
-      map = l.projection ? data.sharedDown : data.sharedUp;
-    auto bar = sm.weight.expect(t, S * rows * C::pageK * sizeof(T));
-    mem::TmaPage<T, rows * S, C::pageK>::template issue<rows>(
-        sm.w + t.slot * C::weightBytes, map, bar,
-        ((shared(l) ? 0 : int(item.expert)) * l.rows + item.row) * rows * S, item.page * C::pageK);
-  }
-
-  template <int N> __device__ __forceinline__ void aload(Selection job) {
-    static_assert(C::actBytes >= N * C::pageK * sizeof(T));
-    auto &l = sm.dispatch.fragment(job.item).lease;
-    if (l.variant.strategy == Strategy::resident) {
-      for (unsigned page = 0; page < l.pages; ++page)
-        mem::GatherRows<T, N, bk>::template issue<panels>(
-            sm.resident + page * N * C::pageK * sizeof(T), data.x, C::hidden, CsrTokens{pairs(l)},
-            l.count, page, &sm.dispatch.residentFull);
-      return;
-    }
-    auto dst = sm.a + job.ticket.slot * C::actBytes;
-    auto bar = sm.activation.full + job.ticket.slot;
-    if (l.projection) {
-      mem::TmaRows<T, N, C::pageK>::issue(
-          dst, (shared(l) ? data.sharedHidden : data.hidden) + l.count - 1, bar, l.offset,
-          job.item.page * C::pageK, l.count);
-    } else if (l.variant.strategy == Strategy::permute) {
-      mem::TmaRows<T, N, C::pageK>::issue(dst, data.packedMap + l.count - 1, bar, l.offset,
-                                          job.item.page * C::pageK, l.count);
-    } else if (shared(l)) {
-      mem::GatherRows<T, N, bk>::template issue<panels>(
-          dst, data.x, C::hidden, Dense{int(l.offset)}, l.count, job.item.page, bar);
-    } else {
-      mem::GatherRows<T, N, bk>::template issue<panels>(dst, data.x, C::hidden, CsrTokens{pairs(l)},
-                                                        l.count, job.item.page, bar);
-    }
-  }
-
-  template <int N, int S, class Log, class Help>
-  __device__ __forceinline__ void chain(Selection job, Log log, Help help) {
+  template <int N, int S, class Log> __device__ __forceinline__ void chain(Selection job, Log log) {
     auto item = job.item;
     auto &fragment = sm.dispatch.fragment(item);
     auto &l = fragment.lease;
     if (!(threadIdx.x % threadsPerGroup))
       log.chain(fragment);
     unsigned group = threadIdx.x / threadsPerGroup, barrier = group + 1;
-    mma::MmaStep<T, rows, S, N> math;
+    using Shape = mma::Tile<T, N, S, C::pageK>;
+    auto &pool = sm.dispatch.pool;
+    auto w = sm.dispatch.windows[item.key % C::capacity];
+    mma::Pipe<C::depth> pipe{
+        w, pool.full, pool.empty, sm.pages, C::weightBytes + C::actBytes, item.page, item.pages};
+    bool isShared = shared(l);
+    auto weight = l.projection ? (isShared ? data.sharedDown : data.down)
+                               : (isShared ? data.sharedUp : data.up);
+    auto dense = l.projection ? (isShared ? data.sharedHidden : data.hidden) : data.packedMap;
+    unsigned row = ((isShared ? 0u : unsigned(item.expert)) * l.rows + item.row) * rows * S;
     bool resident = l.variant.strategy == Strategy::resident;
-    sm.dispatch.pages(item).template execute<C::inflight, panels>(
-        math, item, sm.weight, sm.activation, sm.w, C::weightBytes, resident ? sm.resident : sm.a,
-        resident ? N * C::pageK * sizeof(T) : C::actBytes, help, resident
+    if (resident) {
+      if (threadIdx.x % threadsPerGroup < warpSize) {
+        unsigned claim = 0;
+        if (!(threadIdx.x % warpSize))
+          claim = atomicExch(&sm.dispatch.residentClaim, 1u);
+        if (!__shfl_sync(fullWarpMask, claim, 0))
+          for (unsigned page = 0; page < l.pages; ++page)
+            mem::GatherRows<T, N, bk>::template issue<panels>(
+                sm.resident + page * N * C::pageK * sizeof(T), data.x, C::hidden,
+                CsrTokens{pairs(l)}, l.count, page, &sm.dispatch.residentFull);
+      }
+      l0::mbar_wait_parity(&sm.dispatch.residentFull, sm.dispatch.residentPhase);
+    }
+    auto supply = [&](uint8_t *dst, uint64_t *bar, unsigned page) {
+      auto emit = [&]<mma::Input I, class List>(List list) {
+        typename Shape::template Supply<I, List> src{
+            weight,  data.x,   dense ? dense + l.count - 1 : nullptr, list, row, l.offset,
+            l.count, C::hidden};
+        src(dst, bar, page);
+      };
+      if (l.projection || l.variant.strategy == Strategy::permute)
+        emit.template operator()<mma::Input::dense>(Dense{0});
+      else if (resident)
+        emit.template operator()<mma::Input::resident>(Dense{0});
+      else if (isShared)
+        emit.template operator()<mma::Input::gather>(Dense{int(l.offset)});
+      else
+        emit.template operator()<mma::Input::gather>(CsrTokens{pairs(l)});
+    };
+    typename Shape::Math math;
 #ifdef JQ_KERNEL_TRACE
-        ,
-        *trace
+    mma::PageWait wait{};
+    pipe.template run<Shape, C::inflight, false, true>(math, supply, 0, 0,
+                                                       resident ? sm.resident : nullptr, &wait);
+    trace->weight += wait.total;
+    trace->activation += wait.first;
+#else
+    pipe.template run<Shape, C::inflight, false>(math, supply, 0, 0,
+                                                 resident ? sm.resident : nullptr);
 #endif
-    );
+
     bool tail = true;
     if (fragment.part.target > 1) {
       // Each compact block starts at a distinct token offset. Add a
@@ -197,27 +196,6 @@ template <class C> struct Expert {
     }
   }
 
-  __device__ __forceinline__ void load(Selection request) {
-    C::visit(request.item.variant, [&]<int N, int S>() { wload<S>(request); });
-  }
-
-  // Keep every specialization of the call operator inline, including
-  // the widest accumulators when all activation strategies are enabled.
-  template <class Log> struct ChainJob {
-    Expert *self;
-    Selection job;
-    Log log;
-    unsigned mask;
-    template <int N, int S> __device__ __forceinline__ void operator()() {
-      self->template chain<N, S>(job, log, [&]() {
-        if (mask & capability(WorkKind::wload)) {
-          auto extra = self->select(capability(WorkKind::wload));
-          if (extra.found)
-            self->load(extra);
-        }
-      });
-    }
-  };
   // The mode supplies executor shape. Both forms acquire work through
   // select(). One election covers the whole decision including shutdown.
   template <int Threads, class Log>
@@ -279,16 +257,9 @@ template <class C> struct Expert {
       bool useful = true;
 #endif
       if constexpr (Threads == threadsPerGroup) {
-        C::visit(job.item.variant, ChainJob<Log>{this, job, log, mask});
+        C::visit(job.item.variant, [&]<int N, int S>() { chain<N, S>(job, log); });
       } else {
         switch (job.item.kind) {
-        case WorkKind::wload:
-          if (!(threadIdx.x % warpSize))
-            load(job);
-          break;
-        case WorkKind::aload:
-          C::visit(job.item.variant, [&]<int N, int S>() { aload<N>(job); });
-          break;
         case WorkKind::permute: {
           auto &l = sm.dispatch.fragment(job.item).lease;
           mem::Permute::run<C::hidden>(data.packed + l.offset * C::hidden, data.x,
@@ -321,8 +292,8 @@ template <class C> struct Expert {
               s.tail = sm.dispatch.tail;
               s.next = sm.dispatch.next;
               s.end = sm.dispatch.end;
-              s.weights = sm.weight.available;
-              s.activation = sm.activation.available;
+              s.weights = sm.dispatch.pool.freeUnits;
+              s.activation = 0;
               s.issued = sm.dispatch.issued;
               s.completed = sm.dispatch.completed;
               s.magic = 1;

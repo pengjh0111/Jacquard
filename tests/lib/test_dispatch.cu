@@ -23,7 +23,7 @@ struct Log {
 };
 __global__ void run(State *s, unsigned target) {
   __shared__ Dispatch<capacity, depth> dispatch;
-  __shared__ jq::l1::Pool<slots> w, a;
+
   __shared__ LinePrefix lines[2 * experts];
   __shared__ Cost limits[workers], scratch[8];
   Bootstrap boot{
@@ -32,14 +32,14 @@ __global__ void run(State *s, unsigned target) {
       lines,
       limits,
       scratch};
+  dispatch.pool.init();
   boot.build();
   auto count = boot.assigned();
   DispatchContext c{boot, {s->words, 1}, s->progress + blockIdx.x, {&s->done}, 0, blockIdx.x};
   if (!threadIdx.x) {
     if (!blockIdx.x)
       s->total = count;
-    w.init(slots);
-    a.init(slots);
+
     dispatch.init(c);
   }
   __syncthreads();
@@ -47,33 +47,25 @@ __global__ void run(State *s, unsigned target) {
     return;
   unsigned mask = s->masks[threadIdx.x / jq::warpSize];
   while (!c.counters.ready(0, count)) {
-    auto selection = dispatch.select(mask, capacity, w, a, depth, depth, [](Item) { return true; });
+    auto selection = dispatch.queues.select(mask, capacity, [](Item) { return true; });
     if (!selection.found)
       continue;
     auto item = selection.item;
     auto &f = dispatch.fragment(item);
-    auto &op = dispatch.pages(item);
+
     switch (item.kind) {
     case WorkKind::control:
       dispatch.control(c, item, Log{s});
-      break;
-    case WorkKind::wload:
-      jq::l0::mbar_arrive(w.full + selection.ticket.slot);
-      break;
-    case WorkKind::aload:
-      jq::l0::mbar_arrive(a.full + selection.ticket.slot);
       break;
     case WorkKind::chain: {
       if (f.lease.id != item.lease || f.row != item.row || f.lease.owner != blockIdx.x)
         __trap();
       __nanosleep(unsigned(item.key * 47 + 17) % 800);
       for (unsigned i = item.page; i < item.page + item.pages; ++i) {
-        op.weights.wait(w, i);
-        op.activations.wait(a, i);
+
         atomicAdd(&s->seen[f.lease.projection][item.expert][item.block][item.row][i], 1u);
-        op.weights.retire(w, i);
-        op.activations.retire(a, i);
       }
+      f.pages = 0;
       f.finish();
       break;
     }
@@ -93,8 +85,7 @@ int main() {
       v = {8, 1, Strategy::stream, {1, 1}, {0, 0}};
     for (unsigned i = 0; i < experts; ++i)
       state->counts[i] = i * 6;
-    unsigned transfer =
-        capability(WorkKind::wload) | capability(WorkKind::aload) | capability(WorkKind::control);
+    unsigned transfer = capability(WorkKind::control);
     for (unsigned i = 0; i < 8; ++i)
       state->masks[i] = ((i + target) % 3) ? transfer : capability(WorkKind::chain);
     check(cudaMemcpy(device, state.get(), sizeof(State), cudaMemcpyHostToDevice));

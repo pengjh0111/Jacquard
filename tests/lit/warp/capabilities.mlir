@@ -4,9 +4,9 @@
 // RUN: diff %t.a %t.b
 // RUN: FileCheck %s < %t.b
 // CHECK: jq_warp.config @layer warps(12)
-// CHECK: jq_warp.worktype @load wload thread
+// CHECK: jq_warp.worktype @load combine warp
 // CHECK: jq_warp.worktype @mat chain warpgroup
-// CHECK: jq_warp.worktype @pick select warp
+// CHECK: jq_warp.worktype @pick control warp
 // CHECK: jq_warp.mode @stream caps [88, 208, 208]
 // CHECK: jq_warp.pool bytes 8192 slots 8
 // CHECK: jq_warp.lease_line @shared w13 static
@@ -29,7 +29,7 @@
 // RUN: sed 's/w2 after \[@up\]/w2 after []/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=UP
 // UP: 'jq_warp.lease_line' op missing w13 dependency for @down
 // RUN: sed 's/static_lease @shared/static_lease @up/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=STATIC
-// STATIC: 'jq_warp.static_lease' op expected a static line or weight prefetch, got @up
+// STATIC: 'jq_warp.static_lease' op expected a static line, got @up
 // RUN: sed 's/reserve 2, 16384/reserve 5, 16384/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=SLOTS
 // SLOTS: 'jq_warp.mode' op P6 requires chain capacity and one extra page, got slots and activation reserve 5, 16384
 // RUN: sed 's/reserve 2, 16384/reserve 2, 49152/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=ACT

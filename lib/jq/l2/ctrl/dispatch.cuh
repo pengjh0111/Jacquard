@@ -40,15 +40,15 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
   unsigned head, tail;
   ModeState mode;
   Lease current;
-  unsigned residentKey, residentPhase;
+  unsigned residentKey, residentPhase, residentClaim;
   uint64_t residentFull;
   Fragment frames[Capacity];
-  Operands<Depth> operands[Capacity];
+  l1::PageWindow windows[Capacity];
+  l1::PagePool<Depth * Capacity> pool;
 
   using Ref = Fragment::Ref;
   __device__ unsigned oldest() { return Ref(head).load(cuda::memory_order_acquire); }
   __device__ Fragment &fragment(Item item) { return frames[item.key % Capacity]; }
-  __device__ Operands<Depth> &pages(Item item) { return operands[item.key % Capacity]; }
   __device__ void enqueue(Item item) {
     // Each active frame contributes at most one entry per queue. All
     // readers release the queue before executing anything.
@@ -86,6 +86,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
       auto &f = frames[first % Capacity];
       if (!f.complete())
         break;
+      pool.template release<Depth>(windows[first % Capacity], f.pages);
       if (f.last) {
         if (!c.table.complete(f.lease.id, c.owner))
           __trap();
@@ -169,6 +170,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
       if (fill) {
         residentKey = l.offset;
         residentPhase ^= 1;
+        residentClaim = 0;
       }
       expanded = true;
       auto &f = frames[tail % Capacity];
@@ -185,7 +187,10 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
       local.page = stop;
       if (f.last)
         local.expand = local.issue;
-      operands[tail % Capacity].init();
+      auto w = pool.template acquire<Depth>(1, Depth, true);
+      if (!w)
+        __trap();
+      windows[tail % Capacity] = w;
       Item item{};
       item.key = tail++;
       item.lease = l.id;
@@ -204,18 +209,9 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
                               : c.bootstrap.params.shape.rows[0] /
                                     c.bootstrap.params.byCount[c.bootstrap.counts[l.expert]].states)
                        : 0;
-      item.kind = WorkKind::wload;
-      enqueue(item);
       if (l.variant.strategy == Strategy::permute && !l.block && !row && !f.page) {
         item.kind = WorkKind::permute;
         enqueue(item);
-      }
-      if (!resident || fill) {
-        auto activation = item;
-        activation.kind = WorkKind::aload;
-        if (fill)
-          activation.pages = 1;
-        enqueue(activation);
       }
       item.kind = WorkKind::chain;
       enqueue(item);
@@ -223,31 +219,6 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     bool progress = expanded || before != oldest();
     enqueue(controlItem);
     return progress;
-  }
-
-  template <class W, class A, class Dependencies>
-  __device__ __forceinline__ Selection select(unsigned mask, unsigned scan, W &weights, A &act,
-                                              unsigned reserve, unsigned reserveAct,
-                                              Dependencies ready) {
-    return queues.select(mask, scan, [&](const Item &item, Ticket &ticket) {
-      auto &p = pages(item);
-      switch (item.kind) {
-      case WorkKind::wload:
-        return p.weights.bind(weights, item.page, reserve, item.key == oldest(), ticket);
-      case WorkKind::aload:
-        if (fragment(item).lease.variant.strategy == Strategy::resident)
-          return true;
-        return ready(item) &&
-               p.activations.bind(act, item.page, reserveAct, item.key == oldest(), ticket);
-      case WorkKind::chain:
-        if (fragment(item).lease.variant.strategy == Strategy::resident)
-          return p.weights.ready(weights, item.page) &&
-                 l0::mbar_test_wait_parity(&residentFull, residentPhase);
-        return ready(item) && p.ready(weights, act, item.page);
-      default:
-        return true;
-      }
-    });
   }
 };
 } // namespace jq::l2::ctrl

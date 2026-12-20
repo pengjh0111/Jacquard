@@ -51,12 +51,31 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     SmallVector<Attribute> simt, mma;
     int64_t index = 0;
     std::string problem;
+    auto dtype = str("T", "bf16");
+    auto weight =
+        registry.select("jq_warp.fill.weight",
+                        {dtype, num("Rows", target->mma.m), num("PageK", c.pageK)}, {}, 0, 0);
+    if (!weight)
+      return weight.takeError();
+    auto pick = registry.select("jq_warp.select", {}, {}, integer(layer.getDims(), schema::K),
+                                integer(layer.getDims(), schema::E));
+    if (!pick)
+      return pick.takeError();
+    if (layer.getMode() == graph::Mode::internal) {
+      auto route = registry.select(c.routeMma ? "jq_warp.router.mma" : "jq_warp.router.rows",
+                                   {dtype}, {}, 0, 0);
+      if (!route)
+        return route.takeError();
+    }
+    for (auto index : {"token", "pair"}) {
+      auto fill = registry.select(
+          "jq_warp.fill.act", {dtype, num("BK_bytes", panelBytes), str("index", index)}, {}, 0, 0);
+      if (!fill)
+        return fill.takeError();
+    }
     auto add = [&](WorkKind kind, Executor executor, StringRef micro,
                    ArrayRef<NamedAttribute> params = {}, int64_t n = 0) {
-      bool select = kind == WorkKind::select;
-      auto impl =
-          registry.select(micro, params, {}, select ? integer(layer.getDims(), schema::K) : 0,
-                          select ? integer(layer.getDims(), schema::E) : 0);
+      auto impl = registry.select(micro, params, {}, 0, 0);
       if (!impl) {
         auto msg = llvm::toString(impl.takeError());
         if (problem.empty())
@@ -65,8 +84,10 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       }
       auto name = stringifyWorkKind(kind).str() + std::to_string(index);
       auto attrs = NamedAttrList(params);
-      if (n)
+      if (n) {
         attrs.set("strategy", b.getStringAttr("table"));
+        attrs.set("weight_impl", ref(string(*weight, "name")));
+      }
       createOp<WorkType>(b, loc,
                          {sym(name), named("kind", WorkKindAttr::get(ctx, kind)),
                           named("executor", ExecutorAttr::get(ctx, executor)),
@@ -77,16 +98,6 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       (executor == Executor::warpgroup ? mma : simt).push_back(id);
       return id;
     };
-    auto dtype = str("T", "bf16");
-    if (layer.getMode() == graph::Mode::internal)
-      add(WorkKind::route, c.routeMma ? Executor::warpgroup : Executor::warp,
-          c.routeMma ? "jq_warp.router.mma" : "jq_warp.router.rows", {dtype});
-    add(WorkKind::select, Executor::warp, "jq_warp.select");
-    auto load = add(WorkKind::wload, Executor::thread, "jq_warp.fill.weight",
-                    {dtype, num("Rows", target->mma.m), num("PageK", c.pageK)});
-    for (auto index : {"token", "pair"})
-      add(WorkKind::aload, Executor::warp, "jq_warp.fill.act",
-          {dtype, num("BK_bytes", panelBytes), str("index", index)});
     add(WorkKind::permute, Executor::warp, "jq_warp.permute");
     for (auto &v : *c.document.getObject("compile")->getArray("variants")) {
       auto n = *v.getAsObject()->getInteger("N");
@@ -104,7 +115,6 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
                     num("fixed_bytes", c.smem - c.slots * c.slotBytes - c.actBytes * c.actSlots -
                                            c.residentBytes)});
     SmallVector<Attribute> allowed;
-    mma.push_back(load);
     for (int g = 0; g < c.groups; ++g)
       allowed.push_back(b.getArrayAttr(c.mmaMask & (1 << g) ? mma : simt));
     for (auto &caps : {c.caps, c.streamCaps}) {
@@ -124,8 +134,6 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
                             {named("source", source),
                              named("placement", b.getDictionaryAttr({num("workers", c.workers)}))});
     };
-    if (c.prefix)
-      place(load);
     for (bool shared : {true, false}) {
       if (shared && !layer.getDims().get(schema::Is))
         continue;

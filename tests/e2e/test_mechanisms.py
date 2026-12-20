@@ -103,8 +103,6 @@ def test_item_trace(build_engine, device, tmp_path):
         "logits_done",
         "counts_visible",
         "bootstrap_done",
-        "wload",
-        "aload",
         "chain",
         "combine",
         "exit",
