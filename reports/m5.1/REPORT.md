@@ -44,7 +44,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
 | WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Token-major production path, D30. Both forms of pairing executable, D31. Family search pending |
 | WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28. Final stress campaign pending |
-| WP9 | Chooser and schedule v3 | Handler probes and legality integrated, D32. Search and schema pending |
+| WP9 | Chooser and schedule v3 | Handler probes and legality integrated, D32. Schedule v3, per-projection page sizes, variable slots, D33. Search pending |
 | WP10 | Isolated calibration and cost model | Pending |
 | WP11 | Removal and design audit | Pending |
 | WP12 | Coverage and clean verification | Pending |
@@ -334,6 +334,14 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 must include any additional handler in the generator. M7 will need separate handler instantiations and their element types in the key.
   - Commit: [compiler] validate executor menus with assembled handler probes
 
+- M5.1-D33 Store projection pairs in variant order
+  - Where: Prompt 5 §§4.1, 5.2–5.3 and 9.3. The representation of projection pairs and units is unmarked.
+  - Options: Separate projection maps, interleaved arrays, or stride-specific allocation classes.
+  - Choice: Use w13 then w2 in each pair. Store one price pair per compiled variant and one static load pair per CTA. Resolve each projection against the actual variant, including the unpaired down tile of an outer variant. Dispatch the K extent before entering a page loop. Size one allocation bitmap by the maximum window and round each actual page to whole KiB units. Protect a full maximum window at the lowest addresses. Reject an unrepresentable layout or any non-v3 document. Order lease lines by projection then source.
+  - Evidence: The v2, PAGE, UNIT and RESERVE lit cases exercise invalid changes. test_phase_pages runs unequal K extents and checks the decoded plan on the GPU. test_schedule_fields compares the schema against the documentation.
+  - Impact: M6 can account for a different fixed load in each projection. M7 needs a different byte extent and alignment per operand.
+  - Commit: [compiler] encode projection costs and fragment windows in schedule v3
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -476,7 +484,22 @@ possible register allocations or all target widths. The chooser
 still needs to price the legal candidates. The current E0 menu
 describes its collection revision, not the new full handlers.
 
+WP9b exposes per-variant and per-projection costs, page sizes,
+preissue, unit allocation and fragment limits. The interim selector
+still seeds equal prices across variants from the old measurements.
+It requires the previous calibration file until WP10. The schedule
+name for parallel packing is packed. The spelling of the input key
+for the previous measurement is unchanged.
+
 ## Test results
+
+WP7a passed 24 lit, 37 CUDA and 366 pytest cases with the optional
+checkpoint skipped. WP9b initially failed eight lit cases after
+renaming the activation strategy without separating the cost key.
+One test also used the new valid spelling as an invalid example.
+After correcting the input lookup and rejection fixture all 24
+lit cases passed. test_schedule_fields and test_phase_pages passed.
+
 
 WP9a initially encountered C7602 in a four-group token trial.
 Recompilation by subdivision isolated this candidate. The two
@@ -661,7 +684,8 @@ Pending the final source and data audit.
 | WP6f | [lib] prime static and routed windows before worker selection | Passed 67d8dcc in 880 s |
 | WP6g | [lib] delegate fragment supply to an eligible warp | Passed 967d8b4 in 1041 s |
 | WP8 | [lib] migrate priced suffixes and audit repeated transfers | Passed 311480b in 1348 s |
-| WP7a | [lib] let MMA executors claim warp work between fragments | Result and elapsed time in the commit body |
+| WP7a | [lib] let MMA executors claim warp work between fragments | Passed 77fcf41 in 1783 s |
 | WP7b | [lib] execute token-major leases through both expert projections | Result and elapsed time in the commit body |
 | WP7c | [lib] execute shared operands with a coupled warpgroup pair | Result and elapsed time in the commit body |
 | WP9a | [compiler] validate executor menus with assembled handler probes | Result and elapsed time in the commit body |
+| WP9b | [compiler] encode projection costs and fragment windows in schedule v3 | Result and elapsed time in the commit body |

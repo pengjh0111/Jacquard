@@ -60,13 +60,16 @@ template <class T> struct ExpertData {
 };
 
 template <class Config> struct ExpertStorage {
-  Dispatch<Config::capacity, Config::depth> dispatch;
+  static constexpr unsigned bytes =
+      Config::capacity * Config::depth * (Config::weightBytes + Config::actBytes);
+  Dispatch<Config::capacity, Config::depth, bytes / Config::unitBytes, Config::unitBytes,
+           Config::pageK, Config::downK>
+      dispatch;
 
   Selection mail[Config::threads / warpSize];
   unsigned winners[Config::threads / threadsPerGroup];
   unsigned long long firstPage, firstChain, lastFragment;
-  alignas(1024)
-      uint8_t pages[Config::capacity * Config::depth * (Config::weightBytes + Config::actBytes)];
+  alignas(1024) uint8_t pages[bytes];
   alignas(1024) uint8_t resident[Config::residentBytes];
   __device__ void init(const DispatchContext &context) {
     dispatch.pool.init();
@@ -109,7 +112,16 @@ template <class C> struct Expert {
   unsigned delay = 0;
 #endif
   static constexpr int rows = 64, bk = swizzleSpanBytes / sizeof(T), panels = C::pageK / bk;
-  static_assert(C::pageK % bk == 0);
+  static_assert(C::pageK % bk == 0 && C::downK % bk == 0);
+  template <class F> __device__ __forceinline__ static void project(unsigned p, F action) {
+    if constexpr (C::downK != C::pageK) {
+      if (p) {
+        action.template operator()<C::downK>();
+        return;
+      }
+    }
+    action.template operator()<C::pageK>();
+  }
   static_assert(C::reserve >= C::inflight + 1 && C::reserveAct >= C::inflight + 1);
   static_assert(C::slots > C::reserve && C::actSlots > C::reserveAct);
   static_assert(C::capacity == 1 ||
@@ -129,10 +141,10 @@ template <class C> struct Expert {
   __device__ CsrPairs pairs(const Lease &l) {
     return {int(l.expert * C::maxTokens + l.block * l.variant.width), data.pairs, C::topK};
   }
-  template <int N, int S, bool Token, mma::Share Sharing>
+  template <int N, int S, bool Token, mma::Share Sharing, int K>
   __device__ __forceinline__ void supplyPage(Item item, const Lease &l, uint8_t *dst, uint64_t *bar,
                                              unsigned page) {
-    using Shape = mma::Tile<T, N, S, C::pageK, Token, Sharing>;
+    using Shape = mma::Tile<T, N, S, K, Token, Sharing>;
     bool isShared = shared(l);
     auto weight = l.projection ? (isShared ? data.sharedDown : data.down)
                                : (isShared ? data.sharedUp : data.up);
@@ -162,15 +174,22 @@ template <class C> struct Expert {
     auto item = d.describe(index);
     auto &f = d.fragment(item);
     auto &pool = d.pool;
-    mma::Pipe<C::depth> pipe{d.windows[index % C::capacity], pool.full, pool.empty, sm.pages,
-                             C::weightBytes + C::actBytes,   item.page, item.pages};
+    mma::Pipe<C::depth> pipe{d.windows[index % C::capacity],
+                             pool.full,
+                             pool.empty,
+                             sm.pages,
+                             C::unitBytes,
+                             item.page,
+                             item.pages};
     C::visit(item.variant,
              [&]<int N, int S, bool Token = false, mma::Share Sharing = mma::Share::none>() {
-               pipe.prime(
-                   [&](uint8_t *dst, uint64_t *bar, unsigned page) {
-                     supplyPage<N, S, Token, Sharing>(item, f.lease, dst, bar, page);
-                   },
-                   0, depth);
+               project(f.lease.projection, [&]<int K>() {
+                 pipe.prime(
+                     [&](uint8_t *dst, uint64_t *bar, unsigned page) {
+                       supplyPage<N, S, Token, Sharing, K>(item, f.lease, dst, bar, page);
+                     },
+                     0, depth);
+               });
              });
     __syncwarp();
     if (!(threadIdx.x % warpSize)) {
@@ -250,8 +269,13 @@ template <class C> struct Expert {
     auto &d = sm.dispatch;
     auto &f = d.fragment(item);
     auto &pool = d.pool;
-    mma::Pipe<C::depth> pipe{d.windows[item.key % C::capacity], pool.full, pool.empty, sm.pages,
-                             C::weightBytes + C::actBytes,      item.page, item.pages};
+    mma::Pipe<C::depth> pipe{d.windows[item.key % C::capacity],
+                             pool.full,
+                             pool.empty,
+                             sm.pages,
+                             C::unitBytes,
+                             item.page,
+                             item.pages};
     auto start = f.preissued;
     if (!start && data.times) {
       prime(item.key, 1);
@@ -263,23 +287,25 @@ template <class C> struct Expert {
 #endif
     C::visit(item.variant,
              [&]<int N, int S, bool Token = false, mma::Share Sharing = mma::Share::none>() {
-               pipe.feed(
-                   [&](uint8_t *dst, uint64_t *bar, unsigned page) {
-                     supplyPage<N, S, Token, Sharing>(item, f.lease, dst, bar, page);
-                   },
-                   start);
+               project(f.lease.projection, [&]<int K>() {
+                 pipe.feed(
+                     [&](uint8_t *dst, uint64_t *bar, unsigned page) {
+                       supplyPage<N, S, Token, Sharing, K>(item, f.lease, dst, bar, page);
+                     },
+                     start);
+               });
              });
     __syncwarp();
     if (!(threadIdx.x % warpSize))
       Fragment::Ref(f.started).store(2, cuda::memory_order_release);
   }
-  template <int N, int S, bool Token, mma::Share Sharing, class Log>
+  template <int N, int S, bool Token, mma::Share Sharing, int K, class Log>
   __device__ __forceinline__ void chain(Selection job, Log log) {
     auto item = job.item;
     auto &fragment = sm.dispatch.fragment(item);
     auto &l = fragment.lease;
 
-    using Shape = mma::Tile<T, N, S, C::pageK, Token, Sharing>;
+    using Shape = mma::Tile<T, N, S, K, Token, Sharing>;
     constexpr unsigned participants = Shape::groups * threadsPerGroup;
     unsigned group = threadIdx.x / participants, barrier = group + 1;
     unsigned half = (threadIdx.x % participants) / threadsPerGroup;
@@ -287,8 +313,8 @@ template <class C> struct Expert {
       log.chain(fragment);
     auto &pool = sm.dispatch.pool;
     auto w = sm.dispatch.windows[item.key % C::capacity];
-    mma::Pipe<C::depth> pipe{
-        w, pool.full, pool.empty, sm.pages, C::weightBytes + C::actBytes, item.page, item.pages};
+    mma::Pipe<C::depth> pipe{w,         pool.full, pool.empty, sm.pages, C::unitBytes,
+                             item.page, item.pages};
     bool isShared = shared(l);
     bool resident = !Token && Shape::groups == 1 && l.variant.strategy == Strategy::resident;
     if (resident) {
@@ -305,7 +331,7 @@ template <class C> struct Expert {
       l0::mbar_wait_parity(&sm.dispatch.residentFull, sm.dispatch.residentPhase);
     }
     auto supply = [&](uint8_t *dst, uint64_t *bar, unsigned page) {
-      supplyPage<N, S, Token, Sharing>(item, l, dst, bar, page);
+      supplyPage<N, S, Token, Sharing, K>(item, l, dst, bar, page);
     };
     if (data.times && !(threadIdx.x % participants))
       atomicMin(&sm.firstChain, l0::globaltimer_ns());
@@ -483,7 +509,8 @@ template <class C> struct Expert {
                    [&]<int N, int S, bool Token = false, mma::Share Sharing = mma::Share::none>() {
                      if constexpr ((Threads == 2 * threadsPerGroup) ==
                                    (Sharing != mma::Share::none))
-                       chain<N, S, Token, Sharing>(job, log);
+                       project(sm.dispatch.fragment(job.item).lease.projection,
+                               [&]<int K>() { chain<N, S, Token, Sharing, K>(job, log); });
                      else
                        __trap();
                    });

@@ -9,10 +9,11 @@ std::string scheduleSchema() {
   for (auto key : {"compile.trace_records",
                    "compile.kernel.warpgroups",
                    "compile.kernel.threads",
-                   "compile.kernel.page_k",
+                   "compile.pool.page_k",
                    "compile.kernel.max_parts",
                    "compile.modes",
-                   "compile.pool.depth",
+                   "compile.pool.window",
+                   "compile.pool.unit_bytes",
                    "compile.pool.slot_bytes",
                    "compile.variants",
                    "compile.strategies",
@@ -34,8 +35,8 @@ std::string scheduleSchema() {
                    "compile.route.splits",
                    "compile.static.placement",
                    "compile.prefix.pages",
-                   "compile.ready.capacity",
-                   "compile.ready.scan_limit",
+                   "compile.fragments.capacity",
+                   "compile.fragments.scan_limit",
                    "runtime.tables.mode",
                    "runtime.tables.feed",
                    "runtime.tables.reconf",
@@ -52,18 +53,18 @@ std::string scheduleSchema() {
                    "runtime.phi",
                    "runtime.worker.spin",
                    "runtime.worker.poll",
-                   "runtime.preissue.depth",
-                   "runtime.preissue.fragments",
+                   "runtime.pool.preissue.depth",
+                   "runtime.pool.preissue.fragments",
                    "runtime.lease.min_per_worker",
                    "runtime.prefetch.w2_pages",
                    "runtime.debug.timeout_ms",
                    "runtime.debug.delay_ns",
-                   "runtime.ready.scan_limit",
+                   "runtime.fragments.scan_limit",
                    "runtime.ablation.strategy",
                    "runtime.ablation.capability_masks"})
     fields.push_back(key);
   return llvm::formatv("{0:2}\n", llvm::json::Value(llvm::json::Object{
-                                      {"schema", 2}, {"fields", std::move(fields)}}))
+                                      {"schema", 3}, {"fields", std::move(fields)}}))
       .str();
 }
 llvm::Error updateRuntime(llvm::StringRef directory, llvm::StringRef overrides) {

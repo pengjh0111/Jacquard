@@ -161,6 +161,8 @@ struct Generator {
       constant("reserve", c.reserve);
       constant("reserveAct", c.reserveAct);
       constant("pageK", c.pageK);
+      constant("downK", c.downK);
+      constant("unitBytes", c.unitBytes);
       constant("depth", c.depth);
       constant("capacity", c.active);
       constant("initialCap", c.registers);
@@ -291,7 +293,7 @@ struct Generator {
       writer.attribute("lease_words", logWords);
       writer.attribute("transfer_words", transferWords);
       writer.attribute("plan_capacity", lcount);
-      writer.attribute("page_k", c.pageK);
+      writer.attribute("page_k", array({c.pageK, c.downK}));
       writer.attribute("inputs", std::move(inputs));
       writer.attribute("outputs", std::move(outputs));
       writer.attribute("weights", std::move(params));

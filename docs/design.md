@@ -1869,3 +1869,11 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
   - Evidence: test_probe_cache_key checks reuse, option, version and header changes. The STACK lit case rejects a synthetic record even with legal set. A four-group token tile caused a fatal insufficient-register diagnostic during the first batch trial. Isolation retained the other results. The previous minimal MMA probe missed production spills in D30.
   - Impact: M6 must include any additional handler in the generator. M7 will need separate handler instantiations and their element types in the key.
   - Commit: [compiler] validate executor menus with assembled handler probes
+
+- M5.1-D33 Store projection pairs in variant order
+  - Where: Prompt 5 §§4.1, 5.2–5.3 and 9.3. The representation of projection pairs and units is unmarked.
+  - Options: Separate projection maps, interleaved arrays, or stride-specific allocation classes.
+  - Choice: Use w13 then w2 in each pair. Store one price pair per compiled variant and one static load pair per CTA. Resolve each projection against the actual variant, including the unpaired down tile of an outer variant. Dispatch the K extent before entering a page loop. Size one allocation bitmap by the maximum window and round each actual page to whole KiB units. Protect a full maximum window at the lowest addresses. Reject an unrepresentable layout or any non-v3 document. Order lease lines by projection then source.
+  - Evidence: The v2, PAGE, UNIT and RESERVE lit cases exercise invalid changes. test_phase_pages runs unequal K extents and checks the decoded plan on the GPU. test_schedule_fields compares the schema against the documentation.
+  - Impact: M6 can account for a different fixed load in each projection. M7 needs a different byte extent and alignment per operand.
+  - Commit: [compiler] encode projection costs and fragment windows in schedule v3

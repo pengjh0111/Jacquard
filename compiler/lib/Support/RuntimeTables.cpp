@@ -110,6 +110,8 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
   spin = integer(sync);
   auto unit = [&](StringRef projection, int n, int states, StringRef strategy, StringRef mode,
                   StringRef field) {
+    if (strategy == "packed")
+      strategy = "permute";
     return get(formatv("unit.{0}_{1}_{2}_{3}_{4}_{5}", projection, n, states, strategy, mode, field)
                    .str());
   };
@@ -142,14 +144,14 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
         choice.outer = n;
       if (n <= p.resident)
         choice.resident = n;
-      for (StringRef kind : {"stream", "outer", "resident", "permute"}) {
+      for (StringRef kind : {"stream", "outer", "resident", "packed"}) {
         if ((kind == "outer" && n > p.outer) || (kind == "resident" && n > p.resident))
           continue;
         int states = kind == "outer" ? 2 : 1;
         double width = n, depth = std::clamp(double(p.h), 1024., 4096.);
         auto gather = get("strategy.gather", {width, depth});
         auto packed = get("strategy.tma", {width, depth});
-        double once = kind == "permute" ? get("strategy.permute", {width, depth}) / n : 0;
+        double once = kind == "packed" ? get("strategy.permute", {width, depth}) / n : 0;
         double work = 0;
         for (unsigned proj = 0; proj < 2; ++proj) {
           auto matrix = proj ? "w2" : "w13";
@@ -157,9 +159,9 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
           int s = proj ? 1 : states;
           auto blocks = proj ? p.h / 64 : 2 * p.inner / (64 * s);
           auto pages = proj ? p.inner / 64 : p.h / 64;
-          auto smem = proj || kind == "permute" ? packed
-                      : kind == "resident"      ? gather / blocks
-                                                : gather;
+          auto smem = proj || kind == "packed" ? packed
+                      : kind == "resident"     ? gather / blocks
+                                               : gather;
           auto compute = get(p.inflight == 2 ? "step.ss_k2" : "step.ss", {double(s), width});
           auto load = std::max(s * bytes / speed, smem);
           auto best = std::numeric_limits<double>::infinity();

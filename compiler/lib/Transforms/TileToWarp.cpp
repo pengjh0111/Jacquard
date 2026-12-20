@@ -45,7 +45,9 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
         {sym("workers"), num("warps", c.threads / warpSize), num("threads", c.threads),
          num("warpgroups", c.groups), num("register_pool", *limits->getInteger("registers")),
          num("smem_limit", *limits->getInteger("smem")),
-         named("choices", b.getDictionaryAttr({num("page_k", c.pageK)}))},
+         named("choices",
+               b.getDictionaryAttr({num("page_k", c.pageK), num("down_k", c.downK),
+                                    num("window", c.depth), num("unit_bytes", c.unitBytes)}))},
         {}, {}, true);
     b.setInsertionPointToEnd(&config.getBody().front());
     SmallVector<Attribute> simt, mma, pair;
@@ -141,17 +143,22 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     emitMode(c.streamCaps, "stream", false);
     if (c.paired())
       emitMode(c.caps, "pair", true);
-    SmallVector<Attribute> deps;
+    FlatSymbolRefAttr up[2], previous;
     auto place = [&](FlatSymbolRefAttr source) {
       createOp<StaticLease>(b, loc,
                             {named("source", source),
                              named("placement", b.getDictionaryAttr({num("workers", c.workers)}))});
     };
-    for (bool shared : {true, false}) {
-      if (shared && !layer.getDims().get(schema::Is))
-        continue;
-      for (auto projection : {Projection::w13, Projection::w2}) {
+    for (auto projection : {Projection::w13, Projection::w2}) {
+      for (bool shared : {true, false}) {
+        if (shared && !layer.getDims().get(schema::Is))
+          continue;
         auto name = (shared ? "static_" : "routed_") + stringifyProjection(projection).str();
+        SmallVector<Attribute> deps;
+        if (projection == Projection::w2)
+          deps.push_back(up[shared]);
+        if (previous && !llvm::is_contained(deps, previous))
+          deps.push_back(previous);
         NamedAttrList attrs({sym(name), named("projection", ProjectionAttr::get(ctx, projection)),
                              named("after", b.getArrayAttr(deps)),
                              num("split_index", c.targetOffset()),
@@ -161,7 +168,9 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
         createOp<LeaseLine>(b, loc, attrs.getAttrs());
         if (shared)
           place(ref(name));
-        deps.assign(1, ref(name));
+        previous = ref(name);
+        if (projection == Projection::w13)
+          up[shared] = previous;
       }
     }
     createOp<Controller>(b, loc,

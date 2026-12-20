@@ -19,7 +19,9 @@ def test_token_m(device):
     tables = schedule["runtime"]["tables"]
     built["variants"].append({"family": "token", "N": 128, "S": 1})
     for m in built["modes"]:
-        m["activation_bytes"] = m["slots"] * 64 * built["kernel"]["page_k"] * 2
+        m["activation_bytes"] = m["slots"] * 64 * max(built["pool"]["page_k"]) * 2
+    for key in ("page_cost", "merge_cost", "chain_fixed"):
+        tables[key].extend(tables[key][-2:])
     tables["mode"].append(0)
     tables["feed"].append("delegate")
     artifact = jq.compile(spec, device=device.index, policy_overrides=options, schedule=schedule)
@@ -37,7 +39,7 @@ def test_token_m(device):
         _, args, call, expected = prepare(({"external": engine}, block), device, b, dist)
         for kind, feed, sigma in [
             ("stream", "self", 1 << 16),
-            ("permute", "delegate", 1 << 16),
+            ("packed", "delegate", 1 << 16),
             ("stream", "delegate", 0),
         ]:
             table = [dict(config, width=64, token_rows=128, kind=kind)]

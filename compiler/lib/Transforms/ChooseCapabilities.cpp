@@ -313,38 +313,50 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                    {"initial_rate", estimates.rate},
                    {"min_time", num(policy, "control_min_time")},
                    {"hysteresis", std::move(estimates.hysteresis)}};
-    Object compile{{"trace_records", num(policy, "trace_records", 1, 1 << 20)},
-                   {"kernel", Object{{"warpgroups", groups},
-                                     {"threads", threads},
-                                     {"page_k", pageK},
-                                     {"max_parts", maxParts}}},
-                   {"modes", std::move(modes)},
-                   {"variants", std::move(variants)},
-                   {"strategies", Array{"stream", "outer", "resident", "permute"}},
-                   {"entries", std::move(entries)},
-                   {"pool", Object{{"depth", depth}, {"slot_bytes", target->mma.m * pageK * 4}}},
-                   {"ready", Object{{"capacity", active}, {"scan_limit", active}}},
-                   {"controllers", controllers},
-                   {"inbox", Object{{"capacity", num(policy, "inbox_capacity")}}},
-                   {"cluster", 1},
-                   {"pdl", pdl.getValue()},
-                   {"route", Object{{"form", estimates.mmaRoute ? "mma" : "gemv"}, {"splits", 1}}},
-                   {"static", Object{{"placement", "round_robin"}}},
-                   {"prefix", Object{{"pages", prefix}}}};
+    auto bytes = pageK * (2 * target->mma.m + widths.back()) * 2;
+    auto unitBytes = llvm::alignTo((bytes * active * depth + 63) / 64, 1024);
+    while (unitBytes < bytes && bytes % unitBytes)
+      unitBytes += 1024;
+    Object compile{
+        {"trace_records", num(policy, "trace_records", 1, 1 << 20)},
+        {"kernel", Object{{"warpgroups", groups}, {"threads", threads}, {"max_parts", maxParts}}},
+        {"modes", std::move(modes)},
+        {"variants", std::move(variants)},
+        {"strategies", Array{"stream", "outer", "resident", "packed"}},
+        {"entries", std::move(entries)},
+        {"pool", Object{{"page_k", Array{pageK, pageK}},
+                        {"window", depth},
+                        {"unit_bytes", unitBytes},
+                        {"slot_bytes", target->mma.m * pageK * 4}}},
+        {"fragments", Object{{"capacity", active}, {"scan_limit", active}}},
+        {"controllers", controllers},
+        {"inbox", Object{{"capacity", num(policy, "inbox_capacity")}}},
+        {"cluster", 1},
+        {"pdl", pdl.getValue()},
+        {"route", Object{{"form", estimates.mmaRoute ? "mma" : "gemv"}, {"splits", 1}}},
+        {"static", Object{{"placement", "round_robin"}}},
+        {"prefix", Object{{"pages", prefix}}}};
     if (!problem.empty())
       return llvm::createStringError("%s", problem.c_str());
     Array feed;
     for (size_t v = 0; v < compile.getArray("variants")->size(); ++v)
       feed.push_back("delegate");
+    auto phasePrices = [&](auto &values) {
+      Array costs;
+      for (size_t v = 0; v < compile.getArray("variants")->size(); ++v)
+        for (auto p : {0, 1})
+          costs.push_back(values[p]);
+      return costs;
+    };
     Object tables{{"feed", std::move(feed)},
                   {"mode", std::move(estimates.mode)},
                   {"reconf", cost},
-                  {"page_cost", Array{estimates.page[0], estimates.page[1]}},
-                  {"chain_fixed", Array{estimates.fixed[0], estimates.fixed[1]}},
-                  {"merge_cost", Array{estimates.merge[0], estimates.merge[1]}},
+                  {"page_cost", phasePrices(estimates.page)},
+                  {"chain_fixed", phasePrices(estimates.fixed)},
+                  {"merge_cost", phasePrices(estimates.merge)},
                   {"strategy", std::move(estimates.strategy)},
                   {"lease_target", std::move(estimates.targets)},
-                  {"static_load", uniform(workers, 0)},
+                  {"static_load", uniform(2 * workers, 0)},
                   {"sigma", sigma}};
     Object runtime{
         {"tables", std::move(tables)},
@@ -354,17 +366,18 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         {"mode_lookahead", lookahead},
         {"worker", Object{{"spin", spin}, {"poll", std::max<int64_t>(1, estimates.spin)}}},
         {"lease", Object{{"min_per_worker", pricing.leaseWaves}}},
-        {"preissue", Object{{"depth", depth}, {"fragments", std::min(active, mma)}}},
+        {"pool",
+         Object{{"preissue", Object{{"depth", depth}, {"fragments", std::min(active, mma)}}}}},
         {"prefetch", Object{{"w2_pages", std::min(depth, i / pageK)}}},
         {"debug", Object{{"timeout_ms", timeout},
                          {"delay_ns", num(root.getAs<DictionaryAttr>("debug"), "delay_ns", 0)}}},
-        {"ready", Object{{"scan_limit", active}}},
+        {"fragments", Object{{"scan_limit", active}}},
         {"ablation", Object{{"strategy", "auto"},
                             {"migrate", true},
                             {"mode", "auto"},
                             {"capability_masks", uniform(threads / warpSize, 255)}}}};
     Capabilities cfg{};
-    cfg.document = Object{{"schema", 2},
+    cfg.document = Object{{"schema", 3},
                           {"device", device->key()},
                           {"limits", std::move(limits)},
                           {"compile", std::move(compile)},

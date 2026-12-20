@@ -32,6 +32,7 @@ template <int N, int S, bool Token, mma::Share Sharing> struct Region {
   static constexpr int residentBytes = maxWidth * hidden * sizeof(Element),
                        weightBytes = Shape::weightBytes, actBytes = Shape::actBytes;
   static constexpr int upRows = 2 * intermediate / 64, downRows = hidden / 64;
+  static constexpr int downK = pageK, unitBytes = weightBytes + actBytes;
   template <class F> __device__ static void visit(unsigned, F call) {
     call.template operator()<N, S, Token, Sharing>();
   }
@@ -52,7 +53,7 @@ __device__ __forceinline__ void trial(const Trial &p, unsigned char *mem) {
 #endif
   };
   if constexpr (Kind == WorkKind::chain)
-    executor.template chain<N, S, Token, Sharing>(p.job, TrialLog{});
+    executor.template chain<N, S, Token, Sharing, C::pageK>(p.job, TrialLog{});
   else if (threadIdx.x % C::threads < warpSize) {
     if constexpr (Kind == WorkKind::control)
       executor.control(p.job.item, TrialLog{});

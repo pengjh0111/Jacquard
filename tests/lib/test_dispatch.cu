@@ -22,7 +22,7 @@ struct Log {
   __device__ void complete(Lease l, jq::l1::Progress *) { atomicAdd(state->ended + l.id, 1u); }
 };
 __global__ void run(State *s, unsigned target) {
-  __shared__ Dispatch<capacity, depth> dispatch;
+  __shared__ Dispatch<capacity, depth, capacity * depth, (64 + 8) * 64 * 2, 64, 64> dispatch;
 
   __shared__ PhaseStorage<experts, workers, 256> storage;
   Bootstrap boot(storage, {s->variants,

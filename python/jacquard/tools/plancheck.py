@@ -103,7 +103,7 @@ def check(plan: dict[str, Any]) -> None:
         previous = key
         inner = layer["shared_intermediate"] if e == shared else layer["intermediate"]
         rows = (layer["hidden"] if p else 2 * inner) // 64
-        pages = (inner if p else layer["hidden"]) // plan["page_k"]
+        pages = (inner if p else layer["hidden"]) // plan["page_k"][p]
         n, states = lease["width"], lease["states"]
         require(n > 0 and states in (1, 2) and (not p or states == 1), "tile shape", i)
         if lease["strategy"] in (4, 5):
@@ -236,7 +236,7 @@ def check(plan: dict[str, Any]) -> None:
             n, span, _, _ = geometry[e, p]
             inner = layer["shared_intermediate"] if e == shared else layer["intermediate"]
             rows = (layer["hidden"] if p else 2 * inner) // (64 * span)
-            pages = (inner if p else layer["hidden"]) // plan["page_k"]
+            pages = (inner if p else layer["hidden"]) // plan["page_k"][p]
             require(
                 cursor[e, p] == rows * pages * ((counts[e] + n - 1) // n), "missing pages", (e, p)
             )

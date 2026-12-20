@@ -53,7 +53,7 @@ class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
                 strategy("resident");
             }
             if (t->has({"copy.tma"}))
-              strategy("permute");
+              strategy("packed");
             c->setAttr("strategies", ArrayAttr::get(ctx, strategies));
             SmallVector<Attribute> modes{PrefixAttr::get(ctx, Prefix::none)};
             if (t->has({"copy.bulk_prefetch_l2"}) && t->has({"copy.cache_hint"}))

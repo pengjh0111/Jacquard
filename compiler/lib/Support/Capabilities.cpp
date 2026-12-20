@@ -10,7 +10,7 @@ namespace {
 using namespace llvm;
 namespace j = llvm::json;
 Error invalid(const Twine &field, const Twine &why) {
-  return createStringError("schedule v2 %s: %s", field.str().c_str(), why.str().c_str());
+  return createStringError("schedule v3 %s: %s", field.str().c_str(), why.str().c_str());
 }
 Error merge(j::Object &base, const j::Object &patch, StringRef prefix) {
   for (auto &[name, value] : patch) {
@@ -109,21 +109,32 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
   auto *patch = parsed->getAsObject();
   if (!patch)
     return invalid(file, "expected an object");
-  if (patch->get("schema") && patch->getInteger("schema") != 2) {
+  if (patch->get("schema") && patch->getInteger("schema") != 3) {
     StringRef first = "schema";
     size_t pos = StringRef::npos;
-    for (auto &[name, v] : *patch) {
-      StringRef key = name;
-      if (document.get(key))
-        continue;
-      auto at = (*bytes)->getBuffer().find(("\"" + key + "\"").str());
-      if (at < pos) {
-        pos = at;
-        first = key;
+    std::string field;
+    auto findUnknown = [&](auto &self, const j::Object &before, const j::Object &after,
+                           Twine path) -> void {
+      for (auto &[name, v] : before) {
+        StringRef key = name;
+        auto *known = after.get(key);
+        if (known) {
+          if (known->getAsObject() && v.getAsObject())
+            self(self, *v.getAsObject(), *known->getAsObject(), path + key + ".");
+          continue;
+        }
+        auto at = (*bytes)->getBuffer().find(("\"" + key + "\"").str());
+        if (at < pos) {
+          pos = at;
+          field = (path + key).str();
+        }
       }
-    }
+    };
+    findUnknown(findUnknown, *patch, document, "");
+    if (!field.empty())
+      first = field;
     return invalid("schema",
-                   "unknown schema value, expected version 2, first unknown field " + first);
+                   "unknown schema value, expected version 3, first unknown field " + first);
   }
   for (auto &[name, v] : *patch) {
     StringRef key = name;
@@ -160,11 +171,11 @@ llvm::Expected<Capabilities> Capabilities::read(StringRef text) {
 llvm::Error Capabilities::validate() {
   std::string message;
   Reader root{&document, "", message};
-  root.number("schema", 2, 2);
+  root.number("schema", 3, 3);
   auto limits = root.child("limits"), compile = root.child("compile"),
        runtime = root.child("runtime");
   auto kernel = compile.child("kernel"), pool = compile.child("pool"),
-       ready = compile.child("ready");
+       ready = compile.child("fragments");
   auto tables = runtime.child("tables");
   traceRecords = compile.number("trace_records", 1, 1 << 20);
   auto grid = limits.number("workers", 1);
@@ -186,9 +197,17 @@ llvm::Error Capabilities::validate() {
   threads = kernel.number("threads", groups * threadsPerGroup, groups * threadsPerGroup);
   registers = regPool / threads / step * step;
   maxParts = kernel.number("max_parts", 2, 8);
-  pageK = kernel.number("page_k", panelBytes / 2, panelBytes / 2);
-  if (hidden % pageK || inner % pageK)
-    kernel.fail("page_k", "must divide both dimensions");
+  auto pages = pool.numbers("page_k", 2, panelBytes / 2, 4 * panelBytes / 2);
+  if (!message.empty())
+    return invalid("validation", message);
+  pageK = pages[0];
+  downK = pages[1];
+  if (!std::has_single_bit(uint64_t(pageK)) || !std::has_single_bit(uint64_t(downK)) ||
+      hidden % pageK || inner % downK || shared % downK)
+    return invalid(
+        "compile.pool.page_k",
+        "expected [w13,w2] in 64,128,256 dividing the corresponding reduction dimensions");
+  auto largest = std::max(pageK, downK);
 
   compile.number("cluster", 1, 1);
   auto route = compile.child("route");
@@ -257,14 +276,14 @@ llvm::Error Capabilities::validate() {
   auto &strategies = compile.array("strategies", 4);
   if (!message.empty())
     return invalid("validation", message);
-  constexpr StringLiteral names[] = {"stream", "outer", "resident", "permute"};
+  constexpr StringLiteral names[] = {"stream", "outer", "resident", "packed"};
   for (unsigned i = 0; i < strategies.size(); ++i)
     if (strategies[i].getAsString() != names[i])
-      compile.fail("strategies", "expected stream, outer, resident, permute");
+      compile.fail("strategies", "expected stream, outer, resident, packed");
   auto ablation = runtime.child("ablation");
   auto forced = ablation.obj ? ablation.obj->getString("strategy") : std::nullopt;
   if (!forced || (*forced != "auto" && !llvm::is_contained(names, *forced)))
-    ablation.fail("strategy", "expected auto, stream, resident, outer or permute");
+    ablation.fail("strategy", "expected auto, stream, resident, outer or packed");
   entries.clear();
   std::vector<int64_t> covered;
   int64_t begin = 1;
@@ -292,9 +311,9 @@ llvm::Error Capabilities::validate() {
     if (shape.getAsString() != "mma")
       mode.fail("executors", "launch cap requires mma");
   inflight = mode.number("mma_inflight", 1, 2);
-  depth = pool.number("depth", inflight + 1, 64);
-  reserve = mode.number("reserved_slots", inflight + 1, 63);
-  reserveAct = mode.number("reserved_activation", inflight + 1, 63);
+  depth = pool.number("window", inflight + 1, 32);
+  reserve = mode.number("reserved_slots", depth, depth);
+  reserveAct = mode.number("reserved_activation", depth, depth);
   slots = mode.number("slots", reserve + 1, 64);
   active = ready.number("capacity", 1, 64);
   streamCaps.clear();
@@ -342,8 +361,15 @@ llvm::Error Capabilities::validate() {
   if (maxWidth / 2 >= registers)
     return invalid("compile.variants", "accumulator exceeds mode cap");
   auto maxRows = tokenRows.empty() ? 128 : *std::max_element(tokenRows.begin(), tokenRows.end());
-  slotBytes = pool.number("slot_bytes", maxRows * pageK * 2, maxRows * pageK * 2);
-  actBytes = maxWidth * pageK * 2;
+  slotBytes = pool.number("slot_bytes", maxRows * largest * 2, maxRows * largest * 2);
+  actBytes = maxWidth * largest * 2;
+  unitBytes = pool.number("unit_bytes", 1024, slotBytes + actBytes);
+  if (!message.empty())
+    return invalid("validation", message);
+  if (unitBytes % 1024 || (slotBytes + actBytes) % unitBytes ||
+      active * depth * ((slotBytes + actBytes) / unitBytes) > 64)
+    return invalid("compile.pool.unit_bytes",
+                   "expected KiB units dividing a complete page and at most 64 allocation units");
   auto area = mode.number("activation_bytes", (reserveAct + 1) * actBytes, 64 * actBytes);
   actSlots = area / actBytes;
   if (area % actBytes || (active > 1 && (slots < active * depth || actSlots < active * depth)))
@@ -352,7 +378,8 @@ llvm::Error Capabilities::validate() {
   // queue entries, pool barriers and fragment state. The generated TU
   // also asserts that the C++ storage fits this layout.
   auto fixed = llvm::alignTo(32 * experts + 8 * workers + 64 * (threads / warpSize) +
-                                 active * (512 + 8 * depth) + 32 * (slots + actSlots) + 4096,
+                                 active * (512 + 8 * depth) + 32 * (slots + actSlots) +
+                                 20 * active * depth * ((slotBytes + actBytes) / unitBytes) + 4096,
                              1024);
   residentBytes = mode.number("resident_bytes", widths.front() * hidden * 2, smemLimit);
   if (residentBytes % 1024)
@@ -364,7 +391,7 @@ llvm::Error Capabilities::validate() {
               Twine("total shared bytes ") + Twine(smem) + " exceed " + Twine(smemLimit));
   auto mask = runtime.child("ablation").numbers("capability_masks", threads / warpSize, 0, 255);
   auto spin = runtime.child("worker").number("spin", 0);
-  auto scan = runtime.child("ready").number("scan_limit", 1, scanMax);
+  auto scan = runtime.child("fragments").number("scan_limit", 1, scanMax);
   timeout = runtime.child("debug").number("timeout_ms", 1);
   auto sigma = tables.number("sigma", 0, 1 << 16);
   auto phi = runtime.number("phi", 0, controllers ? 1 << 16 : 0);
@@ -377,10 +404,10 @@ llvm::Error Capabilities::validate() {
   auto bound = maxBlocks * ((hidden + 2 * inner) / 64) * maxParts;
   if ((bound * phi >> 16) > inbox * workers)
     return invalid("compile.inbox.capacity", "insufficient space for unassigned leases");
-  auto load = tables.numbers("static_load", grid, 0, INT32_MAX);
-  auto prices = tables.numbers("page_cost", 2, 1, INT32_MAX);
-  auto merge = tables.numbers("merge_cost", 2, 0, INT32_MAX);
-  auto fixedCosts = tables.numbers("chain_fixed", 2, 0, INT32_MAX);
+  auto load = tables.numbers("static_load", 2 * grid, 0, INT32_MAX);
+  auto prices = tables.numbers("page_cost", 2 * variants.size(), 1, INT32_MAX);
+  auto merge = tables.numbers("merge_cost", 2 * variants.size(), 0, INT32_MAX);
+  auto fixedCosts = tables.numbers("chain_fixed", 2 * variants.size(), 0, INT32_MAX);
   if (!message.empty())
     return invalid("validation", message);
   auto bit = [](warp::WorkKind kind) { return 1u << unsigned(kind); };
@@ -442,13 +469,12 @@ llvm::Error Capabilities::validate() {
     words.push_back(n);
   words.push_back(runtime.child("lease").number("min_per_worker", 1, INT32_MAX / grid));
   words.push_back(runtime.child("worker").number("poll", 1, INT32_MAX));
-  words.push_back(runtime.child("prefetch").number("w2_pages", 0, inner / pageK));
-  auto preissue = runtime.child("preissue");
+  words.push_back(runtime.child("prefetch").number("w2_pages", 0, inner / downK));
+  auto preissue = runtime.child("pool").child("preissue");
   words.push_back(preissue.number("depth", 0, depth));
   words.push_back(preissue.number("fragments", 1, active));
   words.insert(words.end(), mask.begin(), mask.end());
-  for (int64_t w = 0; w < workers; ++w)
-    words.insert(words.end(), 2, load[w]);
+  words.insert(words.end(), load.begin(), load.begin() + 2 * workers);
   size_t segment = 0;
   auto expand = [&](Reader parent, StringRef field, auto append) {
     auto &array = parent.array(field);
@@ -477,12 +503,17 @@ llvm::Error Capabilities::validate() {
   };
   // Amortized merge surcharge per row. Folding it into the fixed term
   // preserves the exact integer cost coordinates used by bootstrap.
-  for (unsigned p = 0; p < 2; ++p)
-    fixedCosts[p] += merge[p];
-  auto row = std::max(hidden / pageK * prices[0] + fixedCosts[0],
-                      inner / pageK * prices[1] + fixedCosts[1]);
-  if (row > INT32_MAX)
-    return invalid("runtime.tables.chain_fixed", "row cost overflows the lease target");
+  int64_t worst[2]{}, staticWorst[2]{};
+  for (size_t j = 0; j < prices.size(); ++j) {
+    unsigned p = j % 2;
+    fixedCosts[j] += merge[j];
+    auto cost = (p ? inner / downK : hidden / pageK) * prices[j] + fixedCosts[j];
+    if (cost > INT32_MAX)
+      return invalid("runtime.tables.chain_fixed", "row cost overflows the lease target");
+    worst[p] = std::max(worst[p], cost);
+    staticWorst[p] =
+        std::max(staticWorst[p], (p ? shared / downK : hidden / pageK) * prices[j] + fixedCosts[j]);
+  }
   expand(tables, "lease_target", [&](Reader range, int64_t length) {
     auto cost = range.number("cost", 1, INT32_MAX);
     words.insert(words.end(), length, uint32_t(cost));
@@ -497,7 +528,7 @@ llvm::Error Capabilities::validate() {
       range.fail("width", Twine("uncompiled width ") + Twine(n));
     auto type = range.obj->getString("kind");
     if (!type || !llvm::is_contained(names, *type)) {
-      range.fail("kind", "expected stream, outer, resident or permute");
+      range.fail("kind", "expected stream, outer, resident or packed");
       return;
     }
     auto states = range.number("S", 1, 2);
@@ -542,9 +573,26 @@ llvm::Error Capabilities::validate() {
       else
         range.fail("sharing", "missing matching paired variant and strategy");
     }
+    auto index = [&](bool down) {
+      StringRef family = transposed               ? "token"
+                         : strategy == 4          ? "share_weight"
+                         : strategy == 5 && !down ? "share_activation"
+                                                  : "row";
+      auto width = transposed ? transposed : strategy == 4 ? n / 2 : n;
+      auto size = down || strategy == 5 ? 1 : states;
+      for (size_t v = 0; v < variants.size(); ++v) {
+        auto &tile = *variants[v].getAsObject();
+        if (tile.getString("family") == family && tile.getInteger("N") == width &&
+            tile.getInteger("S") == size)
+          return 2 * v + down;
+      }
+      range.fail("width", "missing price for selected variant");
+      return size_t(0);
+    };
+    auto up = index(false), down = index(true);
     for (int64_t i = 0; i < length; ++i)
-      for (auto value : {n | (states << 16) | (strategy << 24), prices[0], prices[1], fixedCosts[0],
-                         fixedCosts[1], transposed})
+      for (auto value : {n | (states << 16) | (strategy << 24), prices[up], prices[down],
+                         fixedCosts[up], fixedCosts[down], transposed})
         words.push_back(value);
   });
   if (!message.empty())
@@ -566,14 +614,14 @@ llvm::Error Capabilities::validate() {
     }
     for (unsigned p = 0; p < 2; ++p) {
       auto rows = (p ? hidden : 2 * inner) / 64;
-      auto service = (p ? inner : hidden) / pageK * prices[p] + fixedCosts[p];
+      auto service = worst[p];
       if (service > (UINT32_MAX - grid) / blocks / rows)
         return invalid("runtime.tables.page_cost",
                        Twine("32-bit phase price overflow at projection ") + Twine(p));
       if (shared) {
         auto width = entries[i].widths.back();
         auto units = (maxTokens + width - 1) / width * ((p ? hidden : 2 * shared) / 64);
-        auto staticCost = (p ? shared : hidden) / pageK * prices[p] + fixedCosts[p];
+        auto staticCost = staticWorst[p];
         if (staticCost > (UINT32_MAX - *std::max_element(load.begin(), load.end())) /
                              ((units + workers - 1) / workers))
           return invalid("runtime.tables.static_load", "32-bit shared price overflow");

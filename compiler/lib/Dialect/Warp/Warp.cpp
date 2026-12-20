@@ -78,7 +78,7 @@ LogicalResult LeaseLine::verify() {
            << getSplitIndex() << ", " << getSnapIndex();
   // Stage and projection strictly order all cross-line edges. Coordinates
   // within the two lines refer to the same expert and token block.
-  auto rank = [](LeaseLine line) { return std::pair(!line.getIsStatic(), line.getProjection()); };
+  auto rank = [](LeaseLine line) { return std::pair(line.getProjection(), !line.getIsStatic()); };
   bool up = false;
   for (Attribute value : getAfter()) {
     auto ref = cast<FlatSymbolRefAttr>(value);

@@ -129,7 +129,7 @@ def test_activation_invariance(matrix, device, dist, b):
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph):
             output = call()
-        for code, strategy in enumerate(("stream", "outer", "resident", "permute")):
+        for code, strategy in enumerate(("stream", "outer", "resident", "packed")):
             table = fixed["tables"]["strategy"]
             if strategy == "resident":
                 entry = dict(table[0], end=8, kind=strategy)
@@ -173,7 +173,7 @@ def test_mode_transitions(matrix, device):
         # A single worker sees the complete mix. Keep all cuts on row edges.
         engine.set_runtime_schedule({"tables": {"strategy": table, "sigma": 65536}})
         expected = call().clone()
-        loads = [0] + [2147483647] * (len(base["tables"]["static_load"]) - 1)
+        loads = [0, 0] + [2147483647] * (len(base["tables"]["static_load"]) - 2)
         engine.set_runtime_schedule(
             {
                 "tables": {"mode": gains, "static_load": loads},
@@ -208,12 +208,12 @@ def test_migration(configurations, device, dist):
     )
     assert torch.equal(expected.view(torch.uint8), default.view(torch.uint8))
     base = engine.runtime_schedule()
-    workers = len(base["tables"]["static_load"]) - 1
+    workers = len(base["tables"]["static_load"]) // 2 - 1
     try:
         # Leave a single donor at the highest key. Make every other
         # worker a candidate to accept its suffix.
         change = {
-            "tables": {"static_load": [2147483647] * (workers - 1) + [0, 0]},
+            "tables": {"static_load": [2147483647] * (2 * (workers - 1)) + [0] * 4},
             "control": {
                 "hysteresis": [{"end": engine.artifact.schedule["limits"]["max_tokens"], "ns": 0}],
                 "horizon": 0,

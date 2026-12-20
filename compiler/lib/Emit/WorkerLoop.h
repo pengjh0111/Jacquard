@@ -164,9 +164,9 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   auto &data=sm.data;
   if(!threadIdx.x){
   Bootstrap boot(sm.phases,{reinterpret_cast<const Variant*>(rt+C::variants),rt+C::loads,
-    {{C::upRows,C::downRows},{C::hidden/C::pageK,C::intermediate/C::pageK}},
+    {{C::upRows,C::downRows},{C::hidden/C::pageK,C::intermediate/C::downK}},
     C::experts,C::workers,rt[C::leaseTarget+valid],rt[C::minimum],C::maxParts,rt[C::sigma],rt[C::phi],
-    2*C::sharedIntermediate/64,C::sharedIntermediate/C::pageK,C::sharedWidth,unsigned(valid),gridDim.x});
+    2*C::sharedIntermediate/64,C::sharedIntermediate/C::downK,C::sharedWidth,unsigned(valid),gridDim.x});
   context=DispatchContext{boot,table,progress+blockIdx.x,events,C::globalDone,blockIdx.x,{rt+C::modeTable}};
   if constexpr(C::controllers)if(blockIdx.x<C::workers)for(unsigned i=0;i<2;++i)context.inbox[i]=mail.at(blockIdx.x,i);
   context.hBase=C::hDone;
@@ -175,7 +175,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   context.poll=rt[C::poll];
   context.future=rt[C::future];
   context.down={static_cast<const char*>(p.weights[p.layer*C::numWeights+C::down]),
-                nullptr,C::pageK*sizeof(T),C::hidden,C::intermediate,C::sharedIntermediate};
+                nullptr,C::downK*sizeof(T),C::hidden,C::intermediate,C::sharedIntermediate};
   if constexpr(C::sharedIntermediate)
     context.down.shared=static_cast<const char*>(p.weights[p.layer*C::numWeights+C::sharedDown]);
   context.feed=rt+C::feed;

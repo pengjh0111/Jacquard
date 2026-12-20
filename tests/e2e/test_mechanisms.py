@@ -37,7 +37,7 @@ def test_static_leases(build_engine, device):
     original = engine.runtime_schedule()
     try:
         for depth in (0, 1):
-            engine.set_runtime_schedule({"preissue": {"depth": depth, "fragments": 1}})
+            engine.set_runtime_schedule({"pool": {"preissue": {"depth": depth, "fragments": 1}}})
             observed = engine.observe(0, x, valid, times, ids, weights)[0]
             assert torch.equal(observed, actual)
             if depth == 0:
@@ -60,7 +60,7 @@ def test_live_table(build_engine, device):
         base,
         {
             "worker.spin": 0,
-            "ready.scan_limit": 1,
+            "fragments.scan_limit": 1,
             "ablation.capability_masks": mask,
             "control.alpha": 16384,
             "control.initial_rate": 32768,
@@ -86,7 +86,7 @@ def test_live_table(build_engine, device):
         workers = len(base["tables"]["static_load"])
         engine.set_runtime_schedule(
             {
-                "tables": {"static_load": [0] + [2147483647] * (workers - 1)},
+                "tables": {"static_load": [0, 0] + [2147483647] * (workers - 2)},
                 "ablation": {"migrate": False},
             }
         )
@@ -173,7 +173,7 @@ def test_supply_invariance(build_engine, device, preissue):
             ["self" if v % 2 else "delegate" for v in range(variants)],
         ]:
             engine.set_runtime_schedule(
-                {"tables": {"feed": supply}, "preissue": {"depth": preissue}}
+                {"tables": {"feed": supply}, "pool": {"preissue": {"depth": preissue}}}
             )
             for _ in range(20):
                 graph.replay()

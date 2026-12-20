@@ -52,7 +52,17 @@ struct DispatchContext {
 
 // The sole control item owns non-atomic cursors. Its queue hand-off
 // transfers that ownership. Producers and consumers never take this lock.
-template <unsigned Capacity, unsigned Depth> struct Dispatch {
+template <unsigned Capacity, unsigned Depth, unsigned Units, unsigned UnitBytes, unsigned UpK,
+          unsigned DownK>
+struct Dispatch {
+  static constexpr unsigned reserveUnits = Units / Capacity;
+  static_assert(Units % (Depth * Capacity) == 0);
+  __device__ static unsigned stride(const Lease &l) {
+    auto rows = l.variant.tokenRows ? l.variant.tokenRows : 64u * l.variant.states;
+    auto tokens = l.variant.strategy == Strategy::resident ? 0u : unsigned(l.variant.width);
+    auto bytes = (rows + tokens) * (l.projection ? DownK : UpK) * sizeof(cutlass::bfloat16_t);
+    return (bytes + UnitBytes - 1) / UnitBytes;
+  }
   WorkQueues<Capacity> queues;
   l1::LocalSet<Capacity + 1> local;
   unsigned issued, completed, cursor, stop;
@@ -66,7 +76,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
   uint64_t residentFull;
   Fragment frames[Capacity];
   l1::PageWindow windows[Capacity];
-  l1::PagePool<Depth * Capacity> pool;
+  l1::PagePool<Units> pool;
 
   using Ref = Fragment::Ref;
   __device__ unsigned oldest() { return Ref(head).load(cuda::memory_order_acquire); }
@@ -183,8 +193,8 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
       cursor = current.end;
       return false;
     }
-    reserved =
-        issue<Depth>(pool, local, k, c.table, current.owner, c.owner, b.W, 1, Depth, head == tail);
+    reserved = issue<Depth>(pool, local, k, c.table, current.owner, c.owner, b.W, stride(current),
+                            reserveUnits, head == tail);
     if (!reserved) {
       cursor = current.end;
       return false;
@@ -219,7 +229,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     }
     auto w = reserved;
     if (!w)
-      w = pool.template acquire<Depth>(1, Depth, head == tail);
+      w = pool.template acquire<Depth>(stride(current), reserveUnits, head == tail);
     if (!w)
       return false;
     reserved = {};

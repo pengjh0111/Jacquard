@@ -18,6 +18,7 @@ struct Config {
                        maxParts = 4, sharedIntermediate = 0;
   static constexpr int threads = 384, pageK = 64, residentBytes = N * H * 2,
                        weightBytes = 128 * pageK * 2, actBytes = N * pageK * 2;
+  static constexpr int downK = pageK, unitBytes = weightBytes + actBytes;
   static constexpr int upRows = 2 * I / 64, downRows = H / 64;
   template <class F> __device__ static void visit(unsigned code, F call) {
     if (code == 64 + N / 8) {

@@ -21,7 +21,7 @@ def save(schedule: dict[str, Any], path: str | Path) -> None:
 
 
 def override(base: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
-    """Apply dotted paths to a copy of a schedule v2 document."""
+    """Apply dotted paths to a copy of a schedule v3 document."""
     result = deepcopy(base)
     for path, value in changes.items():
         keys = path.split(".")
