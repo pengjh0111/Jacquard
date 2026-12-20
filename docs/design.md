@@ -1643,3 +1643,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_combine_unit varies contributor timing, uses nonexact weights and checks the exact rounded answer. test_expert exercises split reductions. The unchanged layer oracle passed all 53 cases in test_moe_layer.py. E4 and E6 will measure the traffic and error.
   - Impact: M6 must preserve choice order across arrivals. M7 can retain the BF16 combination interface after dequantization.
   - Commit: [lib] pipeline complete fragment windows and combine BF16 slots
+
+- M5.1-D05 Isolate assembler diagnostics by recompiling affected batches
+  - Where: Prompt 5 §9.2. Diagnostic attribution within a batch is unmarked.
+  - Options: Compile one symbol per process, associate diagnostics by order, or bisect suspect batches.
+  - Choice: Emit small batches with jq-compile and use the same nvcc invocation as production. Bisect when a disqualifying code occurs. Check each symbol for frame bytes, spills and register use. Do not persist a probe cache during initial collection.
+  - Evidence: Some warnings precede the symbol name. test_probe_isolates_diagnostics checks that a warning affects only the offending candidate and frame bytes independently prevent acceptance. emit/probe.mlir checks region generation and rejects a malformed transposed shape.
+  - Impact: M6 can rerun the test with a different register context. M7 must probe its own operand types.
+  - Commit: [bench] measure fragment service and probe register regions

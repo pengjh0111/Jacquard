@@ -1,3 +1,4 @@
+#include "Probe.h"
 #include "jq/Dialect/Graph/Graph.h"
 #include "jq/Dialect/Sched/Sched.h"
 #include "jq/Dialect/Tile/Tile.h"
@@ -32,6 +33,13 @@ cl::opt<bool> dumpIr("dump-ir", cl::desc("Write the IR after each pass"));
 } // namespace
 
 int main(int argc, char **argv) {
+  if (argc == 3 && llvm::StringRef(argv[1]) == "--probe-kernels") {
+    if (auto error = jq::emitProbe(argv[2])) {
+      llvm::errs() << "jq-compile: " << llvm::toString(std::move(error)) << "\n";
+      return 1;
+    }
+    return 0;
+  }
   if (argc == 2 && llvm::StringRef(argv[1]) == "--print-schedule-schema") {
     llvm::outs() << jq::scheduleSchema();
     return 0;

@@ -39,7 +39,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP1 | Archive, executor rule and tracking | Included in this revision |
 | WP2 | Isolated reference and route attribution | Measured on c24225e, D01 |
 | WP3 | Fragment primitives and numerical tests | CUDA tests passed, D02–D04 |
-| WP4 | E0 and assembler probe | Pending |
+| WP4 | E0 and assembler probe | Collectors and D05 ready, measurements pending |
 | WP5 | Opening and phase bootstrap | Pending |
 | WP6 | Worker cutover | Pending |
 | WP7 | Modes, families and activation | Pending |
@@ -105,6 +105,14 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 must preserve choice order across arrivals. M7 can retain the BF16 combination interface after dequantization.
   - Commit: [lib] pipeline complete fragment windows and combine BF16 slots
 
+- M5.1-D05 Isolate assembler diagnostics by recompiling affected batches
+  - Where: Prompt 5 §9.2. Diagnostic attribution within a batch is unmarked.
+  - Options: Compile one symbol per process, associate diagnostics by order, or bisect suspect batches.
+  - Choice: Emit small batches with jq-compile and use the same nvcc invocation as production. Bisect when a disqualifying code occurs. Check each symbol for frame bytes, spills and register use. Do not persist a probe cache during initial collection.
+  - Evidence: Some warnings precede the symbol name. test_probe_isolates_diagnostics checks that a warning affects only the offending candidate and frame bytes independently prevent acceptance. emit/probe.mlir checks region generation and rejects a malformed transposed shape.
+  - Impact: M6 can rerun the test with a different register context. M7 must probe its own operand types.
+  - Commit: [bench] measure fragment service and probe register regions
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -115,7 +123,23 @@ in §4.2 also places shared work first within each projection. Sections
 14–15 reserve the full comparison for the final revision. The earlier
 M5 performance thresholds do not apply.
 
+The initial WP4 probe covers the chain region for 64-element pages,
+depth three and the candidate shapes in driver.py. The token-M sweep
+uses whole 64-row weight boxes. Final worker capabilities, including
+control, feed and combine, need fresh probes when the handlers exist.
+The fragment sweep samples legal shape combinations. It reserves space
+for one successor, includes the reduction sink and fragment handoff in
+the timed span and measures resident reuse after the initial gather.
+The dense alternative uses a separate parallel pack measurement.
+The stream probe measures cold disjoint weight rows. Fragment activation
+rows may be reused across SMs. Neither experiment measures graph latency.
+
 ## Test results
+
+The initial E0 fragment sink discarded most of the accumulator and
+ptxas reported C7511. Consuming all results removed that diagnostic
+from the full sweep. The final probe allocates enough shared memory
+to restrict residency to one CTA per SM.
 
 WP3 development caught an implicit float assignment to the BF16 test
 buffer and a FileCheck diagnostic missing MLIR type quotes. Both were
@@ -177,3 +201,4 @@ Pending the final source and data audit.
 | WP1 | [docs] archive the M5.1 plan and clarify register cap lookup | Result and elapsed time in the commit body |
 | WP2 | [reports] isolate the M5 router critical path on W1 | Result and elapsed time in the commit body |
 | WP3 | [lib] pipeline complete fragment windows and combine BF16 slots | Result and elapsed time in the commit body |
+| WP4a | [bench] measure fragment service and probe register regions | Result and elapsed time in the commit body |

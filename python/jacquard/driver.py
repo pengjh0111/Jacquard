@@ -74,6 +74,88 @@ def _resources(manifest: dict[str, Any], diagnostics: str) -> None:
         kernel["resources"] = rows[name]
 
 
+def _assemble(directory: Path, arch: str, options: list[str]) -> str:
+    pkg = package_dir()
+    cuda = os.environ.get("CUDA_HOME")
+    nvcc = str(Path(cuda) / "bin" / "nvcc") if cuda else shutil.which("nvcc")
+    if nvcc is None:
+        raise CompileError("jacquard compile could not find nvcc on PATH")
+    return _run(
+        [
+            nvcc,
+            "-Xptxas=-v",
+            "-std=c++20",
+            "-O3",
+            f"-arch={arch}",
+            "-cubin",
+            "--expt-relaxed-constexpr",
+            "-lineinfo",
+            f"-I{pkg / 'include'}",
+            *options,
+            "-o",
+            str(directory / "kernel.cubin"),
+            str(directory / "kernel.cu"),
+        ]
+    )
+
+
+def probe_menu(target: dict, info: dict, options: list[str]) -> list[dict]:
+    """Compile independent register regions and isolate ambiguous diagnostics."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    regs = target["regs"]["realloc"]
+    quantum = regs["step"]
+    budget = min(target["regs"]["file_per_sm"], info["regs_per_sm"])
+
+    def limit(groups):
+        return min(regs["max"], budget // (groups * 128) // quantum * quantum)
+
+    launch = limit(3)
+    caps = sorted(
+        {limit(i) for i in (2, 3, 4)} | {launch + (launch - regs["min"]) // (4 * quantum) * quantum}
+    )
+    axis = target["mma"]["n"]
+    rows = [
+        dict(n=n, s=s, token=token, cap=cap, launch=launch)
+        for cap in caps
+        for token, s in [(False, 1), (False, 2), (True, 1)]
+        for n in range(axis["min"], axis["max"] + 1, axis["step"])
+        if (token and n >= 128 and n % 64 == 0) or (not token and n <= 64)
+    ]
+
+    def compile_batch(batch):
+        with tempfile.TemporaryDirectory(prefix="jq-region-") as tmp:
+            directory = Path(tmp)
+            menu = directory / "menu.json"
+            menu.write_text(json.dumps(batch))
+            source = _run([str(package_dir() / "bin" / "jq-compile"), "--probe-kernels", str(menu)])
+            (directory / "kernel.cu").write_text(source)
+            log = _assemble(directory, target["nvcc_arch"], options)
+        codes = sorted(set(re.findall(r"\bC75(?:07|08|09|10|15)\b", log)))
+        if codes and len(batch) > 1:
+            mid = len(batch) // 2
+            return compile_batch(batch[:mid]) + compile_batch(batch[mid:])
+        entries = [dict(name=f"candidate_{i}") for i in range(len(batch))]
+        _resources({"kernels": entries}, log)
+        results = []
+        for row, entry in zip(batch, entries, strict=True):
+            usage = entry["resources"]
+            fits = usage["registers"] <= max(row["launch"], row["cap"])
+            legal = (
+                fits
+                and not codes
+                and not any(
+                    usage[key] for key in ("stack_bytes", "spill_store_bytes", "spill_load_bytes")
+                )
+            )
+            results.append(dict(**row, **usage, codes=codes, legal=legal))
+        return results
+
+    batches = [rows[i : i + 6] for i in range(0, len(rows), 6)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return [entry for batch in pool.map(compile_batch, batches) for entry in batch]
+
+
 def compile(
     block: JqMoEBlock | MoESpec | ExportedProgram,
     *,
@@ -153,27 +235,7 @@ def compile(
     )
     (directory / "compiler.log").write_text(log)
     manifest = json.loads((directory / "manifest.json").read_text())
-    cuda = os.environ.get("CUDA_HOME")
-    nvcc = str(Path(cuda) / "bin" / "nvcc") if cuda else shutil.which("nvcc")
-    if nvcc is None:
-        raise CompileError("jacquard compile could not find nvcc on PATH")
-    diagnostics = _run(
-        [
-            nvcc,
-            "-Xptxas=-v",
-            "-std=c++20",
-            "-O3",
-            f"-arch={manifest['target']['nvcc_arch']}",
-            "-cubin",
-            "--expt-relaxed-constexpr",
-            "-lineinfo",
-            f"-I{pkg / 'include'}",
-            *nvcc_options,
-            "-o",
-            str(directory / "kernel.cubin"),
-            str(directory / "kernel.cu"),
-        ]
-    )
+    diagnostics = _assemble(directory, manifest["target"]["nvcc_arch"], nvcc_options)
     if re.search(r"\bC75(?:07|08|09|10)\b", diagnostics):
         raise CompileError(f"jacquard compile unsafe WGMMA code generation\n{diagnostics}")
     (directory / "ptxas.log").write_text(diagnostics)
