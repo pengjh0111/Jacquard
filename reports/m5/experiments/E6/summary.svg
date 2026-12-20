@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 158">
+<rect width="100%" height="100%" fill="#f9fbfb"/>
+<g font-family="sans-serif" fill="#17344a" font-size="14">
+<text x="14" y="25" font-size="18">Median graph latency in µs</text>
+<text x="14" y="58">single_us</text><rect x="330.0" y="44" width="254.4" height="17" fill="#087f73"/><text x="640" y="58">6397.4080</text>
+<text x="14" y="88">plan_us</text><rect x="330.0" y="74" width="264.5" height="17" fill="#087f73"/><text x="640" y="88">6652.6880</text>
+<text x="14" y="118">trace_us</text><rect x="330.0" y="104" width="290.0" height="17" fill="#087f73"/><text x="640" y="118">7293.0640</text>
+</g></svg>

@@ -1392,6 +1392,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Use one 64-bit word with a per-slot phase. CAS removes a free bit only if the remaining count respects the reservation. Release flips the phase and signals empty before returning the bit.
   - Evidence: test_pool exercises both reservation limits and TMA data on twelve concurrent warps. The bitmap tests capacity and reserves a slot in one successful update.
   - Impact: M6 can use the same allocation for local pages. M7 must stay within the bitmap width or revisit this layout for smaller pages.
+  - Commit: 3794277
 
 - M5-D04 Sort ready descriptors by global key
   - Where: Prompt 4 §4.2, lib/jq/l1/ready.cuh.
@@ -1399,6 +1400,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Store 32 bytes including the key, event target and lease coordinates. Use a capacity template for each queue, with a separate runtime scan bound. A busy queue yields immediately. Only a warp leader attempts a lock.
   - Evidence: test_ready concurrently publishes and removes twelve descriptors, then checks that a blocked head stays in place and that the scan bound is respected.
   - Impact: M6 can introduce another queue for new item kinds. M7 variants can share the descriptor via the variant index.
+  - Commit: 3794277
 
 - M5-D05 Give one writer each inbox and serialize ownership by CAS
   - Where: Prompt 4 §§4.3–4.5, lib/jq/l1/leases.cuh, lease_table.cuh and progress.cuh.
@@ -1406,6 +1408,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Use the upper 32 bits for generation, two state bits and 30 owner bits. Compare against the bootstrap grant or unassigned state on a generation mismatch. Use a single publisher per destination and release/acquire head and tail. Treat telemetry as advisory.
   - Evidence: test_lease_table races issue against migration and checks old-generation grants. test_leases checks physical wrap, full refusal and key insertion. test_progress checks relaxed snapshots.
   - Impact: M6 must preserve one inbox publisher for each destination. M7 changes prices without changing ownership.
+  - Commit: 3794277
 
 - M5-D06 Reset counters on final departure and clear lease words on wrap
   - Where: Prompt 4 §§4.4, 4.6 and 4.7, lib/jq/l1/counters.cuh and lib/jq/l2/xform/partial.cuh.
@@ -1413,6 +1416,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Reset the counter range in the last departing CTA. Advance the generation there, skip zero and invalidate all lease words at wrap, including unused words. Stripe partials by lane and add in part order with round-to-nearest FP32 additions. Broadcast the final-arrival decision within the participating group.
   - Evidence: test_lease_table captures a kernel and replays it 1,000 times across wrap. test_last_arrival permutes eight parts with cancellation and checks all lanes.
   - Impact: M6 will extend the departure condition. M7 can reuse FP32 merge when low-bit terms accumulate in FP32.
+  - Commit: 3794277
 
 - M5-D07 Replicate bootstrap across all participating warps
   - Where: Prompt 4 §6.4, lib/jq/l2/ctrl/bootstrap.cuh.
@@ -1420,6 +1424,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: All warps cooperate on the same inclusive prefixes. Inactive experts have empty intervals. One thread per worker contributes its static load. Remove workers above the current mean until the active set stops changing. A worker uses its two boundaries to enumerate only local leases. The controller reads the same index space, including the unassigned suffix. IDs in increasing order define the routed keys.
   - Evidence: test_bootstrap compares the complete device-produced records across three CTAs and checks exact coverage, part order, bounds and per-worker cost, including empty experts and empty work. No host partitioner is involved.
   - Impact: M6 can supply counts from another source to the same function. M7 can change variant prices while preserving integer prefixes.
+  - Commit: a5fe4bf
 
 - M5-D08 Keep the arithmetic of a routed token independent of arrival order
   - Where: Prompt 4 §§6.2, 6.4 and 14.4, token lists and BlockCuts. The layout and the treatment of short targets are implementation choices.
@@ -1427,6 +1432,7 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Choice: Use expert-major ranges with a fixed stride for flat pair IDs and a compact count prefix for intermediate activations. Repeat one cut pattern for every block of an expert, including a short final block. For targets below one row, start the cost interval anew at the row and enumerate only strict interior cuts. A fixed term belongs to the last page. The snap comparison uses integer Q16 cost.
   - Evidence: test_select_lists checks both sources as multisets. test_bootstrap checks the numbering of the portions contributing to every cut row, including targets below the page price.
   - Impact: M6 must size the ranges for its maximum arrivals. M7 may change integer prices without introducing arrival-order-dependent grouping.
+  - Commit: a5fe4bf
 
 - M5-D09 Bound page ownership by a shared window
   - Where: Prompt 4 §§4.1, 4.2, 5.2 and 5.3, lib/jq/l2/ctrl/worker.cuh. The publication protocol is an implementation choice.
@@ -1587,3 +1593,19 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: test_stress checks the generation on both sides of the replay loop. The workload and plan matrices compare output bytes across controller counts and against the reference. test_width_only checks uncut N=8,16,32 chains at fixed S. The session writes build/schedule-coverage.json for E6.
   - Impact: The watchdog and coverage collection are confined to tests. M6 must include any new kinds in coverage. M7 needs separate invariance evidence for each arithmetic format.
   - Commit: [tests] exercise controller invariance and graph rollover
+
+- M5-D29 Keep the MMA group together across consecutive chains
+  - Where: Prompt 4 §5.1, Expert::run and experiments/E3/select.cu.
+  - Options: Poll the group queue alone or let all four warps independently scan movement and control queues and then regroup.
+  - Choice: Keep the group intact. A selected chain may issue a weight page between MMA steps. Independent executors keep supplying its activation and weight pages.
+  - Evidence: E3 at dc7dd69 uses the production selector and broadcast on empty queues. The median chain miss took 223 cycles. A miss, four independent scans and a rendezvous took 951 cycles. This measures the added polling cost only. A workload with persistent light work might recover that cost. The comparator does not establish which complete kernel is faster.
+  - Impact: M6 should measure ready transfer density before changing executor sizes. M7 needs a new comparison if its lighter work changes the idle interval.
+  - Commit: [reports] measure M5 scheduling and audit the worker runtime
+
+- M5-D30 Separate production latency from diagnostic samples
+  - Where: Prompt 4 §§12.4 and 15, unmarked choice of paired sample populations and attribution.
+  - Options: Infer ordinary latency from the instrumented span or pair separate, matched inputs by workload, route and length.
+  - Choice: Use ABBA graphs for acceptance. Record the opening and tail from a separate item trace. Compare a diagnostic lease execution against the forecast written by that same call. Measure log overhead with the engine device call, excluding host decoding. Apply full-activity calibrated stream throughput to active weight bytes.
+  - Evidence: E6 measures perturbation explicitly. The driver refused hardware profiling. E4 retains a residual because concurrent work and wait intervals are not additive on the critical path.
+  - Impact: M6 must include communication in its lower bound. M7 needs a format-specific stream measurement. Neither extension is implemented here.
+  - Commit: [reports] measure M5 scheduling and audit the worker runtime

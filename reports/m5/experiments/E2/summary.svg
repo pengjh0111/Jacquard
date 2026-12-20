@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 338">
+<rect width="100%" height="100%" fill="#f9fbfb"/>
+<g font-family="sans-serif" fill="#17344a" font-size="14">
+<text x="14" y="25" font-size="18">Median layer latency across ablation cases in µs</text>
+<text x="14" y="58">A1</text><rect x="330.0" y="44" width="267.7" height="17" fill="#087f73"/><text x="640" y="58">7371.5841</text>
+<text x="14" y="88">A2</text><rect x="330.0" y="74" width="290.0" height="17" fill="#087f73"/><text x="640" y="88">7985.3840</text>
+<text x="14" y="118">A3</text><rect x="330.0" y="104" width="224.7" height="17" fill="#087f73"/><text x="640" y="118">6186.3660</text>
+<text x="14" y="148">A4</text><rect x="330.0" y="134" width="239.6" height="17" fill="#087f73"/><text x="640" y="148">6596.2601</text>
+<text x="14" y="178">F1</text><rect x="330.0" y="164" width="247.7" height="17" fill="#087f73"/><text x="640" y="178">6820.9420</text>
+<text x="14" y="208">F4</text><rect x="330.0" y="194" width="212.5" height="17" fill="#087f73"/><text x="640" y="208">5850.4061</text>
+<text x="14" y="238">no_controller</text><rect x="330.0" y="224" width="205.6" height="17" fill="#087f73"/><text x="640" y="238">5662.2101</text>
+<text x="14" y="268">no_migration</text><rect x="330.0" y="254" width="271.8" height="17" fill="#087f73"/><text x="640" y="268">7483.5280</text>
+<text x="14" y="298">no_strategy</text><rect x="330.0" y="284" width="277.3" height="17" fill="#087f73"/><text x="640" y="298">7636.2141</text>
+</g></svg>

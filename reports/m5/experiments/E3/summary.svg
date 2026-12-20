@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 158">
+<rect width="100%" height="100%" fill="#f9fbfb"/>
+<g font-family="sans-serif" fill="#17344a" font-size="14">
+<text x="14" y="25" font-size="18">Selection cost in cycles</text>
+<text x="14" y="58">queue</text><rect x="330.0" y="44" width="145.5" height="17" fill="#087f73"/><text x="640" y="58">477.0000</text>
+<text x="14" y="88">chain_miss</text><rect x="330.0" y="74" width="68.0" height="17" fill="#087f73"/><text x="640" y="88">223.0000</text>
+<text x="14" y="118">chain_miss_and_warp_scans</text><rect x="330.0" y="104" width="290.0" height="17" fill="#087f73"/><text x="640" y="118">951.0000</text>
+</g></svg>

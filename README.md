@@ -6,8 +6,8 @@
 <p align="center">
   <a href="docs/plan/technical_plan_v4.md">Technical plan</a> ·
   <a href="docs/plan/todo_v4.md">Roadmap</a> ·
-  <a href="reports/m5/REPORT.md">M5 progress</a> ·
-  <a href="reports/m4.6/results/comparison.md">Benchmarks</a>
+  <a href="reports/m5/REPORT.md">M5 report</a> ·
+  <a href="reports/m5/experiments/E1/results.md">Benchmarks</a>
 </p>
 
 Jacquard is a research compiler for **MoE decoding on NVIDIA Hopper**.
@@ -22,7 +22,7 @@ might send **4, 4, 4, 4** tokens to the experts. The next might send
 **8, 8, 0, 0**. Both steps have 16 assignments. The second reads only
 two sets of expert weights and reuses each set twice as much.
 
-The **v4 design**, under development in M5, uses those counts to decide
+The **v4 scheduler** uses those counts to decide
 how to load activations and divide work. A *lease* is a contiguous range
 of matrix work for one expert, projection and token block. It can change
 owners until its first weight page is issued.
@@ -53,14 +53,21 @@ order so that moving work preserves the arithmetic.
    binds packed weights, reuses workspace and supports CUDA graph replay.
    Inspect the resolved schedule, export a device plan or record a trace.
 
-**Measured baseline.** [M4.6](reports/m4.6/REPORT.md) uses fixed warp
-assignments. Its default configuration trailed the fastest eligible
-baseline in all 300 comparisons across five workloads. The
-[trace breakdown](reports/m4.6/results/diagnostics.md) shows where time
-went into operand waits and uneven SM finish times. The [M5 experiments](reports/m5/REPORT.md#experiments)
-will measure the three scheduling decisions separately. M5 targets BF16
-on one GPU. Expert parallelism, low-bit formats, a second GPU architecture
-and framework integration are later milestones.
+## What the measurements show
+
+The [M5 evaluation](reports/m5/REPORT.md) covers five BF16 workloads,
+four routing distributions and 15 input lengths on a single H800.
+The worker implementation passes the controller, replay and width
+invariance tests. **It misses the latency targets.** At 1,024 tokens
+on W1, the [controlled experiment](reports/m5/experiments/E2/packing.md)
+shows that packing activation rows can cost more than it saves.
+The [timelines](reports/m5/experiments/E4/results.md) show where workers
+wait for other work to finish.
+
+See [the comparison table](reports/m5/experiments/E1/results.md)
+for per-case timings and the [M4.6 report](reports/m4.6/REPORT.md)
+for the earlier execution model. Expert parallelism, low-bit formats
+and framework integration remain outside this release.
 
 ## Build and test
 

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 188">
+<rect width="100%" height="100%" fill="#f9fbfb"/>
+<g font-family="sans-serif" fill="#17344a" font-size="14">
+<text x="14" y="25" font-size="18">Median absolute relative prediction error</text>
+<text x="14" y="58">natural</text><rect x="330.0" y="44" width="166.3" height="17" fill="#087f73"/><text x="640" y="58">0.4309</text>
+<text x="14" y="88">uniform</text><rect x="330.0" y="74" width="176.7" height="17" fill="#087f73"/><text x="640" y="88">0.4578</text>
+<text x="14" y="118">zipf:1.2</text><rect x="330.0" y="104" width="192.2" height="17" fill="#087f73"/><text x="640" y="118">0.4979</text>
+<text x="14" y="148">hot:8</text><rect x="330.0" y="134" width="290.0" height="17" fill="#087f73"/><text x="640" y="148">0.7514</text>
+</g></svg>
