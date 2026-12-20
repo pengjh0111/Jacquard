@@ -1739,3 +1739,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: reports/m5.1/experiments/E0/results.md, Assembler menu and Best gathered weight rate by shape. The largest N needs a higher cap and is slower in isolation than N=192. No token-count crossover is inferred from one tile.
   - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
   - Commit: [reports] record isolated fragment and stream measurements
+
+- M5.1-D17 Keep holes and prefetch flags beside implicit lease ranges
+  - Where: Prompt 5 §§4.4–4.5, LocalSet and issue.
+  - Options: Materialize entire intervals or use bounded lookahead with a sorted incoming set.
+  - Choice: Keep two implicit ranges per phase. Each range uses one bit per position in a 32-entry lookahead for holes and one for prefetch. Merge incoming keys in order. A returning key still present in a range needs no extra entry. Acquire a whole window before attempting issue. A lost CAS releases the untouched window.
+  - Evidence: test_local_set checks skipped keys, an earlier arrival, lookahead across a long interval and prefetch suppression. test_issue checks a token block wrap, a denied allocation, CAS loss and successful return migration.
+  - Impact: M6 can grant imported keys through the same bounded interface. M7 must account for the storage stride of each new page format.
+  - Commit: [lib] order incoming leases and reserve windows before issue

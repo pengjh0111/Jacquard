@@ -41,7 +41,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP3 | Fragment primitives and numerical tests | CUDA tests passed, D02–D04 |
 | WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
 | WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines tested in isolation, D06–D07 |
-| WP6 | Worker cutover | Pending |
+| WP6 | Worker cutover | LocalSet and issue tested, production integration pending |
 | WP7 | Modes, families and activation | Pending |
 | WP8 | Parallel controller | Pending |
 | WP9 | Chooser and schedule v3 | Pending |
@@ -202,6 +202,15 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
   - Commit: [reports] record isolated fragment and stream measurements
 
+
+- M5.1-D17 Keep holes and prefetch flags beside implicit lease ranges
+  - Where: Prompt 5 §§4.4–4.5, LocalSet and issue.
+  - Options: Materialize entire intervals or use bounded lookahead with a sorted incoming set.
+  - Choice: Keep two implicit ranges per phase. Each range uses one bit per position in a 32-entry lookahead for holes and one for prefetch. Merge incoming keys in order. A returning key still present in a range needs no extra entry. Acquire a whole window before attempting issue. A lost CAS releases the untouched window.
+  - Evidence: test_local_set checks skipped keys, an earlier arrival, lookahead across a long interval and prefetch suppression. test_issue checks a token block wrap, a denied allocation, CAS loss and successful return migration.
+  - Impact: M6 can grant imported keys through the same bounded interface. M7 must account for the storage stride of each new page format.
+  - Commit: [lib] order incoming leases and reserve windows before issue
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -237,6 +246,10 @@ mode. The matched graph baseline campaign is still pending. The service
 grid covers the historical rate. Whether it covers the new baseline
 rate is unconfirmed. D08–D16 describe candidates for the selector.
 The region probe is narrower than the eventual production dispatcher.
+
+WP6 currently tests the new lease set and grant transaction in isolation.
+The production executor and its tests still use the M5 grant path.
+The schedule must restrict lookahead to the bitmap length.
 
 ## Test results
 
@@ -338,4 +351,5 @@ Pending the final source and data audit.
 | WP3 | [lib] pipeline complete fragment windows and combine BF16 slots | Passed f81d245 in 2716 s |
 | WP4a | [bench] measure fragment service and probe register regions | Passed fd50fc4 in 2789 s |
 | WP5a | [lib] distribute opening work statically and build phase prefixes | Passed b0eddf7 in 2726 s |
-| WP4b | [reports] record isolated fragment and stream measurements | Result and elapsed time in the commit body |
+| WP4b | [reports] record isolated fragment and stream measurements | Passed 6e14849 in 2726 s |
+| WP6a | [lib] order incoming leases and reserve windows before issue | Result and elapsed time in the commit body |
