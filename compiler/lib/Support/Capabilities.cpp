@@ -491,6 +491,22 @@ llvm::Error Capabilities::validate() {
     auto *v = variants[i].getAsObject();
     words[base + *v->getInteger("N") / 8 + 64 * (*v->getInteger("S") - 1)] = gains[i];
   }
+  auto &feeds = tables.array("feed", variants.size());
+  if (!message.empty())
+    return invalid("validation", message);
+  words.resize(feedOffset() + 128);
+  for (unsigned i = 0; i < variants.size(); ++i) {
+    auto v = variants[i].getAsObject();
+    auto source = feeds[i].getAsString();
+    if (!source || (*source != "self" && *source != "delegate"))
+      return invalid("runtime.tables.feed",
+                     Twine("expected self or delegate at index ") + Twine(i));
+    if (*source == "delegate" && !(allowed & bit(warp::WorkKind::feed)))
+      return invalid("runtime.ablation.capability_masks",
+                     "missing feed executor for delegated variant");
+    words[feedOffset() + *v->getInteger("N") / 8 + 64 * (*v->getInteger("S") - 1)] =
+        *source == "delegate";
+  }
   words.push_back(*migrate);
   words.push_back(control.number("alpha", 1, 1 << 16));
   words.push_back(control.number("move_limit", 0, INT32_MAX));

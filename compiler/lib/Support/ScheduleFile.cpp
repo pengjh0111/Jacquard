@@ -37,6 +37,7 @@ std::string scheduleSchema() {
                    "compile.ready.capacity",
                    "compile.ready.scan_limit",
                    "runtime.tables.mode",
+                   "runtime.tables.feed",
                    "runtime.tables.reconf",
                    "runtime.mode_hysteresis",
                    "runtime.mode_lookahead",

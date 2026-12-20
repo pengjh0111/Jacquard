@@ -125,6 +125,9 @@ def test_item_trace(build_engine, device, tmp_path):
     assert 0 <= summary["tail_fraction"] <= 1
     chains = records[records["kind"] == 5]
     assert set(chains["phase"]) == {0, 1}
+    feeds = records[records["kind"] == 4]
+    assert len(feeds) == int(chains["delegated"].sum()) > 0
+    assert (feeds["feed_pickup_ns"] > 0).all()
     assert (chains["page_wait"] >= chains["first_wait"]).all()
     for p, name in enumerate(("w13", "w2")):
         assert sum(row["phases"][name]["pages"] for row in summary["by_sm"]) == int(
@@ -144,3 +147,32 @@ def test_item_trace(build_engine, device, tmp_path):
         range(len(plan["leases"]))
     )
     to_chrome(records, manifest, tmp_path / "items.json")
+
+
+@pytest.mark.parametrize("preissue", [0, 1])
+def test_supply_invariance(build_engine, device, preissue):
+    engine, block = build_engine("synthetic")
+    x, valid = inputs(block, 75, device)
+    base = engine.runtime_schedule()
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        out = engine.forward(0, x, valid)[0]
+    expected = engine.forward(0, x, valid)[0].clone()
+    variants = len(base["tables"]["feed"])
+    try:
+        for supply in [
+            ["self"] * variants,
+            ["delegate"] * variants,
+            ["self" if v % 2 else "delegate" for v in range(variants)],
+        ]:
+            engine.set_runtime_schedule(
+                {"tables": {"feed": supply}, "preissue": {"depth": preissue}}
+            )
+            for _ in range(20):
+                graph.replay()
+                assert torch.equal(out.view(torch.uint8), expected.view(torch.uint8))
+            plan = engine.dump_plan(len(x), dict(hidden=x, valid_tokens=valid))
+            check(plan)
+            assert torch.equal(plan["output"].view(torch.uint8), expected.view(torch.uint8))
+    finally:
+        engine.set_runtime_schedule(base)

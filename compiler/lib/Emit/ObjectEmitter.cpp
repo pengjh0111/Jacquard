@@ -166,6 +166,7 @@ struct Generator {
       constant("dual", !c.streamCaps.empty());
       constant("switchBarrier", 15);
       constant("modeTable", c.modesOffset());
+      constant("feed", c.feedOffset());
       constant("smem", c.smem);
       constant("pdl", c.pdl);
       constant("prefix", c.prefix);

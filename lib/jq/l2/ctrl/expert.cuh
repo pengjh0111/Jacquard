@@ -77,6 +77,14 @@ template <class Config> struct ExpertStorage {
   }
 };
 
+struct FeedBinding {
+  static constexpr reg::OpTraits kTraits{.name = "feed",
+                                         .cls = "ctrl",
+                                         .header = "jq/l2/ctrl/expert.cuh",
+                                         .cpp = "jq::l2::ctrl::Expert",
+                                         .implements = "jq_warp.feed",
+                                         .templ = "Config"};
+};
 struct ExpertBinding {
   static constexpr reg::OpTraits kTraits{.name = "worker",
                                          .cls = "ctrl",
@@ -107,7 +115,11 @@ template <class C> struct Expert {
                 (C::slots >= C::capacity * C::depth && C::actSlots >= C::capacity * C::depth));
 
   __device__ __forceinline__ Selection select(unsigned mask) {
-    return sm.dispatch.queues.select(mask, scan, [](Item) { return true; });
+    return sm.dispatch.queues.select(mask, scan, [&](Item item) {
+      // A supplier may wait for empty only after its consumer has an executor.
+      return item.kind != WorkKind::feed ||
+             Fragment::Ref(sm.dispatch.fragment(item).started).load(cuda::memory_order_acquire);
+    });
   }
 
   __device__ bool shared(const Lease &l) const {
@@ -230,6 +242,30 @@ template <class C> struct Expert {
       d.enqueue(item);
     return progress;
   }
+  __device__ __forceinline__ void feed(Item item) {
+    auto &d = sm.dispatch;
+    auto &f = d.fragment(item);
+    auto &pool = d.pool;
+    mma::Pipe<C::depth> pipe{d.windows[item.key % C::capacity], pool.full, pool.empty, sm.pages,
+                             C::weightBytes + C::actBytes,      item.page, item.pages};
+    auto start = f.preissued;
+    if (!start && data.times) {
+      prime(item.key, 1);
+      start = 1;
+    }
+#ifdef JQ_KERNEL_TRACE
+    trace->phase = f.lease.projection;
+    trace->firstWait = l0::globaltimer_ns() - f.published;
+#endif
+    C::visit(item.variant, [&]<int N, int S>() {
+      pipe.feed([&](uint8_t *dst, uint64_t *bar,
+                    unsigned page) { supplyPage<N, S>(item, f.lease, dst, bar, page); },
+                start);
+    });
+    __syncwarp();
+    if (!(threadIdx.x % warpSize))
+      Fragment::Ref(f.started).store(2, cuda::memory_order_release);
+  }
   template <int N, int S, class Log> __device__ __forceinline__ void chain(Selection job, Log log) {
     auto item = job.item;
     auto &fragment = sm.dispatch.fragment(item);
@@ -262,23 +298,39 @@ template <class C> struct Expert {
     };
     if (data.times && !(threadIdx.x % threadsPerGroup))
       atomicMin(&sm.firstChain, l0::globaltimer_ns());
-    if (!fragment.preissued && data.times && threadIdx.x % threadsPerGroup < warpSize) {
+    bool delegated = context.feed && context.feed[item.variant];
+    if (!delegated && !fragment.preissued && data.times &&
+        threadIdx.x % threadsPerGroup < warpSize) {
       pipe.prime(supply, 0, 1);
       if (!(threadIdx.x % warpSize))
         atomicMin(&sm.firstPage, l0::globaltimer_ns());
     }
-    unsigned issued = max(fragment.preissued, unsigned(data.times != nullptr));
+    unsigned issued = delegated ? 0 : max(fragment.preissued, unsigned(data.times != nullptr));
+    if (delegated && !(threadIdx.x % threadsPerGroup)) {
+      Fragment::Ref(fragment.started).store(1, cuda::memory_order_release);
+    }
     typename Shape::Math math;
 #ifdef JQ_KERNEL_TRACE
     trace->phase = l.projection;
+    trace->delegated = delegated;
     mma::PageWait wait{};
-    pipe.template run<Shape, C::inflight, false, true>(math, supply, issued, 0,
-                                                       resident ? sm.resident : nullptr, &wait);
+#endif
+    auto runPages = [&]<bool Delegate>() {
+#ifdef JQ_KERNEL_TRACE
+      pipe.template run<Shape, C::inflight, Delegate, true>(
+          math, supply, issued, 0, resident ? sm.resident : nullptr, &wait);
+#else
+      pipe.template run<Shape, C::inflight, Delegate>(math, supply, issued, 0,
+                                                      resident ? sm.resident : nullptr);
+#endif
+    };
+    if (delegated)
+      runPages.template operator()<true>();
+    else
+      runPages.template operator()<false>();
+#ifdef JQ_KERNEL_TRACE
     trace->pageWait += wait.total;
     trace->firstWait += wait.first;
-#else
-    pipe.template run<Shape, C::inflight, false>(math, supply, issued, 0,
-                                                 resident ? sm.resident : nullptr);
 #endif
 
     bool tail = true;
@@ -391,6 +443,9 @@ template <class C> struct Expert {
         C::visit(job.item.variant, [&]<int N, int S>() { chain<N, S>(job, log); });
       } else {
         switch (job.item.kind) {
+        case WorkKind::feed:
+          feed(job.item);
+          break;
         case WorkKind::combine: {
           auto &fragment = sm.dispatch.fragment(job.item);
           auto &l = fragment.lease;

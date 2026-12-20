@@ -41,7 +41,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP3 | Fragment primitives and numerical tests | CUDA tests passed, D02–D04 |
 | WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
 | WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07, D21 and D24. E3 pending |
-| WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22 and D24. Delegated supply pending |
+| WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
 | WP7 | Modes, families and activation | Shared context and compact descriptors, D25. Mode and family search pending |
 | WP8 | Parallel controller | FP32 reductions live. Repeated transfers pending |
 | WP9 | Chooser and schedule v3 | Pending |
@@ -278,6 +278,14 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 and M7 must repeat the production probes when either the context or the variant layout changes.
   - Commit: [lib] prime static and routed windows before worker selection
 
+- M5.1-D26 Acquire a delegated feed after its consumer starts
+  - Where: Prompt 5 §§5.5–5.6 and 11.3.
+  - Options: Let an idle warp take a feed before any MMA executor has claimed its chain, or publish both and restrict feed eligibility to started chains.
+  - Choice: Publish a feed for each delegated variant. A block release from the chain makes the feed eligible. A lightweight executor prioritizes eligible feeds over combine and then control. The feed can wait on empty only for its own active chain. The chain does not need another selection or another SM to consume its window. Release a frame only after its supplier and consumer are finished, even when preissue covers all pages. The feed trace records publication-to-pickup time. The chain trace carries the supply bit beside the projection. Keep the self and delegated page loops as distinct template instantiations.
+  - Evidence: E0 results in D13, test_worker priority, test_supply_invariance, test_item_trace and the missing feed capability rejection in choose_capabilities.mlir. End-to-end E2 is pending.
+  - Impact: M6 still needs its input published before issue. M7 can reuse the handoff if one supplier covers the new operand layout.
+  - Commit: [lib] delegate fragment supply to an eligible warp
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -366,6 +374,13 @@ The old mode attributes count the reserve within the frame capacity.
 The one-frame stress configuration retains one extra physical page
 in its schedule. Production preissue still needs performance and
 mode ablations.
+
+WP6g uses a runtime supply vector in compiled variant order. The
+provisional chooser uses delegation for all entries, following D13.
+Ablation and per-variant selection are pending E2 and the final model.
+The active consumer condition prevents a feed from blocking on a
+fragment that cannot be selected. The assembler menu for individual
+low-capability handlers remains incomplete.
 
 ## Test results
 
@@ -512,3 +527,4 @@ Pending the final source and data audit.
 | WP6d | [runtime] record fragment phases and production timing endpoints | Passed c4c9691 in 1254 s |
 | WP6e | [lib] issue ready leases from two projection intervals | Passed 76bd325 in 1391 s |
 | WP6f | [lib] prime static and routed windows before worker selection | Result and elapsed time in the commit body |
+| WP6g | [lib] delegate fragment supply to an eligible warp | Result and elapsed time in the commit body |

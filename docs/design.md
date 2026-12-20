@@ -1811,3 +1811,11 @@ queue fits. Lookahead issues an entry earlier and uses the same capacity.
   - Evidence: During cutover ptxas showed spills for the synthetic internal case and external W3. Outlining the controller on both routes also spilled for the internal synthetic layer. Separate compilations of the selected layout on synthetic, W1 internal, W2 external, W3 internal and external and both W5 routes reported zero stack and spills. The test_workloads fixture checks production spills again.
   - Impact: M6 and M7 must repeat the production probes when either the context or the variant layout changes.
   - Commit: [lib] prime static and routed windows before worker selection
+
+- M5.1-D26 Acquire a delegated feed after its consumer starts
+  - Where: Prompt 5 §§5.5–5.6 and 11.3.
+  - Options: Let an idle warp take a feed before any MMA executor has claimed its chain, or publish both and restrict feed eligibility to started chains.
+  - Choice: Publish a feed for each delegated variant. A block release from the chain makes the feed eligible. A lightweight executor prioritizes eligible feeds over combine and then control. The feed can wait on empty only for its own active chain. The chain does not need another selection or another SM to consume its window. Release a frame only after its supplier and consumer are finished, even when preissue covers all pages. The feed trace records publication-to-pickup time. The chain trace carries the supply bit beside the projection. Keep the self and delegated page loops as distinct template instantiations.
+  - Evidence: E0 results in D13, test_worker priority, test_supply_invariance, test_item_trace and the missing feed capability rejection in choose_capabilities.mlir. End-to-end E2 is pending.
+  - Impact: M6 still needs its input published before issue. M7 can reuse the handoff if one supplier covers the new operand layout.
+  - Commit: [lib] delegate fragment supply to an eligible warp

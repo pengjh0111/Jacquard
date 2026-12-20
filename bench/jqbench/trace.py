@@ -28,6 +28,7 @@ def summarize(records: np.ndarray, manifest: dict) -> dict:
             segment = chains[chains["phase"] == phase]
             phases[name] = dict(
                 fragments=len(segment),
+                delegated=int(segment["delegated"].sum()),
                 pages=int(segment["pages"].sum()),
                 begin_ns=int(segment["t_begin"].min()) - origin if len(segment) else None,
                 end_ns=int(segment["t_end"].max()) - origin if len(segment) else None,

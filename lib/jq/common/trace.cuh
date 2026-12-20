@@ -18,13 +18,13 @@ struct TraceWriter {
   unsigned capacity;
   uint32_t pageWait = 0, firstWait = 0, event = 0, idle = 0, dispatch = 0;
   uint64_t begin = 0, cycle = 0;
-  uint8_t phase = 0;
+  uint8_t phase = 0, delegated = 0;
 
   __device__ void start() {
     begin = l0::globaltimer_ns();
     cycle = clock64();
     pageWait = firstWait = dispatch = 0;
-    phase = 0;
+    phase = delegated = 0;
   }
   __device__ void emit(unsigned kind, l1::Item item = {}, unsigned executors = 1) {
     auto now = l0::globaltimer_ns();
@@ -46,7 +46,7 @@ struct TraceWriter {
                            uint16_t(threadIdx.x / 32),
                            uint16_t(kind),
                            item.variant,
-                           phase,
+                           uint8_t(phase | (delegated << 1)),
                            item.expert,
                            item.block,
                            item.row,

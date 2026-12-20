@@ -3,6 +3,7 @@
 // RUN: sed 's/@op0 code 0/@op0 code 7/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=CODE
 // CHECK: jq_warp.config @workers
 // CHECK: jq_warp.worktype {{.*}} chain warpgroup
+// CHECK: jq_warp.worktype {{.*}} feed warp
 // CHECK: jq_warp.pool
 // CHECK: jq_warp.mode
 // CHECK: jq_warp.lease_line @static_w13

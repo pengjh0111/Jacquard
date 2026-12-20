@@ -166,6 +166,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
                 nullptr,C::pageK*sizeof(T),C::hidden,C::intermediate,C::sharedIntermediate};
   if constexpr(C::sharedIntermediate)
     context.down.shared=static_cast<const char*>(p.weights[p.layer*C::numWeights+C::sharedDown]);
+  context.feed=rt+C::feed;
   context.preissue=rt[C::preissue];
   context.successors=rt[C::successors];
   auto *slots=address<T>(p,C::slotsBase);

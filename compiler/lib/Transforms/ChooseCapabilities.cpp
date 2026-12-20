@@ -248,7 +248,11 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                    {"prefix", Object{{"pages", prefix}}}};
     if (!problem.empty())
       return llvm::createStringError("%s", problem.c_str());
-    Object tables{{"mode", std::move(estimates.mode)},
+    Array feed;
+    for (size_t v = 0; v < compile.getArray("variants")->size(); ++v)
+      feed.push_back("delegate");
+    Object tables{{"feed", std::move(feed)},
+                  {"mode", std::move(estimates.mode)},
                   {"reconf", cost},
                   {"page_cost", Array{estimates.page[0], estimates.page[1]}},
                   {"chain_fixed", Array{estimates.fixed[0], estimates.fixed[1]}},

@@ -57,3 +57,9 @@
 // RUN: echo '{"runtime":{"preissue":{"fragments":0}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=FRAMES
 // FRAMES: runtime.preissue.fragments
+// RUN: echo '{"runtime":{"tables":{"feed":["invalid","self","self","self"]}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=FEED
+// FEED: runtime.tables.feed: expected self or delegate at index 0
+// RUN: echo '{"runtime":{"ablation":{"capability_masks":[224,224,224,224,224,224,224,224,224,224,224,224]}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=FED
+// FED: missing feed executor

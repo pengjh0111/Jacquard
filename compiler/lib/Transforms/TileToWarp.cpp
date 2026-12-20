@@ -104,6 +104,7 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       add(WorkKind::chain, Executor::warpgroup, "jq_warp.step",
           {dtype, num("M", target->mma.m), num("N", n), num("S", states)}, n * states);
     }
+    add(WorkKind::feed, Executor::warp, "jq_warp.feed");
     add(WorkKind::combine, Executor::warp, "jq_warp.reduce.combine", {dtype});
     add(WorkKind::control, Executor::warp, "jq_warp.worker");
     if (!problem.empty())

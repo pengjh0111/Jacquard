@@ -60,6 +60,7 @@ events. The engine owns one workspace.
 | `runtime.tables.lease_target` | batch ranges with positive cost | bootstrap | mean work divided by lease_waves, bounded below by target_rows rows |
 | `runtime.tables.sigma` | Q16 fraction of a row | cut snapping | sigma |
 | `runtime.tables.static_load` | integer per grid CTA, controller suffix ignored | initial load balancing | zeros plus actual shared work |
+| `runtime.tables.feed` | one of self or delegate per compiled variant in menu order | fragment publication | E0 supply comparison |
 | `runtime.tables.mode` | signed benefit for each variant in order | mode selection | difference in unit costs |
 | `runtime.tables.reconf` | integer switching cost | mode selection | reconf including drain |
 | `runtime.mode_lookahead` | integer 1 through capacity | local mode selection | mode_lookahead |
@@ -105,9 +106,9 @@ group mask. Preserve at least one operand window for the oldest
 work and a spare page. For multiple live frames the validator also
 reserves a full window for each frame.
 
-The current mask uses bits 5, 6 and 7 for chain, combine and
+The current mask uses bits 4 through 7 for feed, chain, combine and
 control. Every warp of an MMA group must allow chain. The remaining
-warps must cover combine and control. Route and select are distributed
+warps must cover combine, control and any delegated feed. Route and select are distributed
 by data index before the worker loop.
 
 ### Tables and units

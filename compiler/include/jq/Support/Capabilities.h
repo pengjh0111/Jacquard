@@ -32,7 +32,8 @@ struct Capabilities {
     std::vector<int64_t> widths;
   };
   std::vector<Entry> entries;
-  int64_t controlOffset() const { return modesOffset() + 4 + 128; }
+  int64_t feedOffset() const { return modesOffset() + 4 + 128; }
+  int64_t controlOffset() const { return feedOffset() + 128; }
   int64_t modesOffset() const { return variantOffset() + (maxTokens + 1) * 5 * entries.size(); }
   int64_t splits;
   bool pdl, routeMma;

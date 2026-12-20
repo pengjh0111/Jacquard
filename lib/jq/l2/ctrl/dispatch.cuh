@@ -13,7 +13,10 @@ struct Fragment {
   Lease lease;
   Part part;
   unsigned row, page, pages, last, unit;
-  unsigned done, preissued;
+  unsigned done, preissued, started;
+#ifdef JQ_KERNEL_TRACE
+  uint64_t published;
+#endif
   using Ref = cuda::atomic_ref<unsigned, cuda::thread_scope_block>;
 
   __device__ void finish() { Ref(done).store(1, cuda::memory_order_release); }
@@ -30,6 +33,7 @@ struct DispatchContext {
   l1::Inbox inbox[2]{};
   unsigned hBase = 0, packBase = 0, scan = 1, poll = 1, future = 0;
   unsigned preissue = 0, successors = 1;
+  const unsigned *feed = nullptr;
   struct Down {
     const char *routed, *shared;
     unsigned bytes, hidden, inner, sharedInner;
@@ -110,7 +114,7 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
     unsigned first = oldest();
     while (first != tail) {
       auto &f = frames[first % Capacity];
-      if (!f.complete())
+      if (!f.complete() || Fragment::Ref(f.started).load(cuda::memory_order_acquire) == 1)
         break;
       pool.template release<Depth>(windows[first % Capacity], f.pages);
       if (f.last) {
@@ -244,6 +248,14 @@ template <unsigned Capacity, unsigned Depth> struct Dispatch {
   __device__ void publish(const DispatchContext &c, unsigned index) {
     auto item = describe(index);
     item.event += c.bootstrap.hOffset(item.expert);
+    if (c.feed && c.feed[item.variant]) {
+      item.kind = WorkKind::feed;
+#ifdef JQ_KERNEL_TRACE
+      fragment(item).published = l0::globaltimer_ns();
+#endif
+      enqueue(item);
+      item.kind = WorkKind::chain;
+    }
     enqueue(item);
   }
 };
