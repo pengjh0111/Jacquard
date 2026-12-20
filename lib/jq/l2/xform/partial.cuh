@@ -18,21 +18,22 @@ struct LastArrival {
   struct Silent {
     __device__ void operator()(int) const {}
   };
-  template <int S, int F, class Stamp = Silent>
+  template <int Groups = 1, int S, int F, class Stamp = Silent>
   __device__ __forceinline__ bool merge(unsigned part, unsigned count, float (&acc)[S][F],
                                         Stamp stamp = {}) const {
-    int lane = threadIdx.x % threadsPerGroup;
-    constexpr unsigned stride = S * F * threadsPerGroup;
+    constexpr int participants = Groups * threadsPerGroup;
+    int lane = threadIdx.x % participants;
+    constexpr unsigned stride = S * F * participants;
 #pragma unroll
     for (int s = 0; s < S; ++s)
 #pragma unroll
       for (int f = 0; f < F; ++f)
-        parts[part * stride + (s * F + f) * threadsPerGroup + lane] = acc[s][f];
-    l0::named_bar_sync(barrier, threadsPerGroup);
+        parts[part * stride + (s * F + f) * participants + lane] = acc[s][f];
+    l0::named_bar_sync(barrier, participants);
     stamp(1);
     if (!lane)
       *winner = counters.arrive_last(event, 1, count);
-    l0::named_bar_sync(barrier, threadsPerGroup);
+    l0::named_bar_sync(barrier, participants);
     stamp(2);
     if (!*winner)
       return false;
@@ -42,8 +43,7 @@ struct LastArrival {
       for (int f = 0; f < F; ++f) {
         float sum = 0;
         for (unsigned i = 0; i < count; ++i) {
-          float v =
-              i == part ? acc[s][f] : parts[i * stride + (s * F + f) * threadsPerGroup + lane];
+          float v = i == part ? acc[s][f] : parts[i * stride + (s * F + f) * participants + lane];
           sum = __fadd_rn(sum, v);
         }
         acc[s][f] = sum;

@@ -4,7 +4,14 @@
 
 namespace jq::l2::ctrl {
 using Cost = uint64_t;
-enum class Strategy : unsigned char { stream, outer, resident, packed };
+enum class Strategy : unsigned char {
+  stream,
+  outer,
+  resident,
+  packed,
+  shareWeight,
+  shareActivation
+};
 
 struct Variant {
   unsigned short width;
@@ -61,7 +68,14 @@ struct TileChoice {
   unsigned char states;
   Strategy strategy;
   unsigned tokenRows;
+  __device__ bool paired() const {
+    return strategy == Strategy::shareWeight || strategy == Strategy::shareActivation;
+  }
   __device__ unsigned code() const {
+    if (strategy == Strategy::shareWeight)
+      return 160 + width / 16;
+    if (strategy == Strategy::shareActivation)
+      return 192 + width / 8;
     return tokenRows ? 128 + tokenRows / 64 : width / 8 + (states - 1) * 64;
   }
 };
@@ -391,7 +405,8 @@ struct Bootstrap {
     TileChoice v{variant.width, variant.states, variant.strategy, variant.tokenRows};
     if (p) {
       v.states = 1;
-      v.strategy = Strategy::stream;
+      if (v.strategy != Strategy::shareWeight)
+        v.strategy = Strategy::stream;
     }
     Lease result{id,
                  l,

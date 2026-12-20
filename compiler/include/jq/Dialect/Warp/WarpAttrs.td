@@ -24,7 +24,7 @@ def Warp_WorkKindAttr : EnumAttr<JqWarp_Dialect, Warp_WorkKind, "work_kind">;
 
 def Warp_Executor : JqWarp_Enum<"Executor", [
   I32EnumAttrCase<"thread", 0>, I32EnumAttrCase<"warp", 1>,
-  I32EnumAttrCase<"warpgroup", 2>]>;
+  I32EnumAttrCase<"warpgroup", 2>,I32EnumAttrCase<"pair", 3>]>;
 def Warp_ExecutorAttr : EnumAttr<JqWarp_Dialect, Warp_Executor, "executor">;
 
 def Warp_Projection : JqWarp_Enum<"Projection", [

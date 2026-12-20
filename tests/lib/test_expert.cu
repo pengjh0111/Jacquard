@@ -10,7 +10,8 @@ constexpr unsigned B = 17, K = 2, E = 5, H = 256, I = 128, W = 4, N = 8;
 struct Config {
   using Element = T;
   // Synthetic two-class test allocation. The compiled layer derives caps from its device.
-  static constexpr int dual = 1, initialCap = 168, lowCap = 152, highCap = 176, switchBarrier = 15;
+  static constexpr int paired = 0, dual = 1, initialCap = 168, lowCap = 152, highCap = 176,
+                       switchBarrier = 15;
   static constexpr int capacity = 2, depth = 2, reserve = 2, reserveAct = 2, inflight = 1,
                        slots = 6, actSlots = 6;
   static constexpr int topK = K, hidden = H, intermediate = I, maxTokens = B, maxWidth = N,

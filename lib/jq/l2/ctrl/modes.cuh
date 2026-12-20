@@ -9,6 +9,8 @@ struct ModeTable {
   // Prefix words: force (0 auto, 1 compute, 2 stream), lookahead,
   // switch cost, Q16 multiplier. Each (N,S) has a signed benefit.
   __device__ unsigned choose(const Lease &first, unsigned current, bool initial) const {
+    if (first.variant.paired())
+      return 1;
     if (!entries)
       return 0;
     if (entries[0])

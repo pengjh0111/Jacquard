@@ -60,7 +60,7 @@ LogicalResult WorkType::verify() {
   bool valid = false;
   switch (getKind()) {
   case WorkKind::chain:
-    valid = getExecutor() == Executor::warpgroup;
+    valid = getExecutor() == Executor::warpgroup || getExecutor() == Executor::pair;
     break;
   default:
     valid = getExecutor() == Executor::warp;
@@ -150,7 +150,10 @@ LogicalResult verifyModes(Config config, const TargetSpec &target, const DeviceI
           return work.emitOpError("scratch exceeds smem limit: ") << work.getSmem();
         // The four independent warps can all hold scratch at once. A
         // warpgroup item has exclusive use of the group allocation.
-        uint64_t parallel = work.getExecutor() == Executor::warpgroup ? 1 : warpsPerGroup;
+        if (work.getExecutor() == Executor::pair &&
+            (groups != 2 || lists[0] != lists[1] || caps[0] != caps[1]))
+          return mode.emitOpError("paired chain requires two identical members for ") << entry;
+        uint64_t parallel = work.getExecutor() == Executor::warp ? warpsPerGroup : 1;
         maxScratch = std::max(maxScratch, parallel * work.getSmem());
         reachable.insert(work);
       }

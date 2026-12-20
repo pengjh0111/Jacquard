@@ -25,7 +25,8 @@ struct Capabilities {
   int64_t workers, maxTokens, groups, threads, pageK, inflight, depth, active, slots, actSlots,
       reserve, reserveAct, slotBytes, actBytes, maxWidth, maxParts, prefix, smem, registers,
       timeout, traceRecords, residentBytes;
-  std::vector<int64_t> outerWidths, streamCaps, tokenRows;
+  std::vector<int64_t> outerWidths, streamCaps, tokenRows, weightPairs, activationPairs;
+  bool paired() const { return !weightPairs.empty() || !activationPairs.empty(); }
   int64_t lowCap, highCap, controllers, inbox;
   struct Entry {
     int64_t first, last;

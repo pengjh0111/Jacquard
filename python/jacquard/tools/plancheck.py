@@ -106,6 +106,12 @@ def check(plan: dict[str, Any]) -> None:
         pages = (inner if p else layer["hidden"]) // plan["page_k"]
         n, states = lease["width"], lease["states"]
         require(n > 0 and states in (1, 2) and (not p or states == 1), "tile shape", i)
+        if lease["strategy"] in (4, 5):
+            require(lease["mode"] == 1 and e != shared, "unpaired executor", i)
+            if lease["strategy"] == 4:
+                require(n % 16 == 0 and states == 1, "weight sharing", i)
+            else:
+                require(p == 0 and states == 2, "activation sharing", i)
         transposed = lease["token_rows"]
         if transposed:
             require(

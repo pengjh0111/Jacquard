@@ -319,7 +319,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     }
     Array report;
     for (auto &entry : cfg.entries) {
-      int64_t count = entry.widths.size() + cfg.tokenRows.size();
+      int64_t count = entry.widths.size() + cfg.tokenRows.size() + cfg.weightPairs.size() +
+                      cfg.activationPairs.size();
       for (auto n : entry.widths)
         count += llvm::is_contained(cfg.outerWidths, n);
       auto bytes = model->dispatchBytes(count);

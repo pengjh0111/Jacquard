@@ -40,3 +40,5 @@
 // QUANTA: 'jq_warp.mode' op register allocation 65536 exceeds launch allocation 64512
 // RUN: sed 's/chain warpgroup/chain warp/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=EXEC
 // EXEC: 'jq_warp.worktype' op invalid executor warp for chain
+// RUN: sed 's/chain warpgroup/chain pair/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=PAIR
+// PAIR: 'jq_warp.mode' op paired chain requires two identical members for @mat

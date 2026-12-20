@@ -1853,3 +1853,11 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
   - Evidence: test_token_m compares both orders with identical cuts, checks forced splits with the reference and exercises both orders in one plan. test_fragment exercises token positions independently. The full production menu still needs preselection probing.
   - Impact: M6 can consume a compact list with the same addressing. M7 must supply both operand orders and corresponding weight alignment.
   - Commit: [lib] execute token-major leases through both expert projections
+
+- M5.1-D31 Use one lease and one completion for a cooperating pair
+  - Where: Prompt 5 §§5.6, 6.2 and 8.2. The representation of paired units is unmarked. D14 covers the measured candidate set.
+  - Options: Link two independent lease descriptors before issue or describe the joint rectangle directly.
+  - Choice: For shared weights the unit spans two adjacent N-token blocks. For shared activations the up unit covers two 64-row blocks and the down projection uses the matching single group. One selection, one 256-thread broadcast and one partial counter cover both halves. Reconfigure after draining and use self supply for the two-group mode. Reject unmatched shapes and delegated pairs without a separate supplier.
+  - Evidence: test_pairs covers both forms, incomplete last blocks, repeated graph replay, forced cuts, ordinary cuts, and switching back to one group. The PAIR lit case rejects a three-member configuration.
+  - Impact: M6 must retain both halves when assigning a rectangle. M7 must size the shared operand for the joint extent.
+  - Commit: [lib] execute shared operands with a coupled warpgroup pair

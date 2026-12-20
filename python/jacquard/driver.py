@@ -242,14 +242,14 @@ def compile(
     _resources(manifest, diagnostics)
     if not (debug or trace):
         compiled = json.loads((directory / "schedule.json").read_text())["compile"]
-        if any(v["family"] == "token" for v in compiled["variants"]):
+        if any(v["family"] != "row" for v in compiled["variants"]):
             for kernel in manifest["kernels"]:
                 usage = kernel["resources"]
                 if "C7515" in diagnostics or any(
                     usage[k] for k in ("stack_bytes", "spill_store_bytes", "spill_load_bytes")
                 ):
                     raise CompileError(
-                        f"ptxas rejected token-major menu for {kernel['name']}\n{diagnostics}"
+                        f"ptxas rejected extended menu for {kernel['name']}\n{diagnostics}"
                     )
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return Artifact(directory, manifest, temporary)

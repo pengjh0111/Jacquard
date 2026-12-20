@@ -42,7 +42,7 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
 | WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07, D21 and D24. E3 pending |
 | WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
-| WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Token-major production path, D30. Pairing and family search pending |
+| WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Token-major production path, D30. Both forms of pairing executable, D31. Family search pending |
 | WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28. Final stress campaign pending |
 | WP9 | Chooser and schedule v3 | Pending |
 | WP10 | Isolated calibration and cost model | Pending |
@@ -56,7 +56,7 @@ Prompt 5. No final performance or correctness result is available yet.
 |---|---|---|---|---|
 | 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Live self-supply in expert.cuh, E0 and D18. E3 and E1 pending |
 | 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Two independent phase axes in bootstrap.cuh, D21. E4 pending |
-| 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders in production, D30. Pairing tested in isolation |
+| 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders in production, D30. Pairing tested in production on W1 external, D31 |
 | 4 | Serial packing | Gather and packing | E0, E1 | Parallel row publication integrated, D12 and D19, E1 pending |
 | 5 | Router and first issue latency | Static opening and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Static distribution and direct preissue integrated. Final E3 pending |
 | 6 | Global polling in selection | Local accounting | Audit 8, E3 | Local completion and timed idle polling in dispatch.cuh, D22. E3 pending |
@@ -318,6 +318,14 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 can consume a compact list with the same addressing. M7 must supply both operand orders and corresponding weight alignment.
   - Commit: [lib] execute token-major leases through both expert projections
 
+- M5.1-D31 Use one lease and one completion for a cooperating pair
+  - Where: Prompt 5 §§5.6, 6.2 and 8.2. The representation of paired units is unmarked. D14 covers the measured candidate set.
+  - Options: Link two independent lease descriptors before issue or describe the joint rectangle directly.
+  - Choice: For shared weights the unit spans two adjacent N-token blocks. For shared activations the up unit covers two 64-row blocks and the down projection uses the matching single group. One selection, one 256-thread broadcast and one partial counter cover both halves. Reconfigure after draining and use self supply for the two-group mode. Reject unmatched shapes and delegated pairs without a separate supplier.
+  - Evidence: test_pairs covers both forms, incomplete last blocks, repeated graph replay, forced cuts, ordinary cuts, and switching back to one group. The PAIR lit case rejects a three-member configuration.
+  - Impact: M6 must retain both halves when assigning a rectangle. M7 must size the shared operand for the joint extent.
+  - Commit: [lib] execute shared operands with a coupled warpgroup pair
+
 ## Deviations
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
@@ -443,7 +451,22 @@ production menu. Current predictions still use the row-major
 isolated dispatch model and M5 strategy ranking. They do not
 price an explicitly requested token-major variant.
 
+WP7c currently supports paired execution in a two-group entry
+with equal caps and self supply. Sharing weights treats two
+token blocks as one unit. Sharing the activation applies to w13,
+with one group for w2. Selection of these variants and their
+end-to-end benefit still require WP9 and E2. They currently
+require explicit schedule selection.
+
 ## Test results
+
+WP7c test_pairs passed both forms on W1 external with 7, 17, 65
+and 200 tokens. Both matched single-group output bitwise with
+the same unsplit intervals. Forced splits passed the unchanged
+numerical check. Twenty replays and ordinary launches per case
+matched the corresponding log run. All ten default W1–W5 entries
+assembled without spills or stack allocations.
+
 
 WP8 passed 24 lit, 37 CUDA and 356 pytest cases with the optional
 checkpoint skipped. The WP7a targeted run passed 27 activation,
@@ -615,3 +638,4 @@ Pending the final source and data audit.
 | WP8 | [lib] migrate priced suffixes and audit repeated transfers | Passed 311480b in 1348 s |
 | WP7a | [lib] let MMA executors claim warp work between fragments | Result and elapsed time in the commit body |
 | WP7b | [lib] execute token-major leases through both expert projections | Result and elapsed time in the commit body |
+| WP7c | [lib] execute shared operands with a coupled warpgroup pair | Result and elapsed time in the commit body |

@@ -48,7 +48,7 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
          named("choices", b.getDictionaryAttr({num("page_k", c.pageK)}))},
         {}, {}, true);
     b.setInsertionPointToEnd(&config.getBody().front());
-    SmallVector<Attribute> simt, mma;
+    SmallVector<Attribute> simt, mma, pair;
     int64_t index = 0;
     std::string problem;
     auto dtype = str("T", "bf16");
@@ -96,19 +96,25 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
                           named("impl", ref(string(*impl, "name"))), num("cost_index", index++),
                           named("params", attrs.getDictionary(ctx))});
       auto id = ref(name);
-      (executor == Executor::warpgroup ? mma : simt).push_back(id);
+      (executor == Executor::pair        ? pair
+       : executor == Executor::warpgroup ? mma
+                                         : simt)
+          .push_back(id);
       return id;
     };
     for (auto &v : *c.document.getObject("compile")->getArray("variants")) {
       auto n = *v.getAsObject()->getInteger("N");
       auto states = *v.getAsObject()->getInteger("S");
-      add(WorkKind::chain, Executor::warpgroup, "jq_warp.step",
-          {dtype, num("M", target->mma.m), num("N", n), num("S", states)}, n * states,
-          *v.getAsObject()->getString("family"));
+      auto family = *v.getAsObject()->getString("family");
+      auto executor = family == "share_weight" || family == "share_activation"
+                          ? Executor::pair
+                          : Executor::warpgroup;
+      add(WorkKind::chain, executor, "jq_warp.step",
+          {dtype, num("M", target->mma.m), num("N", n), num("S", states)}, n * states, family);
     }
     add(WorkKind::feed, Executor::warp, "jq_warp.feed");
-    add(WorkKind::combine, Executor::warp, "jq_warp.reduce.combine", {dtype});
-    add(WorkKind::control, Executor::warp, "jq_warp.worker");
+    pair.push_back(add(WorkKind::combine, Executor::warp, "jq_warp.reduce.combine", {dtype}));
+    pair.push_back(add(WorkKind::control, Executor::warp, "jq_warp.worker"));
     if (!problem.empty())
       return llvm::createStringError("%s", problem.c_str());
     createOp<Pool>(b, loc,
@@ -117,20 +123,24 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
                     num("fixed_bytes", c.smem - c.slots * c.slotBytes - c.actBytes * c.actSlots -
                                            c.residentBytes)});
     mma.append(simt.begin(), simt.end());
-    for (auto &caps : {c.caps, c.streamCaps}) {
+    auto emitMode = [&](const auto &caps, StringRef name, bool together) {
       if (caps.empty())
-        continue;
+        return;
       SmallVector<Attribute> allowed;
       for (auto cap : caps)
-        allowed.push_back(b.getArrayAttr(cap >= c.registers ? mma : simt));
-      createOp<Mode>(
-          b, loc,
-          {sym(caps == c.caps ? "compute" : "stream"), named("caps", b.getDenseI64ArrayAttr(caps)),
-           named("allowed", b.getArrayAttr(allowed)), num("slots", c.slots),
-           num("activation_bytes", c.actBytes * c.actSlots + c.residentBytes),
-           num("reserved_slots", c.reserve), num("reserved_activation", c.reserveAct * c.actBytes),
-           num("mma_inflight", c.inflight)});
-    }
+        allowed.push_back(b.getArrayAttr(together ? pair : cap >= c.registers ? mma : simt));
+      createOp<Mode>(b, loc,
+                     {sym(name), named("caps", b.getDenseI64ArrayAttr(caps)),
+                      named("allowed", b.getArrayAttr(allowed)), num("slots", c.slots),
+                      num("activation_bytes", c.actBytes * c.actSlots + c.residentBytes),
+                      num("reserved_slots", c.reserve),
+                      num("reserved_activation", c.reserveAct * c.actBytes),
+                      num("mma_inflight", c.inflight)});
+    };
+    emitMode(c.caps, "compute", false);
+    emitMode(c.streamCaps, "stream", false);
+    if (c.paired())
+      emitMode(c.caps, "pair", true);
     SmallVector<Attribute> deps;
     auto place = [&](FlatSymbolRefAttr source) {
       createOp<StaticLease>(b, loc,

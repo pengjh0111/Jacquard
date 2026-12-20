@@ -207,6 +207,8 @@ llvm::Error Capabilities::validate() {
   widths.clear();
   outerWidths.clear();
   tokenRows.clear();
+  weightPairs.clear();
+  activationPairs.clear();
   for (unsigned i = 0; i < variants.size(); ++i) {
     auto variant = compile.at("variants", i, 3);
     if (!message.empty())
@@ -214,6 +216,13 @@ llvm::Error Capabilities::validate() {
     auto n = variant.number("N", limits.number("n_min", 1), limits.number("n_max", 1));
     auto states = variant.number("S", 1, 2);
     auto family = variant.obj->getString("family");
+    if (family == "share_weight" || family == "share_activation") {
+      auto &list = family == "share_weight" ? weightPairs : activationPairs;
+      if (states != 1 || n % 8 || n / 2 >= registers || llvm::is_contained(list, n))
+        variant.fail("N", Twine("illegal paired width ") + Twine(n));
+      list.push_back(n);
+      continue;
+    }
     if (family == "token") {
       if (n < 128 || n > 256 || n % 64 || n / 2 >= registers || states != 1 || hidden % n ||
           (2 * inner) % n || llvm::is_contained(tokenRows, n))
@@ -222,7 +231,7 @@ llvm::Error Capabilities::validate() {
       continue;
     }
     if (family != "row")
-      variant.fail("family", "expected row or token");
+      variant.fail("family", "expected row, token, share_weight or share_activation");
     if (!std::has_single_bit(uint64_t(n)) || n * states / 2 >= registers)
       variant.fail("N", "illegal accumulator width");
     if (states == 1) {
@@ -237,7 +246,17 @@ llvm::Error Capabilities::validate() {
   }
   if (widths.empty() || outerWidths.empty())
     return invalid("compile.variants", "missing stream or outer variant");
+  for (auto n : weightPairs)
+    if (!llvm::is_contained(widths, 2 * n))
+      return invalid("compile.variants",
+                     Twine("share_weight requires a row variant at width ") + Twine(2 * n));
+  for (auto n : activationPairs)
+    if (!llvm::is_contained(outerWidths, n))
+      return invalid("compile.variants",
+                     Twine("share_activation requires outer width ") + Twine(n));
   auto &strategies = compile.array("strategies", 4);
+  if (!message.empty())
+    return invalid("validation", message);
   constexpr StringLiteral names[] = {"stream", "outer", "resident", "permute"};
   for (unsigned i = 0; i < strategies.size(); ++i)
     if (strategies[i].getAsString() != names[i])
@@ -260,6 +279,8 @@ llvm::Error Capabilities::validate() {
   if (covered != widths || begin != maxTokens + 1)
     return invalid("compile.entries", "must partition compiled widths and cover all token counts");
   auto &modeSet = compile.array("modes");
+  if (paired() && (groups != 2 || modeSet.size() != 2))
+    return invalid("compile.modes", "paired variants require a two-group pair mode");
   if (modeSet.size() > 2)
     return invalid("compile.modes", "expected compute and optional stream mode");
   auto mode = compile.at("modes", 0, 8);
@@ -290,21 +311,29 @@ llvm::Error Capabilities::validate() {
     auto &shapes = other.array("executors", groups);
     if (!message.empty())
       return invalid("validation", message);
-    int64_t total = 0;
-    for (int g = 0; g < groups; ++g) {
-      auto cap = streamCaps[g];
-      bool mma = cap > registers;
-      auto &expected = mma ? highCap : lowCap;
-      if (cap % step || cap == registers || (expected != registers && expected != cap))
-        return invalid("compile.modes[1].caps", "inconsistent register class");
-      if (shapes[g].getAsString() != (mma ? "mma" : "warp"))
+    if (paired()) {
+      if (caps != streamCaps ||
+          !llvm::all_of(shapes, [](auto &v) { return v.getAsString() == "pair"; }))
         return invalid("compile.modes[1].executors",
-                       Twine("inconsistent shape at cap ") + Twine(cap));
-      expected = cap;
-      total += cap;
+                       "pair members must share the launch caps and shape");
+      streamCaps.clear();
+    } else {
+      int64_t total = 0;
+      for (int g = 0; g < groups; ++g) {
+        auto cap = streamCaps[g];
+        bool mma = cap > registers;
+        auto &expected = mma ? highCap : lowCap;
+        if (cap % step || cap == registers || (expected != registers && expected != cap))
+          return invalid("compile.modes[1].caps", "inconsistent register class");
+        if (shapes[g].getAsString() != (mma ? "mma" : "warp"))
+          return invalid("compile.modes[1].executors",
+                         Twine("inconsistent shape at cap ") + Twine(cap));
+        expected = cap;
+        total += cap;
+      }
+      if (total != groups * registers)
+        return invalid("compile.modes[1].caps", "unbalanced register redistribution");
     }
-    if (total != groups * registers)
-      return invalid("compile.modes[1].caps", "unbalanced register redistribution");
   }
   auto scanMax = ready.number("scan_limit", 1, std::min<int64_t>(32, active));
   if (!message.empty())
@@ -385,6 +414,14 @@ llvm::Error Capabilities::validate() {
     // A started consumer can occupy at most one executor per frame.
     safeFeed &= independentFeed || feedGroups > active;
   }
+  if (paired()) {
+    auto required =
+        bit(warp::WorkKind::chain) | bit(warp::WorkKind::control) | bit(warp::WorkKind::combine);
+    for (auto bits : mask)
+      if ((bits & required) != required)
+        return invalid("runtime.ablation.capability_masks",
+                       "pair needs collective chain, control and combine");
+  }
   auto gains = tables.numbers("mode", variants.size(), -INT32_MAX, INT32_MAX);
   auto cost = tables.number("reconf");
   auto factor = runtime.number("mode_hysteresis");
@@ -392,6 +429,8 @@ llvm::Error Capabilities::validate() {
   auto modeName = ablation.obj ? ablation.obj->getString("mode") : std::nullopt;
   if (!modeName || (*modeName != "auto" && *modeName != "compute" && *modeName != "stream"))
     return invalid("runtime.ablation.mode", "expected auto, compute or stream");
+  if (paired() && *modeName != "auto")
+    return invalid("runtime.ablation.mode", "pair menu requires automatic shape changes");
   if (streamCaps.empty() &&
       (*modeName == "stream" || llvm::any_of(gains, [](auto v) { return v > 0; })))
     return invalid("runtime.tables.mode", "stream mode unavailable");
@@ -424,7 +463,9 @@ llvm::Error Capabilities::validate() {
       }
       bool transposed = field == "strategy" && array[i].getAsObject() &&
                         array[i].getAsObject()->get("token_rows");
-      auto range = parent.at(field, i, field == "strategy" ? 6 + transposed : 2);
+      bool together =
+          field == "strategy" && array[i].getAsObject() && array[i].getAsObject()->get("sharing");
+      auto range = parent.at(field, i, field == "strategy" ? 6 + transposed + together : 2);
       auto end = range.number("end", previous + 1, maxTokens);
       if (!message.empty())
         break;
@@ -488,6 +529,19 @@ llvm::Error Capabilities::validate() {
     if (transposed && (*type == "resident" || *type == "outer"))
       range.fail("kind", "token_m requires gather or dense input");
     auto strategy = std::distance(std::begin(names), llvm::find(names, *type));
+    if (range.obj->get("sharing")) {
+      auto sharing = range.obj->getString("sharing");
+      if (transposed || *forced != "auto")
+        range.fail("sharing", "requires a row tile and no forced activation override");
+      if (sharing == "weight" && *type == "stream" && n % 2 == 0 &&
+          llvm::is_contained(weightPairs, n / 2))
+        strategy = 4;
+      else if (sharing == "activation" && *type == "outer" &&
+               llvm::is_contained(activationPairs, n))
+        strategy = 5;
+      else
+        range.fail("sharing", "missing matching paired variant and strategy");
+    }
     for (int64_t i = 0; i < length; ++i)
       for (auto value : {n | (states << 16) | (strategy << 24), prices[0], prices[1], fixedCosts[0],
                          fixedCosts[1], transposed})
@@ -526,7 +580,7 @@ llvm::Error Capabilities::validate() {
       }
     }
   }
-  words.push_back(*modeName == "auto" ? 0 : *modeName == "compute" ? 1 : 2);
+  words.push_back(paired() ? 1 : *modeName == "auto" ? 0 : *modeName == "compute" ? 1 : 2);
   words.push_back(lookahead);
   words.push_back(cost);
   words.push_back(factor);
@@ -534,6 +588,10 @@ llvm::Error Capabilities::validate() {
   words.resize(base + 256);
   auto code = [](const j::Object &variant) {
     auto n = *variant.getInteger("N");
+    if (variant.getString("family") == "share_weight")
+      return 160 + n / 8;
+    if (variant.getString("family") == "share_activation")
+      return 192 + n / 8;
     return variant.getString("family") == "token" ? 128 + n / 64
                                                   : n / 8 + 64 * (*variant.getInteger("S") - 1);
   };
@@ -551,6 +609,9 @@ llvm::Error Capabilities::validate() {
     if (!source || (*source != "self" && *source != "delegate"))
       return invalid("runtime.tables.feed",
                      Twine("expected self or delegate at index ") + Twine(i));
+    if (*source == "delegate" &&
+        (v->getString("family") == "share_weight" || v->getString("family") == "share_activation"))
+      return invalid("runtime.tables.feed", "a two-group pair requires self supply");
     if (*source == "delegate" && !safeFeed)
       return invalid("runtime.ablation.capability_masks",
                      "missing feed executor for delegated variant");

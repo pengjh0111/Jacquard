@@ -167,6 +167,7 @@ struct Generator {
       constant("lowCap", c.lowCap);
       constant("highCap", c.highCap);
       constant("dual", !c.streamCaps.empty());
+      constant("paired", c.paired());
       constant("switchBarrier", 15);
       constant("modeTable", c.modesOffset());
       constant("feed", c.feedOffset());
@@ -218,6 +219,12 @@ struct Generator {
               << states << ">();break;\n";
       for (auto n : c.tokenRows)
         out << "case " << 128 + n / 64 << ":fn.template operator()<" << n << ",1,true>();break;\n";
+      for (auto n : c.weightPairs)
+        out << "case " << 160 + n / 8 << ":fn.template operator()<" << n
+            << ",1,false,mma::Share::weight>();break;\n";
+      for (auto n : c.activationPairs)
+        out << "case " << 192 + n / 8 << ":fn.template operator()<" << n
+            << ",1,false,mma::Share::activation>();break;\n";
       out << "default:__trap();}}\n};\nusing Executor=" << executor << "<Config>;\n"
           << workerLoop << kernel.getSymName() << workerBody;
       launches.push_back(json::Object{{"name", kernel.getSymName()},

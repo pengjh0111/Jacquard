@@ -156,3 +156,13 @@ cannot enable missing handlers.
 | traversal, order, expert_order and blocks | immutable key order and width per expert count |
 | claims fractions and lookahead | one unassigned fraction, controller horizon and inboxes |
 | per-projection weight and activation cache hints | implicit access policy, evict-last for packed activations |
+
+### Coupled executors
+
+The `share_weight` and `share_activation` variants use S=1 per
+member. Both require two groups and an additional mode whose two
+`executors` entries are `pair`, with the same caps as compute.
+Set `sharing` in a strategy interval to `weight` with a stream
+width of twice N, or `activation` with an outer width of N and
+S=2. Each requires the corresponding non-paired row shape.
+The pair supplies its own pages. Use automatic mode changes.
