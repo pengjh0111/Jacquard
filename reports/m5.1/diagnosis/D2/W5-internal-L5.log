@@ -1,0 +1,8 @@
+ptxas info    : 10 bytes gmem
+ptxas info    : Compiling entry function 'jq_moe' for 'sm_90a'
+ptxas info    : Function properties for jq_moe
+    336 bytes stack frame, 1456 bytes spill stores, 3120 bytes spill loads
+ptxas info    : Used 168 registers, used 16 barriers, 336 bytes cumulative stack size
+ptxas info    : Compile time = 20791.523 ms
+ptxas info    : Function properties for _ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads

@@ -1,0 +1,11 @@
+--- a/compiler/lib/Emit/ObjectEmitter.cpp
++++ b/compiler/lib/Emit/ObjectEmitter.cpp
+@@ -216,7 +216,7 @@
+       out << "template<class F> __device__ __forceinline__ static void visit(unsigned code,F "
+              "fn){switch(code){\n";
+       for (auto [n, states] : widths)
+-        if (llvm::is_contained(entry.widths, n))
++        if (c.tokenRows.empty() && llvm::is_contained(entry.widths, n))
+           out << "case " << n / 8 + 64 * (states - 1) << ":fn.template operator()<" << n << ","
+               << states << ">();break;\n";
+       for (auto n : c.tokenRows)

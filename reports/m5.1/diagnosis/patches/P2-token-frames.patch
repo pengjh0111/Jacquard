@@ -1,0 +1,11 @@
+--- a/compiler/lib/Transforms/ChooseCapabilities.cpp
++++ b/compiler/lib/Transforms/ChooseCapabilities.cpp
+@@ -174,7 +174,7 @@
+           }
+       }
+       auto active = frameFilter ? frameFilter : groups - 1;
+-      if (active <= 0 || active >= groups)
++      if (active <= 0 || active > groups)
+         continue;
+       for (auto tokenRows : shapes)
+         for (auto [page, depth, prime] : windows) {

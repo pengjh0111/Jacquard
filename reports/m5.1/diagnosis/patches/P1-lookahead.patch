@@ -1,0 +1,13 @@
+--- a/compiler/lib/Emit/WorkerLoop.h
++++ b/compiler/lib/Emit/WorkerLoop.h
+@@ -171,7 +171,9 @@
+   if constexpr(C::controllers)if(blockIdx.x<C::workers)for(unsigned i=0;i<2;++i)context.inbox[i]=mail.at(blockIdx.x,i);
+   context.hBase=C::hDone;
+   context.packBase=C::packDone;
+-  context.scan=scan;
++  // In this experiment the unused non-debug delay word transports lookahead.
++  auto lookahead=rt[C::delay];
++  context.scan=lookahead?lookahead:scan;
+   context.poll=rt[C::poll];
+   context.future=rt[C::future];
+   context.down={static_cast<const char*>(p.weights[p.layer*C::numWeights+C::down]),

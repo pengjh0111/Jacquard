@@ -1,0 +1,29 @@
+W1 internal L6 prod
+/tmp/jq51/env-report13/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1
+loc("/tmp/jqdiag/art/W1/internal/L6/prod/input.mlir":1:1): error: jq-choose-capabilities: no legal ptxas probe and calibrated fragment layout for compile.pool.window and page_k for groups=2 frames=2
+W1 internal L0 P4d4
+/usr/local/cuda/bin/nvcc exited with status 1
+/tmp/jqdiag/art/W1/internal/L0/P4d4/kernel.cu(231): error: static assertion failed
+  static_assert(sizeof(Storage)<=Config::smem);
+  ^
+
+1 error detected in the compilation of "/tmp/jqdiag/art/W1/internal/L0/P4d4/kernel.cu".
+W3 internal L0 P4d4
+/usr/local/cuda/bin/nvcc exited with status 1
+/tmp/jqdiag/art/W3/internal/L0/P4d4/kernel.cu(231): error: static assertion failed
+  static_assert(sizeof(Storage)<=Config::smem);
+  ^
+
+1 error detected in the compilation of "/tmp/jqdiag/art/W3/internal/L0/P4d4/kernel.cu".
+W4 external pair64 prod
+/tmp/jqdiag/env-patch/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1
+loc("/tmp/jqdiag/art/W4/external/pair64/prod/input.mlir":1:1): error: jq-choose-capabilities: no legal ptxas probe and calibrated fragment layout for compile.pool.window and page_k for groups=2 frames=1
+W4 external pair32 prod
+/tmp/jqdiag/env-patch/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1
+loc("/tmp/jqdiag/art/W4/external/pair32/prod/input.mlir":1:1): error: jq-choose-capabilities: cost model: dispatch.sass axis 0 value 7 outside [2, 6]
+W1 internal pair16 prod
+/tmp/jqdiag/env-patch/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1
+loc("/tmp/jqdiag/art/W1/internal/pair16/prod/input.mlir":1:1): error: jq-choose-capabilities: cost model: missing fragment service for variant 5, phase 0, K=64, D=2, preissue=2
+W1 internal mma16 prod
+/tmp/jq51/env-report13/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1
+loc("/tmp/jqdiag/art/W1/internal/mma16/prod/input.mlir":1:1): error: jq-choose-capabilities: schedule v3 validation: compile.route.splits: expected integer in [1,8], got 16

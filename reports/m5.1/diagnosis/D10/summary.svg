@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="810" height="370" viewBox="0 0 810 370"><rect width="100%" height="100%" fill="#f7fafc"/><g font-family="sans-serif" fill="#152d45"><text x="22" y="32" font-size="18" font-weight="bold">Speedup against own layout</text>
+<text x="22" y="73" font-size="14">L0 min 1</text><rect x="220" y="60" width="420.79" height="16" rx="2" fill="#0a7679"/><text x="650.79" y="73" font-size="14">0.950</text>
+<text x="22" y="101" font-size="14">L0 min 2</text><rect x="220" y="88" width="407.92" height="16" rx="2" fill="#0a7679"/><text x="637.92" y="101" font-size="14">0.921</text>
+<text x="22" y="129" font-size="14">L0 min 4</text><rect x="220" y="116" width="403.78" height="16" rx="2" fill="#0a7679"/><text x="633.78" y="129" font-size="14">0.912</text>
+<text x="22" y="157" font-size="14">L0 min 7</text><rect x="220" y="144" width="414.79" height="16" rx="2" fill="#0a7679"/><text x="644.79" y="157" font-size="14">0.937</text>
+<text x="22" y="185" font-size="14">L0 min 14</text><rect x="220" y="172" width="377.89" height="16" rx="2" fill="#0a7679"/><text x="607.89" y="185" font-size="14">0.853</text>
+<text x="22" y="213" font-size="14">L6 min 1</text><rect x="220" y="200" width="458.00" height="16" rx="2" fill="#0a7679"/><text x="688.00" y="213" font-size="14">1.034</text>
+<text x="22" y="241" font-size="14">L6 min 2</text><rect x="220" y="228" width="439.40" height="16" rx="2" fill="#0a7679"/><text x="669.40" y="241" font-size="14">0.992</text>
+<text x="22" y="269" font-size="14">L6 min 4</text><rect x="220" y="256" width="443.84" height="16" rx="2" fill="#0a7679"/><text x="673.84" y="269" font-size="14">1.002</text>
+<text x="22" y="297" font-size="14">L6 min 7</text><rect x="220" y="284" width="412.38" height="16" rx="2" fill="#0a7679"/><text x="642.38" y="297" font-size="14">0.931</text>
+<text x="22" y="325" font-size="14">L6 min 14</text><rect x="220" y="312" width="360.82" height="16" rx="2" fill="#0a7679"/><text x="590.82" y="325" font-size="14">0.815</text>
+</g></svg>

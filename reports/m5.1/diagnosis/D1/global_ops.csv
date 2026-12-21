@@ -1,0 +1,12 @@
+op,step,count,idle_p10,idle_p50,idle_p90,stream_p10,stream_p50,stream_p90
+ld.acquire.gpu,"dependency, inbox","1 / dependency block checked, 1 / tail check",201.5,201.5,202.5,1667.15,2817.75,3699.725
+atom.cas.acq_rel.gpu,32-bit comparison probe,one per iteration,541.75,542.0,542.8,11229.025,12015.375,12335.825
+red.add.relaxed.gpu,notify,1 / retired lease,75.5,75.5,75.5,75.0,75.25,75.25
+fence.acq_rel.gpu,notify,1 / retired lease,397.5,397.5,397.75,8282.15,8659.75,9099.225
+red then fence,ordered repetition,one pair,427.75,428.0,428.0,8213.6,8565.5,9000.325
+ld.acquire.gpu.u64,lease transition,1 / transition,201.0,201.25,201.25,1557.55,3038.75,3720.075
+atom.cas.acq_rel.gpu.u64,lease transition,1 / transition,557.5,557.75,558.0,11360.625,12120.125,12348.825
+fence then red,notify,one pair,412.75,413.0,413.0,8208.6,8589.125,9003.5
+st.relaxed.gpu,progress,"5 stores per publish, 2 publishes per lease",,,,,,
+ld.relaxed + ordinary ld + st.release,receive,"1 head load per attempt, 1 payload load and 1 head store on success",,,,,,
+global table reads,decode and prime,"variant per decode, feed/mode per dispatch, shape-specific TMA descriptors",,,,,,

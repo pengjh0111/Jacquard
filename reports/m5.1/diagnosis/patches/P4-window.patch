@@ -1,0 +1,20 @@
+--- a/lib/jq/l2/ctrl/expert.cuh
++++ b/lib/jq/l2/ctrl/expert.cuh
+@@ -70,7 +70,7 @@
+   unsigned winners[Config::threads / threadsPerGroup];
+   unsigned long long firstPage, firstChain, lastFragment;
+   alignas(1024) uint8_t pages[bytes];
+-  alignas(1024) uint8_t resident[Config::residentBytes];
++  alignas(1024) uint8_t resident[1];
+   __device__ void init(const DispatchContext &context) {
+     dispatch.pool.init();
+     if (!threadIdx.x) {
+@@ -351,7 +351,7 @@
+     mma::Pipe<C::depth> pipe{w,         pool.full, pool.empty, sm.pages, C::unitBytes,
+                              item.page, item.pages};
+     bool isShared = shared(l);
+-    bool resident = !Token && Shape::groups == 1 && l.variant.strategy == Strategy::resident;
++    constexpr bool resident = false;
+     if (resident) {
+       if (threadIdx.x % participants < warpSize) {
+         unsigned claim = 0;

@@ -1,0 +1,944 @@
+w,routing,build,type,symbol,bytes
+W1,internal,prod,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51696
+W1,internal,prod,function,jq_moe,1213824
+W1,internal,prod,text,.text.jq_moe,1213824
+W1,internal,prod,line,kernel.cu,14272
+W1,internal,prod,line,opening.cuh,3856
+W1,internal,prod,line,time.cuh,1072
+W1,internal,prod,line,bulk.cuh,4944
+W1,internal,prod,line,control.cuh,64
+W1,internal,prod,line,controller.cuh,40560
+W1,internal,prod,line,page_pool.cuh,12496
+W1,internal,prod,line,mbarrier.cuh,12160
+W1,internal,prod,line,sm_20_intrinsics.hpp,10992
+W1,internal,prod,line,expert.cuh,33648
+W1,internal,prod,line,dispatch.cuh,20144
+W1,internal,prod,line,ready.cuh,10736
+W1,internal,prod,line,bootstrap.cuh,244704
+W1,internal,prod,line,modes.cuh,1328
+W1,internal,prod,line,math_functions.hpp,16096
+W1,internal,prod,line,router_mma.cuh,3248
+W1,internal,prod,line,mma_sm90_gmma.hpp,8656
+W1,internal,prod,line,swizzle.cuh,64
+W1,internal,prod,line,fence.cuh,1504
+W1,internal,prod,line,sync.cuh,1088
+W1,internal,prod,line,wgmma.cuh,944
+W1,internal,prod,line,mma_sm90_desc.hpp,6512
+W1,internal,prod,line,mma_step.cuh,7472
+W1,internal,prod,line,epi_store_f32.cuh,544
+W1,internal,prod,line,rows.cuh,28416
+W1,internal,prod,line,atomic.cuh,3952
+W1,internal,prod,line,counters.cuh,2448
+W1,internal,prod,line,bfloat16.h,5312
+W1,internal,prod,line,topk_select.cuh,8736
+W1,internal,prod,line,sm_30_intrinsics.hpp,13056
+W1,internal,prod,line,device_atomic_functions.hpp,768
+W1,internal,prod,line,pack_rows.cuh,208
+W1,internal,prod,line,sm_32_atomic_functions.hpp,3024
+W1,internal,prod,line,tma_rows.cuh,40080
+W1,internal,prod,line,cuda_ptx_generated.h,12224
+W1,internal,prod,line,local_set.cuh,13584
+W1,internal,prod,line,leases.cuh,1568
+W1,internal,prod,line,issue.cuh,1440
+W1,internal,prod,line,lease_table.cuh,1264
+W1,internal,prod,line,fragment.cuh,18928
+W1,internal,prod,line,tma.cuh,90224
+W1,internal,prod,line,gather_rows.cuh,53984
+W1,internal,prod,line,cp_async.cuh,25024
+W1,internal,prod,line,progress.cuh,48
+W1,internal,prod,line,sm_70_rt.hpp,128
+W1,internal,prod,line,worker.cuh,1008
+W1,internal,prod,line,combine_unit.cuh,7056
+W1,internal,prod,line,expert/feed,352
+W1,internal,prod,line,expert/chain,13952
+W1,internal,prod,line,partial.cuh,370640
+W1,internal,prod,line,epi_weighted_slot.cuh,11680
+W1,internal,prod,line,epi_swiglu_store.cuh,9472
+W1,internal,prod,line,token_m.cuh,18144
+W1,internal,prod,stack,other unresolved,968736
+W1,internal,prod,stack,"prime 128,1,true",3184
+W1,internal,prod,stack,prime unresolved,624
+W1,internal,prod,stack,"prime 16,1",3056
+W1,internal,prod,stack,"prime 8,1",2496
+W1,internal,prod,stack,"prime 8,2",2400
+W1,internal,prod,stack,"prime 32,1",3120
+W1,internal,prod,stack,feed unresolved,800
+W1,internal,prod,stack,"feed 16,1",11328
+W1,internal,prod,stack,"feed 8,1",22544
+W1,internal,prod,stack,"feed 8,2",8880
+W1,internal,prod,stack,"feed 32,1",11888
+W1,internal,prod,stack,"chain 8,1",151968
+W1,internal,prod,stack,"feed 128,1,true",8416
+W1,internal,prod,stack,chain unresolved,48
+W1,internal,prod,stack,"chain 16,1",4176
+W1,internal,prod,stack,"chain 128,1,true",1936
+W1,internal,prod,stack,"chain 8,2",3680
+W1,internal,prod,stack,"chain 32,1",4544
+W1,internal,P5,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51744
+W1,internal,P5,function,jq_moe,647936
+W1,internal,P5,text,.text.jq_moe,647936
+W1,internal,P5,line,kernel.cu,11376
+W1,internal,P5,line,opening.cuh,4256
+W1,internal,P5,line,time.cuh,704
+W1,internal,P5,line,bulk.cuh,4944
+W1,internal,P5,line,control.cuh,64
+W1,internal,P5,line,controller.cuh,40992
+W1,internal,P5,line,page_pool.cuh,9296
+W1,internal,P5,line,mbarrier.cuh,3088
+W1,internal,P5,line,sm_20_intrinsics.hpp,2256
+W1,internal,P5,line,expert.cuh,11392
+W1,internal,P5,line,dispatch.cuh,20304
+W1,internal,P5,line,ready.cuh,9168
+W1,internal,P5,line,bootstrap.cuh,244784
+W1,internal,P5,line,modes.cuh,1328
+W1,internal,P5,line,math_functions.hpp,15488
+W1,internal,P5,line,router_mma.cuh,3200
+W1,internal,P5,line,mma_sm90_gmma.hpp,2112
+W1,internal,P5,line,swizzle.cuh,64
+W1,internal,P5,line,fence.cuh,736
+W1,internal,P5,line,sync.cuh,336
+W1,internal,P5,line,wgmma.cuh,208
+W1,internal,P5,line,mma_sm90_desc.hpp,1168
+W1,internal,P5,line,mma_step.cuh,1648
+W1,internal,P5,line,epi_store_f32.cuh,544
+W1,internal,P5,line,rows.cuh,7264
+W1,internal,P5,line,atomic.cuh,2352
+W1,internal,P5,line,counters.cuh,2080
+W1,internal,P5,line,bfloat16.h,3952
+W1,internal,P5,line,topk_select.cuh,8896
+W1,internal,P5,line,sm_30_intrinsics.hpp,12624
+W1,internal,P5,line,device_atomic_functions.hpp,448
+W1,internal,P5,line,pack_rows.cuh,208
+W1,internal,P5,line,sm_32_atomic_functions.hpp,1104
+W1,internal,P5,line,tma_rows.cuh,8144
+W1,internal,P5,line,cuda_ptx_generated.h,10144
+W1,internal,P5,line,local_set.cuh,13568
+W1,internal,P5,line,leases.cuh,1568
+W1,internal,P5,line,issue.cuh,1440
+W1,internal,P5,line,lease_table.cuh,1248
+W1,internal,P5,line,fragment.cuh,3472
+W1,internal,P5,line,tma.cuh,24208
+W1,internal,P5,line,gather_rows.cuh,13776
+W1,internal,P5,line,cp_async.cuh,5200
+W1,internal,P5,line,progress.cuh,48
+W1,internal,P5,line,sm_70_rt.hpp,128
+W1,internal,P5,line,worker.cuh,1024
+W1,internal,P5,line,combine_unit.cuh,7232
+W1,internal,P5,line,expert/feed,80
+W1,internal,P5,line,expert/chain,1632
+W1,internal,P5,line,partial.cuh,108528
+W1,internal,P5,line,token_m.cuh,18112
+W1,internal,P5,stack,other unresolved,588912
+W1,internal,P5,stack,"prime 128,1,true",3872
+W1,internal,P5,stack,prime unresolved,496
+W1,internal,P5,stack,chain unresolved,704
+W1,internal,P5,stack,"chain 128,1,true",29488
+W1,internal,P5,stack,feed unresolved,16
+W1,internal,P5,stack,"other 128,1,true",24448
+W1,external,prod,function,$jq_moe$_ZN2jq2l24ctrl10ControllerILj131EE8separateIJNS_2l110LeaseTableENS1_9MailboxesEPNS5_8ProgressENS5_8CountersEiiPKNS1_13ControlParamsEjNS_10generated08LeaseLogEEEEvRKNS1_9BootstrapEDpT_,163728
+W1,external,prod,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51696
+W1,external,prod,function,jq_moe,1203200
+W1,external,prod,text,.text.jq_moe,1203200
+W1,external,prod,line,kernel.cu,14192
+W1,external,prod,line,opening.cuh,2752
+W1,external,prod,line,time.cuh,1088
+W1,external,prod,line,control.cuh,64
+W1,external,prod,line,controller.cuh,43040
+W1,external,prod,line,page_pool.cuh,12528
+W1,external,prod,line,mbarrier.cuh,12272
+W1,external,prod,line,sm_20_intrinsics.hpp,11312
+W1,external,prod,line,expert.cuh,33680
+W1,external,prod,line,dispatch.cuh,20080
+W1,external,prod,line,ready.cuh,10800
+W1,external,prod,line,bootstrap.cuh,249264
+W1,external,prod,line,modes.cuh,1328
+W1,external,prod,line,topk_select.cuh,224
+W1,external,prod,line,sm_30_intrinsics.hpp,10448
+W1,external,prod,line,bfloat16.h,5184
+W1,external,prod,line,device_atomic_functions.hpp,736
+W1,external,prod,line,atomic.cuh,3440
+W1,external,prod,line,counters.cuh,2336
+W1,external,prod,line,pack_rows.cuh,208
+W1,external,prod,line,rows.cuh,27360
+W1,external,prod,line,sm_32_atomic_functions.hpp,3024
+W1,external,prod,line,fence.cuh,1392
+W1,external,prod,line,math_functions.hpp,16112
+W1,external,prod,line,tma_rows.cuh,40032
+W1,external,prod,line,cuda_ptx_generated.h,12720
+W1,external,prod,line,local_set.cuh,13568
+W1,external,prod,line,leases.cuh,1760
+W1,external,prod,line,bulk.cuh,4800
+W1,external,prod,line,issue.cuh,1440
+W1,external,prod,line,lease_table.cuh,1280
+W1,external,prod,line,fragment.cuh,19024
+W1,external,prod,line,tma.cuh,90160
+W1,external,prod,line,gather_rows.cuh,52960
+W1,external,prod,line,cp_async.cuh,25024
+W1,external,prod,line,progress.cuh,48
+W1,external,prod,line,sm_70_rt.hpp,128
+W1,external,prod,line,worker.cuh,992
+W1,external,prod,line,sync.cuh,1024
+W1,external,prod,line,combine_unit.cuh,7040
+W1,external,prod,line,expert/feed,352
+W1,external,prod,line,expert/chain,13968
+W1,external,prod,line,mma_sm90_gmma.hpp,8368
+W1,external,prod,line,mma_sm90_desc.hpp,5824
+W1,external,prod,line,wgmma.cuh,896
+W1,external,prod,line,mma_step.cuh,7280
+W1,external,prod,line,partial.cuh,372368
+W1,external,prod,line,epi_weighted_slot.cuh,11664
+W1,external,prod,line,epi_swiglu_store.cuh,9472
+W1,external,prod,line,token_m.cuh,18144
+W1,external,prod,stack,other unresolved,955824
+W1,external,prod,stack,"prime 128,1,true",3760
+W1,external,prod,stack,prime unresolved,624
+W1,external,prod,stack,"prime 16,1",3088
+W1,external,prod,stack,"prime 8,1",2512
+W1,external,prod,stack,"prime 8,2",2496
+W1,external,prod,stack,"prime 32,1",3648
+W1,external,prod,stack,feed unresolved,800
+W1,external,prod,stack,"feed 16,1",11152
+W1,external,prod,stack,"feed 8,1",22832
+W1,external,prod,stack,"feed 8,2",9008
+W1,external,prod,stack,"feed 32,1",11936
+W1,external,prod,stack,"chain 8,1",152784
+W1,external,prod,stack,"feed 128,1,true",8448
+W1,external,prod,stack,chain unresolved,48
+W1,external,prod,stack,"chain 16,1",4080
+W1,external,prod,stack,"chain 128,1,true",1936
+W1,external,prod,stack,"chain 8,2",3664
+W1,external,prod,stack,"chain 32,1",4560
+W1,external,P5,function,$jq_moe$_ZN2jq2l24ctrl10ControllerILj131EE8separateIJNS_2l110LeaseTableENS1_9MailboxesEPNS5_8ProgressENS5_8CountersEiiPKNS1_13ControlParamsEjNS_10generated08LeaseLogEEEEvRKNS1_9BootstrapEDpT_,163536
+W1,external,P5,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51728
+W1,external,P5,function,jq_moe,637184
+W1,external,P5,text,.text.jq_moe,637184
+W1,external,P5,line,kernel.cu,11504
+W1,external,P5,line,opening.cuh,2992
+W1,external,P5,line,time.cuh,720
+W1,external,P5,line,control.cuh,64
+W1,external,P5,line,controller.cuh,43104
+W1,external,P5,line,page_pool.cuh,9344
+W1,external,P5,line,mbarrier.cuh,3040
+W1,external,P5,line,sm_20_intrinsics.hpp,2176
+W1,external,P5,line,expert.cuh,11440
+W1,external,P5,line,dispatch.cuh,20128
+W1,external,P5,line,ready.cuh,9184
+W1,external,P5,line,bootstrap.cuh,248992
+W1,external,P5,line,modes.cuh,1328
+W1,external,P5,line,topk_select.cuh,224
+W1,external,P5,line,sm_30_intrinsics.hpp,10000
+W1,external,P5,line,bfloat16.h,3824
+W1,external,P5,line,device_atomic_functions.hpp,416
+W1,external,P5,line,atomic.cuh,1840
+W1,external,P5,line,counters.cuh,1968
+W1,external,P5,line,pack_rows.cuh,208
+W1,external,P5,line,rows.cuh,7184
+W1,external,P5,line,sm_32_atomic_functions.hpp,1104
+W1,external,P5,line,fence.cuh,624
+W1,external,P5,line,math_functions.hpp,15488
+W1,external,P5,line,tma_rows.cuh,8144
+W1,external,P5,line,cuda_ptx_generated.h,10672
+W1,external,P5,line,local_set.cuh,13568
+W1,external,P5,line,leases.cuh,1760
+W1,external,P5,line,bulk.cuh,4800
+W1,external,P5,line,issue.cuh,1440
+W1,external,P5,line,lease_table.cuh,1280
+W1,external,P5,line,fragment.cuh,3520
+W1,external,P5,line,tma.cuh,24208
+W1,external,P5,line,gather_rows.cuh,13504
+W1,external,P5,line,cp_async.cuh,5216
+W1,external,P5,line,progress.cuh,48
+W1,external,P5,line,sm_70_rt.hpp,128
+W1,external,P5,line,worker.cuh,1024
+W1,external,P5,line,sync.cuh,256
+W1,external,P5,line,combine_unit.cuh,7216
+W1,external,P5,line,expert/feed,80
+W1,external,P5,line,expert/chain,1632
+W1,external,P5,line,mma_sm90_gmma.hpp,1776
+W1,external,P5,line,mma_sm90_desc.hpp,896
+W1,external,P5,line,wgmma.cuh,128
+W1,external,P5,line,mma_step.cuh,1328
+W1,external,P5,line,partial.cuh,109552
+W1,external,P5,line,token_m.cuh,18112
+W1,external,P5,stack,other unresolved,578400
+W1,external,P5,stack,"prime 128,1,true",4144
+W1,external,P5,stack,prime unresolved,496
+W1,external,P5,stack,chain unresolved,736
+W1,external,P5,stack,"chain 128,1,true",29408
+W1,external,P5,stack,feed unresolved,16
+W1,external,P5,stack,"other 128,1,true",23984
+W2,internal,prod,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51872
+W2,internal,prod,function,jq_moe,1092224
+W2,internal,prod,text,.text.jq_moe,1092224
+W2,internal,prod,line,kernel.cu,14240
+W2,internal,prod,line,opening.cuh,3824
+W2,internal,prod,line,time.cuh,1072
+W2,internal,prod,line,bulk.cuh,4944
+W2,internal,prod,line,control.cuh,64
+W2,internal,prod,line,controller.cuh,40496
+W2,internal,prod,line,page_pool.cuh,12688
+W2,internal,prod,line,mbarrier.cuh,10656
+W2,internal,prod,line,sm_20_intrinsics.hpp,10368
+W2,internal,prod,line,expert.cuh,31408
+W2,internal,prod,line,dispatch.cuh,20144
+W2,internal,prod,line,ready.cuh,10736
+W2,internal,prod,line,bootstrap.cuh,244976
+W2,internal,prod,line,modes.cuh,1328
+W2,internal,prod,line,math_functions.hpp,16112
+W2,internal,prod,line,router_mma.cuh,3248
+W2,internal,prod,line,mma_sm90_gmma.hpp,6592
+W2,internal,prod,line,swizzle.cuh,288
+W2,internal,prod,line,fence.cuh,1504
+W2,internal,prod,line,sync.cuh,1088
+W2,internal,prod,line,wgmma.cuh,416
+W2,internal,prod,line,mma_sm90_desc.hpp,3232
+W2,internal,prod,line,mma_step.cuh,4000
+W2,internal,prod,line,epi_store_f32.cuh,544
+W2,internal,prod,line,rows.cuh,16832
+W2,internal,prod,line,atomic.cuh,3952
+W2,internal,prod,line,counters.cuh,2448
+W2,internal,prod,line,bfloat16.h,5264
+W2,internal,prod,line,topk_select.cuh,8752
+W2,internal,prod,line,sm_30_intrinsics.hpp,13008
+W2,internal,prod,line,device_atomic_functions.hpp,768
+W2,internal,prod,line,pack_rows.cuh,224
+W2,internal,prod,line,sm_32_atomic_functions.hpp,3024
+W2,internal,prod,line,tma_rows.cuh,26080
+W2,internal,prod,line,cuda_ptx_generated.h,12224
+W2,internal,prod,line,local_set.cuh,13568
+W2,internal,prod,line,leases.cuh,1568
+W2,internal,prod,line,issue.cuh,1440
+W2,internal,prod,line,lease_table.cuh,1264
+W2,internal,prod,line,fragment.cuh,18400
+W2,internal,prod,line,tma.cuh,44880
+W2,internal,prod,line,gather_rows.cuh,26592
+W2,internal,prod,line,cp_async.cuh,15488
+W2,internal,prod,line,progress.cuh,48
+W2,internal,prod,line,sm_70_rt.hpp,128
+W2,internal,prod,line,worker.cuh,1008
+W2,internal,prod,line,combine_unit.cuh,7120
+W2,internal,prod,line,expert/feed,352
+W2,internal,prod,line,expert/chain,13856
+W2,internal,prod,line,partial.cuh,370672
+W2,internal,prod,line,epi_weighted_slot.cuh,11680
+W2,internal,prod,line,epi_swiglu_store.cuh,9472
+W2,internal,prod,line,token_m.cuh,18144
+W2,internal,prod,stack,other unresolved,887552
+W2,internal,prod,stack,"prime 128,1,true",2320
+W2,internal,prod,stack,prime unresolved,624
+W2,internal,prod,stack,"prime 16,1",2384
+W2,internal,prod,stack,"prime 8,1",1872
+W2,internal,prod,stack,"prime 8,2",1776
+W2,internal,prod,stack,"prime 32,1",2240
+W2,internal,prod,stack,feed unresolved,800
+W2,internal,prod,stack,"feed 16,1",8608
+W2,internal,prod,stack,"feed 8,1",16432
+W2,internal,prod,stack,"feed 8,2",6704
+W2,internal,prod,stack,"feed 32,1",8656
+W2,internal,prod,stack,"chain 8,1",135632
+W2,internal,prod,stack,"feed 128,1,true",5872
+W2,internal,prod,stack,chain unresolved,48
+W2,internal,prod,stack,"chain 16,1",3088
+W2,internal,prod,stack,"chain 128,1,true",1584
+W2,internal,prod,stack,"chain 8,2",2800
+W2,internal,prod,stack,"chain 32,1",3232
+W2,external,prod,function,$jq_moe$_ZN2jq2l24ctrl10ControllerILj131EE8separateIJNS_2l110LeaseTableENS1_9MailboxesEPNS5_8ProgressENS5_8CountersEiiPKNS1_13ControlParamsEjNS_10generated08LeaseLogEEEEvRKNS1_9BootstrapEDpT_,163072
+W2,external,prod,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51888
+W2,external,prod,function,jq_moe,1080704
+W2,external,prod,text,.text.jq_moe,1080704
+W2,external,prod,line,kernel.cu,14224
+W2,external,prod,line,opening.cuh,2720
+W2,external,prod,line,time.cuh,1072
+W2,external,prod,line,control.cuh,64
+W2,external,prod,line,controller.cuh,42832
+W2,external,prod,line,page_pool.cuh,13360
+W2,external,prod,line,mbarrier.cuh,10608
+W2,external,prod,line,sm_20_intrinsics.hpp,10288
+W2,external,prod,line,expert.cuh,31424
+W2,external,prod,line,dispatch.cuh,20048
+W2,external,prod,line,ready.cuh,10736
+W2,external,prod,line,bootstrap.cuh,249104
+W2,external,prod,line,modes.cuh,1328
+W2,external,prod,line,topk_select.cuh,224
+W2,external,prod,line,sm_30_intrinsics.hpp,10480
+W2,external,prod,line,bfloat16.h,5184
+W2,external,prod,line,device_atomic_functions.hpp,736
+W2,external,prod,line,atomic.cuh,3440
+W2,external,prod,line,counters.cuh,2368
+W2,external,prod,line,pack_rows.cuh,224
+W2,external,prod,line,rows.cuh,15936
+W2,external,prod,line,sm_32_atomic_functions.hpp,3024
+W2,external,prod,line,fence.cuh,1392
+W2,external,prod,line,math_functions.hpp,16080
+W2,external,prod,line,tma_rows.cuh,26064
+W2,external,prod,line,cuda_ptx_generated.h,12752
+W2,external,prod,line,local_set.cuh,13584
+W2,external,prod,line,leases.cuh,1760
+W2,external,prod,line,bulk.cuh,4800
+W2,external,prod,line,issue.cuh,1440
+W2,external,prod,line,lease_table.cuh,1264
+W2,external,prod,line,fragment.cuh,16448
+W2,external,prod,line,tma.cuh,44992
+W2,external,prod,line,gather_rows.cuh,26864
+W2,external,prod,line,cp_async.cuh,15568
+W2,external,prod,line,progress.cuh,48
+W2,external,prod,line,sm_70_rt.hpp,128
+W2,external,prod,line,worker.cuh,1008
+W2,external,prod,line,sync.cuh,1024
+W2,external,prod,line,combine_unit.cuh,7056
+W2,external,prod,line,expert/feed,352
+W2,external,prod,line,expert/chain,13680
+W2,external,prod,line,swizzle.cuh,192
+W2,external,prod,line,mma_sm90_gmma.hpp,6208
+W2,external,prod,line,mma_sm90_desc.hpp,2944
+W2,external,prod,line,wgmma.cuh,384
+W2,external,prod,line,mma_step.cuh,3696
+W2,external,prod,line,partial.cuh,372272
+W2,external,prod,line,epi_weighted_slot.cuh,11664
+W2,external,prod,line,epi_swiglu_store.cuh,9472
+W2,external,prod,line,token_m.cuh,18144
+W2,external,prod,stack,other unresolved,875472
+W2,external,prod,stack,"prime 128,1,true",2560
+W2,external,prod,stack,prime unresolved,624
+W2,external,prod,stack,"prime 16,1",2496
+W2,external,prod,stack,"prime 8,1",1920
+W2,external,prod,stack,"prime 8,2",1888
+W2,external,prod,stack,"prime 32,1",2480
+W2,external,prod,stack,feed unresolved,800
+W2,external,prod,stack,"feed 16,1",8624
+W2,external,prod,stack,"feed 8,1",16320
+W2,external,prod,stack,"feed 8,2",6656
+W2,external,prod,stack,"feed 32,1",8496
+W2,external,prod,stack,"chain 8,1",135936
+W2,external,prod,stack,"feed 128,1,true",5792
+W2,external,prod,stack,chain unresolved,48
+W2,external,prod,stack,"chain 16,1",3104
+W2,external,prod,stack,"chain 128,1,true",1584
+W2,external,prod,stack,"chain 8,2",2752
+W2,external,prod,stack,"chain 32,1",3152
+W3,internal,prod,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51600
+W3,internal,prod,function,jq_moe,1212544
+W3,internal,prod,text,.text.jq_moe,1212544
+W3,internal,prod,line,kernel.cu,14880
+W3,internal,prod,line,opening.cuh,3984
+W3,internal,prod,line,time.cuh,1072
+W3,internal,prod,line,bulk.cuh,4944
+W3,internal,prod,line,control.cuh,64
+W3,internal,prod,line,controller.cuh,40560
+W3,internal,prod,line,page_pool.cuh,12480
+W3,internal,prod,line,mbarrier.cuh,12160
+W3,internal,prod,line,sm_20_intrinsics.hpp,10976
+W3,internal,prod,line,expert.cuh,33696
+W3,internal,prod,line,dispatch.cuh,20144
+W3,internal,prod,line,ready.cuh,10736
+W3,internal,prod,line,bootstrap.cuh,244624
+W3,internal,prod,line,modes.cuh,1328
+W3,internal,prod,line,math_functions.hpp,16096
+W3,internal,prod,line,router_mma.cuh,3024
+W3,internal,prod,line,mma_sm90_gmma.hpp,8464
+W3,internal,prod,line,swizzle.cuh,64
+W3,internal,prod,line,fence.cuh,1504
+W3,internal,prod,line,sync.cuh,1088
+W3,internal,prod,line,wgmma.cuh,864
+W3,internal,prod,line,mma_sm90_desc.hpp,6768
+W3,internal,prod,line,mma_step.cuh,7536
+W3,internal,prod,line,epi_store_f32.cuh,544
+W3,internal,prod,line,rows.cuh,28416
+W3,internal,prod,line,atomic.cuh,3952
+W3,internal,prod,line,counters.cuh,2448
+W3,internal,prod,line,bfloat16.h,5312
+W3,internal,prod,line,topk_select.cuh,6896
+W3,internal,prod,line,sm_30_intrinsics.hpp,13104
+W3,internal,prod,line,device_atomic_functions.hpp,768
+W3,internal,prod,line,pack_rows.cuh,208
+W3,internal,prod,line,sm_32_atomic_functions.hpp,3024
+W3,internal,prod,line,tma_rows.cuh,40080
+W3,internal,prod,line,cuda_ptx_generated.h,12224
+W3,internal,prod,line,local_set.cuh,13584
+W3,internal,prod,line,leases.cuh,1568
+W3,internal,prod,line,issue.cuh,1440
+W3,internal,prod,line,lease_table.cuh,1264
+W3,internal,prod,line,fragment.cuh,18880
+W3,internal,prod,line,tma.cuh,90224
+W3,internal,prod,line,gather_rows.cuh,54048
+W3,internal,prod,line,cp_async.cuh,25024
+W3,internal,prod,line,progress.cuh,48
+W3,internal,prod,line,sm_70_rt.hpp,128
+W3,internal,prod,line,worker.cuh,1008
+W3,internal,prod,line,combine_unit.cuh,7056
+W3,internal,prod,line,expert/feed,352
+W3,internal,prod,line,expert/chain,13952
+W3,internal,prod,line,partial.cuh,370640
+W3,internal,prod,line,epi_weighted_slot.cuh,11680
+W3,internal,prod,line,epi_swiglu_store.cuh,9472
+W3,internal,prod,line,token_m.cuh,18144
+W3,internal,prod,stack,other unresolved,967328
+W3,internal,prod,stack,"prime 128,1,true",3184
+W3,internal,prod,stack,prime unresolved,624
+W3,internal,prod,stack,"prime 16,1",3040
+W3,internal,prod,stack,"prime 8,1",2464
+W3,internal,prod,stack,"prime 8,2",2416
+W3,internal,prod,stack,"prime 32,1",3104
+W3,internal,prod,stack,feed unresolved,800
+W3,internal,prod,stack,"feed 16,1",11344
+W3,internal,prod,stack,"feed 8,1",22656
+W3,internal,prod,stack,"feed 8,2",8848
+W3,internal,prod,stack,"feed 32,1",11936
+W3,internal,prod,stack,"chain 8,1",151904
+W3,internal,prod,stack,"feed 128,1,true",8432
+W3,internal,prod,stack,chain unresolved,48
+W3,internal,prod,stack,"chain 16,1",4160
+W3,internal,prod,stack,"chain 128,1,true",1968
+W3,internal,prod,stack,"chain 8,2",3760
+W3,internal,prod,stack,"chain 32,1",4528
+W3,external,prod,function,$jq_moe$_ZN2jq2l24ctrl10ControllerILj131EE8separateIJNS_2l110LeaseTableENS1_9MailboxesEPNS5_8ProgressENS5_8CountersEiiPKNS1_13ControlParamsEjNS_10generated08LeaseLogEEEEvRKNS1_9BootstrapEDpT_,163728
+W3,external,prod,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51696
+W3,external,prod,function,jq_moe,1203200
+W3,external,prod,text,.text.jq_moe,1203200
+W3,external,prod,line,kernel.cu,14192
+W3,external,prod,line,opening.cuh,2752
+W3,external,prod,line,time.cuh,1088
+W3,external,prod,line,control.cuh,64
+W3,external,prod,line,controller.cuh,43040
+W3,external,prod,line,page_pool.cuh,12528
+W3,external,prod,line,mbarrier.cuh,12272
+W3,external,prod,line,sm_20_intrinsics.hpp,11328
+W3,external,prod,line,expert.cuh,33680
+W3,external,prod,line,dispatch.cuh,20080
+W3,external,prod,line,ready.cuh,10800
+W3,external,prod,line,bootstrap.cuh,249264
+W3,external,prod,line,modes.cuh,1328
+W3,external,prod,line,topk_select.cuh,224
+W3,external,prod,line,sm_30_intrinsics.hpp,10448
+W3,external,prod,line,bfloat16.h,5184
+W3,external,prod,line,device_atomic_functions.hpp,736
+W3,external,prod,line,atomic.cuh,3440
+W3,external,prod,line,counters.cuh,2336
+W3,external,prod,line,pack_rows.cuh,208
+W3,external,prod,line,rows.cuh,27360
+W3,external,prod,line,sm_32_atomic_functions.hpp,3024
+W3,external,prod,line,fence.cuh,1392
+W3,external,prod,line,math_functions.hpp,16112
+W3,external,prod,line,tma_rows.cuh,40032
+W3,external,prod,line,cuda_ptx_generated.h,12720
+W3,external,prod,line,local_set.cuh,13568
+W3,external,prod,line,leases.cuh,1760
+W3,external,prod,line,bulk.cuh,4800
+W3,external,prod,line,issue.cuh,1440
+W3,external,prod,line,lease_table.cuh,1280
+W3,external,prod,line,fragment.cuh,19008
+W3,external,prod,line,tma.cuh,90160
+W3,external,prod,line,gather_rows.cuh,52976
+W3,external,prod,line,cp_async.cuh,25024
+W3,external,prod,line,progress.cuh,48
+W3,external,prod,line,sm_70_rt.hpp,128
+W3,external,prod,line,worker.cuh,992
+W3,external,prod,line,sync.cuh,1024
+W3,external,prod,line,combine_unit.cuh,7040
+W3,external,prod,line,expert/feed,352
+W3,external,prod,line,expert/chain,13968
+W3,external,prod,line,mma_sm90_gmma.hpp,8400
+W3,external,prod,line,mma_sm90_desc.hpp,5744
+W3,external,prod,line,wgmma.cuh,864
+W3,external,prod,line,mma_step.cuh,7344
+W3,external,prod,line,partial.cuh,372368
+W3,external,prod,line,epi_weighted_slot.cuh,11664
+W3,external,prod,line,epi_swiglu_store.cuh,9472
+W3,external,prod,line,token_m.cuh,18144
+W3,external,prod,stack,other unresolved,955712
+W3,external,prod,stack,"prime 128,1,true",3760
+W3,external,prod,stack,prime unresolved,624
+W3,external,prod,stack,"prime 16,1",3088
+W3,external,prod,stack,"prime 8,1",2512
+W3,external,prod,stack,"prime 8,2",2496
+W3,external,prod,stack,"prime 32,1",3648
+W3,external,prod,stack,feed unresolved,800
+W3,external,prod,stack,"feed 16,1",11152
+W3,external,prod,stack,"feed 8,1",22832
+W3,external,prod,stack,"feed 8,2",9008
+W3,external,prod,stack,"feed 32,1",11936
+W3,external,prod,stack,"chain 8,1",152864
+W3,external,prod,stack,"feed 128,1,true",8448
+W3,external,prod,stack,chain unresolved,48
+W3,external,prod,stack,"chain 16,1",4080
+W3,external,prod,stack,"chain 128,1,true",2000
+W3,external,prod,stack,"chain 8,2",3664
+W3,external,prod,stack,"chain 32,1",4528
+W4,internal,prod,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51664
+W4,internal,prod,function,jq_moe,1085952
+W4,internal,prod,text,.text.jq_moe,1085952
+W4,internal,prod,line,kernel.cu,14576
+W4,internal,prod,line,opening.cuh,3904
+W4,internal,prod,line,time.cuh,1072
+W4,internal,prod,line,bulk.cuh,4944
+W4,internal,prod,line,control.cuh,64
+W4,internal,prod,line,controller.cuh,40400
+W4,internal,prod,line,page_pool.cuh,12592
+W4,internal,prod,line,mbarrier.cuh,10608
+W4,internal,prod,line,sm_20_intrinsics.hpp,10240
+W4,internal,prod,line,expert.cuh,31440
+W4,internal,prod,line,dispatch.cuh,20144
+W4,internal,prod,line,ready.cuh,10672
+W4,internal,prod,line,bootstrap.cuh,244176
+W4,internal,prod,line,modes.cuh,1328
+W4,internal,prod,line,math_functions.hpp,16080
+W4,internal,prod,line,router_rows.cuh,1952
+W4,internal,prod,line,bfloat16.h,7072
+W4,internal,prod,line,sm_30_intrinsics.hpp,13760
+W4,internal,prod,line,atomic.cuh,3952
+W4,internal,prod,line,counters.cuh,2432
+W4,internal,prod,line,topk_select.cuh,6800
+W4,internal,prod,line,device_atomic_functions.hpp,768
+W4,internal,prod,line,pack_rows.cuh,224
+W4,internal,prod,line,rows.cuh,13488
+W4,internal,prod,line,sm_32_atomic_functions.hpp,3024
+W4,internal,prod,line,fence.cuh,1392
+W4,internal,prod,line,tma_rows.cuh,26064
+W4,internal,prod,line,cuda_ptx_generated.h,12224
+W4,internal,prod,line,local_set.cuh,13584
+W4,internal,prod,line,leases.cuh,1568
+W4,internal,prod,line,issue.cuh,1440
+W4,internal,prod,line,lease_table.cuh,1248
+W4,internal,prod,line,fragment.cuh,18160
+W4,internal,prod,line,tma.cuh,44976
+W4,internal,prod,line,gather_rows.cuh,27136
+W4,internal,prod,line,cp_async.cuh,15488
+W4,internal,prod,line,progress.cuh,48
+W4,internal,prod,line,sm_70_rt.hpp,128
+W4,internal,prod,line,worker.cuh,992
+W4,internal,prod,line,sync.cuh,1024
+W4,internal,prod,line,combine_unit.cuh,7040
+W4,internal,prod,line,expert/feed,352
+W4,internal,prod,line,expert/chain,13824
+W4,internal,prod,line,swizzle.cuh,224
+W4,internal,prod,line,mma_sm90_gmma.hpp,6272
+W4,internal,prod,line,mma_sm90_desc.hpp,3120
+W4,internal,prod,line,wgmma.cuh,384
+W4,internal,prod,line,mma_step.cuh,3600
+W4,internal,prod,line,partial.cuh,370672
+W4,internal,prod,line,epi_weighted_slot.cuh,11664
+W4,internal,prod,line,epi_swiglu_store.cuh,9472
+W4,internal,prod,line,token_m.cuh,18144
+W4,internal,prod,stack,other unresolved,881024
+W4,internal,prod,stack,"prime 128,1,true",2400
+W4,internal,prod,stack,prime unresolved,624
+W4,internal,prod,stack,"prime 16,1",2304
+W4,internal,prod,stack,"prime 8,1",1824
+W4,internal,prod,stack,"prime 8,2",1760
+W4,internal,prod,stack,"prime 32,1",2288
+W4,internal,prod,stack,feed unresolved,800
+W4,internal,prod,stack,"feed 16,1",8592
+W4,internal,prod,stack,"feed 8,1",16320
+W4,internal,prod,stack,"feed 8,2",6752
+W4,internal,prod,stack,"feed 32,1",8656
+W4,internal,prod,stack,"chain 8,1",136128
+W4,internal,prod,stack,"feed 128,1,true",5840
+W4,internal,prod,stack,chain unresolved,48
+W4,internal,prod,stack,"chain 16,1",3040
+W4,internal,prod,stack,"chain 128,1,true",1632
+W4,internal,prod,stack,"chain 8,2",2704
+W4,internal,prod,stack,"chain 32,1",3216
+W4,external,prod,function,$jq_moe$_ZN2jq2l24ctrl10ControllerILj131EE8separateIJNS_2l110LeaseTableENS1_9MailboxesEPNS5_8ProgressENS5_8CountersEiiPKNS1_13ControlParamsEjNS_10generated08LeaseLogEEEEvRKNS1_9BootstrapEDpT_,163072
+W4,external,prod,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51888
+W4,external,prod,function,jq_moe,1078784
+W4,external,prod,text,.text.jq_moe,1078784
+W4,external,prod,line,kernel.cu,14224
+W4,external,prod,line,opening.cuh,2720
+W4,external,prod,line,time.cuh,1072
+W4,external,prod,line,control.cuh,64
+W4,external,prod,line,controller.cuh,42832
+W4,external,prod,line,page_pool.cuh,13360
+W4,external,prod,line,mbarrier.cuh,10592
+W4,external,prod,line,sm_20_intrinsics.hpp,10368
+W4,external,prod,line,expert.cuh,31456
+W4,external,prod,line,dispatch.cuh,20048
+W4,external,prod,line,ready.cuh,10736
+W4,external,prod,line,bootstrap.cuh,249104
+W4,external,prod,line,modes.cuh,1328
+W4,external,prod,line,topk_select.cuh,224
+W4,external,prod,line,sm_30_intrinsics.hpp,10528
+W4,external,prod,line,bfloat16.h,5184
+W4,external,prod,line,device_atomic_functions.hpp,736
+W4,external,prod,line,atomic.cuh,3440
+W4,external,prod,line,counters.cuh,2368
+W4,external,prod,line,pack_rows.cuh,224
+W4,external,prod,line,rows.cuh,13488
+W4,external,prod,line,sm_32_atomic_functions.hpp,3024
+W4,external,prod,line,fence.cuh,1392
+W4,external,prod,line,math_functions.hpp,16080
+W4,external,prod,line,tma_rows.cuh,26032
+W4,external,prod,line,cuda_ptx_generated.h,12752
+W4,external,prod,line,local_set.cuh,13584
+W4,external,prod,line,leases.cuh,1760
+W4,external,prod,line,bulk.cuh,4800
+W4,external,prod,line,issue.cuh,1440
+W4,external,prod,line,lease_table.cuh,1264
+W4,external,prod,line,fragment.cuh,16368
+W4,external,prod,line,tma.cuh,44976
+W4,external,prod,line,gather_rows.cuh,27440
+W4,external,prod,line,cp_async.cuh,15568
+W4,external,prod,line,progress.cuh,48
+W4,external,prod,line,sm_70_rt.hpp,128
+W4,external,prod,line,worker.cuh,1008
+W4,external,prod,line,sync.cuh,1024
+W4,external,prod,line,combine_unit.cuh,7040
+W4,external,prod,line,expert/feed,352
+W4,external,prod,line,expert/chain,13680
+W4,external,prod,line,swizzle.cuh,192
+W4,external,prod,line,mma_sm90_gmma.hpp,6176
+W4,external,prod,line,mma_sm90_desc.hpp,2944
+W4,external,prod,line,wgmma.cuh,320
+W4,external,prod,line,mma_step.cuh,3744
+W4,external,prod,line,partial.cuh,372272
+W4,external,prod,line,epi_weighted_slot.cuh,11664
+W4,external,prod,line,epi_swiglu_store.cuh,9472
+W4,external,prod,line,token_m.cuh,18144
+W4,external,prod,stack,other unresolved,875264
+W4,external,prod,stack,"prime 128,1,true",2512
+W4,external,prod,stack,prime unresolved,624
+W4,external,prod,stack,"prime 16,1",2400
+W4,external,prod,stack,"prime 8,1",1808
+W4,external,prod,stack,"prime 8,2",1792
+W4,external,prod,stack,"prime 32,1",2416
+W4,external,prod,stack,feed unresolved,800
+W4,external,prod,stack,"feed 16,1",8592
+W4,external,prod,stack,"feed 8,1",16144
+W4,external,prod,stack,"feed 8,2",6640
+W4,external,prod,stack,"feed 32,1",8496
+W4,external,prod,stack,"chain 8,1",135088
+W4,external,prod,stack,"feed 128,1,true",5792
+W4,external,prod,stack,chain unresolved,48
+W4,external,prod,stack,"chain 16,1",2992
+W4,external,prod,stack,"chain 128,1,true",1568
+W4,external,prod,stack,"chain 8,2",2624
+W4,external,prod,stack,"chain 32,1",3184
+W5,internal,prod,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51584
+W5,internal,prod,function,jq_moe,1243136
+W5,internal,prod,text,.text.jq_moe,1243136
+W5,internal,prod,line,kernel.cu,15712
+W5,internal,prod,line,opening.cuh,4208
+W5,internal,prod,line,time.cuh,1248
+W5,internal,prod,line,bulk.cuh,7216
+W5,internal,prod,line,control.cuh,64
+W5,internal,prod,line,controller.cuh,40848
+W5,internal,prod,line,page_pool.cuh,17520
+W5,internal,prod,line,mbarrier.cuh,13968
+W5,internal,prod,line,sm_20_intrinsics.hpp,18256
+W5,internal,prod,line,expert.cuh,46208
+W5,internal,prod,line,dispatch.cuh,28400
+W5,internal,prod,line,ready.cuh,10608
+W5,internal,prod,line,bootstrap.cuh,260192
+W5,internal,prod,line,modes.cuh,1936
+W5,internal,prod,line,cuda_ptx_generated.h,14272
+W5,internal,prod,line,local_set.cuh,20368
+W5,internal,prod,line,leases.cuh,2080
+W5,internal,prod,line,math_functions.hpp,16592
+W5,internal,prod,line,issue.cuh,2160
+W5,internal,prod,line,counters.cuh,2656
+W5,internal,prod,line,atomic.cuh,4208
+W5,internal,prod,line,sm_32_atomic_functions.hpp,3200
+W5,internal,prod,line,lease_table.cuh,1472
+W5,internal,prod,line,device_atomic_functions.hpp,960
+W5,internal,prod,line,sm_30_intrinsics.hpp,13232
+W5,internal,prod,line,fragment.cuh,19616
+W5,internal,prod,line,tma.cuh,63344
+W5,internal,prod,line,gather_rows.cuh,57168
+W5,internal,prod,line,rows.cuh,18720
+W5,internal,prod,line,cp_async.cuh,26944
+W5,internal,prod,line,tma_rows.cuh,29344
+W5,internal,prod,line,router_mma.cuh,3264
+W5,internal,prod,line,mma_sm90_gmma.hpp,6480
+W5,internal,prod,line,swizzle.cuh,256
+W5,internal,prod,line,fence.cuh,1488
+W5,internal,prod,line,sync.cuh,1104
+W5,internal,prod,line,wgmma.cuh,368
+W5,internal,prod,line,mma_sm90_desc.hpp,3328
+W5,internal,prod,line,mma_step.cuh,3920
+W5,internal,prod,line,epi_store_f32.cuh,432
+W5,internal,prod,line,bfloat16.h,7776
+W5,internal,prod,line,topk_select.cuh,6656
+W5,internal,prod,line,pack_rows.cuh,208
+W5,internal,prod,line,progress.cuh,48
+W5,internal,prod,line,sm_70_rt.hpp,128
+W5,internal,prod,line,worker.cuh,992
+W5,internal,prod,line,combine_unit.cuh,14080
+W5,internal,prod,line,expert/feed,304
+W5,internal,prod,line,expert/chain,14464
+W5,internal,prod,line,partial.cuh,370768
+W5,internal,prod,line,epi_weighted_slot.cuh,14848
+W5,internal,prod,line,epi_swiglu_store.cuh,11200
+W5,internal,prod,line,token_m.cuh,18304
+W5,internal,prod,stack,other unresolved,983760
+W5,internal,prod,stack,prime unresolved,992
+W5,internal,prod,stack,"prime 16,1",9520
+W5,internal,prod,stack,"prime 8,1",4928
+W5,internal,prod,stack,"prime 128,1,true",3456
+W5,internal,prod,stack,"prime 8,2",4880
+W5,internal,prod,stack,"prime 32,1",6480
+W5,internal,prod,stack,feed unresolved,784
+W5,internal,prod,stack,"feed 16,1",18784
+W5,internal,prod,stack,"feed 8,1",23552
+W5,internal,prod,stack,"chain 8,1",153872
+W5,internal,prod,stack,"feed 8,2",8656
+W5,internal,prod,stack,"feed 32,1",12064
+W5,internal,prod,stack,"feed 128,1,true",960
+W5,internal,prod,stack,chain unresolved,48
+W5,internal,prod,stack,"chain 16,1",3008
+W5,internal,prod,stack,"chain 128,1,true",1600
+W5,internal,prod,stack,"chain 8,2",2624
+W5,internal,prod,stack,"chain 32,1",3168
+W5,external,prod,function,$jq_moe$_ZN2jq2l24ctrl10ControllerILj131EE8separateIJNS_2l110LeaseTableENS1_9MailboxesEPNS5_8ProgressENS5_8CountersEiiPKNS1_13ControlParamsEjNS_10generated08LeaseLogEEEEvRKNS1_9BootstrapEDpT_,163440
+W5,external,prod,function,$jq_moe$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,51888
+W5,external,prod,function,jq_moe,1235072
+W5,external,prod,text,.text.jq_moe,1235072
+W5,external,prod,line,kernel.cu,16096
+W5,external,prod,line,opening.cuh,2736
+W5,external,prod,line,time.cuh,1232
+W5,external,prod,line,control.cuh,64
+W5,external,prod,line,controller.cuh,42864
+W5,external,prod,line,page_pool.cuh,17600
+W5,external,prod,line,mbarrier.cuh,13920
+W5,external,prod,line,sm_20_intrinsics.hpp,18336
+W5,external,prod,line,expert.cuh,46192
+W5,external,prod,line,dispatch.cuh,28224
+W5,external,prod,line,ready.cuh,10736
+W5,external,prod,line,bootstrap.cuh,265072
+W5,external,prod,line,modes.cuh,1936
+W5,external,prod,line,tma_rows.cuh,29520
+W5,external,prod,line,cuda_ptx_generated.h,14864
+W5,external,prod,line,local_set.cuh,20336
+W5,external,prod,line,leases.cuh,2272
+W5,external,prod,line,bulk.cuh,7104
+W5,external,prod,line,math_functions.hpp,16528
+W5,external,prod,line,issue.cuh,2160
+W5,external,prod,line,counters.cuh,2528
+W5,external,prod,line,atomic.cuh,3696
+W5,external,prod,line,sm_32_atomic_functions.hpp,3200
+W5,external,prod,line,lease_table.cuh,1472
+W5,external,prod,line,device_atomic_functions.hpp,928
+W5,external,prod,line,sm_30_intrinsics.hpp,10688
+W5,external,prod,line,fragment.cuh,19584
+W5,external,prod,line,tma.cuh,63472
+W5,external,prod,line,gather_rows.cuh,56656
+W5,external,prod,line,rows.cuh,17808
+W5,external,prod,line,cp_async.cuh,26880
+W5,external,prod,line,topk_select.cuh,224
+W5,external,prod,line,bfloat16.h,7648
+W5,external,prod,line,pack_rows.cuh,208
+W5,external,prod,line,fence.cuh,1392
+W5,external,prod,line,progress.cuh,48
+W5,external,prod,line,sm_70_rt.hpp,128
+W5,external,prod,line,worker.cuh,1008
+W5,external,prod,line,sync.cuh,1024
+W5,external,prod,line,combine_unit.cuh,14096
+W5,external,prod,line,expert/feed,304
+W5,external,prod,line,expert/chain,14320
+W5,external,prod,line,swizzle.cuh,192
+W5,external,prod,line,mma_sm90_gmma.hpp,6112
+W5,external,prod,line,mma_sm90_desc.hpp,2944
+W5,external,prod,line,wgmma.cuh,320
+W5,external,prod,line,mma_step.cuh,3712
+W5,external,prod,line,partial.cuh,372272
+W5,external,prod,line,epi_weighted_slot.cuh,14896
+W5,external,prod,line,epi_swiglu_store.cuh,11216
+W5,external,prod,line,token_m.cuh,18304
+W5,external,prod,stack,other unresolved,974832
+W5,external,prod,stack,"prime 128,1,true",6960
+W5,external,prod,stack,prime unresolved,992
+W5,external,prod,stack,"prime 16,1",6288
+W5,external,prod,stack,"prime 8,1",4768
+W5,external,prod,stack,"prime 8,2",4784
+W5,external,prod,stack,"prime 32,1",6848
+W5,external,prod,stack,feed unresolved,784
+W5,external,prod,stack,"feed 16,1",18656
+W5,external,prod,stack,"feed 8,1",23600
+W5,external,prod,stack,"chain 8,1",154176
+W5,external,prod,stack,"feed 8,2",8752
+W5,external,prod,stack,"feed 32,1",12224
+W5,external,prod,stack,"feed 128,1,true",976
+W5,external,prod,stack,chain unresolved,48
+W5,external,prod,stack,"chain 16,1",3008
+W5,external,prod,stack,"chain 128,1,true",1568
+W5,external,prod,stack,"chain 8,2",2624
+W5,external,prod,stack,"chain 32,1",3184
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi4096ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2816
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi4096ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2560
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi4096ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2304
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi1024ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2816
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi1024ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2560
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi1024ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2304
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_3995481911reducePartsILi8EEEvPNS_5TrialEPfi,19840
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi4096ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3712
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi4096ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3072
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi4096ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2688
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi1024ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3712
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi1024ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3072
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi1024ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2688
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_3995481911reducePartsILi16EEEvPNS_5TrialEPfi,38400
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi4096ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,5760
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi4096ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,4096
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi4096ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3328
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi1024ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,5760
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi1024ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,4096
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi1024ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3328
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_3995481911reducePartsILi32EEEvPNS_5TrialEPfi,75136
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi4096ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,5760
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi4096ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,4096
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi4096ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3328
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi1024ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,5760
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi1024ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,4096
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi1024ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3328
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_3995481911reducePartsILi64EEEvPNS_5TrialEPfi,148096
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj256EEEvPNS_5TrialE,150272
+p13,isolated,prod,function,$_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj256EEEvPNS_5TrialE$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,41904
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj128EEEvPNS_5TrialE,150272
+p13,isolated,prod,function,$_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj128EEEvPNS_5TrialE$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,41904
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj64EEEvPNS_5TrialE,150272
+p13,isolated,prod,function,$_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj64EEEvPNS_5TrialE$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,41904
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj16EEEvPNS_5TrialE,150400
+p13,isolated,prod,function,$_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj16EEEvPNS_5TrialE$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,41904
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj4EEEvPNS_5TrialE,150272
+p13,isolated,prod,function,$_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj4EEEvPNS_5TrialE$_ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj,41904
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548197bf16SumEPNS_5TrialEPN7cutlass10bfloat16_tES4_i,3712
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548196pickupEPNS_5TrialE,2304
+p13,isolated,prod,function,_ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548195costsEPNS_5TrialE,35072
+p13,isolated,prod,function,_ZN5probe5flushEP5uint4m,640
+p13,isolated,prod,function,_ZN5probe9calibrateEPNS_11CalibrationE,896
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi4096ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2816
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi4096ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2560
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi4096ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2304
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi1024ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2816
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi1024ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2560
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi8ELi1024ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2304
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_3995481911reducePartsILi8EEEvPNS_5TrialEPfi,19840
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi4096ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3712
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi4096ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3072
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi4096ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2688
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi1024ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3712
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi1024ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3072
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi16ELi1024ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,2688
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_3995481911reducePartsILi16EEEvPNS_5TrialEPfi,38400
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi4096ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,5760
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi4096ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,4096
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi4096ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3328
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi1024ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,5760
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi1024ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,4096
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi32ELi1024ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3328
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_3995481911reducePartsILi32EEEvPNS_5TrialEPfi,75136
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi4096ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,5760
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi4096ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,4096
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi4096ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3328
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi1024ELi256EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,5760
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi1024ELi128EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,4096
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548198activateILi64ELi1024ELi64EEEvPNS_5TrialEPN7cutlass10bfloat16_tEPK14CUtensorMap_st,3328
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_3995481911reducePartsILi64EEEvPNS_5TrialEPfi,148096
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj256EEEvPNS_5TrialE,150272
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj128EEEvPNS_5TrialE,150272
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj64EEEvPNS_5TrialE,150272
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj16EEEvPNS_5TrialE,150400
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548199roundTripILj4EEEvPNS_5TrialE,150272
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548197bf16SumEPNS_5TrialEPN7cutlass10bfloat16_tES4_i,3712
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548196pickupEPNS_5TrialE,2304
+p13,isolated,prod,text,.text._ZN47_GLOBAL__N__7d0b8969_14_p13_workers_cu_399548195costsEPNS_5TrialE,35072
+p13,isolated,prod,text,.text._ZN5probe5flushEP5uint4m,640
+p13,isolated,prod,text,.text._ZN5probe9calibrateEPNS_11CalibrationE,896

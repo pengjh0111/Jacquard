@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="810" height="202" viewBox="0 0 810 202"><rect width="100%" height="100%" fill="#f7fafc"/><g font-family="sans-serif" fill="#152d45"><text x="22" y="32" font-size="18" font-weight="bold">Repeat traversal (B/ns/SM)</text>
+<text x="22" y="73" font-size="14">1</text><rect x="220" y="60" width="275.06" height="16" rx="2" fill="#0a7679"/><text x="505.06" y="73" font-size="14">18.618</text>
+<text x="22" y="101" font-size="14">2</text><rect x="220" y="88" width="344.31" height="16" rx="2" fill="#0a7679"/><text x="574.31" y="101" font-size="14">23.306</text>
+<text x="22" y="129" font-size="14">3</text><rect x="220" y="116" width="350.42" height="16" rx="2" fill="#0a7679"/><text x="580.42" y="129" font-size="14">23.719</text>
+<text x="22" y="157" font-size="14">4</text><rect x="220" y="144" width="458.00" height="16" rx="2" fill="#0a7679"/><text x="688.00" y="157" font-size="14">31.001</text>
+</g></svg>

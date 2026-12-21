@@ -1,0 +1,40 @@
+--- a/lib/jq/l2/ctrl/expert.cuh
++++ b/lib/jq/l2/ctrl/expert.cuh
+@@ -457,6 +457,12 @@
+         atomicMax(&sm.lastFragment, l0::globaltimer_ns());
+       if (tail && l.projection) {
+         item.kind = WorkKind::combine;
++        // Snapshot before the frame can be reused. WorkQueues keeps combine
++        // ahead of control. An executing producer retries a full queue.
++        item.event = l.offset;
++        item.target = l.count;
++        item.pages = max(1u, l.variant.tokenRows / rows);
++        fragment.finish();
+         sm.dispatch.enqueue(item);
+       } else
+         fragment.finish();
+@@ -464,17 +470,16 @@
+   }
+
+   __device__ __forceinline__ void combine(Item item) {
+-    auto &fragment = sm.dispatch.fragment(item);
+-    auto &l = fragment.lease;
+-    if (shared(l))
+-      data.combine.arrive(Dense{int(l.offset)}, l.count, item.row);
+-    else
+-      for (unsigned i = 0, panels = max(1u, l.variant.tokenRows / rows); i < panels; ++i)
+-        data.combine.arrive(CsrTokens{pairs(l)}, l.count, item.row * panels + i);
++    if (C::sharedIntermediate && item.expert == C::experts)
++      data.combine.arrive(Dense{int(item.event)}, item.target, item.row);
++    else {
++      CsrPairs list{int(item.expert * C::maxTokens + item.block * C::maxWidth),data.pairs,C::topK};
++      for (unsigned i = 0; i < item.pages; ++i)
++        data.combine.arrive(CsrTokens{list}, item.target, item.row * item.pages + i);
++    }
+     __syncwarp();
+     if (!(threadIdx.x % warpSize)) {
+       if (data.times)
+         atomicMax(&sm.lastFragment, l0::globaltimer_ns());
+-      fragment.finish();
+     }
+   }
