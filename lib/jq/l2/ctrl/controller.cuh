@@ -137,15 +137,16 @@ template <unsigned Workers> struct Controller {
     Candidates list{Workers, Workers, Workers};
     for (unsigned i = threadIdx.x; i < Workers; i += blockDim.x) {
       auto &f = workers[i];
-      auto canReceive = [&](unsigned phase) {
-        return mail.at(i, phase).space() &&
-               mail.incoming(i, phase, f.received[phase]).space(table, i);
-      };
-      bool first = canReceive(0), second = canReceive(1);
-      bool space = first && second;
-      bool room = pool[0] >= end[0] ? second : first;
+      // Pool grants are required for progress. Only eligible destinations
+      // need to read the ring and reclaim stale credits for that phase.
+      auto phase = unsigned(pool[0] >= end[0]);
       bool eligible = f.remaining() < p.threshold || f.idle;
-      list = merge(list, {i, space ? i : Workers, room && eligible ? i : Workers});
+      bool room = pool[phase] < end[phase] && eligible && mail.at(i, phase).space() &&
+                  mail.incoming(i, phase, f.received[phase]).space(table, i);
+      // A migration is optional. Rank from the sampled state and inspect
+      // the selected ring before committing the suffix in move().
+      bool donor = f.granted - min(f.granted, f.issued) > p.horizon;
+      list = merge(list, {donor ? i : Workers, i, room ? i : Workers});
     }
     auto fold = [&](Candidates a) {
 #pragma unroll
@@ -179,7 +180,7 @@ template <unsigned Workers> struct Controller {
                            ControlParams p, unsigned hysteresis, Candidates pair, unsigned limit,
                            Log &log) {
     unsigned late = pair.late, early = pair.early;
-    if (!p.migrate || early == Workers || late == early || !limit)
+    if (!p.migrate || late == Workers || late == early || !limit)
       return 0;
     auto &src = workers[late], &dst = workers[early];
     auto delay = src.duration(), lead = dst.duration();
@@ -221,7 +222,7 @@ template <unsigned Workers> struct Controller {
           continue;
         }
         while (endKey > lo) {
-          if (!box.space() || out.size == out.capacity)
+          if (!box.space() || !out.space(table, early))
             return moved;
           unsigned idx = --endKey;
           auto id = extra ? in.entries[idx].id : idx;
