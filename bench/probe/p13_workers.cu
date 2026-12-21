@@ -104,7 +104,7 @@ __global__ void bf16Sum(Trial *t, T *slots, T *out, int k) {
   jq::l2::route::CombineUnit<T> op{ids, slots, nullptr, out, nullptr, {nullptr}, 0,
                                    64,  k,     1,       1,   1,       64};
   auto begin = globaltimer_ns();
-  op.sum(0, 0);
+  op.sum(0, 0, threadIdx.x % jq::warpSize);
   __syncwarp();
   if (!threadIdx.x)
     t->ns[0] = globaltimer_ns() - begin;
@@ -168,7 +168,7 @@ template <int N> __global__ void reduceParts(Trial *t, float *slots, int parts) 
   Phases stamp{t};
   for (int p = 0; p < parts; ++p) {
     stamp(0);
-    if (merge.merge(p, parts, acc, stamp)) {
+    if (merge.merge(p, parts, acc, N, stamp)) {
       slots[threadIdx.x] = acc[0][0];
       stamp(3);
     }

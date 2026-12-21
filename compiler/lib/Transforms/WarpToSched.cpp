@@ -126,8 +126,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
           workspace.add("shared_out", 2 * batch * h, 128);
         }
         workspace.add("slots", 2 * pairs * h, 16);
-        workspace.add("partials", 4 * (pairs + e * (c.maxWidth - 1)) * (2 * i + h) * c.maxParts,
-                      128);
+        workspace.add("partials", 4 * pairs * (2 * i + h) * c.maxParts, 128);
         workspace.add(schema::events, 8 * events.bytes(), 16);
         if (trace)
           workspace.add(

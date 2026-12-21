@@ -37,8 +37,7 @@ struct State {
   alignas(128) T up[E][2 * I][H], down[E][H][I], x[B][H], h[B * K][I], y[B][H];
   alignas(128) T packed[B * K][H];
   CUtensorMap maps[2 + 2 * N];
-  float
-      partials[(B * K + E * (N - 1)) * (Config::upRows + Config::downRows) * 64 * Config::maxParts];
+  float partials[(B * K) * (Config::upRows + Config::downRows) * 64 * Config::maxParts];
   T slots[B * K][H];
   float weights[B * K];
   int ids[B * K];

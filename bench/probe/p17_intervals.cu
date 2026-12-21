@@ -120,7 +120,7 @@ __global__ void arrival(jq::l2::route::CombineUnit<T> sum, int n, int mode, Tick
     if (mode == 5)
       sum.width = sum.hidden;
     for (int i = 0; i < n; ++i)
-      sum.sum(base + i, 0);
+      sum.sum(base + i, 0, threadIdx.x % jq::warpSize);
   }
   __syncwarp();
   if (!lane)

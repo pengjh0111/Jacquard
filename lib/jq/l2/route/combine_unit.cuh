@@ -26,10 +26,11 @@ template <class T> struct CombineUnit {
   struct alignas(16) Vector {
     T x[lengthV];
   };
-  __device__ __forceinline__ void sum(int block, int tile) const {
-    int lane = threadIdx.x % warpSize;
+  // A panel gets just enough lanes for one row of vectors. Process
+  // independent last arrivals in parallel even when tokens are unordered.
+  __device__ __forceinline__ void sum(int block, int tile, int column) const {
     for (int t = block * tokens; t < min((block + 1) * tokens, length); ++t) {
-      for (int h = tile * width + lane * lengthV; h < min(hidden, (tile + 1) * width);
+      for (int h = tile * width + column * lengthV; h < min(hidden, (tile + 1) * width);
            h += warpSize * lengthV) {
         float sum[lengthV] = {};
         auto add = [&](const T *row) {
@@ -60,18 +61,31 @@ template <class T> struct CombineUnit {
   template <class Rows> __device__ __forceinline__ int arrive(Rows rows, int len, int tile) const {
     int lane = threadIdx.x % warpSize;
     int completed = 0;
-    for (int first = 0; first < len; ++first) {
-      int block = rows.row(first) / tokens;
-      if (first && rows.row(first - 1) / tokens == block)
-        continue;
-      int last = first + 1;
-      while (last < len && rows.row(last) / tokens == block)
-        ++last;
-      int index = base + block * ((hidden + width - 1) / width) + tile;
-      int owner = !lane && counters.arrive_last(index, last - first, targets[block]);
-      if (__shfl_sync(fullWarpMask, owner, 0)) {
-        sum(block, tile);
-        ++completed;
+    int columns = min(int(warpSize), width / lengthV);
+    int group = lane / columns, groups = warpSize / columns;
+    for (int first = 0; first < len; first += warpSize) {
+      int block = 0;
+      bool owner = false;
+      if (first + lane < len) {
+        block = rows.row(first + lane) / tokens;
+        int index = base + block * ((hidden + width - 1) / width) + tile;
+        owner = counters.arrive_last(index, 1, targets[block]);
+      }
+      unsigned winners = __ballot_sync(fullWarpMask, owner);
+      completed += __popc(winners);
+      // The RMW winner acquired every producer's slot writes. Publish
+      // that acquisition to the other lanes before any of them sums.
+      __syncwarp();
+      while (winners) {
+        int source = -1;
+        for (int g = 0; g < groups && winners; ++g) {
+          if (g == group)
+            source = __ffs(winners) - 1;
+          winners &= winners - 1;
+        }
+        int selected = __shfl_sync(fullWarpMask, block, max(0, source));
+        if (source >= 0)
+          sum(selected, tile, lane % columns);
       }
     }
     return completed;

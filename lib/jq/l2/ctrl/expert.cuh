@@ -457,17 +457,17 @@ template <class C> struct Expert {
 #endif
     bool tail = true;
     if (fragment.part.target > 1) {
-      // Each compact block starts at a distinct token offset. Add a
-      // padding allowance for the last partial vector of every expert.
+      // Consecutive blocks have disjoint spans, including the final short block.
       unsigned row = (l.projection ? C::upRows : 0) + item.row * (Shape::rows / rows);
-      auto tile = uint64_t(l.offset + l.expert * (C::maxWidth - 1)) * (C::upRows + C::downRows);
-      auto ptr = data.partials + (tile + row * Shape::tokens) * rows * C::maxParts;
+      auto tile = uint64_t(l.offset) * (C::upRows + C::downRows);
+      auto ptr = data.partials + (tile + row * l.count) * rows * C::maxParts;
       unsigned event = data.cutBase + l.offset * (C::upRows + C::downRows) + row;
 #ifdef JQ_KERNEL_TIMING
       timing::mark(68, item.key);
 #endif
       xform::LastArrival merge{ptr, context.counters, event, int(barrier), sm.winners + group};
-      tail = merge.merge<Shape::groups>(fragment.part.index, fragment.part.target, math.acc);
+      tail = merge.merge<Shape::groups, Token, Sharing == mma::Share::weight>(
+          fragment.part.index, fragment.part.target, math.acc, l.count);
 #ifdef JQ_KERNEL_TIMING
       timing::mark(69, item.key);
 #endif

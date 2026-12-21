@@ -20,7 +20,7 @@ __global__ void compete(Input input, float *slots, uint32_t *events, float *out)
       acc[i][j] = input.values[part] + float(threadIdx.x + i + j);
   __nanosleep((part * 71 + input.order[0] * 89) % 401);
   jq::l2::xform::LastArrival reduction{slots, {events}, 0, 1, &winner};
-  if (reduction.merge(part, n, acc)) {
+  if (reduction.merge(part, n, acc, 2 * fragments)) {
     if (!threadIdx.x)
       atomicAdd(events + 1, 1);
     for (int i = 0; i < states; ++i)
