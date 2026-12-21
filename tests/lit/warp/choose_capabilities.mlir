@@ -12,7 +12,7 @@
 // CHECK: jq.capabilities =
 // CHECK-SAME: executors
 // CHECK-SAME: lease_target
-// OLD: schedule v3 schema: unknown schema value, expected version 3, first unknown field buckets
+// OLD: schedule v4 schema: unknown schema value, expected version 4, first unknown field buckets
 // POOL: runtime.phi
 // COUNT: runtime.tables.strategy: missing coverage
 // MASK: runtime.ablation.capability_masks: missing complete chain group
@@ -37,11 +37,14 @@
 // RUN: echo '{"compile":{"entries":[{"end":256,"widths":[8,16]}]}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=ENTRY
 // ENTRY: compile.entries: must partition
-// RUN: echo '{"compile":{"route":{"form":"mma"}},"runtime":{"ablation":{"capability_masks":[255,254,254,254,254,254,254,254,254,254,254,254]}}}' >%t.json
+// RUN: echo '{"compile":{"route":[{"end":16,"form":"gemv","splits":2},{"end":256,"form":"mma","splits":8}]},"runtime":{"ablation":{"capability_masks":[255,254,254,254,254,254,254,254,254,254,254,254]}}}' >%t.json
 // RUN: jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" >/dev/null
-// RUN: echo '{"compile":{"route":{"splits":0}}}' >%t.json
+// RUN: echo '{"compile":{"route":[{"end":256,"form":"gemv","splits":0}]}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=SPLITS
-// SPLITS: compile.route.splits
+// SPLITS: compile.route[0].splits
+// RUN: echo '{"compile":{"route":[{"end":255,"form":"gemv","splits":1}]}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=ROUTE
+// ROUTE: compile.route: missing coverage
 // RUN: echo '{"runtime":{"tables":{"merge_cost":[-1,0,0,0,0,0,0,0]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=MERGE
 // MERGE: runtime.tables.merge_cost

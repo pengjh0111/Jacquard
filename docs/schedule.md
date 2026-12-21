@@ -1,4 +1,4 @@
-# Schedule v3
+# Schedule v4
 
 A schedule describes the capabilities of a single BF16 layer. The
 compiler chooses the available kernels. The device assigns the work
@@ -16,7 +16,7 @@ engine.set_runtime_schedule(edited["runtime"])
 Pass a dictionary or a JSON path. Objects merge recursively and arrays
 replace the whole array. Use `jq-compile --schedule FILE` to apply the
 same patch at the command line. The resolved `schedule.json` includes
-`schema` (3), `device` and `limits`. These identify the target, available
+`schema` (4), `device` and `limits`. These identify the target, available
 resources and layer dimensions. They must match on import. Inputs from older versions are rejected with the first unknown field. The compiler also writes `compile_report.json`
 with the entry size estimates, entry time, modes and tables.
 
@@ -46,8 +46,7 @@ events. The engine owns one workspace.
 | `compile.inbox.capacity` | positive grants per worker per phase ring | mailboxes | worker capacity and expert count |
 | `compile.cluster` | integer 1 | launch | one CTA per SM |
 | `compile.pdl` | supported boolean | launch and device wait | target support |
-| `compile.route.form` | gemv or mma | opening | minimum total calibrated opening time |
-| `compile.route.splits` | 1, 2, 4 or 8 internal splits within the panel count, one for external | opening and select | measured opening grid |
+| `compile.route` | ordered inclusive end, form (gemv or mma), splits (1, 2, 4 or 8) | opening and select | least calibrated opening time at each valid length |
 | `compile.static.placement` | round_robin | shared expert bootstrap | cyclic key ownership |
 | `compile.prefix.pages` | integer through number of hidden panels | L2 prefetch | initial prefetch disabled |
 | `compile.fragments.capacity` | integer 1–64, subject to P6 | dispatch frames | feasible concurrent windows |
@@ -81,6 +80,7 @@ events. The engine owns one workspace.
 | `runtime.lease.min_per_worker` | positive integer | per-phase bootstrap target | row and issue service balance |
 | `runtime.prefetch.w2_pages` | integer 0 through w2 extent | first blocked issue attempt | one GPU signal divided by the fastest page, clipped to the window and w2 extent |
 | `runtime.fragments.scan_limit` | integer 1 through compile limit | selection | capacity |
+| `runtime.ablation.borrow` | boolean | bounded extra warp claims within a short-work round | true |
 | `runtime.ablation.migrate` | boolean | controller | true |
 | `runtime.ablation.strategy` | auto or a compiled strategy | strategy expansion | auto |
 | `runtime.ablation.mode` | auto, compute or available stream | mode selection | auto |
@@ -110,6 +110,15 @@ A mode has per-group `caps` in registers per thread and
 higher `mma` and lower `warp` caps. Both use `slots`,
 `activation_bytes`, `resident_bytes`, `reserved_slots`,
 `reserved_activation` in slots and `mma_inflight` of one or two.
+The router array covers 1 through max_tokens exactly once. Each CTA
+uses the same device count. Zero uses the first entry with no valid
+logit rows. Equal choices on consecutive lengths form a single range.
+The largest split determines FP32 workspace. Any reachable MMA reserves
+its panels. External routing skips both forms and consumes selected IDs
+and weights. Arrays are compile-time data. To force one form for a
+capacity of 256, set `compile.route` to
+`[{"end":256,"form":"gemv","splits":2}]`.
+
 Both reserves equal the window depth. All frames share one
 layout. Each frame has space for a full window of the largest
 shape. The allocator divides the shared byte range into units.
@@ -144,7 +153,7 @@ cannot enable missing handlers.
 
 ## Where the v2 fields went
 
-| Former setting | v3 destination |
+| Former setting | v4 destination |
 |---|---|
 | kernel.page_k | pool.page_k, ordered by projection |
 | pool.depth and operand tickets | pool.window and pool.unit_bytes, cyclic for one fragment |

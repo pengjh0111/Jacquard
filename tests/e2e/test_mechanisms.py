@@ -140,7 +140,7 @@ def test_item_trace(build_engine, device, tmp_path):
     assert set(chains["phase"]) == {0, 1}
     for kind in [4, 5, 6, 7]:
         selected = records[records["kind"] == kind]
-        assert len(selected) and (selected["executors"] == 4).all()
+        assert len(selected) and (selected["executors"] == (4 if kind == 5 else 1)).all()
     feeds = records[records["kind"] == 4]
     assert len(feeds) == int(chains["delegated"].sum()) > 0
     assert (feeds["feed_pickup_ns"] > 0).all()
@@ -163,6 +163,13 @@ def test_item_trace(build_engine, device, tmp_path):
         range(len(plan["leases"]))
     )
     to_chrome(records, manifest, tmp_path / "items.json")
+    engine.set_runtime_schedule({"ablation": {"borrow": False}})
+    solo = engine.dump_plan(len(x), dict(hidden=x, valid_tokens=valid))
+    check(solo)
+    assert torch.equal(solo["output"], plan["output"])
+    records = engine.read_trace()
+    for kind in (4, 6, 7):
+        assert not (records["warp"][records["kind"] == kind] % 4).any()
 
 
 @pytest.mark.parametrize("preissue", [0, 1])

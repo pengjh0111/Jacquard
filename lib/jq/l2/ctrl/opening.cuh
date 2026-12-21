@@ -42,27 +42,29 @@ template <class C> struct Opening {
                                       TraceWriter &trace
 #endif
   ) {
+    auto plan = C::route(valid);
     auto *x = static_cast<const T *>(p.x);
     auto *ids = p.topk_ids;
     auto *weights = p.topk_weights;
     if constexpr (C::internal) {
       auto *router = static_cast<const T *>(p.weights[p.layer * C::numWeights + C::router]);
-      constexpr unsigned width = C::routeMma ? threadsPerGroup : warpSize;
+      unsigned width = plan.mma ? threadsPerGroup : warpSize;
       auto group = threadIdx.x / width;
       unsigned index = (blockIdx.x * blockDim.x + threadIdx.x) / width;
       unsigned total = gridDim.x * (blockDim.x / width);
-      for (unsigned job = index; job < max(total, unsigned(C::splits)); job += total) {
-        unsigned split = job % C::splits;
-        auto work = job / C::splits;
-        auto workers = (max(total, unsigned(C::splits)) + C::splits - 1 - split) / C::splits;
-        if constexpr (C::routeMma)
-          panels[group].run(x, router, logits, C::hidden, C::experts, valid, p.tokens, split,
-                            C::splits, work, workers, group + 1);
-        else
+      for (unsigned job = index; job < max(total, unsigned(plan.splits)); job += total) {
+        unsigned split = job % plan.splits;
+        auto work = job / plan.splits;
+        auto workers = (max(total, unsigned(plan.splits)) + plan.splits - 1 - split) / plan.splits;
+        if (plan.mma) {
+          if constexpr (C::routeMma)
+            panels[group].run(x, router, logits, C::hidden, C::experts, valid, p.tokens, split,
+                              plan.splits, work, workers, group + 1);
+        } else
           route::RouterRows<T>::run(x, router, logits + split * p.tokens * C::experts, C::hidden,
                                     C::experts, valid, 0, C::experts, work, workers,
-                                    (C::hidden / 8) * split / C::splits * 8,
-                                    (C::hidden / 8) * (split + 1) / C::splits * 8);
+                                    (C::hidden / 8) * split / plan.splits * 8,
+                                    (C::hidden / 8) * (split + 1) / plan.splits * 8);
       }
       __syncthreads();
 #ifdef JQ_KERNEL_TIMING
@@ -107,9 +109,9 @@ template <class C> struct Opening {
       if ((!assigned && !C::sharedIntermediate) || token >= valid)
         for (unsigned h = lane; h < C::hidden; h += warpSize)
           static_cast<T *>(p.out)[token * C::hidden + h] = T(0.f);
-      route::TopkSelect<16, 32>::template select<typename C::Logit, C::splits, C::internal>(
-          logits, ids, weights, token, token + 1, valid, p.tokens, C::experts, C::topK, C::renorm,
-          lists);
+      route::TopkSelect<16, 32>::template select<typename C::Logit, C::internal>(
+          plan.splits, logits, ids, weights, token, token + 1, valid, p.tokens, C::experts, C::topK,
+          C::renorm, lists);
     }
 #ifdef JQ_KERNEL_TRACE
     if (!(threadIdx.x % warpSize) && first < unsigned(p.tokens)) {

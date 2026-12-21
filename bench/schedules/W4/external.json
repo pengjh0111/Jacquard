@@ -1,11 +1,14 @@
 {
-  "schema": 3,
+  "schema": 4,
   "compile": {
     "controllers": 1,
-    "route": {
-      "form": "gemv",
-      "splits": 1
-    }
+    "route": [
+      {
+        "end": 1024,
+        "form": "gemv",
+        "splits": 1
+      }
+    ]
   },
   "runtime": {
     "phi": 0,

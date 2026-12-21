@@ -210,6 +210,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   __syncthreads();
   auto &boot=context.bootstrap;
   Executor executor{data,context,sm.experts,scan};
+  executor.borrow=rt[C::borrow]?mask:0;
   LeaseLog log{plan?plan+C::headerWords:nullptr,&sm.experts.dispatch.mode.desired};
 #ifdef JQ_KERNEL_TRACE
   executor.trace=&trace;

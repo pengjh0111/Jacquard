@@ -12,8 +12,8 @@ template <class T>
 __global__ void topk(const float *partials, int32_t *ids, float *weights, int e, int k,
                      bool renorm) {
   using Select = jq::l2::route::TopkSelect<16, 32>;
-  Select::run<T, splits>(partials, ids, weights, threadIdx.x / jq::warpSize, length, valid, length,
-                         e, k, renorm);
+  Select::run<T>(splits, partials, ids, weights, threadIdx.x / jq::warpSize, length, valid, length,
+                 e, k, renorm);
 }
 
 template <class T> bool test(int experts, int k, bool renorm) {

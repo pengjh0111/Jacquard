@@ -10,7 +10,7 @@ namespace {
 using namespace llvm;
 namespace j = llvm::json;
 Error invalid(const Twine &field, const Twine &why) {
-  return createStringError("schedule v3 %s: %s", field.str().c_str(), why.str().c_str());
+  return createStringError("schedule v4 %s: %s", field.str().c_str(), why.str().c_str());
 }
 Error merge(j::Object &base, const j::Object &patch, StringRef prefix) {
   for (auto &[name, value] : patch) {
@@ -109,7 +109,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
   auto *patch = parsed->getAsObject();
   if (!patch)
     return invalid(file, "expected an object");
-  if (patch->get("schema") && patch->getInteger("schema") != 3) {
+  if (patch->get("schema") && patch->getInteger("schema") != 4) {
     StringRef first = "schema";
     size_t pos = StringRef::npos;
     std::string field;
@@ -134,7 +134,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
     if (!field.empty())
       first = field;
     return invalid("schema",
-                   "unknown schema value, expected version 3, first unknown field " + first);
+                   "unknown schema value, expected version 4, first unknown field " + first);
   }
   for (auto &[name, v] : *patch) {
     StringRef key = name;
@@ -178,7 +178,7 @@ int64_t Capabilities::metadataBytes(int64_t experts, int64_t workers, int64_t th
 llvm::Error Capabilities::validate() {
   std::string message;
   Reader root{&document, "", message};
-  root.number("schema", 3, 3);
+  root.number("schema", 4, 4);
   auto limits = root.child("limits"), compile = root.child("compile"),
        runtime = root.child("runtime");
   auto kernel = compile.child("kernel"), pool = compile.child("pool"),
@@ -217,12 +217,26 @@ llvm::Error Capabilities::validate() {
   auto largest = std::max(pageK, downK);
 
   compile.number("cluster", 1, 1);
-  auto route = compile.child("route");
-  auto form = route.obj ? route.obj->getString("form") : std::nullopt;
-  if (!form || (*form != "gemv" && *form != "mma"))
-    return invalid("compile.route.form", "expected gemv or mma");
-  routeMma = *form == "mma";
-  splits = route.number("splits", 1, std::min<int64_t>(8, hidden / pageK));
+  routeMma = routeRows = false;
+  splits = 0;
+  int64_t routeEnd = 0;
+  for (unsigned j = 0; j < compile.array("route").size(); ++j) {
+    auto row = compile.at("route", j, 3);
+    routeEnd = row.number("end", routeEnd + 1, maxTokens);
+    auto form = row.obj ? row.obj->getString("form") : std::nullopt;
+    if (!form || (*form != "gemv" && *form != "mma"))
+      return invalid("compile.route.form", "expected gemv or mma");
+    auto parts = row.number("splits", 1, std::min<int64_t>(8, hidden / pageK));
+    if (!std::has_single_bit(uint64_t(parts)))
+      return invalid("compile.route.splits", "expected a calibrated power of two");
+    splits = std::max(splits, parts);
+    routeMma |= *form == "mma";
+    routeRows |= *form == "gemv";
+  }
+  if (!message.empty())
+    return invalid("validation", message);
+  if (routeEnd != maxTokens)
+    return invalid("compile.route", "missing coverage through max_tokens");
   compile.child("static").literal("placement", "round_robin");
   prefix = compile.child("prefix").number("pages", 0, hidden / pageK);
   auto flag = compile.obj ? compile.obj->getBoolean("pdl") : std::nullopt;
@@ -478,6 +492,10 @@ llvm::Error Capabilities::validate() {
   auto preissue = runtime.child("pool").child("preissue");
   words.push_back(preissue.number("depth", 0, depth));
   words.push_back(preissue.number("fragments", 1, active));
+  auto borrow = ablation.obj->getBoolean("borrow");
+  if (!borrow)
+    return invalid("runtime.ablation.borrow", "expected boolean");
+  words.push_back(*borrow);
   words.insert(words.end(), mask.begin(), mask.end());
   words.insert(words.end(), load.begin(), load.begin() + 2 * workers);
   size_t segment = 0;

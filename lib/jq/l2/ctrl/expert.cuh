@@ -119,6 +119,7 @@ template <class C> struct Expert {
   DebugState debug;
   unsigned delay = 0;
 #endif
+  unsigned borrow = 0;
   static constexpr int rows = 64, bk = swizzleSpanBytes / sizeof(T), panels = C::pageK / bk;
   static_assert(C::pageK % bk == 0 && C::downK % bk == 0);
   template <class F> __device__ __forceinline__ static void project(unsigned p, F action) {
@@ -617,65 +618,84 @@ template <class C> struct Expert {
 #endif
         continue;
       }
-#ifdef JQ_KERNEL_DEBUG
-      if (delay) {
-        unsigned seed = unsigned(clock64()) ^ unsigned(job.item.key) ^ blockIdx.x;
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        __nanosleep(__shfl_sync(fullWarpMask, seed, 0) % (delay + 1));
+      // A collective claim opens exactly one round. A chain owns the
+      // whole group. Otherwise each spare warp can take one bounded job.
+      // Never lend a second warp to a feed waiting on a consumer.
+      bool collective = job.item.kind == WorkKind::chain;
+      if constexpr (Threads > warpSize) {
+        if (!collective && threadIdx.x % Threads >= warpSize) {
+          auto eligible =
+              borrow & (capability(WorkKind::combine) |
+                        (job.item.kind == WorkKind::control ? 0u : capability(WorkKind::control)));
+          job = eligible ? broadcast<warpSize>(sm.mail[threadIdx.x / warpSize], barrier,
+                                               [&] { return select(eligible); })
+                         : Selection{};
+        }
       }
+      if (job.found) {
+#ifdef JQ_KERNEL_DEBUG
+        if (delay) {
+          unsigned seed = unsigned(clock64()) ^ unsigned(job.item.key) ^ blockIdx.x;
+          seed ^= seed << 13;
+          seed ^= seed >> 17;
+          seed ^= seed << 5;
+          __nanosleep(__shfl_sync(fullWarpMask, seed, 0) % (delay + 1));
+        }
 #endif
 #ifdef JQ_KERNEL_TRACE
-      trace->dispatch = clock64() - trace->cycle;
-      bool useful = true;
+        trace->dispatch = clock64() - trace->cycle;
+        bool useful = true;
 #endif
 #ifdef JQ_KERNEL_TIMING
-      if (!(threadIdx.x % Threads))
-        timing::mark(90 + unsigned(job.item.kind), job.item.key);
+        if (!(threadIdx.x % (collective ? Threads : warpSize)))
+          timing::mark(90 + unsigned(job.item.kind), job.item.key);
 #endif
-      if (job.item.kind == WorkKind::chain) {
-        if constexpr (Threads >= threadsPerGroup)
-          C::visit(job.item.variant,
-                   [&]<int N, int S, bool Token = false, mma::Share Sharing = mma::Share::none>() {
-                     if constexpr ((Threads == 2 * threadsPerGroup) ==
-                                   (Sharing != mma::Share::none))
-                       project(sm.dispatch.fragment(job.item).lease.projection,
-                               [&]<int K>() { chain<N, S, Token, Sharing, K>(job, log); });
-                     else
-                       __trap();
-                   });
-        else
-          __trap();
-      } else if (threadIdx.x % Threads < warpSize) {
-        // The group claimed a warp-sized item. Its leading warp executes
-        // the item and meets the rest of the group at the next broadcast.
-        switch (job.item.kind) {
-        case WorkKind::feed:
-          feed(job.item);
-          break;
-        case WorkKind::combine: {
-          combine(job.item);
-          break;
-        }
-        case WorkKind::control:
+        if (job.item.kind == WorkKind::chain) {
+          if constexpr (Threads >= threadsPerGroup)
+            C::visit(
+                job.item.variant,
+                [&]<int N, int S, bool Token = false, mma::Share Sharing = mma::Share::none>() {
+                  if constexpr ((Threads == 2 * threadsPerGroup) == (Sharing != mma::Share::none))
+                    project(sm.dispatch.fragment(job.item).lease.projection,
+                            [&]<int K>() { chain<N, S, Token, Sharing, K>(job, log); });
+                  else
+                    __trap();
+                });
+          else
+            __trap();
+        } else {
+          switch (job.item.kind) {
+          case WorkKind::feed:
+            feed(job.item);
+            break;
+          case WorkKind::combine: {
+            combine(job.item);
+            break;
+          }
+          case WorkKind::control:
 #ifdef JQ_KERNEL_TRACE
-          useful =
+            useful =
 #endif
-              control(job.item, log);
-          break;
-        default:
-          __trap();
+                control(job.item, log);
+            break;
+          default:
+            __trap();
+          }
         }
-      }
 #ifdef JQ_KERNEL_TRACE
-      if (!(threadIdx.x % Threads)) {
-        if (useful)
-          trace->emit(unsigned(job.item.kind), job.item, Threads / warpSize);
-        else
-          trace->idle += clock64() - trace->cycle;
-      }
+        if (!(threadIdx.x % (collective ? Threads : warpSize))) {
+          if (useful)
+            trace->emit(unsigned(job.item.kind), job.item, collective ? Threads / warpSize : 1);
+          else
+            trace->idle += clock64() - trace->cycle;
+        }
 #endif
+      }
+      // Close even failed claims before the next election. No warp
+      // holds a queue lock across this reuse of the group barrier.
+      if constexpr (Threads > warpSize)
+        if (!collective)
+          l0::named_bar_sync(barrier, Threads);
     }
   }
 

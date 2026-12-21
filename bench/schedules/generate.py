@@ -12,8 +12,17 @@ def main():
         folder.mkdir(exist_ok=True)
         for name, controller in (("internal", 0), ("external", 1)):
             document = {
-                "schema": 3,
-                "compile": {"controllers": controller, "route": {"form": "gemv", "splits": 1}},
+                "schema": 4,
+                "compile": {
+                    "controllers": controller,
+                    "route": [
+                        {
+                            "end": max(json.loads(SPECS[key].read_text())["buckets"]),
+                            "form": "gemv",
+                            "splits": 1,
+                        }
+                    ],
+                },
                 "runtime": {
                     "phi": 0,
                     "control": {"horizon": 0},

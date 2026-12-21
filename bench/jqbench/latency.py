@@ -29,7 +29,15 @@ def _case(engine, spec, bucket, dist, bandwidth_bps, trace):
             weights = torch.full(ids.shape, 1 / k, dtype=torch.float32, device="cuda")
             call = partial(engine.forward_routed, layer, x, ids, weights, valid)
         calls.append(call)
-        splits = engine.artifact.schedule["compile"]["route"]["splits"] if dist == "natural" else 0
+        splits = (
+            next(
+                r["splits"]
+                for r in engine.artifact.schedule["compile"]["route"]
+                if bucket <= r["end"]
+            )
+            if dist == "natural"
+            else 0
+        )
         metrics.append(sol.traffic(spec, ids, splits))
     traffic = {key: mean(m[key] for m in metrics) for key in metrics[0]}
     l2 = torch.cuda.get_device_properties(x.device).L2_cache_size

@@ -47,13 +47,13 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
       .maxK = 32,
       .maxE = 512};
 
-  template <class Logits, int Splits, bool Internal>
-  __device__ __forceinline__ static void select(const float *partials, int32_t *ids, float *weights,
-                                                int first, int end, int valid, int stride,
-                                                int experts, int k, bool renorm, TokenLists lists) {
+  template <class Logits, bool Internal>
+  __device__ __forceinline__ static void
+  select(int splits, const float *partials, int32_t *ids, float *weights, int first, int end,
+         int valid, int stride, int experts, int k, bool renorm, TokenLists lists) {
     for (int t = first; t < end; ++t) {
       if constexpr (Internal) {
-        run<Logits, Splits>(partials, ids, weights, t, stride, valid, stride, experts, k, renorm);
+        run<Logits>(splits, partials, ids, weights, t, stride, valid, stride, experts, k, renorm);
         __syncwarp();
       }
       if (t < valid)
@@ -65,10 +65,10 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
 #endif
   }
 
-  template <class Logits, int Splits>
-  __device__ __forceinline__ static void run(const float *partials, int32_t *ids, float *weights,
-                                             int b, int length, int valid, int stride, int experts,
-                                             int topK, bool renorm) {
+  template <class Logits>
+  __device__ __forceinline__ static void run(int splits, const float *partials, int32_t *ids,
+                                             float *weights, int b, int length, int valid,
+                                             int stride, int experts, int topK, bool renorm) {
     if (b >= length)
       return;
     int lane = threadIdx.x % warpSize;
@@ -96,8 +96,7 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
 #pragma unroll
     for (int i = 0; i < MaxPerLane; i += Pack) {
       float sums[Pack] = {};
-#pragma unroll
-      for (int s = 0; s < Splits; ++s) {
+      for (int s = 0; s < splits; ++s) {
         auto *base = partials + (int64_t(s) * stride + b) * experts;
         if (experts % Pack == 0) {
           if (index(i) < experts) {

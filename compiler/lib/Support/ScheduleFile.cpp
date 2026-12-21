@@ -21,6 +21,7 @@ std::string scheduleSchema() {
                    "compile.controllers",
                    "compile.inbox.capacity",
                    "runtime.ablation.migrate",
+                   "runtime.ablation.borrow",
                    "runtime.control.alpha",
                    "runtime.control.move_limit",
                    "runtime.control.horizon",
@@ -31,8 +32,7 @@ std::string scheduleSchema() {
                    "runtime.control.hysteresis",
                    "compile.cluster",
                    "compile.pdl",
-                   "compile.route.form",
-                   "compile.route.splits",
+                   "compile.route",
                    "compile.static.placement",
                    "compile.prefix.pages",
                    "compile.fragments.capacity",
@@ -64,7 +64,7 @@ std::string scheduleSchema() {
                    "runtime.ablation.capability_masks"})
     fields.push_back(key);
   return llvm::formatv("{0:2}\n", llvm::json::Value(llvm::json::Object{
-                                      {"schema", 3}, {"fields", std::move(fields)}}))
+                                      {"schema", 4}, {"fields", std::move(fields)}}))
       .str();
 }
 llvm::Error updateRuntime(llvm::StringRef directory, llvm::StringRef overrides) {

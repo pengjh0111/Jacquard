@@ -52,7 +52,7 @@ def jacquard(job, data, meta):
     meta["source"] = "manual" if schedule else "default"
     if hasattr(artifact, "schedule"):
         cfg = artifact.schedule
-        meta["splits"] = cfg["compile"]["route"]["splits"]
+        meta["splits"] = next(r["splits"] for r in cfg["compile"]["route"] if b <= r["end"])
     elif not external and job["method"] == "jq-m1.5":
         # M1.5 exports one kernel. Its FP32 partials span [splits, Bmax, E].
         manifest = artifact.manifest

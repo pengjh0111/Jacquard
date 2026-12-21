@@ -64,8 +64,8 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
   jq::l2::route::TokenLists lists{counters.base, s->pairs, B, counters, E};
   auto warp = threadIdx.x / jq::warpSize;
   for (unsigned b = blockIdx.x + W * warp; b < B; b += W * (Config::threads / jq::warpSize)) {
-    jq::l2::route::TopkSelect<16, 32>::select<float, 1, false>(nullptr, s->ids, s->weights, b,
-                                                               b + 1, B, B, E, K, false, lists);
+    jq::l2::route::TopkSelect<16, 32>::select<float, false>(1, nullptr, s->ids, s->weights, b,
+                                                            b + 1, B, B, E, K, false, lists);
   }
   while (!counters.ready(E, B)) {
   }

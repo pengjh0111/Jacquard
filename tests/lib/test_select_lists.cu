@@ -13,8 +13,8 @@ struct Data {
 template <bool Internal> __global__ void selectLists(Data *d) {
   int unit = threadIdx.x / 32;
   jq::l2::route::TokenLists lists{d->counts, d->pairs, tokens, {d->events}, 0};
-  jq::l2::route::TopkSelect<16, 32>::select<float, 1, Internal>(
-      d->scores, d->ids, d->weights, unit * tokens / units, (unit + 1) * tokens / units, tokens,
+  jq::l2::route::TopkSelect<16, 32>::select<float, Internal>(
+      1, d->scores, d->ids, d->weights, unit * tokens / units, (unit + 1) * tokens / units, tokens,
       tokens, experts, k, true, lists);
 }
 template <bool Internal> bool checkLists(Data *device) {

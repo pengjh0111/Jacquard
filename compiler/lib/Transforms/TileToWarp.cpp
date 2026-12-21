@@ -64,10 +64,14 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     if (!pick)
       return pick.takeError();
     if (layer.getMode() == graph::Mode::internal) {
-      auto route = registry.select(c.routeMma ? "jq_warp.router.mma" : "jq_warp.router.rows",
-                                   {dtype}, {}, 0, 0);
-      if (!route)
-        return route.takeError();
+      for (bool mma : {false, true}) {
+        if (!(mma ? c.routeMma : c.routeRows))
+          continue;
+        auto route =
+            registry.select(mma ? "jq_warp.router.mma" : "jq_warp.router.rows", {dtype}, {}, 0, 0);
+        if (!route)
+          return route.takeError();
+      }
     }
     for (auto index : {"token", "pair"}) {
       auto fill = registry.select(

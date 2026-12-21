@@ -424,10 +424,10 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                                            (long long)page);
       }
     }
-    auto *route = requested.getObject("route");
-    if (sampleOpening && (!groupFilter || !frameFilter || !constraint("pool", "window") ||
-                          !forceUp || !forceDown || tokenMenu.value_or(true) || !route ||
-                          !route->getString("form") || !constraint("route", "splits")))
+    auto *route = requested.getArray("route");
+    if (sampleOpening &&
+        (!groupFilter || !frameFilter || !constraint("pool", "window") || !forceUp || !forceDown ||
+         tokenMenu.value_or(true) || !route || route->size() != 1))
       return llvm::createStringError(
           "jq-calibrate requires fixed groups, frames, window, page K, row menu and route");
     auto plan = Search{probes,
@@ -584,13 +584,11 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                            dual,
                            plan->supply};
     pricing.frames = active;
-    std::optional<bool> sampleMma;
-    if (sampleOpening) {
-      pricing.splits = constraint("route", "splits");
-      pricing.sampleOpening = true;
-      sampleMma = route->getString("form") == "mma";
-    }
-    if (auto err = estimates.build(*model, pricing, entries, variants, sampleMma))
+    pricing.sampleOpening = sampleOpening;
+    pricing.materializeRoutes = !sampleOpening;
+    if (sampleOpening)
+      estimates.routes = *route;
+    if (auto err = estimates.build(*model, pricing, entries, variants))
       return err;
     auto lookahead = std::min(active, plan->prime);
     auto cost = estimates.switchCost;
@@ -620,8 +618,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         {"inbox", Object{{"capacity", std::max<int64_t>(dim(schema::E) * active, depth * active)}}},
         {"cluster", 1},
         {"pdl", pdl},
-        {"route",
-         Object{{"form", estimates.mmaRoute ? "mma" : "gemv"}, {"splits", estimates.splits}}},
+        {"route", std::move(estimates.routes)},
         {"static", Object{{"placement", "round_robin"}}},
         {"prefix", Object{{"pages", prefix}}}};
     if (!problem.empty())
@@ -655,10 +652,11 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         {"fragments", Object{{"scan_limit", active}}},
         {"ablation", Object{{"strategy", "auto"},
                             {"migrate", true},
+                            {"borrow", true},
                             {"mode", "auto"},
                             {"capability_masks", uniform(threads / warpSize, 255)}}}};
     Capabilities cfg{};
-    cfg.document = Object{{"schema", 3},
+    cfg.document = Object{{"schema", 4},
                           {"device", device->key()},
                           {"limits", std::move(limits)},
                           {"compile", std::move(compile)},
@@ -686,7 +684,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       pricing.upK = cfg.pageK;
       pricing.downK = cfg.downK;
       pricing.depth = cfg.depth;
-      pricing.splits = cfg.splits;
+      pricing.materializeRoutes = false;
       auto &runtime = *cfg.document.getObject("runtime");
       pricing.prime = *runtime.getObject("pool")->getObject("preissue")->getInteger("depth");
       pricing.delegated.clear();
@@ -697,7 +695,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       pricing.dual = !cfg.streamCaps.empty();
       RuntimeTables resolved;
       if (auto err = resolved.build(*model, pricing, *compiled->getArray("entries"),
-                                    *compiled->getArray("variants"), cfg.routeMma))
+                                    *compiled->getArray("variants"), compiled->getArray("route")))
         return err;
       estimates.predictions = std::move(resolved.predictions);
     }

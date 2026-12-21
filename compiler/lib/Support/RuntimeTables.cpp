@@ -67,7 +67,7 @@ std::vector<double> RuntimeTables::demand(StringRef route, int64_t experts, int6
   return mass;
 }
 Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entries,
-                           const Array &variants, std::optional<bool> routeOverride) {
+                           const Array &variants, const Array *forced) {
   std::string error;
   auto value = [&](Expected<double> result) {
     if (result)
@@ -273,36 +273,58 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
     if (i < p.maxTokens)
       grid.push_back(i);
   grid.push_back(p.maxTokens);
-  double fastest = std::numeric_limits<double>::infinity();
   std::vector<double> opening;
-  if (p.sampleOpening) {
-    mmaRoute = *routeOverride;
-    splits = p.splits;
-  } else {
-    for (bool mma : {false, true}) {
-      if ((mma && !p.internal) || (p.internal && routeOverride && *routeOverride != mma))
-        continue;
-      for (int split : {1, 2, 4, 8}) {
-        if ((!p.internal && split != 1) || split > p.h / p.upK ||
-            (p.internal && p.splits && p.splits != split))
-          continue;
-        std::vector<double> times;
-        for (auto b : grid)
-          times.push_back(value(model.opening(p.h, p.experts, p.k, p.internal, mma, split, b)));
-        auto sum = std::accumulate(times.begin(), times.end(), 0.);
-        if (sum < fastest) {
-          fastest = sum;
-          mmaRoute = mma;
-          splits = split;
-          opening = std::move(times);
+  if (!p.sampleOpening) {
+    // Search only the pricing grid for a trial layout. Materialize the
+    // complete device decision for the winning layout, including every
+    // integer batch between the independent calibration samples.
+    auto choose = [&](int64_t b) {
+      double fastest = std::numeric_limits<double>::infinity();
+      int splits = 0;
+      bool mmaRoute = false;
+      const Object *override = nullptr;
+      if (forced)
+        for (auto &v : *forced) {
+          auto *r = v.getAsObject();
+          if (*r->getInteger("end") >= b) {
+            override = r;
+            break;
+          }
         }
+      for (bool mma : {false, true})
+        for (int split : {1, 2, 4, 8}) {
+          if ((!p.internal && (mma || split != 1)) || split > p.h / p.upK ||
+              (override && (override->getString("form") != (mma ? "mma" : "gemv") ||
+                            override->getInteger("splits") != split)))
+            continue;
+          auto ns = value(model.opening(p.h, p.experts, p.k, p.internal, mma, split, b));
+          if (ns < fastest) {
+            fastest = ns;
+            splits = split;
+            mmaRoute = mma;
+          }
+        }
+      if (p.materializeRoutes) {
+        StringRef form = mmaRoute ? "mma" : "gemv";
+        auto *last = routes.empty() ? nullptr : routes.back().getAsObject();
+        if (last && last->getString("form") == form && last->getInteger("splits") == splits)
+          (*last)["end"] = b;
+        else
+          routes.push_back(Object{{"end", b}, {"form", form}, {"splits", splits}});
       }
-    }
+      return fastest;
+    };
+    if (p.materializeRoutes) {
+      for (int64_t b = 1; b <= p.maxTokens; ++b) {
+        auto ns = choose(b);
+        if (grid[opening.size()] == b)
+          opening.push_back(ns);
+      }
+    } else
+      for (auto b : grid)
+        opening.push_back(choose(b));
     if (!error.empty())
       return createStringError("%s", error.c_str());
-    if (opening.empty())
-      return createStringError("cost model: missing calibrated route.splits=%lld",
-                               (long long)p.splits);
   }
   for (auto [index, b] : enumerate(grid)) {
     auto &choice = *llvm::find_if(choices, [&](auto &c) { return c.last >= b; });

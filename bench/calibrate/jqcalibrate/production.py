@@ -133,13 +133,13 @@ def measure_opening(artifact, spec, mode, batches, repeats):
         yield b, samples[2:]
 
 
-def sample_layout(variants, form="gemv", splits=1):
+def sample_layout(spec, variants, form="gemv", splits=1):
     return {
         "compile": {
             "kernel": {"warpgroups": 2},
             "fragments": {"capacity": 1},
             "pool": {"window": 2, "page_k": [64, 64]},
-            "route": {"form": form, "splits": splits},
+            "route": [{"end": max(spec.buckets), "form": form, "splits": splits}],
             "variants": variants,
         }
     }
@@ -160,7 +160,7 @@ def dispatch(s):
             device=s.index,
             calibration=s.profile,
             _sample_opening=True,
-            schedule=sample_layout(variants),
+            schedule=sample_layout(spec, variants),
         )
         if len(variants) == 4 and n == 3:
             # The six-handler entry includes both sharing directions.
@@ -199,7 +199,7 @@ def compile_point(point, device, dest, profile):
     return jq.compile(
         spec,
         device=device,
-        schedule=sample_layout(variants, form, splits),
+        schedule=sample_layout(spec, variants, form, splits),
         calibration=profile,
         _sample_opening=True,
         out_dir=dest,

@@ -68,7 +68,9 @@ def test_split_router(device, form):
     spec = SPECS["synthetic"]
     block = jq.JqMoEBlock.random(spec, device, seed=17)
     artifact = jq.compile(
-        spec, device=device.index, schedule={"compile": {"route": {"form": form, "splits": 2}}}
+        spec,
+        device=device.index,
+        schedule={"compile": {"route": [{"end": max(spec.buckets), "form": form, "splits": 2}]}},
     )
     engine = jq.Engine(artifact, device.index)
     engine.set_layer(0, weights_from_block(block, artifact.manifest))
@@ -79,3 +81,30 @@ def test_split_router(device, form):
         plan = engine.dump_plan(b, dict(hidden=x, valid_tokens=count))
         check(plan)
         assert torch.equal(plan["output"], first[0])
+
+
+def test_graph_router_range_boundary(device):
+    spec = SPECS["synthetic"]
+    block = jq.JqMoEBlock.random(spec, device, seed=43)
+    route = [
+        {"end": 16, "form": "gemv", "splits": 1},
+        {"end": max(spec.buckets), "form": "mma", "splits": 4},
+    ]
+    artifact = jq.compile(spec, device=device.index, schedule={"compile": {"route": route}})
+    engine = jq.Engine(artifact, device.index)
+    engine.set_layer(0, weights_from_block(block, artifact.manifest))
+    x, valid = inputs(block, 33, device)
+    engine.forward(0, x, valid)
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        out = engine.forward(0, x, valid)
+    for b in (16, 17, 1, 0, 33, 16):
+        valid.fill_(b)
+        graph.replay()
+        if b:
+            check_internal(out, x, block, b)
+        else:
+            assert not out[0].count_nonzero() and (out[1] == -1).all()
+            assert not out[2].count_nonzero()
+        for actual, expected in zip(out, engine.forward(0, x, valid), strict=True):
+            assert torch.equal(actual, expected)

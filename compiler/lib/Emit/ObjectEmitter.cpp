@@ -140,7 +140,17 @@ struct Generator {
       constant("sharedOut", std::max<int64_t>(0, offset(workspace, "shared_out")));
       constant("router", router);
       constant("routeMma", c.routeMma);
-      constant("splits", c.splits);
+      out << "struct Route {bool mma;unsigned splits;};\n";
+      out << "__device__ static Route route(unsigned valid){\n";
+      for (auto &r : *c.document.getObject("compile")->getArray("route")) {
+        auto *v = r.getAsObject();
+        auto end = *v->getInteger("end");
+        if (end != c.maxTokens)
+          out << "if(valid<=" << end << ") ";
+        out << "return {" << int(v->getString("form") == "mma") << "," << *v->getInteger("splits")
+            << "};\n";
+      }
+      out << "}\n";
       constant("maxTokens", c.maxTokens);
       constant("maxParts", c.maxParts);
       constant("maxWidth", c.maxWidth);
@@ -192,6 +202,7 @@ struct Generator {
       constant("trace", std::max<int64_t>(0, offset(workspace, schema::trace)));
       constant("traceRecords", c.traceRecords);
       constant("scan", Capabilities::Scan);
+      constant("borrow", Capabilities::Borrow);
       constant("masks", Capabilities::Masks);
       constant("sigma", Capabilities::Sigma);
       constant("phi", Capabilities::Phi);
