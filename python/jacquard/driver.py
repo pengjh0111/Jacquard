@@ -241,6 +241,7 @@ def compile(
     policy_overrides: dict[str, Any] | None = None,
     schedule: str | Path | dict[str, Any] | None = None,
     calibration: str | None = None,
+    _sample_opening: bool = False,
     debug: bool = False,
     trace: bool = False,
     out_dir: str | None = None,
@@ -275,7 +276,7 @@ def compile(
     )
     tuning = load_policy(pkg / "data" / "policy.yaml", policy_overrides)
     (directory / "policy.yaml").write_text(yaml.safe_dump(tuning))
-    dev_options: list[str] = []
+    dev_options: list[str] = ["--sample-opening"] if _sample_opening else []
     if schedule is not None:
         if isinstance(schedule, dict):
             override_file = directory / "overrides.json"

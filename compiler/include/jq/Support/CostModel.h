@@ -18,7 +18,8 @@ public:
   // PageK, D, preissue, N, S, token-major, sharing, source, delegated, full grid.
   using FragmentKey = std::array<int64_t, 10>;
   std::map<FragmentKey, double> fragments;
-  static llvm::Expected<CostModel> read(llvm::StringRef path, const DeviceInfo &device);
+  static llvm::Expected<CostModel> read(llvm::StringRef path, const DeviceInfo &device,
+                                        bool sampleOpening = false);
   static llvm::Expected<CostModel> parse(llvm::StringRef groups);
   llvm::Expected<double> query(llvm::StringRef key, llvm::ArrayRef<double> point = {}) const;
   llvm::Expected<double> dispatchBytes(double count) const;

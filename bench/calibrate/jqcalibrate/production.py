@@ -81,7 +81,7 @@ def reduce(s):
 
 
 def reconf(s):
-    data = measure(s.index, Path("targets/sm90a.yaml"), [2, 8, 32], s.reps)
+    data = measure(s.index, jq.driver.package_dir() / "targets" / "sm90a.yaml", [2, 8, 32], s.reps)
     s.rows.extend(data.pop("rows"))
     s.probes["p12_reconf"] = data
     return {
@@ -133,6 +133,18 @@ def measure_opening(artifact, spec, mode, batches, repeats):
         yield b, samples[2:]
 
 
+def sample_layout(variants, form="gemv", splits=1):
+    return {
+        "compile": {
+            "kernel": {"warpgroups": 2},
+            "fragments": {"capacity": 1},
+            "pool": {"window": 2, "page_k": [64, 64]},
+            "route": {"form": form, "splits": splits},
+            "variants": variants,
+        }
+    }
+
+
 def dispatch(s):
     spec = engines.routed(jq.MoESpec.from_json(SPECS["W1"]), "external")
     counts, sizes, entries = [], [], []
@@ -146,13 +158,9 @@ def dispatch(s):
         artifact = jq.compile(
             spec,
             device=s.index,
-            schedule={
-                "compile": {
-                    "kernel": {"warpgroups": 2},
-                    "pool": {"window": 2, "page_k": [64, 64]},
-                    "variants": variants,
-                }
-            },
+            calibration=s.profile,
+            _sample_opening=True,
+            schedule=sample_layout(variants),
         )
         if len(variants) == 4 and n == 3:
             # The six-handler entry includes both sharing directions.
@@ -167,7 +175,9 @@ def dispatch(s):
                 tables["mode"].append(0)
                 tables["feed"].append("self")
             schedule["compile"]["variants"] = variants
-            artifact = jq.compile(spec, device=s.index, schedule=schedule)
+            artifact = jq.compile(
+                spec, device=s.index, schedule=schedule, calibration=s.profile, _sample_opening=True
+            )
         cubin = artifact.dir / "kernel.cubin"
         listing = subprocess.check_output(["cuobjdump", "-sass", str(cubin)], text=True)
         size = len(re.findall(r"^\s*/\*[\da-f]+\*/", listing, re.M)) * 16
@@ -182,11 +192,18 @@ def dispatch(s):
     return {"sass": grid([counts], sizes), "entry_ns": grid([counts], entries)}
 
 
-def compile_point(point, device, dest):
+def compile_point(point, device, dest, profile):
     key, mode, form, splits = point
     spec = engines.routed(jq.MoESpec.from_json(SPECS[key]), mode)
-    fields = {"route": {"form": form, "splits": splits}}
-    return jq.compile(spec, device=device, schedule={"compile": fields}, out_dir=dest), spec
+    variants = [dict(family="row", N=WIDTHS[0], S=state) for state in (1, 2)]
+    return jq.compile(
+        spec,
+        device=device,
+        schedule=sample_layout(variants, form, splits),
+        calibration=profile,
+        _sample_opening=True,
+        out_dir=dest,
+    ), spec
 
 
 def prologue(s):
@@ -202,7 +219,7 @@ def prologue(s):
         ProcessPoolExecutor(max_workers=5, mp_context=multiprocessing.get_context("spawn")) as pool,
     ):
         pending = [
-            pool.submit(compile_point, point, s.index, str(Path(tmp) / str(i)))
+            pool.submit(compile_point, point, s.index, str(Path(tmp) / str(i)), s.profile)
             for i, point in enumerate(points)
         ]
         for (key, mode, form, splits), future in zip(points, pending, strict=True):

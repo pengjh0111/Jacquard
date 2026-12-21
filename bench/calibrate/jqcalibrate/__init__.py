@@ -27,7 +27,8 @@ def write(path: Path, data: dict) -> None:
 
 
 class Session:
-    def __init__(self, device: int) -> None:
+    def __init__(self, device: int, profile: Path) -> None:
+        self.profile = str(profile.resolve())
         self.index = device
         self.reps = REPS
         self.device = query_device(device)
@@ -240,13 +241,15 @@ def main() -> None:
     require_idle(args.device)
     meta = stamp()
     meta["utc"] = datetime.now(timezone.utc).isoformat()
-    s = Session(args.device)
+    s = Session(args.device, args.out)
     out = args.out
     previous = json.loads(out.read_text()) if out.exists() else None
     if previous and (previous["schema"] != 5 or previous["device"]["key"] != s.device["key"]):
         parser.error(f"incompatible calibration {out} for {s.device['key']}")
     groups = previous["groups"] if previous else {}
     stamps = previous["stamps"] if previous else {}
+    # Opening and dispatch only depend on the independent probe groups.
+    names.sort(key=lambda name: name in ("dispatch", "prologue"))
     for name in names:
         print(f"Measuring {name}", flush=True)
         stamps[name] = meta

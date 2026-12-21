@@ -275,30 +275,35 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
   grid.push_back(p.maxTokens);
   double fastest = std::numeric_limits<double>::infinity();
   std::vector<double> opening;
-  for (bool mma : {false, true}) {
-    if ((mma && !p.internal) || (p.internal && routeOverride && *routeOverride != mma))
-      continue;
-    for (int split : {1, 2, 4, 8}) {
-      if ((!p.internal && split != 1) || split > p.h / p.upK ||
-          (p.internal && p.splits && p.splits != split))
+  if (p.sampleOpening) {
+    mmaRoute = *routeOverride;
+    splits = p.splits;
+  } else {
+    for (bool mma : {false, true}) {
+      if ((mma && !p.internal) || (p.internal && routeOverride && *routeOverride != mma))
         continue;
-      std::vector<double> times;
-      for (auto b : grid)
-        times.push_back(value(model.opening(p.h, p.experts, p.k, p.internal, mma, split, b)));
-      auto sum = std::accumulate(times.begin(), times.end(), 0.);
-      if (sum < fastest) {
-        fastest = sum;
-        mmaRoute = mma;
-        splits = split;
-        opening = std::move(times);
+      for (int split : {1, 2, 4, 8}) {
+        if ((!p.internal && split != 1) || split > p.h / p.upK ||
+            (p.internal && p.splits && p.splits != split))
+          continue;
+        std::vector<double> times;
+        for (auto b : grid)
+          times.push_back(value(model.opening(p.h, p.experts, p.k, p.internal, mma, split, b)));
+        auto sum = std::accumulate(times.begin(), times.end(), 0.);
+        if (sum < fastest) {
+          fastest = sum;
+          mmaRoute = mma;
+          splits = split;
+          opening = std::move(times);
+        }
       }
     }
+    if (!error.empty())
+      return createStringError("%s", error.c_str());
+    if (opening.empty())
+      return createStringError("cost model: missing calibrated route.splits=%lld",
+                               (long long)p.splits);
   }
-  if (!error.empty())
-    return createStringError("%s", error.c_str());
-  if (opening.empty())
-    return createStringError("cost model: missing calibrated route.splits=%lld",
-                             (long long)p.splits);
   for (auto [index, b] : enumerate(grid)) {
     auto &choice = *llvm::find_if(choices, [&](auto &c) { return c.last >= b; });
     double cost = 0;
@@ -336,8 +341,10 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
       auto reduce = combine * b * (p.h / 64) / p.workers;
       auto residue = tail[1];
       double parallel = phaseNs[0] + phaseNs[1];
-      double time = launch + opening[index] + parallel + dependency + pack + reduce + residue;
       cost += (work[0] + work[1]) / (3 * p.sms);
+      if (p.sampleOpening)
+        continue;
+      double time = launch + opening[index] + parallel + dependency + pack + reduce + residue;
       predictions.push_back(Object{{"tokens", b},
                                    {"route", route},
                                    {"ns", integer(time)},

@@ -11,6 +11,7 @@ struct Pricing {
   bool internal, dual;
   std::vector<bool> delegated;
   int64_t splits = 0, frames = 1;
+  bool sampleOpening = false;
 };
 struct RuntimeTables {
   static std::vector<double> demand(llvm::StringRef route, int64_t experts, int64_t k);

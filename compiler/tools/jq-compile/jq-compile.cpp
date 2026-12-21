@@ -27,6 +27,8 @@ cl::opt<std::string> ops("ops", cl::Required, cl::desc("Operation registry JSON 
 cl::opt<std::string> output("out-dir", cl::Required, cl::desc("Output directory"));
 cl::opt<bool> runtimeOnly("runtime-only",
                           cl::desc("Update runtime fields of an existing artifact"));
+cl::opt<bool> sampleOpening("sample-opening",
+                            cl::desc("Build a fixed jq-calibrate opening measurement"));
 cl::opt<bool> trace("trace", cl::desc("Allocate and emit trace records"));
 cl::opt<std::string> schedule("schedule", cl::desc("Schedule overrides"));
 cl::opt<bool> dumpIr("dump-ir", cl::desc("Write the IR after each pass"));
@@ -68,6 +70,8 @@ int main(int argc, char **argv) {
   if (!input)
     return 1;
 
+  if (sampleOpening)
+    (*input)->setAttr("jq.sample_opening", UnitAttr::get(&context));
   if (!schedule.empty())
     (*input)->setAttr("jq.schedule_file", StringAttr::get(&context, schedule));
   llvm::SmallVector<std::unique_ptr<Pass>> passes;

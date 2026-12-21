@@ -12,7 +12,7 @@
 using namespace llvm;
 
 namespace jq {
-Expected<CostModel> CostModel::read(StringRef path, const DeviceInfo &device) {
+Expected<CostModel> CostModel::read(StringRef path, const DeviceInfo &device, bool sampleOpening) {
   constexpr StringRef groups[] = {"stream",    "fragment", "sync",    "step",     "dispatch",
                                   "retention", "reduce",   "launch",  "gather",   "prologue",
                                   "feed",      "lease",    "control", "strategy", "reconf"};
@@ -43,10 +43,13 @@ Expected<CostModel> CostModel::read(StringRef path, const DeviceInfo &device) {
     return createStringError("calibration %s: device.key %s does not match %s", path.str().c_str(),
                              actual.str().c_str(), key.c_str());
   auto *values = object->getObject("groups");
-  for (auto group : groups)
+  for (auto group : groups) {
+    if (sampleOpening && (group == "dispatch" || group == "prologue"))
+      continue;
     if (!values || !values->getObject(group) || values->getObject(group)->empty())
       return createStringError("calibration %s: missing group %s. Run %s", path.str().c_str(),
                                group.str().c_str(), command.c_str());
+  }
   // The raw samples and stamp have no effect on selection.
   return parse(formatv("{0}", json::Value(std::move(*values))).str());
 }

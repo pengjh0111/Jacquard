@@ -104,6 +104,7 @@ struct Search {
   std::array<int64_t, 3> weights;
   int64_t codeBudget;
   std::optional<bool> tokenMenu;
+  bool sampleOpening;
   struct Layout {
     int64_t groups = 0, active = 0, page = 0, down = 0, depth = 0, prime = 0, unit = 0;
     double score = std::numeric_limits<double>::infinity();
@@ -233,26 +234,34 @@ struct Search {
               }
               if (supply.size() != options.size())
                 continue;
-              Pricing params{
-                  h,        inner, shared, experts, k,    maxTokens, device.numSms, device.numSms,
-                  inflight, slots, depth,  prime,   page, down,      outer,         widths.front(),
-                  mmaRoute, mixed, supply};
-              params.frames = active;
-              RuntimeTables trial;
-              if (auto err = trial.build(model, params, entries, options))
-                return std::move(err);
+              // A calibration run has a single fixed layout. There is no
+              // entry-time or code-size estimate until its cubin is measured.
+              if (sampleOpening && prime != depth)
+                continue;
               double score = 0;
-              for (auto [index, pred] : llvm::enumerate(trial.predictions))
-                score +=
-                    double(weights[index % weights.size()]) * *pred.getAsObject()->getInteger("ns");
-              best.report.push_back(Object{{"groups", groups},
-                                           {"frames", active},
-                                           {"window", depth},
-                                           {"preissue", prime},
-                                           {"page_k", Array{page, down}},
-                                           {"token_rows", tokenRows},
-                                           {"weighted_latency_ns", score}});
-              if (score < best.score) {
+              if (!sampleOpening) {
+                Pricing params{h,        inner,     shared,        experts,
+                               k,        maxTokens, device.numSms, device.numSms,
+                               inflight, slots,     depth,         prime,
+                               page,     down,      outer,         widths.front(),
+                               mmaRoute, mixed,     supply};
+                params.frames = active;
+                RuntimeTables trial;
+                if (auto err = trial.build(model, params, entries, options))
+                  return std::move(err);
+
+                for (auto [index, pred] : llvm::enumerate(trial.predictions))
+                  score += double(weights[index % weights.size()]) *
+                           *pred.getAsObject()->getInteger("ns");
+                best.report.push_back(Object{{"groups", groups},
+                                             {"frames", active},
+                                             {"window", depth},
+                                             {"preissue", prime},
+                                             {"page_k", Array{page, down}},
+                                             {"token_rows", tokenRows},
+                                             {"weighted_latency_ns", score}});
+              }
+              if (sampleOpening || score < best.score) {
                 best.groups = groups;
                 best.tokenRows = tokenRows;
                 best.active = active;
@@ -357,7 +366,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto calibration = module->getAttrOfType<StringAttr>("jq.calibration_path");
     if (!calibration)
       return llvm::createStringError("missing dispatch calibration");
-    auto model = CostModel::read(calibration.getValue(), *device);
+    bool sampleOpening = module->hasAttr("jq.sample_opening");
+    auto model = CostModel::read(calibration.getValue(), *device, sampleOpening);
     if (!model)
       return model.takeError();
     ProbeMenu probes;
@@ -414,6 +424,12 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                                            (long long)page);
       }
     }
+    auto *route = requested.getObject("route");
+    if (sampleOpening && (!groupFilter || !frameFilter || !constraint("pool", "window") ||
+                          !forceUp || !forceDown || tokenMenu.value_or(true) || !route ||
+                          !route->getString("form") || !constraint("route", "splits")))
+      return llvm::createStringError(
+          "jq-calibrate requires fixed groups, frames, window, page K, row menu and route");
     auto plan = Search{probes,
                        *model,
                        *target,
@@ -430,7 +446,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                        {num(policy, "uniform_weight"), num(policy, "zipf_weight"),
                         num(policy, "hot_weight")},
                        budget,
-                       tokenMenu}
+                       tokenMenu,
+                       sampleOpening}
                     .run(widths, outerWidth, groupFilter, frameFilter, inflight,
                          layer.getMode() == graph::Mode::internal);
     if (!plan)
@@ -479,6 +496,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         }
         variants.push_back(Object{{"family", "row"}, {"N", n}, {"S", states}});
       }
+      if (sampleOpening)
+        continue;
       auto size = model->dispatchBytes(count + added);
       if (!size)
         return size.takeError();
@@ -565,7 +584,13 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                            dual,
                            plan->supply};
     pricing.frames = active;
-    if (auto err = estimates.build(*model, pricing, entries, variants))
+    std::optional<bool> sampleMma;
+    if (sampleOpening) {
+      pricing.splits = constraint("route", "splits");
+      pricing.sampleOpening = true;
+      sampleMma = route->getString("form") == "mma";
+    }
+    if (auto err = estimates.build(*model, pricing, entries, variants, sampleMma))
       return err;
     auto lookahead = std::min(active, plan->prime);
     auto cost = estimates.switchCost;
@@ -653,7 +678,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto *compiled = cfg.document.getObject("compile");
     // A schedule import can change the entry partition independently
     // of the local budget. Report the resolved menu on both round trips.
-    if (input || !schedule.getValue().empty()) {
+    if (!sampleOpening && (input || !schedule.getValue().empty())) {
       pricing.workers = cfg.workers;
       pricing.slots = cfg.slots;
       pricing.frames = cfg.active;
@@ -677,23 +702,24 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       estimates.predictions = std::move(resolved.predictions);
     }
     Array report;
-    for (auto &entry : cfg.entries) {
-      int64_t count = entry.widths.size() + cfg.tokenRows.size() + cfg.weightPairs.size() +
-                      cfg.activationPairs.size();
-      for (auto n : entry.widths)
-        count += llvm::is_contained(cfg.outerWidths, n);
-      auto bytes = model->dispatchBytes(count);
-      if (!bytes)
-        return bytes.takeError();
-      auto entryNs = model->dispatchEntry(count);
-      if (!entryNs)
-        return entryNs.takeError();
-      report.push_back(Object{{"first", entry.first},
-                              {"last", entry.last},
-                              {"variants", count},
-                              {"sass_bytes", *bytes},
-                              {"entry_ns", *entryNs}});
-    }
+    if (!sampleOpening)
+      for (auto &entry : cfg.entries) {
+        int64_t count = entry.widths.size() + cfg.tokenRows.size() + cfg.weightPairs.size() +
+                        cfg.activationPairs.size();
+        for (auto n : entry.widths)
+          count += llvm::is_contained(cfg.outerWidths, n);
+        auto bytes = model->dispatchBytes(count);
+        if (!bytes)
+          return bytes.takeError();
+        auto entryNs = model->dispatchEntry(count);
+        if (!entryNs)
+          return entryNs.takeError();
+        report.push_back(Object{{"first", entry.first},
+                                {"last", entry.last},
+                                {"variants", count},
+                                {"sass_bytes", *bytes},
+                                {"entry_ns", *entryNs}});
+      }
     Object summary{{"layout_search", std::move(plan->report)},
                    {"legal_menu", std::move(probes.legal)},
                    {"entries", std::move(report)},
