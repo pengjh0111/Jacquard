@@ -167,7 +167,7 @@ def test_item_trace(build_engine, device, tmp_path):
 
 @pytest.mark.parametrize("preissue", [0, 1])
 def test_supply_invariance(build_engine, device, preissue):
-    engine, block = build_engine("synthetic")
+    engine, block = build_engine("synthetic", schedule={"compile": {"fragments": {"capacity": 1}}})
     x, valid = inputs(block, 75, device)
     base = engine.runtime_schedule()
     graph = torch.cuda.CUDAGraph()

@@ -325,7 +325,9 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
       double phaseNs[2];
       for (unsigned phase : {0, 1}) {
         double stream = bandwidth(phase ? p.downK : p.upK, double(p.workers) / p.sms);
-        phaseNs[phase] = std::max(work[phase], traffic[phase] / stream) / p.workers;
+        // Different chains can overlap, but share the measured SM stream.
+        // The serial dependency and final unit still pay full chain service.
+        phaseNs[phase] = std::max(work[phase] / p.frames, traffic[phase] / stream) / p.workers;
       }
       // Estimate the exposed wait using one unbalanced upstream
       // unit and the dispersion of the active expert set.

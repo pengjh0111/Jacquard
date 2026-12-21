@@ -21,15 +21,8 @@ def test_token_m(device):
     }
     row = jq.compile(spec, device=device.index, schedule=options)
     schedule = row.schedule
-    built = schedule["compile"]
     tables = schedule["runtime"]["tables"]
-    built["variants"].append({"family": "token", "N": 128, "S": 1})
-    for m in built["modes"]:
-        m["activation_bytes"] = m["slots"] * 64 * max(built["pool"]["page_k"]) * 2
-    for key in ("page_cost", "merge_cost", "chain_fixed"):
-        tables[key].extend(tables[key][-2:])
-    tables["mode"].append(0)
-    tables["feed"].append("delegate")
+    assert any(v["family"] == "token" for v in schedule["compile"]["variants"])
     artifact = jq.compile(spec, device=device.index, schedule=schedule)
     use = artifact.manifest["kernels"][0]["resources"]
     assert use["stack_bytes"] == use["spill_store_bytes"] == use["spill_load_bytes"] == 0, use

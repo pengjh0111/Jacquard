@@ -16,6 +16,7 @@ def test_pairs(device):
         "compile": {
             "kernel": {"warpgroups": 2},
             "fragments": {"capacity": 1},
+            "variants": [dict(family="row", N=n, S=i) for n in (8, 16) for i in (1, 2)],
             "pool": {"window": 2, "page_k": [64, 64]},
         }
     }

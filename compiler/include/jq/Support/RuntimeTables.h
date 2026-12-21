@@ -10,7 +10,7 @@ struct Pricing {
   int64_t outer, resident;
   bool internal, dual;
   std::vector<bool> delegated;
-  int64_t splits = 0;
+  int64_t splits = 0, frames = 1;
 };
 struct RuntimeTables {
   static std::vector<double> demand(llvm::StringRef route, int64_t experts, int64_t k);
