@@ -8,13 +8,13 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from checks import assert_close_to_reference
 from collect import (
     ABLATE,
     ROOT,
     ROUTES,
     Dataset,
     abba,
-    admit,
     bindings,
     clock,
     env,
@@ -24,9 +24,38 @@ from collect import (
     time_calls,
 )
 from compare.run import clocks
+from jacquard import reference
+
+
+def admit(e, data, raw, ds, state):
+    x = data["x"]
+    if "ids" in data:
+        ids, weights = data["ids"], data["weights"]
+        out = raw[0] if isinstance(raw, tuple) else raw
+    else:
+        out, ids, weights = raw
+        r = ds.spec.routing
+        table = e.artifact.schedule["compile"]["route"]
+        route = next(r for r in table if r["end"] >= len(x)) if isinstance(table, list) else table
+        valid, scores = reference.router_validity(
+            ids,
+            weights,
+            x,
+            state["jq_w_router"],
+            r.logits_dtype,
+            r.renorm,
+            splits=route["splits"],
+        )
+        assert valid.all() and scores.all(), ("router", int((~valid).sum()), int((~scores).sum()))
+    ref = reference.moe_experts(
+        x, ids, weights, state["jq_w13"], state["jq_w2"], state.get("jq_ws13"), state.get("jq_ws2")
+    )
+    assert_close_to_reference(out, ref, ds.spec.dtype)
+    return out.clone(), float((out.float() - ref.float()).abs().max())
 
 
 def measure(ds, mode, stamp):
+    layout = os.environ.get("JQ_LAYOUT", "L0")
     routes = ROUTES[:1] if mode == "internal" else ROUTES[1:]
     jobs = {}
     for route in routes:
@@ -41,9 +70,9 @@ def measure(ds, mode, stamp):
     if not jobs:
         return
     count = max(job["layers"] for _, job, _ in jobs.values())
-    p = setup(ds, mode, "L0", "prod", count)
-    t = setup(ds, mode, "L0", "time", 1)
-    tr = setup(ds, mode, "L0", "trace", 1)
+    p = setup(ds, mode, layout, "prod", count)
+    t = setup(ds, mode, layout, "time", 1)
+    tr = setup(ds, mode, layout, "trace", 1)
     k = p.artifact.manifest["kernels"][0]
     for (route, b), (dst, job, traffic) in jobs.items():
         data = tensor(job["data"])
@@ -108,7 +137,7 @@ def measure(ds, mode, stamp):
             trace=summary(trace, tr),
             events=len(a),
             case="default",
-            n="L0",
+            n=layout,
         )
         dst.write_text(json.dumps(row, allow_nan=False))
         print(dst.name, runs[-1]["A"][1], runs[-1]["B"][1], flush=True)

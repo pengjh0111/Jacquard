@@ -1,0 +1,43 @@
+--- a/python/jacquard/driver.py
++++ b/python/jacquard/driver.py
+@@ -119,29 +119,17 @@
+
+     axis = target["mma"]["n"]
+     rows = []
+-    for groups in (2, 3, 4):
+-        launch = limit(groups)
+-        caps = {launch}
+-        if groups == 3:
+-            caps.update((launch - 2 * quantum, launch + quantum))
+-        for cap in sorted(caps):
+-            if cap < regs["min"] or cap > regs["max"]:
+-                continue
+-            base = dict(cap=cap, launch=launch, threads=groups * 128)
+-            for kind in ("control", "combine", "feed"):
+-                rows.append(dict(**base, kind=kind, share="none", token=False, n=axis["min"], s=1))
+-            if cap < launch:
+-                continue
+-            for token, s in [(False, 1), (False, 2), (True, 1)]:
+-                for n in range(axis["min"], axis["max"] + 1, axis["step"]):
+-                    if token and (n < 128 or n % 64) or not token and n > 64:
+-                        continue
+-                    for share in (
+-                        ("none", "weight", "activation")
+-                        if groups == 2 and not token and s == 1
+-                        else ("none",)
+-                    ):
+-                        rows.append(dict(**base, kind="chain", share=share, n=n, token=token, s=s))
++    for groups, cap in [(3,136),(3,184),(3,120),(3,192),(3,88),(3,208),(3,104),(3,200),(4,48),(4,208),(2,256)]:
++        launch=limit(groups)
++        base=dict(cap=cap,launch=launch,threads=groups*128,share="none")
++        if groups==2:
++            rows.append(dict(**base,kind="chain",n=128,s=1,token=False))
++            continue
++        for kind in ("control","combine","feed"):
++            rows.append(dict(**base,kind=kind,n=axis["min"],s=1,token=False))
++        if cap>launch:
++            for n,s in [(8,1),(8,2),(16,1),(32,1),(128,1)]:
++                rows.append(dict(**base,kind="chain",n=n,s=s,token=n==128))
+
+     def compile_batch(batch):
+         with tempfile.TemporaryDirectory(prefix="jq-region-") as tmp:

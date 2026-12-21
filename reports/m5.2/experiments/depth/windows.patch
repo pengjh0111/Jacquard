@@ -1,0 +1,48 @@
+diff --git a/compiler/lib/Dialect/Warp/Warp.cpp b/compiler/lib/Dialect/Warp/Warp.cpp
+index 12ce076..320311c 100644
+--- a/compiler/lib/Dialect/Warp/Warp.cpp
++++ b/compiler/lib/Dialect/Warp/Warp.cpp
+@@ -228,7 +228,7 @@ LogicalResult verifyModes(Config config, const TargetSpec &target, const DeviceI
+     if (bytes > memory)
+       return mode.emitOpError("smem bytes ") << bytes << " exceed " << memory;
+     auto k = mode.getMmaInflight();
+-    if (k > 2 || k >= pool.getDepth() || mode.getReservedSlots() != pool.getDepth() ||
++    if (k > 3 || k >= pool.getDepth() || mode.getReservedSlots() != pool.getDepth() ||
+         mode.getReservedSlots() >= mode.getSlots() ||
+         mode.getReservedActivation() != pool.getDepth() * pool.getPageActivation() ||
+         mode.getReservedActivation() > mode.getActivationBytes() ||
+diff --git a/compiler/lib/Support/Capabilities.cpp b/compiler/lib/Support/Capabilities.cpp
+index 06fa188..e07b907 100644
+--- a/compiler/lib/Support/Capabilities.cpp
++++ b/compiler/lib/Support/Capabilities.cpp
+@@ -331,7 +331,7 @@ llvm::Error Capabilities::validate() {
+   for (auto &shape : mode.array("executors", groups))
+     if (shape.getAsString() != "mma")
+       mode.fail("executors", "launch cap requires mma");
+-  inflight = mode.number("mma_inflight", 1, 2);
++  inflight = mode.number("mma_inflight", 0, 3);
+   depth = pool.number("window", inflight + 1, 32);
+   reserve = mode.number("reserved_slots", depth, depth);
+   reserveAct = mode.number("reserved_activation", depth, depth);
+@@ -400,7 +400,7 @@ llvm::Error Capabilities::validate() {
+   // also asserts that the C++ storage fits this layout.
+   auto fixed = metadataBytes(experts, workers, threads, active, depth, slots, actSlots,
+                              active * depth * ((slotBytes + actBytes) / unitBytes));
+-  residentBytes = mode.number("resident_bytes", widths.front() * hidden * 2, smemLimit);
++  residentBytes = mode.number("resident_bytes", 1024, smemLimit);
+   if (residentBytes % 1024)
+     mode.fail("resident_bytes", "expected a multiple of 1024");
+   auto opening = routeMma ? groups * 2 * (64 + 8) * panelBytes : 0;
+diff --git a/compiler/lib/Transforms/ChooseCapabilities.cpp b/compiler/lib/Transforms/ChooseCapabilities.cpp
+index 722dc71..eccc704 100644
+--- a/compiler/lib/Transforms/ChooseCapabilities.cpp
++++ b/compiler/lib/Transforms/ChooseCapabilities.cpp
+@@ -197,7 +197,7 @@ struct Search {
+                                               slots, active * depth * bytes / unit);
+               auto opening =
+                   mmaRoute ? groups * 2 * (target.mma.m + target.mma.n.min) * panelBytes : 0;
+-              if (fixed + slots * bytes + widths.front() * h * 2 + opening >
++              if (fixed + slots * bytes + 1024 + opening >
+                   std::min(target.smemPerCtaMax, device.smemPerBlockOptin))
+                 continue;
+               auto options = Array(menu);

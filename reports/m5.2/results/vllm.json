@@ -1,0 +1,2371 @@
+{
+  "command": "bash reports/m5.2/experiments/vllm/run.sh",
+  "commit": "a48227cb299cb1c833960e5a85c017e4d4ec84d0",
+  "dirty": false,
+  "versions": {
+    "torch": "2.8.0",
+    "vllm": "0.11.0",
+    "transformers": "4.57.1",
+    "jacquard": "0.1.0"
+  },
+  "gpu": "1",
+  "uuid": "344fa712-6ca8-3673-b04b-33b9c3cbffac",
+  "runs": {
+    "eager": [
+      {
+        "plugin": "1",
+        "batch": 1,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ]
+        ]
+      },
+      {
+        "plugin": "1",
+        "batch": 3,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ],
+          [
+            125,
+            9,
+            110,
+            125,
+            125,
+            121
+          ],
+          [
+            125,
+            9,
+            0,
+            238,
+            125,
+            238
+          ]
+        ]
+      },
+      {
+        "plugin": "1",
+        "batch": 2,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ],
+          [
+            125,
+            9,
+            110,
+            125,
+            125,
+            121
+          ]
+        ]
+      },
+      {
+        "plugin": "1",
+        "batch": 1,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ]
+        ]
+      }
+    ],
+    "worker": [
+      {
+        "plugin": "1",
+        "batch": 1,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ]
+        ]
+      },
+      {
+        "plugin": "1",
+        "batch": 3,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ],
+          [
+            125,
+            9,
+            110,
+            125,
+            125,
+            121
+          ],
+          [
+            125,
+            9,
+            0,
+            238,
+            125,
+            238
+          ]
+        ]
+      },
+      {
+        "plugin": "1",
+        "batch": 2,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ],
+          [
+            125,
+            9,
+            110,
+            125,
+            125,
+            121
+          ]
+        ]
+      },
+      {
+        "plugin": "1",
+        "batch": 1,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ]
+        ]
+      }
+    ],
+    "run1": [
+      {
+        "plugin": "1",
+        "batch": 1,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ]
+        ],
+        "kernel_counts": {
+          "unrolled_elementwise_kernel": 47,
+          "vectorized_elementwise_kernel": 7,
+          "prepare_varlen_num_blocks_kernel": 6,
+          "triton_red_fused__to_copy_add_embedding_mean_mul_pow_rsqrt_0": 6,
+          "nvjet_tst_64x8_64x16_4x1_v_bz_TNT": 24,
+          "triton_per_fused__to_copy_mean_pow_1": 6,
+          "triton_per_fused__to_copy_mean_pow_2": 12,
+          "triton_poi_fused_add_mul_sub_3": 6,
+          "triton_poi_fused_add_mul_sub_4": 12,
+          "triton_poi_fused_view_5": 6,
+          "reshape_and_cache_flash_kernel": 12,
+          "device_kernel": 24,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_0": 12,
+          "nvjet_tst_8x64_64x16_1x1_v_bz_TNN": 2,
+          "topkGatingSoftmax": 12,
+          "reduce_kernel": 18,
+          "elementwise_kernel": 12,
+          "jq_moe": 12,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_1": 12,
+          "triton_per_fused__to_copy_mean_pow_3": 6,
+          "triton_poi_fused_add_mul_sub_5": 6,
+          "triton_poi_fused_view_6": 6,
+          "index_elementwise_kernel": 6,
+          "nvjet_tst_8x64_64x16_4x1_v_bz_TNN": 6,
+          "nvjet_tst_64x8_64x16_1x1_v_bz_TNT": 10
+        },
+        "expert_events_ns": [
+          [
+            "topkGatingSoftmax",
+            31384417,
+            1504,
+            21474836484
+          ],
+          [
+            "jq_moe",
+            31389633,
+            164446,
+            21474836487
+          ],
+          [
+            "topkGatingSoftmax",
+            31601119,
+            1472,
+            34359738372
+          ],
+          [
+            "jq_moe",
+            31606239,
+            105183,
+            34359738375
+          ],
+          [
+            "topkGatingSoftmax",
+            33547436,
+            1472,
+            188978561038
+          ],
+          [
+            "jq_moe",
+            33552940,
+            99007,
+            188978561041
+          ],
+          [
+            "topkGatingSoftmax",
+            33696554,
+            1472,
+            188978561056
+          ],
+          [
+            "jq_moe",
+            33702826,
+            96639,
+            188978561059
+          ],
+          [
+            "topkGatingSoftmax",
+            34607521,
+            1472,
+            188978561038
+          ],
+          [
+            "jq_moe",
+            34613633,
+            94623,
+            188978561041
+          ],
+          [
+            "topkGatingSoftmax",
+            34751872,
+            1472,
+            188978561056
+          ],
+          [
+            "jq_moe",
+            34758240,
+            94751,
+            188978561059
+          ],
+          [
+            "topkGatingSoftmax",
+            35653495,
+            1504,
+            188978561038
+          ],
+          [
+            "jq_moe",
+            35659639,
+            96479,
+            188978561041
+          ],
+          [
+            "topkGatingSoftmax",
+            35800213,
+            1504,
+            188978561056
+          ],
+          [
+            "jq_moe",
+            35806485,
+            92959,
+            188978561059
+          ],
+          [
+            "topkGatingSoftmax",
+            36678733,
+            1504,
+            188978561038
+          ],
+          [
+            "jq_moe",
+            36684877,
+            94207,
+            188978561041
+          ],
+          [
+            "topkGatingSoftmax",
+            36823147,
+            1504,
+            188978561056
+          ],
+          [
+            "jq_moe",
+            36829483,
+            95167,
+            188978561059
+          ],
+          [
+            "topkGatingSoftmax",
+            37723618,
+            1472,
+            188978561038
+          ],
+          [
+            "jq_moe",
+            37729762,
+            96895,
+            188978561041
+          ],
+          [
+            "topkGatingSoftmax",
+            37870881,
+            1504,
+            188978561056
+          ],
+          [
+            "jq_moe",
+            37877185,
+            94783,
+            188978561059
+          ]
+        ]
+      },
+      {
+        "plugin": "1",
+        "batch": 3,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ],
+          [
+            125,
+            9,
+            110,
+            125,
+            125,
+            121
+          ],
+          [
+            125,
+            9,
+            0,
+            110,
+            65,
+            238
+          ]
+        ],
+        "kernel_counts": {
+          "unrolled_elementwise_kernel": 48,
+          "prepare_varlen_num_blocks_kernel": 6,
+          "vectorized_elementwise_kernel": 8,
+          "triton_red_fused__to_copy_add_embedding_mean_mul_pow_rsqrt_0": 6,
+          "nvjet_tst_64x16_64x16_4x2_v_bz_TNT": 4,
+          "triton_per_fused__to_copy_mean_pow_1": 6,
+          "triton_per_fused__to_copy_mean_pow_2": 12,
+          "triton_poi_fused_add_mul_sub_3": 6,
+          "triton_poi_fused_add_mul_sub_4": 12,
+          "triton_poi_fused_view_5": 6,
+          "reshape_and_cache_flash_kernel": 12,
+          "device_kernel": 22,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_0": 12,
+          "nvjet_tst_64x8_64x16_1x4_h_bz_TNT": 2,
+          "topkGatingSoftmax": 12,
+          "reduce_kernel": 18,
+          "elementwise_kernel": 12,
+          "jq_moe": 12,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_1": 12,
+          "triton_per_fused__to_copy_mean_pow_3": 6,
+          "triton_poi_fused_add_mul_sub_5": 6,
+          "triton_poi_fused_view_6": 6,
+          "vectorized_gather_kernel": 6,
+          "nvjet_tst_8x64_64x16_4x1_v_bz_TNN": 6,
+          "nvjet_tst_64x8_64x16_4x1_v_bz_TNT": 20,
+          "nvjet_tst_64x8_64x16_1x1_v_bz_TNT": 10
+        },
+        "expert_events_ns": [
+          [
+            "topkGatingSoftmax",
+            12681995,
+            1568,
+            null
+          ],
+          [
+            "jq_moe",
+            12801130,
+            178686,
+            null
+          ],
+          [
+            "topkGatingSoftmax",
+            13516867,
+            1568,
+            null
+          ],
+          [
+            "jq_moe",
+            13581506,
+            147807,
+            null
+          ],
+          [
+            "topkGatingSoftmax",
+            15048276,
+            1536,
+            163208757262
+          ],
+          [
+            "jq_moe",
+            15054292,
+            111902,
+            163208757265
+          ],
+          [
+            "topkGatingSoftmax",
+            15210546,
+            1504,
+            163208757280
+          ],
+          [
+            "jq_moe",
+            15216850,
+            103007,
+            163208757283
+          ],
+          [
+            "topkGatingSoftmax",
+            16174600,
+            1536,
+            163208757262
+          ],
+          [
+            "jq_moe",
+            16181032,
+            102335,
+            163208757265
+          ],
+          [
+            "topkGatingSoftmax",
+            16327591,
+            1504,
+            163208757280
+          ],
+          [
+            "jq_moe",
+            16333895,
+            123679,
+            163208757283
+          ],
+          [
+            "topkGatingSoftmax",
+            17316733,
+            1536,
+            163208757262
+          ],
+          [
+            "jq_moe",
+            17323197,
+            122271,
+            163208757265
+          ],
+          [
+            "topkGatingSoftmax",
+            17489883,
+            1472,
+            163208757280
+          ],
+          [
+            "jq_moe",
+            17496155,
+            100735,
+            163208757283
+          ],
+          [
+            "topkGatingSoftmax",
+            18431378,
+            1536,
+            163208757262
+          ],
+          [
+            "jq_moe",
+            18437874,
+            111743,
+            163208757265
+          ],
+          [
+            "topkGatingSoftmax",
+            18594384,
+            1472,
+            163208757280
+          ],
+          [
+            "jq_moe",
+            18600688,
+            123615,
+            163208757283
+          ],
+          [
+            "topkGatingSoftmax",
+            19554887,
+            1536,
+            163208757262
+          ],
+          [
+            "jq_moe",
+            19561319,
+            109535,
+            163208757265
+          ],
+          [
+            "topkGatingSoftmax",
+            19714949,
+            1472,
+            163208757280
+          ],
+          [
+            "jq_moe",
+            19721221,
+            102303,
+            163208757283
+          ]
+        ]
+      },
+      {
+        "plugin": "1",
+        "batch": 2,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ],
+          [
+            125,
+            9,
+            110,
+            125,
+            125,
+            121
+          ]
+        ],
+        "kernel_counts": {
+          "unrolled_elementwise_kernel": 49,
+          "prepare_varlen_num_blocks_kernel": 6,
+          "triton_red_fused__to_copy_add_embedding_mean_mul_pow_rsqrt_0": 6,
+          "nvjet_tst_64x24_64x16_4x1_v_bz_TNT": 2,
+          "triton_per_fused__to_copy_mean_pow_1": 6,
+          "triton_per_fused__to_copy_mean_pow_2": 12,
+          "triton_poi_fused_add_mul_sub_3": 6,
+          "triton_poi_fused_add_mul_sub_4": 12,
+          "triton_poi_fused_view_5": 6,
+          "reshape_and_cache_flash_kernel": 12,
+          "device_kernel": 22,
+          "vectorized_elementwise_kernel": 7,
+          "nvjet_tst_64x8_64x16_4x1_v_bz_TNT": 22,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_0": 12,
+          "nvjet_tst_64x8_64x16_1x4_h_bz_TNT": 2,
+          "topkGatingSoftmax": 12,
+          "reduce_kernel": 18,
+          "elementwise_kernel": 12,
+          "jq_moe": 12,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_1": 12,
+          "triton_per_fused__to_copy_mean_pow_3": 6,
+          "triton_poi_fused_add_mul_sub_5": 6,
+          "triton_poi_fused_view_6": 6,
+          "vectorized_gather_kernel": 6,
+          "nvjet_tst_8x64_64x16_4x1_v_bz_TNN": 6,
+          "nvjet_tst_64x8_64x16_1x1_v_bz_TNT": 10
+        },
+        "expert_events_ns": [
+          [
+            "topkGatingSoftmax",
+            5196503,
+            1536,
+            null
+          ],
+          [
+            "jq_moe",
+            5272855,
+            158622,
+            null
+          ],
+          [
+            "topkGatingSoftmax",
+            5898544,
+            1536,
+            null
+          ],
+          [
+            "jq_moe",
+            5964144,
+            111391,
+            null
+          ],
+          [
+            "topkGatingSoftmax",
+            7371138,
+            1472,
+            176093659150
+          ],
+          [
+            "jq_moe",
+            7376738,
+            105567,
+            176093659153
+          ],
+          [
+            "topkGatingSoftmax",
+            7526656,
+            1568,
+            176093659168
+          ],
+          [
+            "jq_moe",
+            7533184,
+            99455,
+            176093659171
+          ],
+          [
+            "topkGatingSoftmax",
+            8506519,
+            1504,
+            176093659150
+          ],
+          [
+            "jq_moe",
+            8512951,
+            95647,
+            176093659153
+          ],
+          [
+            "topkGatingSoftmax",
+            8652437,
+            1536,
+            176093659168
+          ],
+          [
+            "jq_moe",
+            8658933,
+            101215,
+            176093659171
+          ],
+          [
+            "topkGatingSoftmax",
+            9575468,
+            1472,
+            176093659150
+          ],
+          [
+            "jq_moe",
+            9581836,
+            99423,
+            176093659153
+          ],
+          [
+            "topkGatingSoftmax",
+            9726058,
+            1536,
+            176093659168
+          ],
+          [
+            "jq_moe",
+            9732554,
+            99583,
+            176093659171
+          ],
+          [
+            "topkGatingSoftmax",
+            10612834,
+            1472,
+            176093659150
+          ],
+          [
+            "jq_moe",
+            10619074,
+            96895,
+            176093659153
+          ],
+          [
+            "topkGatingSoftmax",
+            10759328,
+            1536,
+            176093659168
+          ],
+          [
+            "jq_moe",
+            10765824,
+            94527,
+            176093659171
+          ],
+          [
+            "topkGatingSoftmax",
+            11647127,
+            1472,
+            176093659150
+          ],
+          [
+            "jq_moe",
+            11653367,
+            96287,
+            176093659153
+          ],
+          [
+            "topkGatingSoftmax",
+            11793942,
+            1536,
+            176093659168
+          ],
+          [
+            "jq_moe",
+            11800502,
+            98175,
+            176093659171
+          ]
+        ]
+      },
+      {
+        "plugin": "1",
+        "batch": 1,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ]
+        ],
+        "kernel_counts": {
+          "unrolled_elementwise_kernel": 47,
+          "vectorized_elementwise_kernel": 7,
+          "prepare_varlen_num_blocks_kernel": 6,
+          "triton_red_fused__to_copy_add_embedding_mean_mul_pow_rsqrt_0": 6,
+          "nvjet_tst_64x8_64x16_4x1_v_bz_TNT": 24,
+          "triton_per_fused__to_copy_mean_pow_1": 6,
+          "triton_per_fused__to_copy_mean_pow_2": 12,
+          "triton_poi_fused_add_mul_sub_3": 6,
+          "triton_poi_fused_add_mul_sub_4": 12,
+          "triton_poi_fused_view_5": 6,
+          "reshape_and_cache_flash_kernel": 12,
+          "device_kernel": 24,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_0": 12,
+          "nvjet_tst_8x64_64x16_1x1_v_bz_TNN": 2,
+          "topkGatingSoftmax": 12,
+          "reduce_kernel": 18,
+          "elementwise_kernel": 12,
+          "jq_moe": 12,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_1": 12,
+          "triton_per_fused__to_copy_mean_pow_3": 6,
+          "triton_poi_fused_add_mul_sub_5": 6,
+          "triton_poi_fused_view_6": 6,
+          "index_elementwise_kernel": 6,
+          "nvjet_tst_8x64_64x16_4x1_v_bz_TNN": 6,
+          "nvjet_tst_64x8_64x16_1x1_v_bz_TNT": 10
+        },
+        "expert_events_ns": [
+          [
+            "topkGatingSoftmax",
+            1264219,
+            1504,
+            21474836484
+          ],
+          [
+            "jq_moe",
+            1269499,
+            154557,
+            21474836487
+          ],
+          [
+            "topkGatingSoftmax",
+            1470489,
+            1472,
+            34359738372
+          ],
+          [
+            "jq_moe",
+            1475737,
+            104063,
+            34359738375
+          ],
+          [
+            "topkGatingSoftmax",
+            2463407,
+            1472,
+            188978561038
+          ],
+          [
+            "jq_moe",
+            2469583,
+            97311,
+            188978561041
+          ],
+          [
+            "topkGatingSoftmax",
+            2611757,
+            1504,
+            188978561056
+          ],
+          [
+            "jq_moe",
+            2618253,
+            92511,
+            188978561059
+          ],
+          [
+            "topkGatingSoftmax",
+            3497349,
+            1472,
+            188978561038
+          ],
+          [
+            "jq_moe",
+            3503493,
+            96703,
+            188978561041
+          ],
+          [
+            "topkGatingSoftmax",
+            3644067,
+            1472,
+            188978561056
+          ],
+          [
+            "jq_moe",
+            3650563,
+            93055,
+            188978561059
+          ],
+          [
+            "topkGatingSoftmax",
+            4518650,
+            1472,
+            188978561038
+          ],
+          [
+            "jq_moe",
+            4524762,
+            97439,
+            188978561041
+          ],
+          [
+            "topkGatingSoftmax",
+            4666169,
+            1472,
+            188978561056
+          ],
+          [
+            "jq_moe",
+            4672409,
+            94975,
+            188978561059
+          ],
+          [
+            "topkGatingSoftmax",
+            5514257,
+            1472,
+            188978561038
+          ],
+          [
+            "jq_moe",
+            5520401,
+            96031,
+            188978561041
+          ],
+          [
+            "topkGatingSoftmax",
+            5660463,
+            1504,
+            188978561056
+          ],
+          [
+            "jq_moe",
+            5666991,
+            95839,
+            188978561059
+          ],
+          [
+            "topkGatingSoftmax",
+            6519431,
+            1472,
+            188978561038
+          ],
+          [
+            "jq_moe",
+            6525575,
+            95327,
+            188978561041
+          ],
+          [
+            "topkGatingSoftmax",
+            6665541,
+            1504,
+            188978561056
+          ],
+          [
+            "jq_moe",
+            6671813,
+            94463,
+            188978561059
+          ]
+        ]
+      }
+    ],
+    "run0": [
+      {
+        "plugin": "0",
+        "batch": 1,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ]
+        ],
+        "kernel_counts": {
+          "unrolled_elementwise_kernel": 47,
+          "vectorized_elementwise_kernel": 7,
+          "prepare_varlen_num_blocks_kernel": 6,
+          "triton_red_fused__to_copy_add_embedding_mean_mul_pow_rsqrt_0": 6,
+          "nvjet_tst_64x8_64x16_4x1_v_bz_TNT": 24,
+          "triton_per_fused__to_copy_mean_pow_1": 6,
+          "triton_per_fused__to_copy_mean_pow_2": 12,
+          "triton_poi_fused_add_mul_sub_3": 6,
+          "triton_poi_fused_add_mul_sub_4": 12,
+          "triton_poi_fused_view_5": 6,
+          "reshape_and_cache_flash_kernel": 12,
+          "device_kernel": 24,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_0": 12,
+          "nvjet_tst_8x64_64x16_1x1_v_bz_TNN": 2,
+          "topkGatingSoftmax": 12,
+          "reduce_kernel": 18,
+          "elementwise_kernel": 12,
+          "moe_align_block_size_small_batch_expert_kernel": 12,
+          "fused_moe_kernel": 24,
+          "act_and_mul_kernel": 12,
+          "moe_sum_kernel": 12,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_1": 12,
+          "triton_per_fused__to_copy_mean_pow_3": 6,
+          "triton_poi_fused_add_mul_sub_5": 6,
+          "triton_poi_fused_view_6": 6,
+          "index_elementwise_kernel": 6,
+          "nvjet_tst_8x64_64x16_4x1_v_bz_TNN": 6,
+          "nvjet_tst_64x8_64x16_1x1_v_bz_TNT": 10
+        },
+        "expert_events_ns": [
+          [
+            "topkGatingSoftmax",
+            29552572,
+            1535,
+            21474836484
+          ],
+          [
+            "fused_moe_kernel",
+            29560795,
+            22560,
+            21474836488
+          ],
+          [
+            "fused_moe_kernel",
+            29584795,
+            10784,
+            21474836490
+          ],
+          [
+            "moe_sum_kernel",
+            29595643,
+            1568,
+            21474836491
+          ],
+          [
+            "topkGatingSoftmax",
+            29726234,
+            1472,
+            34359738372
+          ],
+          [
+            "fused_moe_kernel",
+            29734458,
+            14848,
+            34359738376
+          ],
+          [
+            "fused_moe_kernel",
+            29750906,
+            7711,
+            34359738378
+          ],
+          [
+            "moe_sum_kernel",
+            29758713,
+            1600,
+            34359738379
+          ],
+          [
+            "topkGatingSoftmax",
+            31734246,
+            1504,
+            188978561038
+          ],
+          [
+            "fused_moe_kernel",
+            31743142,
+            13536,
+            188978561042
+          ],
+          [
+            "fused_moe_kernel",
+            31758502,
+            7199,
+            188978561044
+          ],
+          [
+            "moe_sum_kernel",
+            31766117,
+            1376,
+            188978561045
+          ],
+          [
+            "topkGatingSoftmax",
+            31809925,
+            1472,
+            188978561060
+          ],
+          [
+            "fused_moe_kernel",
+            31819429,
+            12896,
+            188978561064
+          ],
+          [
+            "fused_moe_kernel",
+            31834533,
+            6784,
+            188978561066
+          ],
+          [
+            "moe_sum_kernel",
+            31841733,
+            1472,
+            188978561067
+          ],
+          [
+            "topkGatingSoftmax",
+            32782331,
+            1504,
+            188978561038
+          ],
+          [
+            "fused_moe_kernel",
+            32791931,
+            13088,
+            188978561042
+          ],
+          [
+            "fused_moe_kernel",
+            32807355,
+            7136,
+            188978561044
+          ],
+          [
+            "moe_sum_kernel",
+            32815003,
+            1408,
+            188978561045
+          ],
+          [
+            "topkGatingSoftmax",
+            32859387,
+            1472,
+            188978561060
+          ],
+          [
+            "fused_moe_kernel",
+            32869018,
+            12832,
+            188978561064
+          ],
+          [
+            "fused_moe_kernel",
+            32884154,
+            6976,
+            188978561066
+          ],
+          [
+            "moe_sum_kernel",
+            32891674,
+            1472,
+            188978561067
+          ],
+          [
+            "topkGatingSoftmax",
+            33759826,
+            1536,
+            188978561038
+          ],
+          [
+            "fused_moe_kernel",
+            33769746,
+            13439,
+            188978561042
+          ],
+          [
+            "fused_moe_kernel",
+            33785681,
+            6912,
+            188978561044
+          ],
+          [
+            "moe_sum_kernel",
+            33793009,
+            1408,
+            188978561045
+          ],
+          [
+            "topkGatingSoftmax",
+            33837841,
+            1472,
+            188978561060
+          ],
+          [
+            "fused_moe_kernel",
+            33847409,
+            12960,
+            188978561064
+          ],
+          [
+            "fused_moe_kernel",
+            33862513,
+            6816,
+            188978561066
+          ],
+          [
+            "moe_sum_kernel",
+            33869713,
+            1472,
+            188978561067
+          ],
+          [
+            "topkGatingSoftmax",
+            34727624,
+            1536,
+            188978561038
+          ],
+          [
+            "fused_moe_kernel",
+            34737224,
+            13376,
+            188978561042
+          ],
+          [
+            "fused_moe_kernel",
+            34752744,
+            7008,
+            188978561044
+          ],
+          [
+            "moe_sum_kernel",
+            34760168,
+            1408,
+            188978561045
+          ],
+          [
+            "topkGatingSoftmax",
+            34804775,
+            1472,
+            188978561060
+          ],
+          [
+            "fused_moe_kernel",
+            34814151,
+            12832,
+            188978561064
+          ],
+          [
+            "fused_moe_kernel",
+            34829319,
+            6752,
+            188978561066
+          ],
+          [
+            "moe_sum_kernel",
+            34836487,
+            1504,
+            188978561067
+          ],
+          [
+            "topkGatingSoftmax",
+            35716958,
+            1504,
+            188978561038
+          ],
+          [
+            "fused_moe_kernel",
+            35726526,
+            13152,
+            188978561042
+          ],
+          [
+            "fused_moe_kernel",
+            35741822,
+            6784,
+            188978561044
+          ],
+          [
+            "moe_sum_kernel",
+            35749022,
+            1408,
+            188978561045
+          ],
+          [
+            "topkGatingSoftmax",
+            35794013,
+            1504,
+            188978561060
+          ],
+          [
+            "fused_moe_kernel",
+            35803613,
+            13184,
+            188978561064
+          ],
+          [
+            "fused_moe_kernel",
+            35819101,
+            6784,
+            188978561066
+          ],
+          [
+            "moe_sum_kernel",
+            35826269,
+            1504,
+            188978561067
+          ]
+        ]
+      },
+      {
+        "plugin": "0",
+        "batch": 3,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ],
+          [
+            125,
+            9,
+            110,
+            125,
+            125,
+            121
+          ],
+          [
+            125,
+            9,
+            0,
+            238,
+            125,
+            238
+          ]
+        ],
+        "kernel_counts": {
+          "unrolled_elementwise_kernel": 48,
+          "prepare_varlen_num_blocks_kernel": 6,
+          "vectorized_elementwise_kernel": 8,
+          "triton_red_fused__to_copy_add_embedding_mean_mul_pow_rsqrt_0": 6,
+          "nvjet_tst_64x16_64x16_4x2_v_bz_TNT": 4,
+          "triton_per_fused__to_copy_mean_pow_1": 6,
+          "triton_per_fused__to_copy_mean_pow_2": 12,
+          "triton_poi_fused_add_mul_sub_3": 6,
+          "triton_poi_fused_add_mul_sub_4": 12,
+          "triton_poi_fused_view_5": 6,
+          "reshape_and_cache_flash_kernel": 12,
+          "device_kernel": 22,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_0": 12,
+          "nvjet_tst_64x8_64x16_1x4_h_bz_TNT": 2,
+          "topkGatingSoftmax": 12,
+          "reduce_kernel": 18,
+          "elementwise_kernel": 12,
+          "moe_align_block_size_small_batch_expert_kernel": 12,
+          "fused_moe_kernel": 24,
+          "act_and_mul_kernel": 12,
+          "moe_sum_kernel": 12,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_1": 12,
+          "triton_per_fused__to_copy_mean_pow_3": 6,
+          "triton_poi_fused_add_mul_sub_5": 6,
+          "triton_poi_fused_view_6": 6,
+          "vectorized_gather_kernel": 6,
+          "nvjet_tst_8x64_64x16_4x1_v_bz_TNN": 6,
+          "nvjet_tst_64x8_64x16_4x1_v_bz_TNT": 20,
+          "nvjet_tst_64x8_64x16_1x1_v_bz_TNT": 10
+        },
+        "expert_events_ns": [
+          [
+            "topkGatingSoftmax",
+            12578696,
+            1536,
+            null
+          ],
+          [
+            "fused_moe_kernel",
+            737124259,
+            33663,
+            null
+          ],
+          [
+            "fused_moe_kernel",
+            1115004635,
+            14560,
+            null
+          ],
+          [
+            "moe_sum_kernel",
+            1115147066,
+            1728,
+            null
+          ],
+          [
+            "topkGatingSoftmax",
+            1116422541,
+            1600,
+            null
+          ],
+          [
+            "fused_moe_kernel",
+            1116887464,
+            27872,
+            null
+          ],
+          [
+            "fused_moe_kernel",
+            1117028583,
+            12160,
+            null
+          ],
+          [
+            "moe_sum_kernel",
+            1117055687,
+            1632,
+            null
+          ],
+          [
+            "topkGatingSoftmax",
+            1119685612,
+            1536,
+            163208757262
+          ],
+          [
+            "fused_moe_kernel",
+            1119694636,
+            16608,
+            163208757266
+          ],
+          [
+            "fused_moe_kernel",
+            1119713452,
+            8256,
+            163208757268
+          ],
+          [
+            "moe_sum_kernel",
+            1119722316,
+            1568,
+            163208757269
+          ],
+          [
+            "topkGatingSoftmax",
+            1119767820,
+            1472,
+            163208757284
+          ],
+          [
+            "fused_moe_kernel",
+            1119777260,
+            15071,
+            163208757288
+          ],
+          [
+            "fused_moe_kernel",
+            1119794507,
+            8224,
+            163208757290
+          ],
+          [
+            "moe_sum_kernel",
+            1119803147,
+            1472,
+            163208757291
+          ],
+          [
+            "topkGatingSoftmax",
+            1121172670,
+            1536,
+            163208757262
+          ],
+          [
+            "fused_moe_kernel",
+            1121182558,
+            15647,
+            163208757266
+          ],
+          [
+            "fused_moe_kernel",
+            1121200413,
+            8352,
+            163208757268
+          ],
+          [
+            "moe_sum_kernel",
+            1121209181,
+            1600,
+            163208757269
+          ],
+          [
+            "topkGatingSoftmax",
+            1121254493,
+            1472,
+            163208757284
+          ],
+          [
+            "fused_moe_kernel",
+            1121263933,
+            16608,
+            163208757288
+          ],
+          [
+            "fused_moe_kernel",
+            1121282749,
+            9088,
+            163208757290
+          ],
+          [
+            "moe_sum_kernel",
+            1121292445,
+            1471,
+            163208757291
+          ],
+          [
+            "topkGatingSoftmax",
+            1122550480,
+            1536,
+            163208757262
+          ],
+          [
+            "fused_moe_kernel",
+            1122560144,
+            17344,
+            163208757266
+          ],
+          [
+            "fused_moe_kernel",
+            1122579632,
+            9248,
+            163208757268
+          ],
+          [
+            "moe_sum_kernel",
+            1122589296,
+            1568,
+            163208757269
+          ],
+          [
+            "topkGatingSoftmax",
+            1122635119,
+            1504,
+            163208757284
+          ],
+          [
+            "fused_moe_kernel",
+            1122644559,
+            15392,
+            163208757288
+          ],
+          [
+            "fused_moe_kernel",
+            1122662095,
+            8320,
+            163208757290
+          ],
+          [
+            "moe_sum_kernel",
+            1122670863,
+            1440,
+            163208757291
+          ],
+          [
+            "topkGatingSoftmax",
+            1123900515,
+            1536,
+            163208757262
+          ],
+          [
+            "fused_moe_kernel",
+            1123910147,
+            17183,
+            163208757266
+          ],
+          [
+            "fused_moe_kernel",
+            1123929538,
+            9376,
+            163208757268
+          ],
+          [
+            "moe_sum_kernel",
+            1123939330,
+            1536,
+            163208757269
+          ],
+          [
+            "topkGatingSoftmax",
+            1123985218,
+            1472,
+            163208757284
+          ],
+          [
+            "fused_moe_kernel",
+            1123994658,
+            15328,
+            163208757288
+          ],
+          [
+            "fused_moe_kernel",
+            1124012162,
+            8127,
+            163208757290
+          ],
+          [
+            "moe_sum_kernel",
+            1124020705,
+            1472,
+            163208757291
+          ],
+          [
+            "topkGatingSoftmax",
+            1125283381,
+            1536,
+            163208757262
+          ],
+          [
+            "fused_moe_kernel",
+            1125293013,
+            15680,
+            163208757266
+          ],
+          [
+            "fused_moe_kernel",
+            1125310901,
+            8288,
+            163208757268
+          ],
+          [
+            "moe_sum_kernel",
+            1125319573,
+            1568,
+            163208757269
+          ],
+          [
+            "topkGatingSoftmax",
+            1125365044,
+            1472,
+            163208757284
+          ],
+          [
+            "fused_moe_kernel",
+            1125374868,
+            15360,
+            163208757288
+          ],
+          [
+            "fused_moe_kernel",
+            1125392660,
+            8288,
+            163208757290
+          ],
+          [
+            "moe_sum_kernel",
+            1125401364,
+            1472,
+            163208757291
+          ]
+        ]
+      },
+      {
+        "plugin": "0",
+        "batch": 2,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ],
+          [
+            125,
+            9,
+            110,
+            125,
+            125,
+            121
+          ]
+        ],
+        "kernel_counts": {
+          "unrolled_elementwise_kernel": 49,
+          "prepare_varlen_num_blocks_kernel": 6,
+          "triton_red_fused__to_copy_add_embedding_mean_mul_pow_rsqrt_0": 6,
+          "nvjet_tst_64x24_64x16_4x1_v_bz_TNT": 2,
+          "triton_per_fused__to_copy_mean_pow_1": 6,
+          "triton_per_fused__to_copy_mean_pow_2": 12,
+          "triton_poi_fused_add_mul_sub_3": 6,
+          "triton_poi_fused_add_mul_sub_4": 12,
+          "triton_poi_fused_view_5": 6,
+          "reshape_and_cache_flash_kernel": 12,
+          "device_kernel": 22,
+          "vectorized_elementwise_kernel": 7,
+          "nvjet_tst_64x8_64x16_4x1_v_bz_TNT": 22,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_0": 12,
+          "nvjet_tst_64x8_64x16_1x4_h_bz_TNT": 2,
+          "topkGatingSoftmax": 12,
+          "reduce_kernel": 18,
+          "elementwise_kernel": 12,
+          "moe_align_block_size_small_batch_expert_kernel": 12,
+          "fused_moe_kernel": 24,
+          "act_and_mul_kernel": 12,
+          "moe_sum_kernel": 12,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_1": 12,
+          "triton_per_fused__to_copy_mean_pow_3": 6,
+          "triton_poi_fused_add_mul_sub_5": 6,
+          "triton_poi_fused_view_6": 6,
+          "vectorized_gather_kernel": 6,
+          "nvjet_tst_8x64_64x16_4x1_v_bz_TNN": 6,
+          "nvjet_tst_64x8_64x16_1x1_v_bz_TNT": 10
+        },
+        "expert_events_ns": [
+          [
+            "topkGatingSoftmax",
+            7202265,
+            1536,
+            null
+          ],
+          [
+            "fused_moe_kernel",
+            7632981,
+            31231,
+            null
+          ],
+          [
+            "fused_moe_kernel",
+            7773587,
+            14560,
+            null
+          ],
+          [
+            "moe_sum_kernel",
+            7799795,
+            1824,
+            null
+          ],
+          [
+            "topkGatingSoftmax",
+            8617035,
+            1536,
+            null
+          ],
+          [
+            "fused_moe_kernel",
+            8959240,
+            25567,
+            null
+          ],
+          [
+            "fused_moe_kernel",
+            9086022,
+            11328,
+            null
+          ],
+          [
+            "moe_sum_kernel",
+            9111238,
+            1632,
+            null
+          ],
+          [
+            "topkGatingSoftmax",
+            11089266,
+            1504,
+            176093659150
+          ],
+          [
+            "fused_moe_kernel",
+            11098098,
+            14944,
+            176093659154
+          ],
+          [
+            "fused_moe_kernel",
+            11115218,
+            7648,
+            176093659156
+          ],
+          [
+            "moe_sum_kernel",
+            11123282,
+            1504,
+            176093659157
+          ],
+          [
+            "topkGatingSoftmax",
+            11169042,
+            1536,
+            176093659172
+          ],
+          [
+            "fused_moe_kernel",
+            11178738,
+            13119,
+            176093659176
+          ],
+          [
+            "fused_moe_kernel",
+            11194033,
+            6880,
+            176093659178
+          ],
+          [
+            "moe_sum_kernel",
+            11201361,
+            1568,
+            176093659179
+          ],
+          [
+            "topkGatingSoftmax",
+            12514468,
+            1504,
+            176093659150
+          ],
+          [
+            "fused_moe_kernel",
+            12523940,
+            15392,
+            176093659154
+          ],
+          [
+            "fused_moe_kernel",
+            12541476,
+            7520,
+            176093659156
+          ],
+          [
+            "moe_sum_kernel",
+            12549444,
+            1504,
+            176093659157
+          ],
+          [
+            "topkGatingSoftmax",
+            12594916,
+            1535,
+            176093659172
+          ],
+          [
+            "fused_moe_kernel",
+            12604579,
+            14656,
+            176093659176
+          ],
+          [
+            "fused_moe_kernel",
+            12621379,
+            7616,
+            176093659178
+          ],
+          [
+            "moe_sum_kernel",
+            12629411,
+            1600,
+            176093659179
+          ],
+          [
+            "topkGatingSoftmax",
+            13853527,
+            1472,
+            176093659150
+          ],
+          [
+            "fused_moe_kernel",
+            13862999,
+            15584,
+            176093659154
+          ],
+          [
+            "fused_moe_kernel",
+            13880727,
+            8096,
+            176093659156
+          ],
+          [
+            "moe_sum_kernel",
+            13889239,
+            1472,
+            176093659157
+          ],
+          [
+            "topkGatingSoftmax",
+            13934134,
+            1568,
+            176093659172
+          ],
+          [
+            "fused_moe_kernel",
+            13943830,
+            13120,
+            176093659176
+          ],
+          [
+            "fused_moe_kernel",
+            13959094,
+            6784,
+            176093659178
+          ],
+          [
+            "moe_sum_kernel",
+            13966294,
+            1568,
+            176093659179
+          ],
+          [
+            "topkGatingSoftmax",
+            15159018,
+            1504,
+            176093659150
+          ],
+          [
+            "fused_moe_kernel",
+            15168458,
+            13152,
+            176093659154
+          ],
+          [
+            "fused_moe_kernel",
+            15183690,
+            6720,
+            176093659156
+          ],
+          [
+            "moe_sum_kernel",
+            15190858,
+            1504,
+            176093659157
+          ],
+          [
+            "topkGatingSoftmax",
+            15234793,
+            1568,
+            176093659172
+          ],
+          [
+            "fused_moe_kernel",
+            15245001,
+            13088,
+            176093659176
+          ],
+          [
+            "fused_moe_kernel",
+            15260265,
+            6912,
+            176093659178
+          ],
+          [
+            "moe_sum_kernel",
+            15267593,
+            1600,
+            176093659179
+          ],
+          [
+            "topkGatingSoftmax",
+            16458557,
+            1504,
+            176093659150
+          ],
+          [
+            "fused_moe_kernel",
+            16467997,
+            14336,
+            176093659154
+          ],
+          [
+            "fused_moe_kernel",
+            16484509,
+            7488,
+            176093659156
+          ],
+          [
+            "moe_sum_kernel",
+            16492445,
+            1504,
+            176093659157
+          ],
+          [
+            "topkGatingSoftmax",
+            16537500,
+            1568,
+            176093659172
+          ],
+          [
+            "fused_moe_kernel",
+            16547388,
+            13056,
+            176093659176
+          ],
+          [
+            "fused_moe_kernel",
+            16562844,
+            7008,
+            176093659178
+          ],
+          [
+            "moe_sum_kernel",
+            16570268,
+            1568,
+            176093659179
+          ]
+        ]
+      },
+      {
+        "plugin": "0",
+        "batch": 1,
+        "tokens": [
+          [
+            125,
+            9,
+            107,
+            125,
+            106,
+            90
+          ]
+        ],
+        "kernel_counts": {
+          "unrolled_elementwise_kernel": 47,
+          "vectorized_elementwise_kernel": 7,
+          "prepare_varlen_num_blocks_kernel": 6,
+          "triton_red_fused__to_copy_add_embedding_mean_mul_pow_rsqrt_0": 6,
+          "nvjet_tst_64x8_64x16_4x1_v_bz_TNT": 24,
+          "triton_per_fused__to_copy_mean_pow_1": 6,
+          "triton_per_fused__to_copy_mean_pow_2": 12,
+          "triton_poi_fused_add_mul_sub_3": 6,
+          "triton_poi_fused_add_mul_sub_4": 12,
+          "triton_poi_fused_view_5": 6,
+          "reshape_and_cache_flash_kernel": 12,
+          "device_kernel": 24,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_0": 12,
+          "nvjet_tst_8x64_64x16_1x1_v_bz_TNN": 2,
+          "topkGatingSoftmax": 12,
+          "reduce_kernel": 18,
+          "elementwise_kernel": 12,
+          "moe_align_block_size_small_batch_expert_kernel": 12,
+          "fused_moe_kernel": 24,
+          "act_and_mul_kernel": 12,
+          "moe_sum_kernel": 12,
+          "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_1": 12,
+          "triton_per_fused__to_copy_mean_pow_3": 6,
+          "triton_poi_fused_add_mul_sub_5": 6,
+          "triton_poi_fused_view_6": 6,
+          "index_elementwise_kernel": 6,
+          "nvjet_tst_8x64_64x16_4x1_v_bz_TNN": 6,
+          "nvjet_tst_64x8_64x16_1x1_v_bz_TNT": 10
+        },
+        "expert_events_ns": [
+          [
+            "topkGatingSoftmax",
+            1728717,
+            1536,
+            21474836484
+          ],
+          [
+            "fused_moe_kernel",
+            1736941,
+            20288,
+            21474836488
+          ],
+          [
+            "fused_moe_kernel",
+            1758701,
+            10656,
+            21474836490
+          ],
+          [
+            "moe_sum_kernel",
+            1769421,
+            1536,
+            21474836491
+          ],
+          [
+            "topkGatingSoftmax",
+            1910731,
+            1472,
+            34359738372
+          ],
+          [
+            "fused_moe_kernel",
+            1918955,
+            14560,
+            34359738376
+          ],
+          [
+            "fused_moe_kernel",
+            1935083,
+            7648,
+            34359738378
+          ],
+          [
+            "moe_sum_kernel",
+            1942827,
+            1600,
+            34359738379
+          ],
+          [
+            "topkGatingSoftmax",
+            3362941,
+            1504,
+            188978561038
+          ],
+          [
+            "fused_moe_kernel",
+            3372477,
+            14016,
+            188978561042
+          ],
+          [
+            "fused_moe_kernel",
+            3388669,
+            6911,
+            188978561044
+          ],
+          [
+            "moe_sum_kernel",
+            3396124,
+            1376,
+            188978561045
+          ],
+          [
+            "topkGatingSoftmax",
+            3440476,
+            1472,
+            188978561060
+          ],
+          [
+            "fused_moe_kernel",
+            3450108,
+            12992,
+            188978561064
+          ],
+          [
+            "fused_moe_kernel",
+            3465244,
+            6720,
+            188978561066
+          ],
+          [
+            "moe_sum_kernel",
+            3472380,
+            1440,
+            188978561067
+          ],
+          [
+            "topkGatingSoftmax",
+            4820878,
+            1504,
+            188978561038
+          ],
+          [
+            "fused_moe_kernel",
+            4830446,
+            13056,
+            188978561042
+          ],
+          [
+            "fused_moe_kernel",
+            4845646,
+            6976,
+            188978561044
+          ],
+          [
+            "moe_sum_kernel",
+            4853038,
+            1376,
+            188978561045
+          ],
+          [
+            "topkGatingSoftmax",
+            4897038,
+            1472,
+            188978561060
+          ],
+          [
+            "fused_moe_kernel",
+            4906413,
+            13152,
+            188978561064
+          ],
+          [
+            "fused_moe_kernel",
+            4921709,
+            6656,
+            188978561066
+          ],
+          [
+            "moe_sum_kernel",
+            4928781,
+            1472,
+            188978561067
+          ],
+          [
+            "topkGatingSoftmax",
+            6129025,
+            1536,
+            188978561038
+          ],
+          [
+            "fused_moe_kernel",
+            6138657,
+            13408,
+            188978561042
+          ],
+          [
+            "fused_moe_kernel",
+            6154177,
+            6976,
+            188978561044
+          ],
+          [
+            "moe_sum_kernel",
+            6161729,
+            1376,
+            188978561045
+          ],
+          [
+            "topkGatingSoftmax",
+            6206305,
+            1472,
+            188978561060
+          ],
+          [
+            "fused_moe_kernel",
+            6215744,
+            13184,
+            188978561064
+          ],
+          [
+            "fused_moe_kernel",
+            6231104,
+            6720,
+            188978561066
+          ],
+          [
+            "moe_sum_kernel",
+            6238368,
+            1472,
+            188978561067
+          ],
+          [
+            "topkGatingSoftmax",
+            7458676,
+            1536,
+            188978561038
+          ],
+          [
+            "fused_moe_kernel",
+            7468276,
+            13344,
+            188978561042
+          ],
+          [
+            "fused_moe_kernel",
+            7483764,
+            7168,
+            188978561044
+          ],
+          [
+            "moe_sum_kernel",
+            7491348,
+            1408,
+            188978561045
+          ],
+          [
+            "topkGatingSoftmax",
+            7536467,
+            1472,
+            188978561060
+          ],
+          [
+            "fused_moe_kernel",
+            7546003,
+            13056,
+            188978561064
+          ],
+          [
+            "fused_moe_kernel",
+            7561491,
+            6720,
+            188978561066
+          ],
+          [
+            "moe_sum_kernel",
+            7568627,
+            1504,
+            188978561067
+          ],
+          [
+            "topkGatingSoftmax",
+            8720808,
+            1504,
+            188978561038
+          ],
+          [
+            "fused_moe_kernel",
+            8730407,
+            13472,
+            188978561042
+          ],
+          [
+            "fused_moe_kernel",
+            8746247,
+            6912,
+            188978561044
+          ],
+          [
+            "moe_sum_kernel",
+            8753575,
+            1376,
+            188978561045
+          ],
+          [
+            "topkGatingSoftmax",
+            8797479,
+            1504,
+            188978561060
+          ],
+          [
+            "fused_moe_kernel",
+            8806887,
+            13088,
+            188978561064
+          ],
+          [
+            "fused_moe_kernel",
+            8822119,
+            6655,
+            188978561066
+          ],
+          [
+            "moe_sum_kernel",
+            8829190,
+            1440,
+            188978561067
+          ]
+        ]
+      }
+    ]
+  },
+  "oracle": [
+    [
+      {
+        "layer": 0,
+        "b": 1,
+        "max_abs": 0.00390625,
+        "ref_max": 0.625
+      },
+      {
+        "layer": 0,
+        "b": 3,
+        "max_abs": 0.00390625,
+        "ref_max": 0.953125
+      },
+      {
+        "layer": 0,
+        "b": 17,
+        "max_abs": 0.00390625,
+        "ref_max": 0.83203125
+      },
+      {
+        "layer": 0,
+        "b": 64,
+        "max_abs": 0.0078125,
+        "ref_max": 1.046875
+      },
+      {
+        "layer": 1,
+        "b": 1,
+        "max_abs": 0.00390625,
+        "ref_max": 0.64453125
+      },
+      {
+        "layer": 1,
+        "b": 3,
+        "max_abs": 0.00390625,
+        "ref_max": 0.703125
+      },
+      {
+        "layer": 1,
+        "b": 17,
+        "max_abs": 0.00390625,
+        "ref_max": 0.92578125
+      },
+      {
+        "layer": 1,
+        "b": 64,
+        "max_abs": 0.00390625,
+        "ref_max": 0.94140625
+      }
+    ]
+  ]
+}

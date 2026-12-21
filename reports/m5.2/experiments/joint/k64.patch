@@ -1,0 +1,201 @@
+--- a/bench/probe/p16_sources.cu
++++ b/bench/probe/p16_sources.cu
+@@ -6,7 +6,7 @@
+ using namespace probe;
+ using namespace jq::l2::mma;
+ using T = cutlass::bfloat16_t;
+-using Shape = Tile<T, 128, 1, 128, true>;
++using Shape = Tile<T, 128, 1, 64, true>;
+ constexpr int bytes = Shape::weightBytes, dense = Shape::actBytes;
+ struct Data {
+   const CUtensorMap *map, *x;
+@@ -16,16 +16,7 @@
+   float *sum;
+   int pages, source, act, rival, ld;
+ };
+-// The high bit of the linear address selects a 64-column swizzle panel.
+-__global__ void preblock(const uint4 *src, uint4 *dst, int ld, int pages) {
+-  for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < pages * bytes / 16;
+-       i += gridDim.x * blockDim.x) {
+-    int page = i / (bytes / 16), r = (i / 8) % 128, c = i % 8, panel = (i / 1024) % 2;
+-    int row = page / (ld / 128) * 128 + r, col = page % (ld / 128) * 16 + panel * 8 + c;
+-    dst[i - c + (c ^ (r & 7))] = src[row * (ld / 8) + col];
+-  }
+-}
+-template <int D, bool MMA> __global__ void readPages(const __grid_constant__ Data p) {
++template <int D, bool MMA, int P> __global__ void readPages(const __grid_constant__ Data p) {
+   extern __shared__ __align__(1024) uint8_t sm[];
+   __shared__ jq::l1::PagePool<2 * D> pool;
+   __shared__ unsigned stop;
+@@ -49,30 +40,17 @@
+   auto supply = [&](uint8_t *slot, uint64_t *bar, unsigned page) {
+     if (!(threadIdx.x % jq::warpSize)) {
+       mbar_arrive_expect_tx(bar, bytes);
+-      int row = index * 128, col = page * 128;
+-      if (p.source == 0)
+-        jq::l2::mem::TmaPage<T, 128, 128>::issue<64>(slot, p.map, bar, row, col);
+-      else if (p.source == 3)
+-        jq::l2::mem::TmaPage<T, 128, 128>::issue<128>(slot, p.map, bar, row, col);
+-      else {
+-        auto src = p.packed + (size_t(index) * p.pages + page) * bytes;
+-        if (p.source == 1)
+-          bulk_in(slot, src, bytes, bar);
+-        else
+-          for (int i = 0; i < 4; ++i)
+-            bulk_in(slot + i * (bytes / 4), src + i * (bytes / 4), bytes / 4, bar);
+-      }
+-      if (!p.act)
+-        mbar_arrive_count<jq::warpSize>(bar);
++      int row = index * 128, col = page * 64;
++      jq::l2::mem::TmaPage<T, 128, 64>::issue<64>(slot, p.map, bar, row, col);
+     }
+     if (p.act)
+-      jq::l2::mem::TmaRows<T, 64, 128>::issue(slot + bytes, p.x, bar, 0, page * 128, 64);
++      jq::l2::mem::TmaRows<T, 64, 64>::issue(slot + bytes, p.x, bar, 0, page * 64, 64);
+   };
+   auto start = globaltimer_ns();
+   if constexpr (MMA) {
+     typename Shape::Math math;
+     Pipe<D> pipe{{g * D, 1, 0}, pool.full, pool.empty, sm, stride, 0, unsigned(p.pages)};
+-    pipe.template run<Shape, 1, false>(math, supply, 0);
++    pipe.template run<Shape, P, false>(math, supply, 0);
+     p.sum[index * jq::threadsPerGroup + threadIdx.x % jq::threadsPerGroup] = math.acc[0][0];
+   } else {
+     for (int i = 0; i < p.pages + D; ++i) {
+@@ -91,28 +69,6 @@
+       atomicExch(&stop, 1);
+   }
+ }
+-__global__ void reuse(const uint8_t *src, Tick *out) {
+-  extern __shared__ __align__(1024) uint8_t sm[];
+-  if (threadIdx.x)
+-    return;
+-  auto bar = reinterpret_cast<uint64_t *>(sm + 4 * bytes);
+-  for (int i = 0; i < 4; ++i)
+-    mbar_init(bar + i, 1);
+-  fence_mbar_init();
+-  for (int rep = 0; rep < 4; ++rep) {
+-    auto start = globaltimer_ns();
+-    for (int i = 0; i < MiB / bytes + 4; ++i) {
+-      int j = i % 4;
+-      if (i >= 4)
+-        mbar_wait_parity(bar + j, (i / 4 - 1) & 1);
+-      if (i < MiB / bytes) {
+-        mbar_arrive_expect_tx(bar + j, bytes);
+-        bulk_in(sm + j * bytes, src + blockIdx.x * MiB + i * bytes, bytes, bar + j);
+-      }
+-    }
+-    out[4 * blockIdx.x + rep] = globaltimer_ns() - start;
+-  }
+-}
+ void encode(CUtensorMap *dst, uint8_t *src, int rows, int ld, int box) {
+   alignas(64) CUtensorMap map;
+   cuuint64_t dim[] = {unsigned(ld), unsigned(rows)}, stride[] = {unsigned(ld) * 2};
+@@ -125,8 +81,8 @@
+     throw std::runtime_error("p16 TMA descriptor");
+   check(cudaMemcpy(dst, &map, sizeof(map), cudaMemcpyHostToDevice));
+ }
+-template <int D, bool MMA> void trial(Device &d, Data p, int sms) {
+-  auto kernel = readPages<D, MMA>;
++template <int D, bool MMA, int P> void trial(Device &d, Data p, int sms) {
++  auto kernel = readPages<D, MMA, P>;
+   int frames = p.rival == 1 ? 2 : 1;
+   unsigned need = frames * D * (bytes + (p.act || MMA ? dense : 0));
+   cudaFuncAttributes attr;
+@@ -155,6 +111,11 @@
+   Json()
+       .add("sm", sms)
+       .add("depth", D)
++      .add("P", P)
++      .add("pages", p.pages)
++      .add("regs", attr.numRegs)
++      .add("local_bytes", attr.localSizeBytes)
++      .add("request", alloc)
+       .add("source", p.source)
+       .add("act", p.act)
+       .add("mma", int(MMA))
+@@ -170,7 +131,7 @@
+   Device d(argc == 4 ? std::stoi(argv[2]) : 0, args);
+   constexpr int pages = 128;
+   size_t size = size_t(d.sms) * 2 * pages * bytes;
+-  Buffer<uint8_t> w(size), packed(size), x(pages * dense);
++  Buffer<uint8_t> w(size), x(pages * dense);
+   Buffer<CUtensorMap> map(3);
+   Buffer<Tick> log(d.sms * 4);
+   Buffer<unsigned> counter(d.sms);
+@@ -178,36 +139,18 @@
+   Buffer<float> sink(d.sms * 256);
+   flush<<<d.sms * 4, 256>>>(reinterpret_cast<uint4 *>(w.p), w.n / 16);
+   flush<<<d.sms * 4, 256>>>(reinterpret_cast<uint4 *>(x.p), x.n / 16);
+-  preblock<<<d.sms * 4, 256>>>(reinterpret_cast<uint4 *>(w.p), reinterpret_cast<uint4 *>(packed.p),
+-                               pages * 128, d.sms * pages * 2);
+-  if (argc > 1 && string(argv[1]) == "reuse") {
+-    int alloc = std::max(d.one, 4 * bytes + 1024);
+-    opt_in(reuse, alloc);
+-    for (int i = 0; i < d.reps; ++i) {
+-      d.l2_flush();
+-      reuse<<<d.sms, 32, alloc>>>(packed.p, log.p);
+-      auto data = log.read();
+-      for (int j = 0; j < 4; ++j) {
+-        Samples times;
+-        for (int sm = 0; sm < d.sms; ++sm)
+-          times.push_back(data[4 * sm + j]);
+-        Json().add("trial", i).add("pass", j + 1).add("ns", stats(times)).print();
+-      }
+-    }
+-    return 0;
+-  }
+-  encode(map.p, w.p, d.sms * 256, pages * 128, 64);
+-  encode(map.p + 1, w.p, d.sms * 256, pages * 128, 128);
+-  encode(map.p + 2, x.p, 64, pages * 128, 64);
++  encode(map.p, w.p, d.sms * 256, pages * 64, 64);
++  encode(map.p + 1, w.p, d.sms * 256, pages * 64, 128);
++  encode(map.p + 2, x.p, 64, pages * 64, 64);
+   for (int sm : {1, std::max(1, d.sms / 16), std::max(1, d.sms / 4), std::max(1, d.sms / 2), d.sms})
+-    for (int source : {0, 1, 2, 3})
+-      for (int act : {0, 1})
+-        for (int rival : {0, 1, 2}) {
++    for (int source : {0})
++      for (int act : {1})
++        for (int rival : {0, 1}) {
+           if (rival && (source || !act))
+             continue;
+           Data p{map.p + (source == 3),
+                  map.p + 2,
+-                 packed.p,
++                 nullptr,
+                  log.p,
+                  counter.p,
+                  sink.p,
+@@ -215,18 +158,18 @@
+                  source,
+                  act,
+                  rival,
+-                 pages * 128};
+-          auto measure = [&]<int D>() {
+-            if (!rival)
+-              trial<D, false>(d, p, sm);
+-            if constexpr (D > 1)
+-              trial<D, true>(d, p, sm);
+-          };
+-          measure.template operator()<1>();
+-          measure.template operator()<2>();
+-          measure.template operator()<3>();
+-          measure.template operator()<4>();
+-          measure.template operator()<5>();
+-          measure.template operator()<6>();
++                 pages * 64};
++          for (int n : {1, 3, 12, 32, pages}) {
++            p.pages = n;
++            trial<2, true, 0>(d, p, sm);
++            trial<2, true, 1>(d, p, sm);
++            trial<3, true, 0>(d, p, sm);
++            trial<3, true, 1>(d, p, sm);
++            trial<3, true, 2>(d, p, sm);
++            trial<4, true, 0>(d, p, sm);
++            trial<4, true, 1>(d, p, sm);
++            trial<4, true, 2>(d, p, sm);
++            trial<4, true, 3>(d, p, sm);
++          }
+         }
+ }

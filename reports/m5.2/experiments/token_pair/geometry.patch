@@ -1,0 +1,68 @@
+diff --git a/lib/jq/l2/ctrl/bootstrap.cuh b/lib/jq/l2/ctrl/bootstrap.cuh
+index d4b72b3..0c8d9f0 100644
+--- a/lib/jq/l2/ctrl/bootstrap.cuh
++++ b/lib/jq/l2/ctrl/bootstrap.cuh
+@@ -20,7 +20,7 @@ struct Variant {
+   unsigned pageCost[2], fixed[2];
+   unsigned tokenRows;
+   __device__ unsigned span(unsigned p) const {
+-    return tokenRows ? tokenRows / 64 : (p ? 1 : states);
++    return strategy == Strategy::shareWeight ? 2 : tokenRows ? tokenRows / 64 : (p ? 1 : states);
+   }
+ };
+ struct Shape {
+@@ -477,6 +477,8 @@ struct Bootstrap {
+     }
+     unsigned part = local % u.parts;
+     TileChoice v{variant.width, variant.states, variant.strategy, variant.tokenRows};
++    if (v.strategy == Strategy::shareWeight)
++      v.tokenRows = 128;
+     if (p) {
+       v.states = 1;
+       if (v.strategy != Strategy::shareWeight)
+diff --git a/lib/jq/l2/ctrl/expert.cuh b/lib/jq/l2/ctrl/expert.cuh
+index 4316722..9541d7e 100644
+--- a/lib/jq/l2/ctrl/expert.cuh
++++ b/lib/jq/l2/ctrl/expert.cuh
+@@ -475,7 +475,7 @@ template <class C> struct Expert {
+ #endif
+     }
+     if (tail) {
+-      unsigned skip = Sharing == mma::Share::weight ? half * N : 0;
++      unsigned skip = Sharing == mma::Share::weight ? half * Shape::width : 0;
+       unsigned localRow = Sharing == mma::Share::activation ? 2 * item.row + half : item.row;
+       unsigned len = min(unsigned(Shape::width), l.count - min(skip, l.count));
+       if (!l.projection) {
+@@ -484,7 +484,7 @@ template <class C> struct Expert {
+           if (shared(l))
+             ld = C::sharedIntermediate;
+         if constexpr (Token)
+-          xform::TokenM<T, N>::finish(math.acc[0], data.h, ld, Dense{int(l.offset)}, l.count,
++          xform::TokenM<T, N>::finish(math.acc[0], data.h, ld, Dense{int(l.offset + skip)}, len,
+                                       item.row);
+         else
+           xform::EpiSwiGLUStore<T, rows, N>::finish(math.acc, shared(l) ? data.sharedH : data.h, ld,
+@@ -503,7 +503,9 @@ template <class C> struct Expert {
+ #endif
+         }
+       } else if constexpr (Token) {
+-        xform::TokenM<T, N>::store(math.acc[0], data.slots, C::hidden, pairs(l), l.count, item.row,
++        auto list = pairs(l);
++        list.slot0 += skip;
++        xform::TokenM<T, N>::store(math.acc[0], data.slots, C::hidden, list, len, item.row,
+                                    data.weights);
+       } else if (shared(l)) {
+         xform::EpiWeightedSlot<rows, S, N>::run(math.acc, Dense{int(l.offset)}, l.count, item.row,
+diff --git a/lib/jq/l2/xform/partial.cuh b/lib/jq/l2/xform/partial.cuh
+index f032444..1b57ea0 100644
+--- a/lib/jq/l2/xform/partial.cuh
++++ b/lib/jq/l2/xform/partial.cuh
+@@ -37,7 +37,7 @@ struct LastArrival {
+         for (int f = 0; f < F; ++f) {
+           unsigned m = coord.row + 8 * ((f / 2) % 2);
+           unsigned n = coord.token + 8 * (f / 4) + f % 2;
+-          unsigned token = Token ? m : n + (ShareWeight ? half * 2 * F : 0);
++          unsigned token = (Token ? m : n) + (ShareWeight ? half * (Token ? 64 : 2 * F) : 0);
+           unsigned row = Token ? n : m + 64 * s + (ShareWeight ? 0 : half * height);
+           if (token < length)
+             apply(acc[s][f], token * width + row);

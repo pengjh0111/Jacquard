@@ -1,0 +1,45 @@
+command=bash reports/m5.2/experiments/audit/source.sh
+commit=8e0a91c4bf5721865328aed53fdccbf70ba99fbe
+dirty=false
+Excluded production literals and retired expressions
+\b(H800|H100|132|131|3\.35e12|resetLastCTA)\b|active = groups - 1
+
+Remaining constraints, selection and handoffs
+compiler/lib/Support/Capabilities.cpp:137:                   "unknown schema value, expected version 4, first unknown field " + first);
+compiler/lib/Support/Capabilities.cpp:334:  inflight = mode.number("mma_inflight", 1, 2);
+compiler/lib/Support/Capabilities.cpp:403:  residentBytes = mode.number("resident_bytes", widths.front() * hidden * 2, smemLimit);
+compiler/lib/Support/Capabilities.cpp:495:  auto borrow = ablation.obj->getBoolean("borrow");
+compiler/lib/Support/Capabilities.cpp:496:  if (!borrow)
+compiler/lib/Support/Capabilities.cpp:497:    return invalid("runtime.ablation.borrow", "expected boolean");
+compiler/lib/Support/Capabilities.cpp:498:  words.push_back(*borrow);
+compiler/lib/Support/CostModel.cpp:38:    return createStringError("calibration %s: expected schema 6", path.str().c_str());
+compiler/lib/Transforms/ChooseCapabilities.cpp:178:      for (int64_t active = 1; active <= groups - int(mixed); ++active) {
+compiler/lib/Transforms/ChooseCapabilities.cpp:213:                for (int64_t feed = 0; feed <= int(active < groups); ++feed) {
+compiler/lib/Transforms/ChooseCapabilities.cpp:655:                            {"borrow", true},
+lib/jq/l2/ctrl/expert.cuh:123:  unsigned borrow = 0;
+lib/jq/l2/ctrl/expert.cuh:635:              borrow & (capability(WorkKind::combine) |
+lib/jq/l2/route/combine_unit.cuh:8:template <class T> struct CombineUnit {
+lib/jq/l2/route/combine_unit.cuh:74:      unsigned winners = __ballot_sync(fullWarpMask, owner);
+lib/jq/l2/xform/partial.cuh:12:struct LastArrival {
+
+Runtime environment and occupancy checks
+runtime/csrc/engine.cpp:38:  TORCH_CHECK(props.multiProcessorCount == sms, "jacquard expected ", sms, " SMs, got ",
+runtime/csrc/engine.cpp:41:              "jacquard expected compute capability ", capability[0], '.', capability[1], ", got ",
+runtime/csrc/engine.cpp:43:  TORCH_CHECK(props.cooperativeLaunch, "jacquard requires cooperative launch on CUDA device ",
+runtime/csrc/engine.cpp:63:    for (auto &[kernel, grid, threads, smem, pdl, cluster, nonportable, first, last] : specs) {
+runtime/csrc/engine.cpp:64:      TORCH_CHECK(grid > 0 && threads > 0 && smem > 0, "jacquard invalid dimensions for ", kernel);
+runtime/csrc/engine.cpp:70:          cuFuncSetAttribute(function, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, smem),
+runtime/csrc/engine.cpp:79:          launches.emplace_back(Launch{function, grid, threads, smem, pdl, cluster, first, last});
+runtime/csrc/engine.cpp:83:      checkDriver(cuOccupancyMaxActiveClusters(&active, function, &config),
+runtime/csrc/engine.cpp:84:                  "cuOccupancyMaxActiveClusters");
+
+Architecture and calibration keys
+bench/calibrate/jqcalibrate/__init__.py:14:from jacquard.spec import calibration_key, query_device
+bench/calibrate/jqcalibrate/__init__.py:36:        self.device["key"] = calibration_key(self.device)
+bench/calibrate/jqcalibrate/production.py:78:    data = measure(s.index, jq.driver.package_dir() / "targets" / "sm90a.yaml", [2, 8, 32], s.reps)
+python/jacquard/driver.py:21:from .spec import MoESpec, SpecError, calibration_key, load_policy, query_device
+python/jacquard/driver.py:238:    target: str = "sm90a",
+python/jacquard/driver.py:271:    key = calibration_key(info)
+python/jacquard/prepare.py:14:from .spec import MoESpec, calibration_key, query_device
+python/jacquard/prepare.py:45:    profile = pkg / "data" / "calibration" / (calibration_key(info) + ".json")
+python/jacquard/spec.py:183:def calibration_key(device: dict[str, Any]) -> str:

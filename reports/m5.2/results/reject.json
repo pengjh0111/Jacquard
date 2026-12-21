@@ -1,0 +1,20 @@
+{
+  "commit": "8e0a91c4bf5721865328aed53fdccbf70ba99fbe",
+  "dirty": false,
+  "uuid": "701b606f-5e57-e434-5e2b-d5cc774c3c9e",
+  "versions": {
+    "torch": "2.8.0",
+    "vllm": "0.11.0",
+    "transformers": "4.57.1",
+    "jacquard": "0.1.0"
+  },
+  "command": "bash reports/m5.2/experiments/plugin/run.sh",
+  "dtype": [
+    "DISCOVERY False",
+    "[rank0]: ValueError: Jacquard requires dtype=torch.bfloat16, got torch.float16"
+  ],
+  "missing": [
+    "DISCOVERY False",
+    "[rank0]: jacquard.driver.CompileError: prepare: no exact match at /tmp/jq52/proof6/no-profile/jacquard/layers/c99d20851e9d1fd004c55424807fa346c148b5bff27f4e7b4b1fa01288d78ede for spec, schedule, device, calibration and installed compiler. Run prepare before worker startup"
+  ]
+}

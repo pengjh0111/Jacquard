@@ -1,0 +1,186 @@
+{
+  "commit": "8e0a91c4bf5721865328aed53fdccbf70ba99fbe",
+  "dirty": false,
+  "command": "bash reports/m5.2/experiments/serve/run.sh",
+  "args": [
+    "/tmp/jq52/service6/bin/python",
+    "-m",
+    "vllm.entrypoints.openai.api_server",
+    "--model",
+    "/tmp/jq52/proof6/model",
+    "--served-model-name",
+    "smoke",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "37463",
+    "--dtype",
+    "bfloat16",
+    "--max-model-len",
+    "64",
+    "--max-num-seqs",
+    "4",
+    "--max-num-batched-tokens",
+    "64",
+    "--gpu-memory-utilization",
+    "0.2",
+    "--seed",
+    "731"
+  ],
+  "uuid": "701b606f-5e57-e434-5e2b-d5cc774c3c9e",
+  "results": [
+    {
+      "input": {
+        "model": "smoke",
+        "prompt": [
+          [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ]
+        ],
+        "max_tokens": 6,
+        "temperature": 0,
+        "ignore_eos": true
+      },
+      "text": [
+        " t125 t9 t107 t125 t106 t90"
+      ],
+      "usage": {
+        "prompt_tokens": 8,
+        "total_tokens": 14,
+        "completion_tokens": 6,
+        "prompt_tokens_details": null
+      }
+    },
+    {
+      "input": {
+        "model": "smoke",
+        "prompt": [
+          [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ],
+          [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13
+          ]
+        ],
+        "max_tokens": 6,
+        "temperature": 0,
+        "ignore_eos": true
+      },
+      "text": [
+        " t125 t9 t107 t125 t106 t90",
+        " t125 t9 t110 t125 t125 t121",
+        " t125 t9 t110 t65 t238"
+      ],
+      "usage": {
+        "prompt_tokens": 27,
+        "total_tokens": 45,
+        "completion_tokens": 18,
+        "prompt_tokens_details": null
+      }
+    },
+    {
+      "input": {
+        "model": "smoke",
+        "prompt": [
+          [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ]
+        ],
+        "max_tokens": 6,
+        "temperature": 0,
+        "ignore_eos": true
+      },
+      "text": [
+        " t125 t9 t107 t125 t106 t90",
+        " t125 t9 t110 t125 t125 t121"
+      ],
+      "usage": {
+        "prompt_tokens": 17,
+        "total_tokens": 29,
+        "completion_tokens": 12,
+        "prompt_tokens_details": null
+      }
+    },
+    {
+      "input": {
+        "model": "smoke",
+        "prompt": [
+          [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ]
+        ],
+        "max_tokens": 6,
+        "temperature": 0,
+        "ignore_eos": true
+      },
+      "text": [
+        " t125 t9 t107 t125 t106 t90"
+      ],
+      "usage": {
+        "prompt_tokens": 8,
+        "total_tokens": 14,
+        "completion_tokens": 6,
+        "prompt_tokens_details": null
+      }
+    }
+  ]
+}

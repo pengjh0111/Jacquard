@@ -1,0 +1,76 @@
+{
+  "stamp": {
+    "command": "python /root/Jacquard_workspace/Jacquard/reports/m5.2/experiments/contracts/validate.py",
+    "commit": "8e0a91c4bf5721865328aed53fdccbf70ba99fbe",
+    "dirty": false,
+    "gpu": {
+      "index": "0",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-21T21:21:40.554130+00:00",
+    "uuid": "73c1a37e-d3c0-dc24-b81d-6a5563ebe677",
+    "seed": 301
+  },
+  "results": [
+    {
+      "case": "build",
+      "prepare_s": 17.305774089880288,
+      "rows": 17,
+      "dropped": true,
+      "empty_prefix": true
+    },
+    {
+      "case": "build",
+      "prepare_s": 17.30328035308048,
+      "rows": 17,
+      "dropped": true,
+      "empty_prefix": true
+    },
+    {
+      "case": "load",
+      "prepare_s": 0.3507847459986806,
+      "rows": 17,
+      "dropped": true,
+      "empty_prefix": true
+    },
+    {
+      "case": "sms",
+      "rejection": "jacquard expected 131 SMs, got 132"
+    },
+    {
+      "case": "cc",
+      "rejection": "jacquard expected compute capability 8.0, got 9.0"
+    },
+    {
+      "case": "smem",
+      "rejection": "jacquard cuFuncSetAttribute failed (1): invalid argument"
+    },
+    {
+      "case": "schedule",
+      "rejection": "no exact match"
+    },
+    {
+      "case": "duplicate",
+      "rejection": "CUDA error: unspecified launch failure"
+    },
+    {
+      "case": "negative",
+      "rejection": "CUDA error: unspecified launch failure"
+    },
+    {
+      "case": "large",
+      "rejection": "CUDA error: unspecified launch failure"
+    },
+    {
+      "case": "valid",
+      "rejection": "CUDA error: unspecified launch failure"
+    }
+  ]
+}

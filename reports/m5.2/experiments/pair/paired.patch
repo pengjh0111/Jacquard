@@ -1,0 +1,46 @@
+diff --git a/compiler/lib/Support/Capabilities.cpp b/compiler/lib/Support/Capabilities.cpp
+index 8398821..c466405 100644
+--- a/compiler/lib/Support/Capabilities.cpp
++++ b/compiler/lib/Support/Capabilities.cpp
+@@ -272,10 +272,6 @@ llvm::Error Capabilities::validate() {
+   }
+   if (widths.empty() || outerWidths.empty())
+     return invalid("compile.variants", "missing stream or outer variant");
+-  for (auto n : weightPairs)
+-    if (!llvm::is_contained(widths, 2 * n))
+-      return invalid("compile.variants",
+-                     Twine("share_weight requires a row variant at width ") + Twine(2 * n));
+   for (auto n : activationPairs)
+     if (!llvm::is_contained(outerWidths, n))
+       return invalid("compile.variants",
+@@ -365,6 +361,8 @@ llvm::Error Capabilities::validate() {
+   if (!message.empty())
+     return invalid("validation", message);
+   maxWidth = std::max<int64_t>(widths.back(), tokenRows.empty() ? 0 : 64);
++  for (auto n : weightPairs)
++    maxWidth = std::max(maxWidth, 2 * n);
+   if (maxWidth / 2 >= registers)
+     return invalid("compile.variants", "accumulator exceeds mode cap");
+   auto maxRows = tokenRows.empty() ? 128 : *std::max_element(tokenRows.begin(), tokenRows.end());
+@@ -536,7 +534,7 @@ llvm::Error Capabilities::validate() {
+     int64_t transposed = range.obj->get("token_rows") ? range.number("token_rows", 128, 256) : 0;
+     if (transposed && (n != 64 || !llvm::is_contained(tokenRows, transposed)))
+       range.fail("token_rows", "requires width 64 and a matching token_m variant");
+-    if (!transposed && !llvm::is_contained(subset, n))
++    if (!transposed && !range.obj->get("sharing") && !llvm::is_contained(subset, n))
+       range.fail("width", Twine("uncompiled width ") + Twine(n));
+     auto type = range.obj->getString("kind");
+     if (!type || !llvm::is_contained(names, *type)) {
+diff --git a/compiler/lib/Transforms/ChooseCapabilities.cpp b/compiler/lib/Transforms/ChooseCapabilities.cpp
+index 4c03905..4cf1e72 100644
+--- a/compiler/lib/Transforms/ChooseCapabilities.cpp
++++ b/compiler/lib/Transforms/ChooseCapabilities.cpp
+@@ -642,7 +642,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
+     auto *compiled = cfg.document.getObject("compile");
+     // A schedule import can change the entry partition independently
+     // of the local budget. Report the resolved menu on both round trips.
+-    if (!sampleOpening && (input || !schedule.getValue().empty())) {
++    if (!sampleOpening && !cfg.paired() && (input || !schedule.getValue().empty())) {
+       pricing.workers = cfg.workers;
+       pricing.slots = cfg.slots;
+       pricing.frames = cfg.active;

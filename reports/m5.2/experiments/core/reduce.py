@@ -76,13 +76,8 @@ def intervals(p):
         for k in (40, 41, 42, 43, 44, 47, 53, 54, 55, 56, 60, 65, 68, 72, 75, 80)
     }
     row["calls"]["sums"] = int(events(82)[:, 3].sum())
-    row["logical_partial_bytes"] = sum(
-        4 * 64 * max(1, lease["token_rows"] // 64, lease["states"]) * lease["count"]
-        for lease in plan["leases"]
-        if lease["first_parts"] > 1
-    )
     mode = "internal" if row["route"] == "natural" else "external"
-    path = p.parents[1] / "art" / row["w"] / mode / "L0" / "prod"
+    path = p.parents[1] / "art" / row["w"] / mode / row["n"] / "prod"
     manifest = json.loads((path / "manifest.json").read_text())
     row["workspace"] = manifest["workspace"]["bytes"]
     row["schedule"] = json.loads((path / "schedule.json").read_text())

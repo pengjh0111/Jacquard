@@ -1,0 +1,137 @@
+{
+  "stamp": {
+    "command": "python -u /root/Jacquard_workspace/Jacquard/reports/m5.2/experiments/opcheck/exercise.py",
+    "commit": "8e0a91c4bf5721865328aed53fdccbf70ba99fbe",
+    "dirty": false,
+    "gpu": {
+      "index": "0",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-21T21:52:31.577117+00:00",
+    "seed": 2339,
+    "uuid": "73c1a37e-d3c0-dc24-b81d-6a5563ebe677"
+  },
+  "results": [
+    {
+      "mode": "external",
+      "checks": {
+        "test_schema": "SUCCESS",
+        "test_autograd_registration": "SUCCESS",
+        "test_faketensor": "SUCCESS",
+        "test_aot_dispatch_dynamic": "SUCCESS"
+      },
+      "bind": {
+        "seconds": 0.0079620738979429,
+        "retained": 805306368,
+        "peak": 805306368
+      },
+      "points": [
+        {
+          "b": 17,
+          "valid": 17,
+          "graphs": 1
+        },
+        {
+          "b": 3,
+          "valid": 3,
+          "graphs": 1
+        },
+        {
+          "b": 1,
+          "valid": 1,
+          "graphs": 2
+        },
+        {
+          "b": 0,
+          "valid": 0,
+          "graphs": 3
+        },
+        {
+          "b": 64,
+          "valid": 33,
+          "graphs": 3
+        },
+        {
+          "b": 64,
+          "valid": 0,
+          "graphs": 3
+        },
+        {
+          "b": 17,
+          "valid": 1,
+          "graphs": 3
+        }
+      ],
+      "capture_s": 0.07410299615003169,
+      "output_bytes": 262144,
+      "graphs": 3,
+      "replays": 100,
+      "allocator_calls": 0,
+      "replay_allocated": 0
+    },
+    {
+      "mode": "internal",
+      "checks": {
+        "test_schema": "SUCCESS",
+        "test_autograd_registration": "SUCCESS",
+        "test_faketensor": "SUCCESS",
+        "test_aot_dispatch_dynamic": "SUCCESS"
+      },
+      "bind": {
+        "seconds": 0.001858831150457263,
+        "retained": 805306368,
+        "peak": 805306368
+      },
+      "points": [
+        {
+          "b": 17,
+          "valid": 17,
+          "graphs": 1
+        },
+        {
+          "b": 3,
+          "valid": 3,
+          "graphs": 1
+        },
+        {
+          "b": 1,
+          "valid": 1,
+          "graphs": 2
+        },
+        {
+          "b": 0,
+          "valid": 0,
+          "graphs": 3
+        },
+        {
+          "b": 64,
+          "valid": 33,
+          "graphs": 3
+        },
+        {
+          "b": 64,
+          "valid": 0,
+          "graphs": 3
+        },
+        {
+          "b": 17,
+          "valid": 1,
+          "graphs": 3
+        }
+      ],
+      "capture_s": 0.07661694497801363,
+      "output_bytes": 266240,
+      "graphs": 3,
+      "replays": 100,
+      "allocator_calls": 0,
+      "replay_allocated": 0
+    }
+  ]
+}
