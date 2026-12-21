@@ -1,0 +1,7 @@
+2115e37c0579ab6eb27e5b14b8c15d1ac6e195d6
+dirty=false
+ncu --launch-count 1 --metrics dram__bytes_read.sum\,lts__t_bytes.sum build/tests/lib/test_combine_unit
+==PROF== Connected to process 2019447 (/tmp/jq51/final12/build/tests/lib/test_combine_unit)
+==ERROR== ERR_NVGPUCTRPERM - The user does not have permission to access NVIDIA GPU Performance Counters on the target device 0. For instructions on enabling permissions and to get more information see https://developer.nvidia.com/ERR_NVGPUCTRPERM
+BF16 combine max_abs_slots=0.0164470673 max_abs_output=0.0296049118 max_abs_reference=10.0789471
+==PROF== Disconnected from process 2019447

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" role="img">
+<title>W1 median time to first page across lengths</title>
+<rect width="100%" height="100%" rx="14" fill="#0e2437"/>
+<g font-family="system-ui,sans-serif" font-size="14" fill="#ecf5fa">
+<text x="22" y="36" font-size="19" font-weight="bold">W1 median time to first page across lengths</text>
+<text x="22" y="71">natural</text>
+<rect x="211" y="58" width="450" height="16" rx="4" fill="#23425a"/>
+<rect x="211" y="58" width="450.0" height="16" rx="4" fill="#50dabe"/>
+<text x="775" y="71" text-anchor="end">65.248 µs</text>
+<text x="22" y="103">uniform</text>
+<rect x="211" y="90" width="450" height="16" rx="4" fill="#23425a"/>
+<rect x="211" y="90" width="354.9" height="16" rx="4" fill="#50dabe"/>
+<text x="775" y="103" text-anchor="end">51.456 µs</text>
+<text x="22" y="135">zipf:1.2</text>
+<rect x="211" y="122" width="450" height="16" rx="4" fill="#23425a"/>
+<rect x="211" y="122" width="345.8" height="16" rx="4" fill="#50dabe"/>
+<text x="775" y="135" text-anchor="end">50.144 µs</text>
+<text x="22" y="167">hot:8</text>
+<rect x="211" y="154" width="450" height="16" rx="4" fill="#23425a"/>
+<rect x="211" y="154" width="355.3" height="16" rx="4" fill="#50dabe"/>
+<text x="775" y="167" text-anchor="end">51.520 µs</text>
+</g></svg>

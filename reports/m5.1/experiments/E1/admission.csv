@@ -1,0 +1,9 @@
+method,version,graph,untuned,failed,no_graph,excluded,sample_diagnostics
+vllm-triton,0.11.0,300,0,0,0,0,{}
+sglang-triton-kernels,0.5.5,240,0,0,0,60,"{""admission"": ""W5_experts.json CompilationError at 26:15: if pid * BLOCK_M >= n_rows: # early exit: return tl.static_assert(BLOCK_N % 32 == 0) tl.static_assert(N_EXPTS_PAD % BLOCK_N == 0) x_dtype: tl.constexpr = X.dtype.element_ty # load logits offs_m""}"
+sglang-triton,0.5.5,300,0,0,0,0,{}
+trtllm-cutlass,0.21.0,300,0,0,0,0,{}
+flashinfer,0.5.0,300,0,0,0,0,{}
+torch-grouped,2.8.0+cu128,300,0,0,0,0,{}
+deepgemm,{},300,0,0,0,0,{}
+jq-default,2115e37c0579ab6eb27e5b14b8c15d1ac6e195d6,300,0,0,0,0,{}

@@ -124,7 +124,11 @@ unissued suffix outside the horizon to search for transfers.
 The transfer loop is serial within each chosen pair. After a
 successful grant CAS it records the transfer and publishes the ID
 into a bounded phase ring. Received grants have a separate cumulative
-price index. They can move again. A low remaining price can also
+price index. A worker can consume a receipt by matching an implicit
+key. Its price may remain live after the ring slot is free. Reduction
+therefore checks both capacities, reclaiming expired entries before
+a transfer. Each later transfer in the same suffix checks the remaining
+capacity again. Unissued grants can move again. A low remaining price can also
 qualify a worker for the next unassigned grant.
 
 The [local set](../lib/jq/l1/local_set.cuh) merges four implicit
@@ -216,7 +220,9 @@ and fair acquisition of short locks.
 4. **P4.** Grant movement, issue and completion use the invocation's
    state word. Only a successful transfer publishes a receipt. Each
    stale copy loses issue unless its worker has become the owner
-   again. Consumption frees ring space. Global termination counts
+   again. Consumption frees ring space. An exhausted credit index
+   prevents a transfer before the CAS. Issue frees a credit at the
+   next compaction. Global termination counts
    completed leases. Without a controller the unassigned fraction
    must be zero.
 5. **P5.** Queues order fragments by lease ID and frame sequence.
@@ -242,7 +248,7 @@ of the least grant until its owner attempts issue. A positive horizon
 protects front work. With zero horizon, a per-round limit alone does
 not prove that a lease cannot move indefinitely between rounds.
 The aggressive test exercises this case. The stress result is
-empirical evidence, not a proof of that extra fairness assumption.
+empirical evidence for that extra fairness assumption.
 
 ## Determinism
 
@@ -2032,3 +2038,19 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
   - Evidence: test_stress checks both extreme external routes through counter rollover. test_debug checks all worker snapshots. test_force_resident covers a single-block entry. runtime_ranges.mlir checks ten invalid settings.
   - Impact: M6 needs remote wait diagnostics. M7 needs its own slot rounding measurements.
   - Commit: [tests] audit every stress launch and snapshot pending worker state
+
+- M5.1-D42 Evaluate the phase grain and controller defaults
+  - Where: Prompt 5 §§4.3, 4.4, 5.6 and 7.2. The estimates in D38 precede these sensitivity tests.
+  - Options: Alter the phase minimum, readiness prefetch, idle poll, migration, horizon, speed average, hysteresis, spin, batch, threshold or initial pool.
+  - Choice: Keep the calibrated schedules as the reported default. Halving the minimum or removing migration helps some inputs and hurts others. A shorter batch is worth testing with concurrent frames. The threshold experiment has little effect with an empty initial pool.
+  - Evidence: E2 ablation.csv, W1 then W5, 18 points each. half_min gives 0.8895× and 1.0269×, double_min 0.9405× and 0.8901×, prefetch_off 1.0030× and 1.0035×, double_poll 0.9998× and 1.0030×, migration_off 0.8749× and 1.0063× and move_limit_1 1.0152× and 1.0231×. See horizon_0, horizon_2, H_0, H_2, alpha_16384, spin_1210, move_limit_8, pool_threshold_double and pool_fraction for the other single-field trials.
+  - Impact: M6 needs separate remote dependency delays. M7 needs fresh price tables.
+  - Commit: [reports] compare M5.1 graphs and audit scheduling claims
+
+- M5.1-D43 Assess supply, shape, activation and mode selection
+  - Where: Prompt 5 §§5.3, 5.5 and 6.2–6.4. D08–D16 give the provisional E0 choices.
+  - Options: Restrict the menu, supply, activation, caps or preissue. Compare each sharing direction with its own single-group geometry.
+  - Choice: Keep both supply methods and parallel packing. Retain both pair handlers for explicit schedules given pointwise wins, with the selection and pruning exception in Deviations. Report the automatically selected schedule and identify its ranking error. The mixed layout is the highest priority for new concurrent service measurements.
+  - Evidence: E2 ablation.csv, W1 then W5. self gives 1.0130× and 0.9871×, delegate 1.0020× and 1.0021×, stream 0.9781× and 0.9177×, outer 1.1479× and 1.0558×, row_only 1.0265× and 0.9962×, preissue_off 1.0106× and 1.0158×, share_activation 1.0061× and 1.0118×, share_weight 0.9958× and 0.9897× and mixed_auto 1.5055× and 1.4005×. The single-layout compute and stream comparisons isolate register modes within the mixed layout. The default uses one mode.
+  - Impact: M6 needs to price contention during communication. M7 must repeat family and supply measurements for the new panel sizes.
+  - Commit: [reports] compare M5.1 graphs and audit scheduling claims

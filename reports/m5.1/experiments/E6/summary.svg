@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 188" role="img">
+<title>Median instrumentation cost per layer</title>
+<rect width="100%" height="100%" rx="14" fill="#0e2437"/>
+<g font-family="system-ui,sans-serif" font-size="14" fill="#ecf5fa">
+<text x="22" y="36" font-size="19" font-weight="bold">Median instrumentation cost per layer</text>
+<text x="22" y="71">timestamps</text>
+<rect x="211" y="58" width="450" height="16" rx="4" fill="#23425a"/>
+<rect x="211" y="58" width="18.4" height="16" rx="4" fill="#50dabe"/>
+<text x="775" y="71" text-anchor="end">5.088 µs</text>
+<text x="22" y="103">plan</text>
+<rect x="211" y="90" width="450" height="16" rx="4" fill="#23425a"/>
+<rect x="211" y="90" width="450.0" height="16" rx="4" fill="#50dabe"/>
+<text x="775" y="103" text-anchor="end">124.176 µs</text>
+<text x="22" y="135">trace</text>
+<rect x="211" y="122" width="450" height="16" rx="4" fill="#23425a"/>
+<rect x="211" y="122" width="75.6" height="16" rx="4" fill="#50dabe"/>
+<text x="775" y="135" text-anchor="end">20.856 µs</text>
+</g></svg>

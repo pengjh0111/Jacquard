@@ -6,8 +6,8 @@
 <p align="center">
   <a href="docs/plan/technical_plan_v4.md">Technical plan</a> ·
   <a href="docs/plan/todo_v4.md">Roadmap</a> ·
-  <a href="reports/m5/REPORT.md">M5 report</a> ·
-  <a href="reports/m5/experiments/E1/results.md">Benchmarks</a>
+  <a href="reports/m5.1/REPORT.md">M5.1 report</a> ·
+  <a href="reports/m5.1/experiments/E1/results.md">Benchmarks</a>
 </p>
 
 Jacquard is a research compiler for **MoE decoding on NVIDIA Hopper**.
@@ -22,25 +22,26 @@ might send **4, 4, 4, 4** tokens to the experts. The next might send
 **8, 8, 0, 0**. Both steps have 16 assignments. The second reads only
 two sets of expert weights and reuses each set twice as much.
 
-The **v4 scheduler** uses those counts to decide
-how to load activations and divide work. A *lease* is a contiguous range
-of matrix work for one expert, projection and token block. It can change
-owners until its first weight page is issued.
+Jacquard makes three scheduling decisions on the GPU. Each SM uses
+the expert counts to divide the gate/up and down projections separately.
+A *lease* covers consecutive matrix tiles of one expert and projection,
+or a run of pages within a single tile. Its owner can change until
+a worker reserves the input buffers and wins the right to issue it.
 
-![Eight tokens visit four experts six, five, three and two times. A controller moves an unstarted lease from SM A to SM B. Local workers can run a matrix chain once both inputs are loaded.](docs/assets/scheduling.svg)
+![Eight tokens visit four experts six, five, three and two times. The controller transfers a lease before issue. A worker checks dependencies and reserves the full window before starting a fragment.](docs/assets/scheduling.svg)
 
 | When | Who decides | Decision |
 |---|---|---|
-| After top-k | Each streaming multiprocessor (SM) | Derive the same initial ownership map from expert counts and expand local leases. |
-| As SMs report progress | A dedicated thread block (CTA) | Move unstarted leases if the predicted completion time improves. |
-| When an executor is free | A local warp or group of four warps | Pick ready work that fits its register budget and available page slots. |
+| After top-k | Every streaming multiprocessor (SM) | Derive the same two ownership maps from the counts and measured service costs. |
+| As workers report progress | An optional control thread block (CTA) | Move unissued leases to a worker predicted to finish earlier. |
+| Between fragments | A warp or a group of cooperating warps | Choose the earliest ready work that fits the current register and buffer limits. |
 
-A single thread can issue a weight transfer. Four warps cooperate on a
-matrix multiply chain. The compiler supplies the legal variants and cost
-tables. The device can then choose between streaming activation rows,
-reusing them across row blocks, keeping them in shared memory or packing
-them for contiguous transfers. Split results are combined in a fixed
-order so that moving work preserves the arithmetic.
+Once a fragment starts, it reuses a window in shared memory. An executor
+or a helper warp loads the next weight and activation pages while earlier
+matrix operations finish. The scheduler stays out of the page loop.
+For a down projection, the worker checks that every required hidden row
+is ready before issue. The final contributor sums the BF16 choice slots
+in top-k order using FP32.
 
 ## From a layer to a kernel
 
@@ -48,26 +49,31 @@ order so that moving work preserves the arithmetic.
    a `JqMoEBlock` or a PyTorch export.
 2. **Compile.** Four [MLIR dialects](compiler/include/jq/Dialect) describe
    the graph, tiles, warp operations and scheduled memory layout.
-   The compiler emits CUDA C++ that instantiates [jq-lib](lib/jq).
+   The driver probes register use with ptxas. A cost model ranks legal
+   layouts using [device measurements](docs/calibration.md). The compiler
+   emits CUDA C++ that instantiates [jq-lib](lib/jq).
 3. **Run and inspect.** The [Python engine](python/jacquard/runtime.py)
    binds packed weights, reuses workspace and supports CUDA graph replay.
    Inspect the resolved schedule, export a device plan or record a trace.
 
 ## What the measurements show
 
-The [M5 evaluation](reports/m5/REPORT.md) covers five BF16 workloads,
-four routing distributions and 15 input lengths on a single H800.
-The worker implementation passes the controller, replay and width
-invariance tests. **It misses the latency targets.** At 1,024 tokens
-on W1, the [controlled experiment](reports/m5/experiments/E2/packing.md)
-shows that packing activation rows can cost more than it saves.
-The [timelines](reports/m5/experiments/E4/results.md) show where workers
-wait for other work to finish.
+The [M5.1 evaluation](reports/m5.1/REPORT.md) covers five BF16 workloads,
+four routing distributions and 15 input lengths on one NVIDIA H800.
+Each point uses the fastest admitted CUDA Graph baseline for that input.
+The [per-point table](reports/m5.1/experiments/E1/results.md) also compares
+against [M5](reports/m5/REPORT.md) measured in the same campaign.
+M5.1 ran **7.07× faster than M5** by geometric mean. The fastest
+external graph still won all 300 comparisons. The [gap analysis](reports/m5.1/REPORT.md#gap-analysis)
+covers worker imbalance, scheduling overhead and the remaining unexplained time.
 
-See [the comparison table](reports/m5/experiments/E1/results.md)
-for per-case timings and the [M4.6 report](reports/m4.6/REPORT.md)
-for the earlier execution model. Expert parallelism, low-bit formats
-and framework integration remain outside this release.
+[Worker timelines](reports/m5.1/experiments/E4/results.md) show how
+the two projections overlap. [Ablations](reports/m5.1/experiments/E2/results.md)
+isolate changes to the schedule. See [correctness and instrumentation](reports/m5.1/experiments/E6/results.md)
+for the numerical tests, replay checks and diagnostic costs.
+
+Expert parallelism, low-bit formats and framework integration remain
+outside this release.
 
 ## Build and test
 

@@ -2,9 +2,34 @@
 
 ## Summary
 
-The [remediation plan](../../docs/plan/m5.1_plan.md) targets the latency
-of the single-GPU BF16 implementation at c24225e. This report tracks
-Prompt 5. No final performance or correctness result is available yet.
+M5.1 issues dependency-ready leases on two price axes, then reuses
+a complete window for each fragment. The executable menu includes
+token-major MMA, shared operands, self supply and delegation. The
+compiler probes handlers and prices layouts using isolated measurements.
+The [remediation plan](../../docs/plan/m5.1_plan.md) and
+[design](../../docs/design.md) describe the intended and implemented paths.
+
+On H800, the default schedule matched or beat the fastest admitted
+external graph at **0 of 300 points**. Its geometric mean
+speedup was **0.1880×** against that pointwise baseline and
+**7.068×** against the isolated M5 reference.
+[Every comparison](experiments/E1/latency.csv) includes the winning
+method and version. [Slower cases](experiments/E4/slower.csv) include
+the estimated sources of the gap and the next test for each point.
+
+For W1 natural at one token, 131 of 131 workers owned work in
+both projections. The ready-to-logits interval was
+11.744 µs. Counts to first page still took
+44.736 µs. Across W1 and W5 the three-group
+layout beat the automatic two-group choice by 1.5055× and 1.4005×
+respectively. The model ranks these two layouts incorrectly. The [ablation](experiments/E2/results.md) changes the
+compiled menu too, so it cannot isolate concurrency on its own.
+
+The [clean gate](check.log) passed at 2115e37. All 10 default
+entries had zero stack and spills. The [field audit](experiments/E6/results.md)
+records 56 paths. [Exceptions](#final-exceptions) include bounded
+search, explicit pairing, a fairness assumption for repeated migration
+and unavailable hardware counters.
 
 ### Pipeline at the starting revision
 
@@ -39,47 +64,46 @@ Prompt 5. No final performance or correctness result is available yet.
 | WP1 | Archive, executor rule and tracking | Included in this revision |
 | WP2 | Isolated reference and route attribution | Measured on c24225e, D01 |
 | WP3 | Fragment primitives and numerical tests | CUDA tests passed, D02–D04 |
-| WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, full production probe pending |
-| WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07, D21 and D24. E3 pending |
+| WP4 | E0 and assembler probe | Isolated sweep recorded, D05 and D08–D16, [production menu](results/menu.md) in D32 |
+| WP5 | Opening and phase bootstrap | Static opening and timestamps integrated, phase lines live, D06–D07, D21 and D24. [E3](experiments/E3/results.md) |
 | WP6 | Worker cutover | Per-phase ready issue integrated, D17–D22, D24 and D26. Both supply paths integrated |
 | WP7 | Modes, families and activation | Shared context, all-MMA and mixed modes, D25 and D29. Token-major production path, D30. Both forms of pairing executable, D31. Uniform-cap token menu competes with the mixed menu, D37. Pair selection by explicit schedule |
 | WP8 | Parallel controller | Price suffixes, repeated migration and receipt history integrated, D27–D28 and D39. Eager and graph stress logs checked by D41 |
 | WP9 | Chooser and schedule v3 | Handler probes and legality integrated, D32. Schedule v3, per-projection page sizes, variable slots, D33. Sparse layout search and policy cleanup, D34. Weighted phase search integrated, D36–D38 |
-| WP10 | Isolated calibration and cost model | Schema 5 and phase predictions integrated, D35–D38. E5 errors pending |
+| WP10 | Isolated calibration and cost model | Schema 5 and phase predictions integrated, D35–D38. [Prediction errors](experiments/E5/results.md) |
 | WP11 | Removal and design audit | Audited headers, queue order and progress argument, D40 |
-| WP12 | Coverage and clean verification | Stress ledger and debug state, D41. Clean build pending |
-| WP13 | Final campaign and audit | Pending |
+| WP12 | Coverage and clean verification | Stress ledger and debug state, D41. [Clean gate](check.log) passed |
+| WP13 | Final campaign and audit | [E1–E6](#experiments), [acceptance](#acceptance) and [self-check](#self-check). See D42 and D43 |
 
 ### Prompt 5 issue ledger
 
 | # | M5 issue | Implementation area | Required evidence | Status |
 |---|---|---|---|---|
-| 1 | Per-page dispatch | Fragment loop and window | E0, E3, E1 | Live self-supply in expert.cuh, E0 and D18. E3 and E1 pending |
-| 2 | Disjoint projection owners | Bootstrap and dependency gate | E4 | Two independent phase axes in bootstrap.cuh, D21. E4 pending |
-| 3 | Width limits and repeated weight reads | Variant menu and key order | Probe, E1, E4 | Both operand orders in production, D30. Pairing tested in production on W1 external, D31. Driver rejects illegal handlers, D32 |
-| 4 | Serial packing | Gather and packing | E0, E1 | Parallel row publication integrated, D12 and D19, E1 pending |
-| 5 | Router and first issue latency | Static opening and RouterMma::run | [WP2](experiments/E3/reference.md), E3 | Static distribution and direct preissue integrated. Final E3 pending |
-| 6 | Global polling in selection | Local accounting | Audit 8, E3 | Local completion and timed idle polling in dispatch.cuh, D22. E3 pending |
-| 7 | Serial controller and single transfer | Controller and inbox | E3, E2 | Parallel FP32 decision and reusable inbox, D23, D27–D28 and D39. E2 and E3 pending |
-| 8 | Waiting in price estimates | Calibration and model | E5 | CostModel and RuntimeTables use isolated prices, D35–D38. Error analysis pending |
-| 9 | Coarse small-batch leases | Phase targets | E2, E4 | Device phase targets integrated, D21. E2 and E4 pending |
-| 10 | Identical executor shapes | Register modes | E2 | Cap lookup and collective selection, D29. E2 pending |
-| 11 | Contention under open masks | Fragment selection | E2 | Four bounded queues and capability masks, D40. E2 pending |
-| 12 | Instrumentation overhead | Runtime timestamps and trace | E6 | Nine columns and phase wait totals, D20. Overhead pending |
-| 13 | Late shared work | Static preissue | W5 E3 | test_static_leases, D24. E3 pending |
-| 14 | Incomplete bandwidth grid | Stream calibration | E0, WP10 | P15 full grid integrated into schema 5 |
-| 15 | FP32 combine traffic | BF16 slots and ordered vector sum | E4, E6 | BF16 storage integrated, test_combine_unit passed |
+| 1 | Page overhead | lib/jq/l2/mma/fragment.cuh | [E0](experiments/E0/results.md), [E3](experiments/E3/service.csv), [E1](experiments/E1/results.md) | Fragment windows and both suppliers integrated. Remaining boundary costs are substantial |
+| 2 | Disjoint phase owners | ctrl/bootstrap.cuh and issue.cuh | [E4](experiments/E4/workers.csv) | Independent phase intervals, hidden readiness at issue and optional L2 prefetch. Coverage varies with available work |
+| 3 | Width and weight reuse | ctrl/expert.cuh and ChooseCapabilities | [Menu](results/menu.md), [E1](experiments/E1/latency.csv), [E4](experiments/E4/results.md) | Partial. Token-major 128 and row-first key order in use. Both sharing forms require overrides. Traffic unconfirmed |
+| 4 | Serial packing | ctrl/expert.cuh packSelected and mem/pack_rows.cuh | [E0](experiments/E0/results.md), [E2](experiments/E2/results.md) | Parallel compact row publication and per-page gather. Default always packs routed rows on this grid |
+| 5 | Router and first issue | ctrl/opening.cuh and dispatch.cuh | [Reference](experiments/E3/reference.md), [E3](experiments/E3/opening.csv) | Partial. Static opening and direct preissue. Long bootstrap and packing still delay the first routed fragment |
+| 6 | Global polling | ctrl/dispatch.cuh and issue.cuh | [Audit](#8-page-loop), [E3](experiments/E3/results.md) | Timed global completion poll only on empty workers. Dependency reads at grant selection |
+| 7 | Serial controller | ctrl/controller.cuh and l1/leases.cuh | [E3](experiments/E3/results.md), [E2](experiments/E2/ablation.csv) | Parallel FP32 forecasts, ordered insertion, repeated movement and capacity checks. Pair transfers serialize |
+| 8 | Waiting in prices | CostModel and RuntimeTables | [E5](experiments/E5/results.md) | Isolated services and phase estimates integrated. Layout ranking needs improvement |
+| 9 | Few leases | ctrl/bootstrap.cuh | [E3](experiments/E3/opening.csv), [E2](experiments/E2/ablation.csv) | Adaptive target using grid size to retain identical cuts across controller counts |
+| 10 | Identical executors | ctrl/modes.cuh and WorkerLoop.h | [E2](experiments/E2/results.md), [caps](results/resources.csv) | Distinct mode shapes exercised. Selected default entries all have a single mode |
+| 11 | Fixed masks | ctrl/worker.cuh | [E2 fixed](experiments/E2/ablation.csv) | Fixed collective assignment compared with open masks |
+| 12 | Observation cost | common/trace.cuh and Engine.observe | [E6](experiments/E6/overhead.csv) | Optional timestamps and fragment intervals. Logging still perturbs execution |
+| 13 | Shared work | ctrl/dispatch.cuh and WorkerLoop.h | [W5](experiments/E3/results.md) | Early static issue measured before counts and internal logits |
+| 14 | Stream grid | bench/probe/p15_service.cu | [E0](experiments/E0/results.md), [E1](experiments/E1/stream.csv) | Depth grows to the shared memory limit. Compare effective and cold stream rates with care |
+| 15 | Combine bytes | xform/epi_weighted_slot.cuh and route/combine_unit.cuh | [E6](experiments/E6/combine.log), [traffic](experiments/E1/latency.csv) | BF16 slot storage with ordered FP32 addition. Traffic is calculated from dimensions |
 
 ## Decisions
 
 - M5.1-D01 Attribute the W1 opening before changing the router
-  - Where: Prompt 5 §3.3, c24225e Static opening and RouterMma::run.
+  - Where: Prompt 5 §3.3, c24225e Opening::stage and RouterMma::run.
   - Options: Queue and publication costs, or a long K traversal in the selected handler. Compare the two forms and change only the split count within each form.
   - Choice: Treat the unsplit MMA handler as the dominant source at one token. Measure form and split count together in the new prologue grid. Retain the arithmetic oracle and ascending split reduction.
   - Evidence: reports/m5.1/experiments/E3/reference.md and reference.json, clean c24225e. With the same 12 jobs per CTA, the median logits marker relative to input readiness was 57.056 µs for default MMA, 14.272 µs for eight MMA splits and 12.640 µs for one GEMV split. The median maximum handler duration fell from 81,183 to 11,833 cycles with eight MMA splits. Only two of the default jobs in the entire grid process live tiles. Each traverses 32 K panels with a group rendezvous per panel. Empty jobs still consume queue operations. These timestamps do not separate individual memory stalls from arithmetic.
   - Impact: M6 can keep the static internal router before any transport. M7 must remeasure the opening if the router input format changes.
   - Commit: [reports] isolate the M5 router critical path on W1
-
 
 - M5.1-D02 Reserve contiguous storage and account for all readers
   - Where: Prompt 5 §§5.2–5.4, page_pool.cuh and fragment.cuh. Window representation is unmarked.
@@ -128,7 +152,6 @@ Prompt 5. No final performance or correctness result is available yet.
   - Evidence: test_opening_timestamps replays a graph twice, checks progress of the production clock and compares the result to an ordinary launch. test_router_rows covers a partial warp of aligned vectors.
   - Impact: M6 can expose transport times separately. M7 needs new vector widths if it changes the router input type.
   - Commit: [lib] distribute opening work statically and build phase prefixes
-
 
 - M5.1-D08 PageK by projection
   - Where: Prompt 5 §§5.2 and 14.2, initial E0 candidates.
@@ -202,7 +225,6 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 must retest this choice with concurrent transport. M7 must retest it with the new operand size.
   - Commit: [reports] record isolated fragment and stream measurements
 
-
 - M5.1-D17 Keep holes and prefetch flags beside implicit lease ranges
   - Where: Prompt 5 §§4.4–4.5, LocalSet and issue.
   - Options: Materialize entire intervals or use bounded lookahead with a sorted incoming set.
@@ -210,7 +232,6 @@ Prompt 5. No final performance or correctness result is available yet.
   - Evidence: test_local_set checks skipped keys, an earlier arrival, lookahead across a long interval and prefetch suppression. test_issue checks a token block wrap, a denied allocation, CAS loss and successful return migration.
   - Impact: M6 can grant imported keys through the same bounded interface. M7 must account for the storage stride of each new page format.
   - Commit: [lib] order incoming leases and reserve windows before issue
-
 
 - M5.1-D18 Run the self-supplied chain on the live expert path
   - Where: Prompt 5 §§5.1–5.4 and 9.5. Intermediate cutover order is unmarked.
@@ -220,7 +241,6 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 must keep external work out of this page loop. M7 must supply byte counts and shape-specific layouts for its own page types.
   - Commit: [lib] replace operand tickets with self-supplied expert chains
 
-
 - M5.1-D19 Publish compact rows from the whole grid
   - Where: Prompt 5 §6.4. Row ownership and publication granularity are unmarked.
   - Options: Split the vectors of each row across CTAs or use a whole CTA for each selected row.
@@ -228,7 +248,6 @@ Prompt 5. No final performance or correctness result is available yet.
   - Evidence: D12 motivates keeping packing. The expert test exercises all four strategies. The activation invariance matrix passed both controller counts and all five distributions. E1 and E2 must establish the end-to-end crossover.
   - Impact: M6 must preserve the row-ready publication when tokens arrive remotely. M7 must change the vector layout and transaction accounting for packed types.
   - Commit: [lib] distribute activation packing across the grid
-
 
 - M5.1-D20 Separate the first wait from the inclusive wait total
   - Where: Prompt 5 §§3.7 and 11.3. Trace packing is unmarked.
@@ -406,7 +425,94 @@ Prompt 5. No final performance or correctness result is available yet.
   - Impact: M6 needs remote wait diagnostics. M7 needs its own slot rounding measurements.
   - Commit: [tests] audit every stress launch and snapshot pending worker state
 
+- M5.1-D42 Evaluate the phase grain and controller defaults
+  - Where: Prompt 5 §§4.3, 4.4, 5.6 and 7.2. The estimates in D38 precede these sensitivity tests.
+  - Options: Alter the phase minimum, readiness prefetch, idle poll, migration, horizon, speed average, hysteresis, spin, batch, threshold or initial pool.
+  - Choice: Keep the calibrated schedules as the reported default. Halving the minimum or removing migration helps some inputs and hurts others. A shorter batch is worth testing with concurrent frames. The threshold experiment has little effect with an empty initial pool.
+  - Evidence: E2 ablation.csv, W1 then W5, 18 points each. half_min gives 0.8895× and 1.0269×, double_min 0.9405× and 0.8901×, prefetch_off 1.0030× and 1.0035×, double_poll 0.9998× and 1.0030×, migration_off 0.8749× and 1.0063× and move_limit_1 1.0152× and 1.0231×. See horizon_0, horizon_2, H_0, H_2, alpha_16384, spin_1210, move_limit_8, pool_threshold_double and pool_fraction for the other single-field trials.
+  - Impact: M6 needs separate remote dependency delays. M7 needs fresh price tables.
+  - Commit: [reports] compare M5.1 graphs and audit scheduling claims
+
+- M5.1-D43 Assess supply, shape, activation and mode selection
+  - Where: Prompt 5 §§5.3, 5.5 and 6.2–6.4. D08–D16 give the provisional E0 choices.
+  - Options: Restrict the menu, supply, activation, caps or preissue. Compare each sharing direction with its own single-group geometry.
+  - Choice: Keep both supply methods and parallel packing. Retain both pair handlers for explicit schedules given pointwise wins, with the selection and pruning exception in Deviations. Report the automatically selected schedule and identify its ranking error. The mixed layout is the highest priority for new concurrent service measurements.
+  - Evidence: E2 ablation.csv, W1 then W5. self gives 1.0130× and 0.9871×, delegate 1.0020× and 1.0021×, stream 0.9781× and 0.9177×, outer 1.1479× and 1.0558×, row_only 1.0265× and 0.9962×, preissue_off 1.0106× and 1.0158×, share_activation 1.0061× and 1.0118×, share_weight 0.9958× and 0.9897× and mixed_auto 1.5055× and 1.4005×. The single-layout compute and stream comparisons isolate register modes within the mixed layout. The default uses one mode.
+  - Impact: M6 needs to price contention during communication. M7 must repeat family and supply measurements for the new panel sizes.
+  - Commit: [reports] compare M5.1 graphs and audit scheduling claims
+
 ## Deviations
+
+### Final exceptions
+
+These conclusions describe 2115e37. The dated work-package notes
+below preserve earlier failures and temporary states. Later commits
+replaced the old live scheduler, the interim prices and the initial
+probe. The historical notes are kept for the decision trail.
+
+- **Opening and phase geometry (§§3–4).** The initial descriptor
+  transaction uses a short lock. Warps issue transfers outside that
+  lock. Parallel packing after bootstrap can delay routed issue.
+  D21 uses the grid size for the cut denominator to preserve bits
+  across controller counts. Water filling still uses actual workers.
+  D06 changes snapped piece counts uniformly. The local search is
+  bounded, so a ready key beyond its view can wait for a later scan.
+  A prefetch bit is local and can be lost across ownership changes.
+- **Supply and modes (§§5–6).** A delegated supplier is eligible once
+  its chain starts. This constrains producer ordering and can add a
+  handoff delay. The default menu consistently picked token-major 128
+  with one active frame and one cap class on the measured profiles.
+  The ablation shows that the chooser missed a better mixed layout.
+  Both sharing forms have pointwise wins on the explicit paired layout.
+  Neither participates in the automatic search. Keeping both for the
+  measured schedules departs from the automatic pruning requirement.
+  This leaves the best sharing range unconfirmed. A shared-activation
+  pair covers only the up projection. Full handlers and the combined
+  assembly constrain the supported cap and shape lattice.
+- **Control (§§7–8).** Destination credits and ring space are checked
+  independently. The suffix search handles consecutive runs, retrying
+  on holes. A single controller thread performs transfers after each
+  parallel election. Horizon protection uses reported progress.
+  With zero horizon an adversarial sequence of repeated transfers
+  needs eventual grant stability. Testing covers aggressive migration
+  but cannot prove unconditional liveness in that case.
+- **Search and model (§§9–10).** The production probe uses a
+  representative geometry. A complete build remains necessary. The
+  search varies both phase page sizes and a sparse set of windows.
+  Group count constrains capacity. Controller count, inflight, entry
+  partition, control parameters and cap deltas are not jointly
+  optimized. Pricing uses one active chain per SM, a representative
+  merge and a dispersion estimate for dependencies. The shared expert
+  uses a scaled service proxy. Natural demand uses uniform occupancy
+  in the prediction. The initial price lookup can charge gather to a
+  packed tile. E5 reports the ranking miss without refitting prices to
+  production waits. Further isolated measurements with concurrent
+  frames and actual merge sizes are outstanding. The WP10 profile
+  predates D39. E3 measures the final controller separately.
+- **Validation (§§11–13).** Diagnostic times include the probe and
+  logging perturbations described in E3 and E6. Plancheck observes
+  failed acquires and publications, with limited evidence of readiness
+  between probes. The stress ledger checks every issue and completion.
+  Full plancheck brackets repeated calls. Watchdog state is available
+  on debug control handoff. Production hangs have only host traceback.
+  Nested array coverage and arbitrary combinations of shape changes
+  are not exhaustively established. A missing local checkpoint skipped
+  the optional model test. The tolerance oracle is unchanged.
+- **Measurements (§14).** E1 uses the M5 comparison protocol with
+  archived tuned settings. The old code ran separately on the same
+  device before the current ABBA rounds. This does not control drift
+  across the two complete runs. W5 excluded the SGLang Triton kernels
+  backend after a compiler error at admission. DeepGEMM reported no
+  package version and recommended a newer CUDA toolkit. The baseline
+  inventory and E1 observations retain both limitations. The current Jacquard and baseline
+  graphs are interleaved. E2, E3 and E6 diagnostics used separate
+  H800s, and E2 compares different compiled layouts in separate
+  rounds. E4 has no permission for device performance counters.
+  Its signed proxies reconcile the gap but cannot establish a unique
+  cause. Measurements of the default schedules remain the primary
+  results throughout.
+
+### Work-package history
 
 Prompt 5 §9.3 supersedes the schedule v2 reference in the plan.
 The replacement format is v3. Sections 3.5 and 4.4 require parallel
@@ -611,6 +717,24 @@ The launch cluster, static placement and strategy list are singletons.
 
 ## Test results
 
+The [clean build](check.log) started without a build directory at
+2115e37. All 25 lit cases, 36 CUDA tests and 371 Python cases passed.
+The log strips trailing spaces and ANSI formatting. The only skip was
+the optional local checkpoint test because
+JQ_QWEN3_30B_A3B_PATH was unset. Ruff and clang-format passed.
+See [E6](experiments/E6/results.md) for per-field counts, the width
+classification, BF16 slot error and instrumentation deltas. The
+[raw values](experiments/coverage.json) retain the actual tables.
+
+### Earlier checks and failures
+
+The three final package gates after the credit fix passed separately.
+WP10b and WP11 each passed 370 Python cases. WP12 passed 371.
+They skipped the same optional checkpoint. A preliminary diagnostic
+script treated a trace dispatch code as a dense menu index. The
+measurement driver now reads the generated visitor and checks that
+the production and trace menus agree. Trial outputs were discarded.
+
 The first WP10b gate failed in test_workload external W4, one
 controller, B=256. CUDA-GDB caught a controller trap and nvdisasm
 mapped the preceding instruction to Incoming::insert. B=1024 also
@@ -752,19 +876,73 @@ an experimental packed key. That unused representation was discarded.
 The live scheduler still uses the M5 queues until WP6. WP3 changes
 only the live combine path and introduces the fragment primitives.
 
-Pending clean verification. No tolerances changed.
+No tolerances changed.
 
 ## Experiments
 
 | Study | Setup | Results | Observations |
 |---|---|---|---|
 | E0 | Controlled fragment and stream sweeps | [Tables](experiments/E0/results.md) | Service only |
-| E1 | Matched graph latency | Pending | Pending |
-| E2 | Single-field controls | Pending | Pending |
-| E3 | Opening and mechanism timestamps | Pending | Pending |
-| E4 | Worker timelines and attribution | Pending | Pending |
-| E5 | Service and prediction errors | [Measured groups](experiments/E5/raw), [step fits](experiments/E5/fits.md) | Layer comparison pending |
-| E6 | Correctness and instrumentation | Pending | Pending |
+| E1 | Same-device ABBA comparison | [Results](experiments/E1/results.md), [tuned configurations](experiments/E1/tuning.csv) | Independent reference run, per-case drift flags |
+| E2 | Schedule changes on W1 and W5 | [Results](experiments/E2/results.md) | Paired controls use matched shapes. Mixed layout changes capacity |
+| E3 | Production timestamp graphs and service probes | [Results](experiments/E3/results.md) | The first W5 page belongs to static work |
+| E4 | Worker timelines and accounting | [Results](experiments/E4/results.md) | Signed residual retained. Hardware counters unavailable |
+| E5 | Cost estimates against E1 and worker logs | [Results](experiments/E5/results.md), [step fits](experiments/E5/fits.md) | Uniform sample used for natural demand |
+| E6 | Clean verification and graph diagnostics | [Results](experiments/E6/results.md) | Logging changes scheduling |
+
+### Reproduction
+
+Use the [benchmark protocol](../../docs/benchmarking.md). Keep the
+report checkout separate. Run the commands below with a clean checkout
+of 2115e37 as the working directory and its installed environment
+active. Each worktree needs the pinned build dependencies and its own
+Python environment. Use the same baseline interpreters and archived
+Triton configurations. Assign absolute paths as shown, substituting
+local roots. The empty verification worktree starts without build/.
+
+```bash
+export REPORT=/path/to/report-checkout/reports/m5.1
+export JQ_RESULTS=/path/to/empty-results
+export JQ_CACHE=/path/to/common-input-cache
+export JQ_M5_TREE=/path/to/c24225e
+export JQ_M5_ENV=/path/to/m5-venv
+export JQ_VERIFY=/path/to/fresh-2115e37
+export JQ_VERIFY_ENV=/path/to/verification-venv
+export JQ_PLAN=/path/to/Jacquard_M5.1_remediation_plan.md
+export OPENBLAS_NUM_THREADS=1
+export CUDA_VISIBLE_DEVICES=1
+bash "$REPORT/experiments/run.sh"
+python "$REPORT/experiments/audit.py" "$JQ_PLAN" "$JQ_RESULTS"
+python "$REPORT/experiments/summary.py" "$JQ_RESULTS"
+```
+
+The driver runs sequentially on the selected device. During collection
+the E1 comparison used device 1, the E2 diagnostics device 2, and the
+fresh check, E3 control probe and counter permission check device 0.
+The result files record device identities and source revisions.
+
+| Study | Command relative to the report experiments directory | Inputs and output |
+|---|---|---|
+| E0 | bash E0/run.sh /tmp/m51 | See E0 below for the original collection revision |
+| E1 | bash E1/run.sh | M5 and current admission, per-method rounds and clocks |
+| E2 | bash E2/run.sh --workloads W1 W5 W2 W3 W4 | Graph interventions, trace and log observations shared with E3 through E6 |
+| E3 | bash E3/service.sh and bash E3/run.sh | Final controller and cap probe, opening timestamps, plus separate WP2 reference below |
+| E4 | bash E4/counters.sh and bash E4/run.sh | Permission probe, timelines and matched gaps |
+| E5 | bash E5/calibrate.sh /tmp/m51cal and bash E5/run.sh | Collect the isolated profile in the WP10a environment, analyze the final predictions at 2115e37 |
+| E6 | bash E6/run.sh | Fresh verification worktree and E2 cubin for disassembly |
+
+The shared analysis scripts for E3 through E5 require the full set of
+E1, E2, E3 service and E6 inputs. For offline analysis, copy experiments/
+to a writable directory outside the repository. Copy check.log into that
+directory and place the sibling results/ directory there as results/.
+Use that directory as JQ_RESULTS. Run registers.py, results.py and
+summary.py in order with JQ_RESULTS as their sole argument. This reads
+the archived handler probes without requiring the cubins. The E0 table
+in the measured checkout supplies the isolated fragment observations.
+The summary script prints the two numerical sections and decisions
+D42 and D43 separated by double at signs.
+The [environment](env.txt), [probe menu](results/menu.md) and
+[resource records](results/resources.csv) identify what was built.
 
 ### E0 service measurements
 
@@ -828,15 +1006,403 @@ production chain intervals.
 
 ## Gap analysis
 
-Pending the matched baseline campaign.
+| Workload | Best graph / M5.1 | M5 / M5.1 | Slower points | Layer error | Worker error | Largest estimate most often |
+|---|---:|---:|---:|---:|---:|---|
+| W1 | 0.1361× | 5.295× | 60 | 72.6% | 67.1% | residual |
+| W2 | 0.2609× | 9.387× | 60 | 58.7% | 43.2% | residual |
+| W3 | 0.1299× | 6.722× | 60 | 72.8% | 69.5% | residual |
+| W4 | 0.3051× | 10.004× | 60 | 38.1% | 41.7% | residual |
+| W5 | 0.1670× | 5.279× | 60 | 71.5% | 51.7% | residual |
+
+Speedups are geometric means. Layer error is median absolute relative
+error across all 60 points. Worker error is the median of case medians
+without a controller. The last column covers slower points only.
+
+![Latency comparison](experiments/E1/summary.svg)
+
+For W1 uniform at B=1, the bootstrap took
+22.912 µs within a CTA. The first page
+followed the earliest bootstrap by 23.232 µs.
+There were 448 leases.
+For W5 natural at B=1, the first static page was issued at
+9.856 µs, 15.072 µs before counts.
+[Opening data](experiments/E3/opening.csv) include all input sizes.
+
+The calibrated choice put a single active frame on the default layout
+and used the same packed token-major strategy across counts. A mixed
+layout allows two frames and multiple row strategies. Holding the
+mixed layout fixed, forcing its compute mode gives 1.0327× and 1.0744×
+on W1 and W5. The layout comparison is much larger. This suggests
+measuring concurrent fragment service and the cost of switching frames
+before changing any individual controller threshold.
+
+The [worker timelines](experiments/E4/results.md) and
+[gap ledger](experiments/E4/gap.csv) distinguish the pricing error
+from the baseline latency difference. The signed residual was the largest of the eight terms at
+235 of 300 slower points. It includes intervals that the trace cannot attribute. A residual-dominated row
+has an unresolved cause. Counter access failed with
+[ERR_NVGPUCTRPERM](experiments/E4/counters.log). No DRAM or L2
+traffic ratio is inferred from timestamps.
 
 ## Open issues
 
-The issue ledger records outstanding work.
+1. Calibrate concurrent frames, include launch and handoff costs in
+   the candidate ranking, then repeat E5 and E1 with a new seed.
+2. Separate packing latency from direct issue and measure the
+   distributed scan and the descriptor transaction independently.
+3. Extend automatic enumeration to paired entries. Compare at the same
+   active capacity and measure each sharing direction at matched cuts.
+4. Bound repeated movement of the oldest grant without losing the
+   ability to move a later grant more than once. Test the resulting
+   progress invariant under adversarial delivery.
+5. Measure HBM reads and cache reuse by projection on a machine with
+   counter access. Replace residual estimates only where the data
+   support a more specific attribution.
+
+## Acceptance
+
+| Prompt §16.2 | Conclusion |
+|---|---|
+| Fifteen original issues | All have status and evidence above. Partial implementation is recorded under Final exceptions |
+| Tests, determinism and deadlock stress | Clean gate passed with one optional checkpoint skip. No duplicate or missing leases in checked logs. The aggressive run is empirical evidence |
+| Page loop | Source contract checked. The W1 external production instruction list is attached. Other cubins have no separate SASS audit |
+| Retired mechanisms | Removed from the live path. See the exact grep output and explained matches in item 9 |
+| Schedule | All paths documented and observed. Three singleton domains. Exhaustive nested coverage is unconfirmed |
+| Progress and determinism | [Design](../../docs/design.md#progress-argument) covers P1–P6, ordered reduction and the fairness limitation |
+| Evidence for choices | Cross-reference in item 12. Concurrent capacity and automatic pair selection remain incomplete |
+| E0–E6 and reporting | All studies are included with setup, results and limitations. The gap ledger includes every slower point. This report is submitted after the checks below |
 
 ## Self-check
 
-Pending the final source and data audit.
+### 1. Guide identity
+
+```console
+$ cmp AGENTS.md CLAUDE.md
+$ grep -A2 'A register mode may' AGENTS.md
+    A register mode may assign per-warpgroup register caps by warpgroup index; the work
+    a group executes is still determined only by its capabilities and the selection
+    function.
+```
+
+The guides compare equal. Rule 15 includes all three added lines.
+
+### 2. History through the measured revision
+
+```console
+$ git log --reverse --format='%h %an <%ae> | %cn <%ce> | %s' c24225e..HEAD
+0cddf26 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [docs] archive the M5.1 plan and clarify register cap lookup
+932208a Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [reports] isolate the M5 router critical path on W1
+f81d245 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] pipeline complete fragment windows and combine BF16 slots
+fd50fc4 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [bench] measure fragment service and probe register regions
+b0eddf7 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] distribute opening work statically and build phase prefixes
+6e14849 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [reports] record isolated fragment and stream measurements
+3e73f3d Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] order incoming leases and reserve windows before issue
+e3803e9 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] replace operand tickets with self-supplied expert chains
+d525086 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] distribute activation packing across the grid
+c4c9691 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [runtime] record fragment phases and production timing endpoints
+76bd325 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] issue ready leases from two projection intervals
+67d8dcc Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] prime static and routed windows before worker selection
+967d8b4 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] delegate fragment supply to an eligible warp
+311480b Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] migrate priced suffixes and audit repeated transfers
+77fcf41 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] let MMA executors claim warp work between fragments
+4996350 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] execute token-major leases through both expert projections
+06c5244 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] execute shared operands with a coupled warpgroup pair
+8d48950 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [compiler] validate executor menus with assembled handler probes
+fe94188 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [compiler] encode projection costs and fragment windows in schedule v3
+adcfd87 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [compiler] search calibrated windows and remove structural policy
+84a3b91 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [bench] collect isolated fragment and phase service times
+88db93f Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [compiler] price phase layouts with isolated service measurements
+94599a5 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [lib] order ready fragments by lease and remove retired pool storage
+2115e37 Junhui Peng <pengjh0111@hnu.edu.cn> | Junhui Peng <pengjh0111@hnu.edu.cn> | [tests] audit every stress launch and snapshot pending worker state
+$ git log --format='%B' c24225e..HEAD | grep -i '^Co-authored-by:'
+$ git log --format='%s' c24225e..HEAD | grep -vE '^\[[a-z]+\] [^.]+'
+```
+
+Both identity columns match the owner of c24225e. Both filters are empty. The enclosing report commit necessarily follows this transcript.
+
+### 3. Per-commit gates
+
+```console
+$ git log --reverse --format='%h %b' c24225e..HEAD | grep -v '^$'
+0cddf26 scripts/check.sh passed in 2724 seconds.
+932208a scripts/check.sh passed in 2731 seconds.
+f81d245 scripts/check.sh passed in 2716 seconds.
+fd50fc4 scripts/check.sh passed in 2789 seconds.
+b0eddf7 scripts/check.sh passed in 2726 seconds.
+6e14849 scripts/check.sh passed in 2726 seconds.
+3e73f3d scripts/check.sh passed in 2414 seconds.
+e3803e9 scripts/check.sh passed in 1453 seconds.
+d525086 scripts/check.sh passed in 1206 seconds.
+c4c9691 scripts/check.sh passed in 1254 seconds.
+76bd325 scripts/check.sh passed in 1391 seconds.
+67d8dcc scripts/check.sh passed in 880 seconds.
+967d8b4 scripts/check.sh passed in 1041 seconds.
+311480b scripts/check.sh passed in 1348 seconds.
+77fcf41 scripts/check.sh passed in 1783 seconds.
+4996350 scripts/check.sh passed in 1797 seconds.
+06c5244 scripts/check.sh passed in 1909 seconds.
+8d48950 scripts/check.sh passed in 2207 seconds.
+fe94188 scripts/check.sh passed in 2231 seconds.
+adcfd87 scripts/check.sh passed in 1946 seconds.
+84a3b91 scripts/check.sh passed in 1943 seconds.
+88db93f scripts/check.sh passed in 1513 seconds.
+94599a5 scripts/check.sh passed in 1537 seconds.
+2115e37 scripts/check.sh passed in 1569 seconds.
+```
+
+The [commit ledger](#commits) includes the early gates and the enclosing report. The final source gate starts with the measured revision in [check.log](check.log).
+
+### 4. Device constants
+
+```console
+$ git grep -nEi '\b(132|228|232448|65536|2619|1980|1830|3350|2039|3000|2[.]63e12|3[.]35e12|3[.]0e12)\b' -- compiler lib python runtime bench tests/lib tests/python tests/e2e ':!*.json' ':!*.csv'
+compiler/lib/Support/Specs.cpp:47:        return int64_t(v * 65536 + 0.5);
+compiler/lib/Support/Specs.cpp:50:        return i.getInt() * 65536;
+tests/e2e/test_plan_matrix.py:189:        engine.set_runtime_schedule({"tables": {"strategy": table, "sigma": 65536}})
+tests/e2e/test_plan_matrix.py:348:            engine.set_runtime_schedule({"tables": {"strategy": [entry], "sigma": 65536}})
+tests/lib/test_expert.cu:47:  unsigned mode[132], changes;
+```
+
+The two Specs.cpp expressions convert to Q16 and the two sigma tests supply Q16 unity. The 132-word mode array is a four-word header and two 64-entry banks indexed by variant code in test_expert. Synthetic target documents, calibration records and lit fixtures are data inputs.
+
+### 5. Warp indexing
+
+```console
+$ git grep -nE '(if|while) *\(.*(\b(warp|warpId|wg|groupId|warpgroup|warpGroup|group|wid)\b|threadIdx.x */ *(32|128|warpSize))|\b(warp|warpId|wg|groupId|warpgroup|warpGroup|wid) *(==|!=|<|>|\?)|threadIdx.x */ *(32|128)' -- compiler/lib/Emit lib/jq
+compiler/lib/Emit/ObjectEmitter.cpp:262:      if (auto group = layout.getGroup())
+lib/jq/common/debug.cuh:19:      out->warp = threadIdx.x / 32;
+lib/jq/common/trace.cuh:46:                           uint16_t(threadIdx.x / 32),
+lib/jq/l2/ctrl/bootstrap.cuh:161:        if (i < warp)
+lib/jq/l2/ctrl/controller.cuh:164:    if (!warp) {
+$ git grep -nE 'streamCaps\[group\]|groupMask&=|auto mask=rt' -- compiler/lib/Emit/WorkerLoop.h
+compiler/lib/Emit/WorkerLoop.h:145:  auto mask=rt[C::masks+threadIdx.x/warpSize];
+compiler/lib/Emit/WorkerLoop.h:258:    groupMask&=rt[C::masks+group*warpsPerGroup+w];
+compiler/lib/Emit/WorkerLoop.h:259:  executor.execute(streamCaps[group],groupMask,mask,rt[C::spin],log);
+```
+
+ObjectEmitter reads a layout attribute. Debug and trace emit the current warp number. Bootstrap adds only the preceding warps' partial sums. The first warp finishes the CTA reduction of controller candidates. WorkerLoop looks up the cap and intersects the warp masks of a collective. Fragment supply elects the leading warp inside one selected item. None of these tests selects a job kind by warp number.
+
+### 6. Prices, probes and policy
+
+```console
+$ git grep -nE 'CostModel::read|jq\.(calibration|policy|probes)"' -- compiler/lib
+compiler/lib/Support/CostModel.cpp:15:Expected<CostModel> CostModel::read(StringRef path, const DeviceInfo &device) {
+compiler/lib/Transforms/AttachSpecs.cpp:61:      module->setAttr("jq.probes", StringAttr::get(context, probes.getValue()));
+compiler/lib/Transforms/AttachSpecs.cpp:65:    module->setAttr("jq.policy", *policyAttrs);
+compiler/lib/Transforms/ChooseCapabilities.cpp:27:    auto path = module->getAttrOfType<StringAttr>("jq.probes");
+compiler/lib/Transforms/ChooseCapabilities.cpp:294:    auto root = module->getAttrOfType<DictionaryAttr>("jq.policy");
+compiler/lib/Transforms/ChooseCapabilities.cpp:354:    auto model = CostModel::read(calibration.getValue(), *device);
+```
+
+AttachSpecs stages YAML and paths. ChooseCapabilities is the only pass that consumes the policy values, requests CostModel::read and interprets register admissibility. The driver assembles the probes and checks the final cubin. The other passes lower the selected values.
+
+### 7. One device scheduler
+
+```console
+$ git grep -nE '(struct (Bootstrap|Controller|LocalSet)|[[:space:]](create|select|decide|issue|build)\()' -- lib/jq/l2/ctrl lib/jq/l1
+lib/jq/l1/lease_table.cuh:35:  __device__ bool issue(unsigned id, Word initial, unsigned owner) const {
+lib/jq/l1/local_set.cuh:25:template <unsigned Capacity> struct LocalSet {
+lib/jq/l1/local_set.cuh:74:  __device__ PendingLease select(unsigned limit, Ready ready, Prefetch prepare) {
+lib/jq/l2/ctrl/bootstrap.cuh:99:struct Bootstrap {
+lib/jq/l2/ctrl/bootstrap.cuh:112:    __device__ void issue() const {
+lib/jq/l2/ctrl/bootstrap.cuh:196:  __device__ __noinline__ void build(const PhaseConfig &c, const unsigned *routeCounts) {
+lib/jq/l2/ctrl/bootstrap.cuh:367:  __device__ Lease create(unsigned id) const {
+lib/jq/l2/ctrl/controller.cuh:93:template <unsigned Workers> struct Controller {
+lib/jq/l2/ctrl/controller.cuh:257:  __device__ unsigned decide(const Bootstrap &b, l1::LeaseTable table, Mailboxes mail,
+lib/jq/l2/ctrl/controller.cuh:323:      decide(b, table, mail, params, hysteresis, log);
+lib/jq/l2/ctrl/expert.cuh:130:  __device__ __forceinline__ Selection select(unsigned mask) {
+lib/jq/l2/ctrl/expert.cuh:483:  // select(). One election covers the whole decision including shutdown.
+lib/jq/l2/ctrl/expert.cuh:496:      return select(Threads >= threadsPerGroup ? mask : mask & ~chainMask);
+lib/jq/l2/ctrl/issue.cuh:26:__device__ l1::PageWindow issue(l1::PagePool<Units> &pool, l1::LocalSet<Capacity> &pending,
+lib/jq/l2/ctrl/worker.cuh:48:  __device__ __forceinline__ Selection select(unsigned mask, unsigned scan, Eligible ready) {
+$ git grep -nE '^def (bootstrap|select|issue|decide|schedule)\(|^class (Bootstrap|LocalSet|Controller)\b' -- tests python bench
+```
+
+Bootstrap builds prefixes and decodes grants. The controller decides by CTA. Dispatch calls issue and LocalSet, then the executor uses the bounded queues. The property checks inspect device outputs. RuntimeTables estimates demand without reconstructing ownership.
+
+### 8. Page loop
+
+```console
+$ nl -ba lib/jq/l2/mma/fragment.cuh | sed -n '109,147p'
+   109	    static_assert(Depth > Inflight);
+   110	    const bool leader = !half && threadIdx.x % threadsPerGroup < warpSize;
+   111	    math.zero();
+   112	    math.fence();
+   113	    l0::wgmma_fence();
+   114	    if constexpr (!Delegated)
+   115	      if (leader)
+   116	        prime(s, preissued, Depth);
+   117	#pragma unroll 1
+   118	    for (unsigned i = 0; i < pages; ++i) {
+   119	      unsigned start;
+   120	      if constexpr (Trace)
+   121	        start = clock();
+   122	      l0::mbar_wait_parity(full + slot(i), window.template phase<Depth>(i));
+   123	      if constexpr (Trace) {
+   124	        unsigned elapsed = clock() - start;
+   125	        wait->total += elapsed;
+   126	        if (!i)
+   127	          wait->first = elapsed;
+   128	      }
+   129	      auto *w = address(i);
+   130	      auto *a = resident ? resident + (first + i) * Shape::actBytes : w + Shape::weightBytes;
+   131	      l0::fence_proxy_async_shared();
+   132	      Shape::step(math, w, a, half);
+   133	      l0::wgmma_wait<Inflight>();
+   134	      math.fence();
+   135	      if (i >= Inflight) {
+   136	        retire<Shape::groups>(i - Inflight);
+   137	        if constexpr (!Delegated)
+   138	          if (leader && i - Inflight + Depth < pages)
+   139	            refill(s, i - Inflight);
+   140	      }
+   141	    }
+   142	    l0::wgmma_wait<0>();
+   143	    math.fence();
+   144	#pragma unroll
+   145	    for (unsigned i = 1; i <= Inflight; ++i)
+   146	      if (i <= pages)
+   147	        retire<Shape::groups>(pages - i);
+$ grep '^Interval ' "$JQ_RESULTS/E6/loops.sass"
+Interval 0, 147 instructions
+Interval 1, 619 instructions
+Interval 2, 148 instructions
+Interval 3, 525 instructions
+Interval 4, 143 instructions
+Interval 5, 716 instructions
+Interval 6, 222 instructions
+Interval 7, 680 instructions
+Interval 8, 148 instructions
+Interval 9, 636 instructions
+$ grep -Ec '\b(ATOM|REDG|CALL|STG|LDG)(\.| )' "$JQ_RESULTS/E6/loops.sass"
+0
+```
+
+[Instruction listing](experiments/E6/loops.sass) from the external W1 production cubin. [Extraction](experiments/E6/sass.py) finds the innermost backward branch enclosing each nonzero wait. A branch interval may contain code from alternate control-flow paths. Other entries and instrumented builds have not been individually disassembled.
+
+| Lines | Operation in §5.4 |
+|---|---|
+| 109–113 | Assert depth, elect supplier, zero accumulators and fence once |
+| 114–116 | Self supply fills remaining initial slots |
+| 117–118 | Iterate relative page coordinates without unrolling |
+| 119–121 | Start a local clock sample only for trace |
+| 122 | Wait for combined full at the current parity |
+| 123–128 | Accumulate local first and total waits in trace |
+| 129–130 | Address weight and activation panels |
+| 131 | Fence shared memory across the async proxy |
+| 132 | Select the compile-time operand order and issue WGMMA. mma_step.cuh line 62 commits |
+| 133–134 | Bound outstanding groups and fence the accumulator |
+| 135–136 | Retire a consumed slot with one leader per warp |
+| 137–141 | Refill in self mode after the empty phase, with a bounds check on the next page |
+| 142–147 | Drain and retire the final slots |
+
+Refill at lines 89–91 issues only the operand transfers at lines 36–48. Gather can read token indices to address input data. The inner loop has no scheduler read, queue, selection or lock. Dispatch checks global completion only after the local lease set and frame ring are empty (dispatch.cuh lines 161–169).
+
+### 9. Retirement checks
+
+```console
+$ X='--exclude-dir=reports --exclude-dir=plan --exclude-dir=third_party --exclude-dir=build --exclude-dir=.git'
+$ grep -rnE $X 'WorkKind::(wload|aload|permute)|\b(wload|aload)\b|Operands<|struct Window|\bhelp\(\)|ChainJob' .
+./bench/probe/p7_l2.cu:47:struct Window {
+$ grep -rnE $X 'permuteDone|packedMap|Strategy::permute' .
+./compiler/lib/Emit/WorkerLoop.h:198:  data.packedMap=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0));
+./lib/jq/l2/ctrl/expert.cuh:55:  const CUtensorMap *packedMap = nullptr;
+./lib/jq/l2/ctrl/expert.cuh:151:    auto dense = l.projection ? (isShared ? data.sharedHidden : data.hidden) : data.packedMap;
+./tests/lib/test_expert.cu:96:  data.packedMap = s->maps + 2 + N;
+$ grep -nE '\bdouble\b' lib/jq/l2/ctrl/*.cuh
+$ grep -nE 'unsigned long long' lib/jq/l2/ctrl/bootstrap.cuh
+$ grep -nE '\bunion\b' compiler/lib/Emit/WorkerLoop.h
+113:  union {
+```
+
+P7 Window is an L2 retention probe argument. D12 kept parallel packing. The optional second grep finds the tensor map binding, its storage, the dense input lookup and the expert test binding. The only union overlaps the controller with expert state. The opening has independent storage. WP11 removed the unused pool header and its test.
+
+### 10. Schema and actual values
+
+```console
+$ grep -nE 'def test_schedule_fields|compiled = schema|sorted\(fields' tests/python/test_schedule.py
+7:def test_schedule_fields():
+10:    compiled = schema()
+12:    assert sorted(fields) == sorted(compiled["fields"])
+```
+
+test_schedule_fields compares every documented path with --print-schedule-schema. The [field table](experiments/E6/results.md#field-coverage) and [observed values](experiments/coverage.json) show whole-object coverage. Two observed objects need not exercise every possible nested scalar value.
+
+### 11. Policy
+
+```console
+$ cat compiler/config/policy.yaml
+debug: {timeout_ms: 2000, delay_ns: 0}
+capabilities:
+  trace_records: 8192
+  code_budget: 2097152
+  variant_budget: 4
+  uniform_weight: 1
+  zipf_weight: 1
+  hot_weight: 1
+```
+
+timeout_ms and delay_ns control debugging. trace_records caps diagnostics. code_budget bounds estimated instruction bytes. variant_budget bounds the candidate count. uniform_weight, zipf_weight and hot_weight weight the three workload models. No policy key sets a device resource limit or a chosen tile shape.
+
+### 12. Decision cross-reference
+
+| Prompt clause | Measurement or choice | Decisions |
+|---|---|---|
+| 3.3 | Route attribution, form and reduction splits | D01, D38 |
+| 3.4, 3.6 | Thread layout, prefixes and opening storage | D06, D07, D24 |
+| 4.3, 4.4 | Lease minimum and down prefetch | D21, D38, D42 |
+| 4.5 | Local set and order | D17, D40 |
+| 5.2 | Page size, slot layout and barrier counts | D08, D11, D02 |
+| 5.3 | Depth, preissue and number of successors | D09, D10, D24 |
+| 5.5 | Supply technique | D13, D26, D43 |
+| 5.6 | Item priority and idle polling | D29, D38, D40, D42 |
+| 5.7 | Combine placement | D04 |
+| 6.2 | Token position, width and both sharing forms | D03, D14, D16, D30, D31, D37, D43 |
+| 6.3 | Group count and modes | D15, D29, D37, D43 |
+| 6.4 | Pack crossover | D12, D19, D43 |
+| 7.2 | Controller representation and settings | D23, D27, D38, D39, D42 |
+| 9.1 | Search | D34, D36 |
+| 9.2 | Probe cache | D32 |
+| 11.1 | Timestamps | D07 |
+| 14.2 | Eight provisional choices | D08–D15 |
+| Unmarked implementation details | Probe attribution, intermediate cutover, trace, issue evidence, register liveness, receipts, table encoding, service samples and test instrumentation | D05, D18, D20, D22, D25, D28, D33, D35, D41 |
+
+The Where lines identify unmarked subchoices within those entries.
+
+### 13. Scope of deviations
+
+The [final exceptions](#final-exceptions) supersede the status of intermediate experiments. Source, tests and experiment coverage were checked against the issue ledger. Completeness beyond those checks remains unconfirmed.
+
+### 14. Reproduction
+
+See [reproduction](#reproduction) for each revision and command. The joins check clean stamps, identical seeds, the device UUID, matching layers and compulsory traffic. Timing tables can be regenerated from the archived inputs. New runs will include hardware variation.
+
+### 15. Boundary
+
+```console
+$ git grep -nEi '\b(ep|expert.parallel(ism)?|nccl|nvshmem|all.to.all)\b' -- compiler lib python runtime bench ':!*.json'
+python/jacquard/frontend/importer.py:37:def to_graph_ir(ep: ExportedProgram, buckets: Sequence[int]) -> str:
+python/jacquard/frontend/importer.py:39:    signature = {item.arg.name: item for item in ep.graph_signature.input_specs}
+python/jacquard/frontend/importer.py:58:    for node in ep.graph.nodes:
+$ grep -nE 'void build\(|Lease create\(' lib/jq/l2/ctrl/bootstrap.cuh
+196:  __device__ __noinline__ void build(const PhaseConfig &c, const unsigned *routeCounts) {
+367:  __device__ Lease create(unsigned id) const {
+```
+
+The three importer matches refer to the PyTorch ExportedProgram. The sole lease decoder uses the prefixes built from routeCounts. No inter-device path was found.
+
+### 16. Plans
+
+```console
+$ git diff --exit-code c24225e HEAD -- 'docs/plan/*_v3.md' 'docs/plan/*_v4.md'
+$ cmp "$JQ_PLAN" docs/plan/m5.1_plan.md
+```
+
+Both checks returned zero.
+
+### 17. Issue and acceptance ledgers
+
+See the [15 issues](#prompt-5-issue-ledger) and [§16.2 conclusions](#acceptance).
 
 ## Commits
 
@@ -863,6 +1429,7 @@ Pending the final source and data audit.
 | WP9b | [compiler] encode projection costs and fragment windows in schedule v3 | Passed fe94188 in 2231 s |
 | WP9c | [compiler] search calibrated windows and remove structural policy | Passed adcfd87 in 1946 s |
 | WP10a | [bench] collect isolated fragment and phase service times | Passed 84a3b91 in 1943 s |
-| WP10b | [compiler] price phase layouts with isolated service measurements | Result and elapsed time in the commit body |
-| WP11 | [lib] order ready fragments by lease and remove retired pool storage | Result and elapsed time in the commit body |
-| WP12 | [tests] audit every stress launch and snapshot pending worker state | Result and elapsed time in the commit body |
+| WP10b | [compiler] price phase layouts with isolated service measurements | Passed 88db93f in 1513 s |
+| WP11 | [lib] order ready fragments by lease and remove retired pool storage | Passed 94599a5 in 1537 s |
+| WP12 | [tests] audit every stress launch and snapshot pending worker state | Passed 2115e37 in 1569 s |
+| WP13 | [reports] compare M5.1 graphs and audit scheduling claims | Gate passed before commit. Duration in the commit body |

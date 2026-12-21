@@ -1,0 +1,27 @@
+2115e37c0579ab6eb27e5b14b8c15d1ac6e195d6
+ctest --test-dir build/tests/lib -V -R test_combine_unit
+Internal ctest changing into directory: /tmp/jq51/final12/build/tests/lib
+UpdateCTestConfiguration  from :/tmp/jq51/final12/build/tests/lib/DartConfiguration.tcl
+UpdateCTestConfiguration  from :/tmp/jq51/final12/build/tests/lib/DartConfiguration.tcl
+Test project /tmp/jq51/final12/build/tests/lib
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 20
+    Start 20: test_combine_unit
+
+20: Test command: /tmp/jq51/final12/build/tests/lib/test_combine_unit
+20: Working Directory: /tmp/jq51/final12/build/tests/lib
+20: Test timeout computed to be: 10000000
+20: BF16 combine max_abs_slots=0.0164470673 max_abs_output=0.0296049118 max_abs_reference=10.0789471
+1/1 Test #20: test_combine_unit ................   Passed    0.62 sec
+
+The following tests passed:
+	test_combine_unit
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.63 sec
