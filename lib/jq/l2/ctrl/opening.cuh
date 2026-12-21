@@ -89,11 +89,17 @@ template <class C> struct Opening {
       unsigned assigned = C::topK;
       if constexpr (!C::internal) {
         int id = lane < C::topK && token < valid ? ids[token * C::topK + lane] : -1;
+        // Each expert owns at most one entry per token. Check before
+        // append so neither the histogram nor its fixed stride can overflow.
+        unsigned same = __match_any_sync(fullWarpMask, id);
+        if (id < -1 || id >= int(C::experts) || (id >= 0 && (same & (same - 1)))) {
 #ifdef JQ_KERNEL_DEBUG
-        if (id < -1 || id >= C::experts)
           DebugState{p.debug}.fail(FailureKind::routeId, token * C::topK + lane, C::experts, id,
                                    l0::globaltimer_ns());
+#else
+          __trap();
 #endif
+        }
         assigned = __popc(__ballot_sync(fullWarpMask, id >= 0));
       }
       if (!lane)

@@ -154,9 +154,14 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   auto events=l1::Counters::active(address<unsigned>(p,C::events),C::departure,generation);
 #ifdef JQ_KERNEL_DEBUG
   DebugState debug{p.debug,uint64_t(rt[C::timeout])*1000000};
-  if(valid<0||valid>p.tokens)
-    debug.fail(FailureKind::validTokens,0,p.tokens,valid,l0::globaltimer_ns());
 #endif
+  if(valid<0||valid>p.tokens){
+#ifdef JQ_KERNEL_DEBUG
+    debug.fail(FailureKind::validTokens,0,p.tokens,valid,l0::globaltimer_ns());
+#else
+    __trap();
+#endif
+  }
   auto *plan=reinterpret_cast<uint64_t*>(p.plan);
   auto *leases=address<uint64_t>(p,C::leases);
   auto *progress=address<l1::Progress>(p,C::progress);

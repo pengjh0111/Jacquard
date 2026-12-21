@@ -59,7 +59,8 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
   int64_t bp = x.size(0);
   auto entry = std::find_if(launches.begin(), launches.end(),
                             [bp](const auto &e) { return e.first <= bp && bp <= e.last; });
-  TORCH_CHECK(entry != launches.end(), "jacquard token dimension ", bp, " outside entry intervals");
+  TORCH_CHECK(!bp || entry != launches.end(), "jacquard token dimension ", bp,
+              " outside entry intervals");
   checkTensor(valid, "valid_tokens", device, at::kInt);
   TORCH_CHECK(valid.numel() == 1, "jacquard valid_tokens expected one element, got ",
               valid.sizes());
@@ -80,6 +81,8 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
     weights = at::empty({bp, k}, x.options().dtype(at::kFloat));
   }
   auto out = at::empty(x.sizes(), x.options());
+  if (!bp)
+    return {out, ids, weights};
   KernelParams params{x.data_ptr(),
                       out.data_ptr(),
                       ids.data_ptr<int32_t>(),
@@ -112,8 +115,11 @@ Outputs Engine::forward(int64_t layer, const at::Tensor &x, const at::Tensor &va
   return {out, ids, weights};
 }
 
-Outputs moeForward(int64_t handle, int64_t layer, const at::Tensor &x, const at::Tensor &valid) {
-  return engineFor(handle)->forward(layer, x, valid);
+Outputs moeForward(int64_t handle, int64_t layer, const at::Tensor &x, const at::Tensor &valid,
+                   int64_t k) {
+  auto engine = engineFor(handle);
+  TORCH_CHECK(k == engine->k, "jacquard moe_forward top_k mismatch: ", k);
+  return engine->forward(layer, x, valid);
 }
 
 at::Tensor moeForwardRouted(int64_t handle, int64_t layer, const at::Tensor &x,
@@ -124,7 +130,8 @@ at::Tensor moeForwardRouted(int64_t handle, int64_t layer, const at::Tensor &x,
 } // namespace jq::runtime
 
 TORCH_LIBRARY(jacquard, m) {
-  m.def("moe_forward(int handle, int layer, Tensor hidden, Tensor valid_tokens) -> (Tensor, "
+  m.def("moe_forward(int handle, int layer, Tensor hidden, Tensor valid_tokens, int top_k) -> "
+        "(Tensor, "
         "Tensor, Tensor)");
   m.def("moe_forward_routed(int handle, int layer, Tensor hidden, Tensor topk_ids, Tensor "
         "topk_weights, "

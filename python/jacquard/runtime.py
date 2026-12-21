@@ -18,6 +18,30 @@ from .reference import TORCH_DTYPES
 from .spec import DType, SpecError
 
 
+@torch.library.register_fake("jacquard::moe_forward")
+def _fake_forward(
+    handle: int, layer: int, hidden: Tensor, valid_tokens: Tensor, top_k: int
+) -> tuple[Tensor, Tensor, Tensor]:
+    shape = (hidden.shape[0], top_k)
+    return (
+        torch.empty_like(hidden),
+        hidden.new_empty(shape, dtype=torch.int32),
+        hidden.new_empty(shape, dtype=torch.float32),
+    )
+
+
+@torch.library.register_fake("jacquard::moe_forward_routed")
+def _fake_routed(
+    handle: int,
+    layer: int,
+    hidden: Tensor,
+    topk_ids: Tensor,
+    topk_weights: Tensor,
+    valid_tokens: Tensor,
+) -> Tensor:
+    return torch.empty_like(hidden)
+
+
 class DeviceError(RuntimeError):
     """The launched device program reported an error."""
 
@@ -40,6 +64,7 @@ class Engine:
         manifest = artifact.manifest
         layer = manifest["layer"]
         self._schedule = artifact.schedule
+        self._top_k = layer["top_k"]
         data = bytearray((artifact.dir / "runtime.bin").read_bytes())
         if len(data) != manifest["runtime_bytes"]:
             raise SpecError("runtime.bin size differs from manifest")
@@ -136,7 +161,9 @@ class Engine:
     def forward(
         self, layer: int, hidden: Tensor, valid_tokens: Tensor
     ) -> tuple[Tensor, Tensor, Tensor]:
-        return torch.ops.jacquard.moe_forward(self._handle, layer, hidden, valid_tokens)
+        return torch.ops.jacquard.moe_forward(
+            self._handle, layer, hidden, valid_tokens, self._top_k
+        )
 
     def forward_routed(
         self,
