@@ -13,9 +13,10 @@ using namespace llvm;
 
 namespace jq {
 Expected<CostModel> CostModel::read(StringRef path, const DeviceInfo &device, bool sampleOpening) {
-  constexpr StringRef groups[] = {"stream",    "fragment", "sync",    "step",     "dispatch",
-                                  "retention", "reduce",   "launch",  "gather",   "prologue",
-                                  "feed",      "lease",    "control", "strategy", "reconf"};
+  constexpr StringRef groups[] = {"stream",    "fragment", "sync",       "step",     "dispatch",
+                                  "retention", "reduce",   "launch",     "gather",   "prologue",
+                                  "feed",      "lease",    "control",    "strategy", "reconf",
+                                  "tail",      "exit",     "concurrency"};
   auto key = device.key();
   std::string command = "PYTHONPATH=bench python -m jqcalibrate --device 0 --groups ";
   for (auto [i, name] : enumerate(groups)) {
@@ -33,8 +34,8 @@ Expected<CostModel> CostModel::read(StringRef path, const DeviceInfo &device, bo
     return createStringError("calibration %s: %s", path.str().c_str(),
                              toString(doc.takeError()).c_str());
   auto *object = doc->getAsObject();
-  if (!object || object->getInteger("schema") != 5)
-    return createStringError("calibration %s: expected schema 5", path.str().c_str());
+  if (!object || object->getInteger("schema") != 6)
+    return createStringError("calibration %s: expected schema 6", path.str().c_str());
   auto *info = object->getObject("device");
   if (!info || !info->getString("key"))
     return createStringError("calibration %s: missing device.key", path.str().c_str());

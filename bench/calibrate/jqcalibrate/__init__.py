@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timezone
 from itertools import product
 from pathlib import Path
+from statistics import median
 
 import torch
 from jacquard.spec import calibration_key, query_device
@@ -208,7 +209,48 @@ def retention(s: Session) -> dict:
     return curves
 
 
+def concurrency(s: Session) -> dict:
+    command = [str(BIN / "p16_sources"), "sources", str(s.index), str(s.reps)]
+    device, *rows = map(json.loads, subprocess.check_output(command, text=True).splitlines())
+    s.probes["p16_sources"] = {"command": command, "device": device}
+    s.rows.extend(rows)
+    lookup = {
+        (r["sm"], r["depth"], r["rival"] + 1): median(r["page_ns"])
+        for r in rows
+        if r["source"] == 0 and r["act"] and r["mma"] and r["rival"] < 2
+    }
+    sms = sorted({k[0] for k in lookup})
+    if not sms or sms[-1] != s.device["num_sms"]:
+        raise RuntimeError("p16 missing full-device service")
+    return {
+        "joint": table(
+            [[a / sms[-1] for a in sms], [1, 2]], [lookup[a, 2, f] for a, f in product(sms, [1, 2])]
+        )
+    }
+
+
+def tail(s: Session) -> dict:
+    sms = s.device["num_sms"]
+    axes = [[1, sms], [1, 2, 4, 8, 16, 32, 64], [1, 2, 4, 6, 8, 16, 32], [64, 128]]
+    result = {}
+    for winner, name in enumerate(("arrival", "final")):
+        points = [dict(active=a, n=n, k=k, width=w, winner=winner) for a, n, k, w in product(*axes)]
+        rows = s.run("p19_tail", points)
+        result[name] = table(axes, [median(row["ns"]) for row in rows])
+    return result
+
+
+def exit_cost(s: Session) -> dict:
+    axes = [[1, s.device["num_sms"]], [256, 4096, 65536, 1048576, 4194304]]
+    points = [dict(active=a, counters=n) for a, n in product(*axes)]
+    rows = s.run("p19_tail", points)
+    return {"departure": table(axes, [median(row["ns"]) for row in rows])}
+
+
 GROUPS = {
+    "concurrency": concurrency,
+    "tail": tail,
+    "exit": exit_cost,
     "fragment": fragment,
     "lease": lease,
     "strategy": strategy,
@@ -232,8 +274,9 @@ def main() -> None:
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--groups", required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--results", type=Path, default=Path("reports/m5.1/experiments/E5/raw"))
+    parser.add_argument("--results", type=Path, default=None)
     args = parser.parse_args()
+    args.results = args.results or args.out.parent / "raw"
     names = args.groups.split(",")
     if len(names) != len(set(names)) or set(names) - GROUPS.keys():
         parser.error(f"expected distinct groups from {list(GROUPS)}")
@@ -244,7 +287,7 @@ def main() -> None:
     s = Session(args.device, args.out)
     out = args.out
     previous = json.loads(out.read_text()) if out.exists() else None
-    if previous and (previous["schema"] != 5 or previous["device"]["key"] != s.device["key"]):
+    if previous and (previous["schema"] != 6 or previous["device"]["key"] != s.device["key"]):
         parser.error(f"incompatible calibration {out} for {s.device['key']}")
     groups = previous["groups"] if previous else {}
     stamps = previous["stamps"] if previous else {}
@@ -252,11 +295,27 @@ def main() -> None:
     names.sort(key=lambda name: name in ("dispatch", "prologue"))
     for name in names:
         print(f"Measuring {name}", flush=True)
-        stamps[name] = meta
         s.rows.clear()
         s.probes.clear()
         start = time.monotonic()
         groups[name] = GROUPS[name](s)
+        units = {
+            "stream": "B/ns/SM",
+            "retention": "fraction",
+            "dispatch": "sass bytes, entry_ns ns",
+            "fragment": "ns/page",
+            "concurrency": "ns/page/SM",
+        }
+        stamps[name] = dict(
+            meta,
+            uuid=str(torch.cuda.get_device_properties(args.device).uuid),
+            repetitions=s.reps,
+            source=sorted(s.probes) or ["production"],
+            units=units.get(name, "ns"),
+            interpolation="exact" if name == "fragment" else "multilinear within axes",
+            outside="reject",
+            dispersion=f"calibration_{name}.json",
+        )
         path = args.results / f"calibration_{name}.json"
         write(
             path,
@@ -269,4 +328,4 @@ def main() -> None:
                 "group": groups[name],
             },
         )
-        write(out, {"schema": 5, "device": s.device, "stamps": stamps, "groups": groups})
+        write(out, {"schema": 6, "device": s.device, "stamps": stamps, "groups": groups})

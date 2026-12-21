@@ -65,19 +65,13 @@ def strategy(s):
 def reduce(s):
     parts = list(range(2, 9))
     widths = [8, 16, 32, 64]
-    result = workers(
+    return workers(
         s,
         "reduce",
         [parts, [64 * 4 * n for n in widths]],
         ("write", "release", "sum"),
         [dict(n=n, parts=p) for p, n in product(parts, widths)],
     )
-
-    ks = [1, 2, 4, 6, 8, 16, 32]
-    result.update(
-        workers(s, "combine", [ks], ("combine",), [dict(kind="combine", k=k) for k in ks])
-    )
-    return result
 
 
 def reconf(s):

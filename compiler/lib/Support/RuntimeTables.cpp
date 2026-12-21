@@ -17,12 +17,14 @@ struct Candidate {
   StringRef strategy;
   std::array<double, 2> work, traffic, unit;
   double once;
+  std::array<double, 129> panels{};
+  double combine(int64_t n) const { return (n / width) * panels[width] + panels[n % width]; }
   int64_t tokenRows = 0;
   StringRef sharing;
   double forTokens(int64_t n) const {
     if (strategy == "resident" && n > width)
       return std::numeric_limits<double>::infinity();
-    return ((n + width - 1) / width) * (work[0] + work[1]) + once * n;
+    return ((n + width - 1) / width) * (work[0] + work[1]) + once * n + combine(n);
   }
 };
 struct Choice {
@@ -99,7 +101,20 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
                    get("control.transfer", {double(std::max<int64_t>(4, p.workers))});
   double round = get("control.round", {double(std::max<int64_t>(4, p.workers))});
   double pickup = get("feed.pickup"), sync = get("sync.gpu"), launch = get("launch.gap");
-  double combine = get("reduce.combine", {double(p.k)});
+  // One 64-column panel has a contribution from each selected expert and
+  // the optional shared expert. Only the last arrival also writes output.
+  std::array<double, 65> panel{};
+  for (unsigned n = 1; n < panel.size(); ++n) {
+    double dims[] = {double(p.sms), double(n), double(p.k), 64.};
+    auto arrive = get("tail.arrival", dims);
+    auto winner = get("tail.final", dims);
+    panel[n] = arrive + std::max(0., winner - arrive) / (p.k + bool(p.shared));
+  }
+  const auto pairs = p.maxTokens * p.k;
+  const auto counters = 2 * p.experts + 5 + (p.workers < p.sms ? 4 * p.workers : 0) +
+                        pairs * (1 + (2 * p.inner + p.h) / 64) + (p.shared ? p.maxTokens : 0) +
+                        p.maxTokens * (p.h / 64);
+  auto exit = get("exit.departure", {double(p.sms), double(std::max<int64_t>(256, counters))});
   switchCost = integer(std::max(get("reconf.a_to_b_ns") + get("reconf.drain_a_to_b_ns"),
                                 get("reconf.b_to_a_ns") + get("reconf.drain_b_to_a_ns")));
   rate = 1 << 16;
@@ -203,10 +218,16 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
                     {},
                     {},
                     0,
+                    {},
                     token ? n : 0,
                     weights      ? StringRef("weight")
                     : activation ? StringRef("activation")
                                  : StringRef{}};
+        for (int64_t i = 1; i <= width; ++i) {
+          auto perGroup = weights ? n : width;
+          a.panels[i] = (p.h / 64) *
+                        (panel[std::min(i, perGroup)] + panel[std::max<int64_t>(0, i - perGroup)]);
+        }
         bool complete = true;
         for (unsigned phase : {0, 1}) {
           auto index = phase ? down : v;
@@ -220,6 +241,13 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
           auto pages = phase ? p.inner / p.downK : p.h / p.upK;
           a.unit[phase] = pages * t->page + t->fixed + t->merge;
           a.work[phase] = blocks * a.unit[phase];
+          if (token && n == 128 && source == 1 && !p.delegated[index] && p.depth == 2 &&
+              p.inflight == 1 && (phase ? p.downK : p.upK) == 128 && p.frames <= 2) {
+            // Joint service is already normalized by the number of frames.
+            // Undo that normalization before the common per-SM division.
+            auto joint = get("concurrency.joint", {double(p.workers) / p.sms, double(p.frames)});
+            a.work[phase] = blocks * (pages * joint * p.frames + t->fixed + t->merge);
+          }
           a.traffic[phase] = blocks * pages * t->bytes;
           if (!phase && source == 2)
             a.work[phase] += pages * get("gather.gather", {double(width), double(p.upK)});
@@ -330,7 +358,7 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
     auto &choice = *llvm::find_if(choices, [&](auto &c) { return c.last >= b; });
     double cost = 0;
     for (StringRef route : {"uniform", "zipf:1.2", "hot:8"}) {
-      double work[2]{}, traffic[2]{}, tail[2]{}, variance = 0, pack = 0;
+      double work[2]{}, traffic[2]{}, tail[2]{}, variance = 0, pack = 0, combine = 0;
       auto add = [&](int64_t n, double live, double scale) {
         auto &a = choice.best(n);
         auto blocks = (n + a.width - 1) / a.width;
@@ -341,6 +369,7 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
         }
         variance += live * (1 - live) * std::pow(blocks * a.work[0] * scale, 2);
         pack += live * a.once * n;
+        combine += live * a.combine(n);
       };
       for (auto prob : demand(route, p.experts, p.k)) {
         double live = 1 - std::pow(1 - prob, b);
@@ -360,13 +389,14 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
       // unit and the dispersion of the active expert set.
       auto dependency =
           sync + std::min(phaseNs[0], std::hypot(tail[0], std::sqrt(variance) / p.workers));
-      auto reduce = combine * b * (p.h / 64) / p.workers;
+      auto reduce = combine / p.workers;
       auto residue = tail[1];
       double parallel = phaseNs[0] + phaseNs[1];
       cost += (work[0] + work[1]) / (3 * p.sms);
       if (p.sampleOpening)
         continue;
-      double time = launch + opening[index] + parallel + dependency + pack + reduce + residue;
+      double time =
+          launch + opening[index] + parallel + dependency + pack + reduce + residue + exit;
       predictions.push_back(Object{{"tokens", b},
                                    {"route", route},
                                    {"ns", integer(time)},
@@ -378,6 +408,7 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
                                    {"dependency_ns", integer(dependency)},
                                    {"packing_ns", integer(pack)},
                                    {"combine_ns", integer(reduce)},
+                                   {"exit_ns", integer(exit)},
                                    {"tail_ns", integer(residue)}});
     }
     auto target = std::max(integer(row), integer(cost / minimum));

@@ -1,6 +1,6 @@
 # Device calibration
 
-The capability chooser reads a schema 5 profile from
+The capability chooser reads a schema 6 profile from
 `calibration/<device.key>.json`. The key combines the normalized device
 name, compute capability, SM count and memory clock in MHz. Device
 limits come from the target and the device query. An incompatible
@@ -12,23 +12,27 @@ consults measured costs to decide legality.
 ## Collection
 
 Use an idle GPU and a clean checkout with an isolated editable
-installation. The [collector](../reports/m5.1/experiments/E5/calibrate.sh)
-builds the probes and writes raw records, the profile and a fit table
-to a new directory outside the checkout.
+installation. Start in the repository root with the probes built.
+A new output directory and empty probe cache are sufficient.
 
 ```sh
 export CUDA_VISIBLE_DEVICES=0
 out=$(mktemp -d)
-bash reports/m5.1/experiments/E5/calibrate.sh "$out"
+export XDG_CACHE_HOME="$out/cache"
+PYTHONPATH=bench python -m jqcalibrate --device 0 --out "$out/calibration.json" \
+  --groups lease,control,feed,gather,strategy,reduce,step,stream,fragment,sync,launch,retention,reconf,tail,exit,concurrency,dispatch,prologue
 ```
 
-For the first H800 collection, use the WP10a revision identified by
-the per-group stamps. It can compile the opening and dispatch probes
-with the preceding profile. Subsequent refreshes can use an installed
-schema 5 profile. Use `scripts/build.sh` after installing a new profile.
-The opening and dispatch probes need a working compiler for the device.
-Other groups can be collected independently. To replace just a subset,
-provide an existing schema 5 file for the same device as the output.
+The collector writes independent groups first. Only the dispatch and
+prologue collectors request `--sample-opening`. This compilation mode
+requires explicit groups, frame count, window, page sizes, row menu and
+router. It reads the new profile, skips opening prediction and emits
+the fixed measurement kernel. A normal compile requires all 18 groups.
+Use the new file via `jq.compile(spec, calibration=...)` or install it
+under its device key in `calibration/` and rebuild the package.
+To refresh selected independent groups, supply a schema 6 profile for
+the same device as the output. The raw file named in each stamp holds
+the samples, probe invocation and device metadata for dispersion analysis.
 
 ```sh
 PYTHONPATH=bench python -m jqcalibrate --device 0 \
@@ -51,7 +55,10 @@ interpolation. Discrete fragment coordinates require an exact match.
 | feed | pickup | P13 times publication to an immediately eligible executor. Charged once per delegated fragment. |
 | gather | gather by token count and PageK | P13 measures the segmented 16-byte copies and the operand barrier. Used for the resident fill. |
 | strategy | pack in ns/token by row count and tma in ns/page by width | P15 distributes 4096-column rows across the grid. P13 measures a dense page at PageK 64. The chooser scales pack service by the hidden size and uses the dense fragment grid for traversal. |
-| reduce | write, release and sum by parts and bytes, combine by top k | P13 times FP32 partials and an ordered BF16 slot reduction for 64 output columns. The model uses two-part merge costs and the number of output panels. |
+| reduce | write, release and sum by parts and bytes | P13 times FP32 partials. The model uses a two-part estimate. |
+| tail | arrival and final by active SMs, rows, k and panel width | P19 uses the production last arrival and ordered sum. The incremental winner cost is shared across contributors. |
+| concurrency | joint by active fraction and frame count | P16 measures ns per page per SM over all frames for the dense self-supplied token tile with 128 rows, PageK 128, D=2 and P=1. |
+| exit | departure by active SMs and counters | P19 records the slowest CTA in the bank preparation and departure protocol. The first sample bounds counts below 256. |
 | prologue | `H_E_k_source_form_splits_field` by batch | Optional production timestamps on W1–W5. Fields are entry, route, select_hop, bootstrap, issue and total. Select includes waiting for publication. Total runs from input readiness until bootstrap and the first observed page have both occurred. |
 | dispatch | sass in bytes and entry_ns by variant count | Disassemble complete entries with cuobjdump and time entry to input readiness. Code size limits the entry partition. Entry time is diagnostic. |
 | control | round and transfer by worker count | P13 uses an imbalanced synthetic progress sample and an idle receiver. One parallel decision and CAS-to-issue time inform migration hysteresis and the move limit. |
@@ -72,7 +79,7 @@ pickup. The activation strategy accounts separately for initial gathering
 or packing. Device tables contain integer prices per variant and phase.
 
 The whole-layer estimate sums launch, opening, two projection times,
-dependency, packing, combine and the last incomplete wave. Each phase
+dependency, packing, combine, the last incomplete wave and departure. Each phase
 compares expected work and streaming demand across workers. The
 dependency estimate uses one upstream unit and dispersion of expected
 expert activity. It is an estimate of readiness skew. It does not run
