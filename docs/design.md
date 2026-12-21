@@ -59,9 +59,17 @@ No physical SM placement order is assumed.
 The engine allocates initialized storage once. Lease states contain a
 32-bit invocation generation, two state bits and a 30-bit owner. A stale
 word denotes the bootstrap grant or an unassigned suffix entry. The
-last departing CTA resets event and mailbox counters, advances the
-generation and clears lease words only at generation wrap. Zero denotes
-fresh storage. The next invocation uses generation one. Plan logging
+event array has two banks including the departure word. The engine
+zeros both and initializes two words for generation and bank selection.
+After predecessor wait each CTA reads the stable selector. Before
+departure every CTA clears its strided portion of the other bank,
+synchronizes its threads and performs a GPU-scope arrival. The final CTA
+flips the selector and advances the generation. Lease words are cleared
+only at generation wrap. Both a fresh zero generation and the successor
+of UINT32_MAX use generation one. Bank choice is independent of parity.
+A worker initializes local cursor and queue state on entry. Old mailbox
+payloads are unreachable until the new bank publishes a receipt.
+Independent workspaces are required for concurrent replay. Plan logging
 uses a separate tensor allocated only for a diagnostic call.
 
 ## Three levels of scheduling
@@ -74,7 +82,9 @@ a first static fragment can prime it before routing starts. The router
 scratch and operand storage coexist. Only the controller state and
 expert state use overlapping storage.
 
-The internal route partitions dot products over global warps for GEMV
+The device valid prefix selects the first inclusive router range
+covering it. Zero uses the first range with no live rows. Only the
+maximum split count reserves space. The internal route partitions dot products over global warps for GEMV
 or global warpgroups for MMA. A GPU counter publishes the FP32 partial
 logits. Selection partitions tokens by global warp index with a grid
 stride. External selection reads the supplied IDs and weights. Each
@@ -96,15 +106,18 @@ minimum lease. The denominator uses the launch grid for reproducible
 cuts when the controller count changes. Actual worker count determines
 the water level.
 
-For each candidate static load L, the responsible thread computes
+An equal base table yields a round-robin high prefix and a low suffix.
+Each projection independently fills the low suffix to the next breakpoint
+then divides remaining price over all workers with integer ceiling.
+A general table preserves the original worker order. For each candidate
+static load L, the responsible thread computes
 the price required to fill lower loads up to L. A maximum scan finds
 the highest affordable level. Distributing the remainder over workers
 at or below that level gives the final capacities. Their prefix sums
 define two intervals per worker. A lease belongs to the interval
 containing its starting price. The final suffix can be left unassigned
 when a controller exists. Static loads enter the level calculation
-separately. Bootstrap uses five block scans with two barriers each
-and two publication barriers, twelve CTA barriers in total. The cost scan and lease
+separately. The cost scan and lease
 scan traverse the same distributed expert segments. The compiler
 bounds phase sums before launch.
 
@@ -157,8 +170,15 @@ permits an MMA executor. A light executor chooses warp work. In a
 paired mode one leader claims the whole cooperating fragment and
 broadcasts to both groups. The capability mask and the ready queues
 govern selection. Priority is eligible feed, chain, combine and
-control. A group that claims a warp item uses its leading warp,
-then reunites. The mode decision uses the next lease's variant gain
+control. The elected warp executes a claimed short item. With borrowing
+enabled, other eligible warps may each claim at most one combine or
+control item before the next collective rendezvous. The circulating
+control descriptor is unique. A chain consumes the full group, or both
+groups for a pair. Delegated feed can wait for empty and stays outside
+the borrowing set. Its consumer must already have started. In an
+all-self layout every group may run a chain. Each chain supplies and
+drains its own finite window before returning to selection. At most F
+frames can be outstanding before the control descriptor must run. The mode decision uses the next lease's variant gain
 weighted by the bounded number of units in that lease. A switch
 drains live frames, restores the starting caps and synchronizes
 the CTA before entering the next region.
@@ -192,7 +212,10 @@ token-major tile instead pairs accumulator columns eight apart.
 A cooperating pair can share weights across token blocks or
 activations across rows.
 
-A split unit writes independent FP32 partials. The last arrival
+A split unit writes only active FP32 elements. Logical token position
+comes from M on a transposed tile and N on a row tile. Each half retains
+its own row or token offset. The winner rereads every part, including
+its own, from the compact snapshot. The last arrival
 adds them in page order. The up epilogue computes SwiGLU, stores
 compact hidden rows, fences the async proxy and publishes readiness.
 The down epilogue stores weighted BF16 slots. A combine item
@@ -200,6 +223,33 @@ contributes to the completion count of each affected token and
 64-column panel. The last arrival reads vectors in choice order,
 adds the optional BF16 shared output last and stores the rounded
 FP32 sum.
+
+### Tail and publication order
+
+A local ring of F+1 unit records is reserved in expansion order before
+any frame publication. Each record contains the lease ID, price,
+last-unit marker and numerical completion flag. A chain synchronizes
+all epilogue writers before its leader publishes a combine item under
+the queue's CTA release/acquire lock. That item carries the token-list
+position, live length, row, panel count and ticket index. Token lists
+and weighted slots remain in the workspace. The leader releases the
+physical frame only after publishing the snapshot. The consumer never
+dereferences the old frame. Every contributor performs a GPU-scope
+returning arrival for its own token and panel. Winner lanes converge
+before reading each other's published slots. The warp synchronizes
+after the last store before releasing the numerical ticket.
+
+A single control executor retires physical windows in order after
+frame and feeder completion. It separately acquires numerical records
+up to the physical cursor. This covers a consumer finishing before
+the producer returns. A record cannot alias a later ticket while it
+is outstanding. When a last-unit record retires, all older units are
+complete. Only then may table.complete linearize, progress advance
+and globalDone notify. Positive pack increments follow the writers'
+CTA rendezvous. Hidden publication follows the async proxy fence.
+Every consumer acquires each required block. Ownership changes use
+the generation-tagged lease CAS. A progress estimate cannot authorize
+issue, migration or exit.
 
 ## Progress argument
 
@@ -229,11 +279,16 @@ and fair acquisition of short locks.
    Supplier selection searches the whole bounded feed queue for
    eligible consumers. The mask check requires independent supply
    or more eligible supply groups than active frames. A pair has
-   one claim. A mode change waits for the current frames to drain.
+   one claim. A mode change waits for physical and numerical drain.
+   A full ticket ring blocks expansion. It leaves a combine queue with
+   one reserved position per ticket and at most one contribution per
+   ticket. No claimant holds a queue lock across a group barrier.
+   Each bounded borrowing round closes even after failed claims.
 6. **P6.** Expansion takes a complete window. A successor may use
    only space outside the reservation. A running fragment recycles
    its own slots without another allocation. Release follows the
-   final empty arrivals and completion of the local tail.
+   final empty arrivals, feeder drain and transfer of any pending sum.
+   Numerical retirement and stop wait for the sums themselves.
 
 Consider the least unfinished key. Its upstream dependencies have
 completed, or independent opening work is still publishing them.
@@ -2054,3 +2109,17 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
   - Evidence: E2 ablation.csv, W1 then W5. self gives 1.0130× and 0.9871×, delegate 1.0020× and 1.0021×, stream 0.9781× and 0.9177×, outer 1.1479× and 1.0558×, row_only 1.0265× and 0.9962×, preissue_off 1.0106× and 1.0158×, share_activation 1.0061× and 1.0118×, share_weight 0.9958× and 0.9897× and mixed_auto 1.5055× and 1.4005×. The single-layout compute and stream comparisons isolate register modes within the mixed layout. The default uses one mode.
   - Impact: M6 needs to price contention during communication. M7 must repeat family and supply measurements for the new panel sizes.
   - Commit: [reports] compare M5.1 graphs and audit scheduling claims
+
+### M5.2 decisions
+
+| Where | Options | Choice | Evidence | Impact | Commit |
+|---|---|---|---|---|---|
+| Bootstrap and opening | General solve or conditional closed form | Verify equal bases, solve the two segments directly, retain the general solver for explicit tables | Core bootstrap median 24.224 to 10.496 µs in the opening package, integer reference in test_bootstrap | Same worker order, cuts and price axes | 0c38ec9 |
+| Invocation state | Per-counter tags or alternating banks | Distribute next-bank clearing with independent selector | Core exit lag 47.232 to 10.272 µs, wrap and replay stress. Tags lack a measured comparison | Twice the event storage, no per-event generation CAS | 0c38ec9 |
+| Partial and combine | Keep winner accumulator or reread all ordered parts | Compact active coordinates, reread all parts and submit independent panel arrivals per lane | The register-retaining prototype spilled. The package moved the 48-point cumulative ratio from 1.056 to 1.839 | One extra winner read, deterministic summation | 27a04ae |
+| Engine and vLLM | New launcher, model alias or OOT method | Reuse current-stream ops and bind all compatible layers to a worker domain | 48 of 48 expert launches, one generation divergence | External routing only in the framework | 6f355b2, a48227c |
+| Frames and roles | Reserve one group universally or prove supply per layout | Permit full self supply and bounded short claims | Matched frame contrast 1.319×, borrowing alone 0.995× at f7595b5 | No claim of speed from borrowing alone | e89d532, f7595b5 |
+| Transfer selection | Read every ring or check after reduction | Restrict early filtering to progress and horizon, validate the selected pair | Core cumulative 2.322 to 2.348×, migration results vary by input | Preserves one dedicated controller and serialized CAS order | cdf6d75 |
+| Opening and cost model | Require old profile or sample a fixed verified kernel | Collect independent probes first, permit only the two dependent groups to be absent in sampling, choose router by valid length | Empty-cache 18-group collection and 12 oracle points | Schema 6 and schedule 4 require regeneration | ce52bfa, f7595b5, 58b72c5, 36e3eae |
+| Page reuse | Literal emitter constants or verified attributes | Check physical page and barrier budgets in Warp and emit them | Invalid phase rejected, production SASS comparison in the audit | Preserves pool phase ownership | e803f22 |
+| Sum ownership | Retain frame or reserve independent completion | Ordered ticket ring and immutable queue snapshots | Paired 48-point 1.044×, W4 natural B=1024 0.968× | F+1 records, retirement remains ordered | 238b602 |

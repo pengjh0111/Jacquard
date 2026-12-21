@@ -135,6 +135,52 @@ M6、M7、M8 之间没有强依赖。
 
 验收：至少一个框架有完整的端到端数据。
 
+### M9 adapter work after the M5.2 smoke tests
+
+- [ ] **vLLM.** Repeat `bash reports/m5.2/experiments/vllm/run.sh` using
+  the [wheel and worker instructions](../serving.md). The 0.11.0 worker
+  calls the registered unquantized method with router logits. It owns
+  top-k and sends weights and IDs by keyword to the external Engine.
+  For 3badf95402287289ef160feb5ab2d76e97bbd358 verify the modular
+  Qwen3 block, FusedMoEFactory, MoERunner, select_experts,
+  RoutedExperts.forward_modular and apply path. Check is_monolithic,
+  loader ordering and expert maps. For internal routing, intercept
+  before gate in the block or runner. Prove score precision,
+  normalization, gate ownership and a single reduction before enabling
+  it. Add a real checkpoint, teacher-forced logits, serve and memory
+  tests. Investigate the synthetic generation divergence.
+- [ ] **SGLang.** Repeat `bash reports/m5.2/experiments/sglang/run.sh`
+  with b1319a0da979726ed863deb8394873dea8a0dca1 on PYTHONPATH.
+  The source probe uses the plugin loader before argument parsing,
+  add_moe_runner_backend_choices, register_moe_runner_core and a
+  registered AROUND hook on UnquantizedFusedMoEMethod.create_moe_runner.
+  The ordinary CUDA branch can otherwise select TRITON. Check the actual
+  runner class in every worker. Map StandardDispatchOutput hidden_states
+  and StandardTopKOutput to forward_routed and return StandardCombineInput
+  without another reduction. Revalidate the one-layer graph test in
+  the full pinned environment with Python 3.11+, Torch 2.15 and
+  FlashInfer 0.7.8. Package the adapter, integrate loading, internal
+  routing and serving. The M5.1 tuned 0.5.5 baseline stays isolated.
+- [ ] **TensorRT-LLM.** Run `bash reports/m5.2/experiments/trtllm/run.sh`
+  in the 0.21.0 PyTorch installation. It constructs CutlassFusedMoE
+  and checks renormalized routing. Test Modeling V1 at
+  2bb71378666e91bda3ca76f9b0f9bda3ca2aa02b separately. Trace Qwen3MoE,
+  create_moe, moe_resolution, create_moe_backend and ConfigurableMoE.
+  Resolve MoeConfig.tactic, descriptor, family, priority, can_implement
+  and constructor constraints before trying register_impl_ahead_of.
+  If no compatible family exists, propose a factory argument accepting
+  a registered descriptor and constructor with a capability predicate.
+  Require an explicit selection log and GPU launch trace. Check logical
+  up/gate ordering, ID and weight order, finalize semantics, dynamic
+  shapes, device prefixes and graph replay. Evaluate Modeling V2 and
+  serialized TensorRT plugins separately.
+- [ ] **Common acceptance.** Publish one interface and a version and
+  rejection matrix. Compare single-layer, multi-layer and service
+  requests under fixed tokens. Verify memory peaks, concurrency,
+  reload and graph invalidation. After M6 add TP/EP dispatch, ID remapping,
+  unreduced outputs and cross-device combine. A locally combined output
+  cannot serve an unreduced interface.
+
 ## 5. 写 prompt 的方式与默认决定
 
 **写 prompt 的方式**

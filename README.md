@@ -6,6 +6,7 @@
 <p align="center">
   <a href="docs/plan/technical_plan_v4.md">Technical plan</a> ·
   <a href="docs/plan/todo_v4.md">Roadmap</a> ·
+  <a href="docs/serving.md">Serving</a> ·
   <a href="reports/m5.1/REPORT.md">M5.1 report</a> ·
   <a href="reports/m5.1/experiments/E1/results.md">Benchmarks</a>
 </p>
