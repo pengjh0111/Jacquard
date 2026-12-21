@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+import weakref
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -101,6 +102,10 @@ class Engine:
             manifest["workspace"]["buffers"]["generation"][0],
         )
 
+        # Workers can retain captured modules until interpreter shutdown.
+        # Finalize while the CUDA runtime and extension are still alive.
+        weakref.finalize(self, _C.destroy_engine, self._handle)
+
     def runtime_schedule(self) -> dict[str, Any]:
         return deepcopy(self._schedule["runtime"])
 
@@ -130,11 +135,6 @@ class Engine:
                 torch.frombuffer(data, dtype=torch.uint8).pin_memory(), non_blocking=True
             )
             self._schedule = resolved
-
-    def __del__(self):
-        handle = getattr(self, "_handle", None)
-        if handle is not None:
-            _C.destroy_engine(handle)
 
     def set_layer(self, layer: int, weights: dict[str, Tensor]) -> None:
         manifest = self.artifact.manifest

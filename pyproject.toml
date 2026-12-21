@@ -10,6 +10,9 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["torch>=2.6", "numpy>=1.26", "pyyaml>=6.0"]
 
+[project.entry-points."vllm.general_plugins"]
+jacquard = "jacquard_vllm:register"
+
 [project.optional-dependencies]
 dev = [
     "pytest==8.4.2",
@@ -21,7 +24,7 @@ dev = [
 
 [tool.scikit-build]
 build-dir = "build"
-wheel.packages = ["python/jacquard"]
+wheel.packages = ["python/jacquard", "python/jacquard_vllm"]
 
 [tool.ruff]
 line-length = 100
