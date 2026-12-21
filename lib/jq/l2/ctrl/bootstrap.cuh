@@ -214,7 +214,13 @@ struct Bootstrap {
       }
     }
     PhasePair total;
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(2);
+#endif
     auto cost = scan(sum, total);
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(3);
+#endif
     PhasePair goal;
     for (unsigned p = 0; p < 2; ++p)
       goal.v[p] = max(
@@ -222,7 +228,13 @@ struct Bootstrap {
     if (!t)
       *goalPtr = goal;
     PhasePair ignored;
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(4);
+#endif
     unsigned before = scan({{tokens, 0}}, ignored).v[0];
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(5);
+#endif
     PhasePair leases{};
     for (unsigned e = begin; e < end; ++e) {
       unsigned n = counts[e];
@@ -238,7 +250,13 @@ struct Bootstrap {
       before += n;
       prefix[e + 1] = {cost, leases, before};
     }
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(6);
+#endif
     auto shift = scan(leases, ignored);
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(7);
+#endif
     for (unsigned e = begin; e < end; ++e)
       prefix[e + 1].leases = prefix[e + 1].leases + shift;
     unsigned chunk = (W + Threads - 1) / Threads;
@@ -246,6 +264,9 @@ struct Bootstrap {
     for (unsigned j = lo; j < hi; ++j)
       limits[j] = {{load(c, 0, j), load(c, 1, j)}};
     __syncthreads();
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(8);
+#endif
     PhasePair level{};
     for (unsigned j = lo; j < hi; ++j) {
 #pragma unroll
@@ -262,7 +283,13 @@ struct Bootstrap {
       }
     }
     PhasePair best, increment;
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(9);
+#endif
     scan<true>(level, best);
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(10);
+#endif
 #pragma unroll
     for (unsigned p = 0; p < 2; ++p) {
       unsigned f = 0, n = 0, a = best.v[p];
@@ -283,7 +310,13 @@ struct Bootstrap {
     for (unsigned j = lo; j < hi; ++j)
       for (unsigned p = 0; p < 2; ++p)
         cap.v[p] += capacity(j, p);
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(11);
+#endif
     auto pos = scan(cap, ignored);
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(12);
+#endif
     for (unsigned j = lo; j < hi; ++j) {
       for (unsigned p = 0; p < 2; ++p) {
         pos.v[p] += capacity(j, p);

@@ -28,14 +28,27 @@ __device__ l1::PageWindow issue(l1::PagePool<Units> &pool, l1::LocalSet<Capacity
                                 unsigned worker, unsigned workers, unsigned stride,
                                 unsigned reserve, bool oldest) {
   auto window = pool.template acquire<Depth>(stride, reserve, oldest);
-  if (!window)
+  if (!window) {
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(40, key.id);
+#endif
     return {};
+  }
   auto grant = initial == workers ? table.unassigned() : table.grant(initial);
   pending.remove(key);
+#ifdef JQ_KERNEL_TIMING
+  timing::mark(41, key.id);
+#endif
   if (!table.issue(key.id, grant, worker)) {
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(42, key.id);
+#endif
     pool.template release<Depth>(window, 0);
     return {};
   }
+#ifdef JQ_KERNEL_TIMING
+  timing::mark(43, key.id);
+#endif
   return window;
 }
 } // namespace jq::l2::ctrl

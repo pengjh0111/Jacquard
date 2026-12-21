@@ -39,6 +39,9 @@ __device__ __forceinline__ void packSelected(const Bootstrap &boot, const T *x, 
       if (ready)
         atomicMax(reinterpret_cast<unsigned long long *>(ready + e), l0::globaltimer_ns());
       events.notify(first + e);
+#ifdef JQ_KERNEL_TIMING
+      timing::cta(60, e);
+#endif
     }
   }
 }
@@ -170,6 +173,9 @@ template <class C> struct Expert {
   __device__ __forceinline__ void prime(unsigned index, unsigned depth) {
     if (!depth)
       return;
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(61, index);
+#endif
     auto &d = sm.dispatch;
     auto item = d.describe(index);
     auto &f = d.fragment(item);
@@ -194,6 +200,13 @@ template <class C> struct Expert {
     __syncwarp();
     if (!(threadIdx.x % warpSize)) {
       f.preissued = min(depth, unsigned(item.pages));
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(83, f.lease.expert);
+#endif
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(62, index);
+#endif
+
       if (data.times)
         atomicMin(&sm.firstPage, l0::globaltimer_ns());
     }
@@ -209,8 +222,14 @@ template <class C> struct Expert {
         Fragment::Ref lock(d.openingLock);
         while (lock.exchange(1, cuda::memory_order_acquire)) {
         }
+#ifdef JQ_KERNEL_TIMING
+        timing::mark(63, d.tail);
+#endif
         if (d.expand(context, log, true))
           index = d.tail - 1;
+#ifdef JQ_KERNEL_TIMING
+        timing::mark(64, index);
+#endif
         lock.store(0, cuda::memory_order_release);
       }
       index = __shfl_sync(fullWarpMask, index, 0);
@@ -247,8 +266,15 @@ template <class C> struct Expert {
     bool progress = false;
     unsigned index = UINT_MAX;
     if (!(threadIdx.x % warpSize)) {
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(65, d.tail);
+#endif
       auto before = d.head;
       d.retire(context, log);
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(67, d.head);
+#endif
+
       if (d.expand(context, log))
         index = d.tail - 1;
       progress = index != UINT_MAX || before != d.head;
@@ -295,6 +321,9 @@ template <class C> struct Expert {
         }
         s.magic = 1;
       }
+#endif
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(66);
 #endif
       d.enqueue(item);
     }
@@ -386,13 +415,21 @@ template <class C> struct Expert {
     trace->delegated = delegated;
     mma::PageWait wait{};
 #endif
+#ifdef JQ_KERNEL_TIMING
+    mma::PageWait sample{};
+#endif
     auto runPages = [&]<bool Delegate>() {
 #ifdef JQ_KERNEL_TRACE
       pipe.template run<Shape, C::inflight, Delegate, true>(
           math, supply, issued, half, resident ? sm.resident : nullptr, &wait);
 #else
       pipe.template run<Shape, C::inflight, Delegate>(math, supply, issued, half,
-                                                      resident ? sm.resident : nullptr);
+                                                      resident ? sm.resident : nullptr
+#ifdef JQ_KERNEL_TIMING
+                                                      ,
+                                                      &sample
+#endif
+      );
 #endif
     };
     if (delegated)
@@ -403,7 +440,16 @@ template <class C> struct Expert {
     trace->pageWait += wait.total;
     trace->firstWait += wait.first;
 #endif
-
+#ifdef JQ_KERNEL_TIMING
+    if (!(threadIdx.x % participants)) {
+      timing::mark(74, item.key, sample.full);
+      timing::mark(75, item.key, sample.firstMma);
+      timing::mark(76, item.key, sample.lastMma);
+      timing::mark(77, l.id);
+      timing::mark(78, (l.projection << 31) | (unsigned(l.owner != blockIdx.x) << 30) |
+                           (l.expert << 16) | item.pages);
+    }
+#endif
     bool tail = true;
     if (fragment.part.target > 1) {
       // Each compact block starts at a distinct token offset. Add a
@@ -412,8 +458,14 @@ template <class C> struct Expert {
       auto tile = uint64_t(l.offset + l.expert * (C::maxWidth - 1)) * (C::upRows + C::downRows);
       auto ptr = data.partials + (tile + row * Shape::tokens) * rows * C::maxParts;
       unsigned event = data.cutBase + l.offset * (C::upRows + C::downRows) + row;
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(68, item.key);
+#endif
       xform::LastArrival merge{ptr, context.counters, event, int(barrier), sm.winners + group};
       tail = merge.merge<Shape::groups>(fragment.part.index, fragment.part.target, math.acc);
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(69, item.key);
+#endif
     }
     if (tail) {
       unsigned skip = Sharing == mma::Share::weight ? half * N : 0;
@@ -434,8 +486,14 @@ template <class C> struct Expert {
         asm volatile("fence.proxy.async.global;" ::: "memory");
         l0::named_bar_sync(barrier, participants);
         if (threadIdx.x % participants == 0) {
+#ifdef JQ_KERNEL_TIMING
+          timing::mark(70, item.key);
+#endif
           log.publish(l, item.event);
           context.counters.arrive_last(data.hBase + item.event, 1, l.rows);
+#ifdef JQ_KERNEL_TIMING
+          timing::mark(71, item.key);
+#endif
         }
       } else if constexpr (Token) {
         xform::TokenM<T, N>::store(math.acc[0], data.slots, C::hidden, pairs(l), l.count, item.row,
@@ -455,26 +513,55 @@ template <class C> struct Expert {
     if (threadIdx.x % participants == 0) {
       if (data.times)
         atomicMax(&sm.lastFragment, l0::globaltimer_ns());
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(73, item.key);
+#endif
       if (tail && l.projection) {
         item.kind = WorkKind::combine;
+#ifdef JQ_KERNEL_TIMING
+        timing::mark(72, item.key);
+#endif
         sm.dispatch.enqueue(item);
-      } else
+      } else {
+#ifdef JQ_KERNEL_TIMING
+        timing::mark(79, item.key);
+#endif
         fragment.finish();
+      }
     }
   }
 
   __device__ __forceinline__ void combine(Item item) {
     auto &fragment = sm.dispatch.fragment(item);
     auto &l = fragment.lease;
-    if (shared(l))
-      data.combine.arrive(Dense{int(l.offset)}, l.count, item.row);
-    else
-      for (unsigned i = 0, panels = max(1u, l.variant.tokenRows / rows); i < panels; ++i)
-        data.combine.arrive(CsrTokens{pairs(l)}, l.count, item.row * panels + i);
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(80, item.key);
+    timing::mark(81, l.count);
+    unsigned sums = 0;
+#endif
+    if (shared(l)) {
+#ifdef JQ_KERNEL_TIMING
+      sums +=
+#endif
+          data.combine.arrive(Dense{int(l.offset)}, l.count, item.row);
+    } else {
+      for (unsigned i = 0, panels = max(1u, l.variant.tokenRows / rows); i < panels; ++i) {
+#ifdef JQ_KERNEL_TIMING
+        sums +=
+#endif
+            data.combine.arrive(CsrTokens{pairs(l)}, l.count, item.row * panels + i);
+      }
+    }
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(82, sums);
+#endif
     __syncwarp();
     if (!(threadIdx.x % warpSize)) {
       if (data.times)
         atomicMax(&sm.lastFragment, l0::globaltimer_ns());
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(79, item.key);
+#endif
       fragment.finish();
     }
   }
@@ -537,6 +624,10 @@ template <class C> struct Expert {
 #ifdef JQ_KERNEL_TRACE
       trace->dispatch = clock64() - trace->cycle;
       bool useful = true;
+#endif
+#ifdef JQ_KERNEL_TIMING
+      if (!(threadIdx.x % Threads))
+        timing::mark(90 + unsigned(job.item.kind), job.item.key);
 #endif
       if (job.item.kind == WorkKind::chain) {
         if constexpr (Threads >= threadsPerGroup)

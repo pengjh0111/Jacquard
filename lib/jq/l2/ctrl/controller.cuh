@@ -244,8 +244,14 @@ template <unsigned Workers> struct Controller {
           dst.total += cost;
           --src.granted;
           ++dst.granted;
+#ifdef JQ_KERNEL_TIMING
+          timing::cta(34);
+#endif
           if (!box.publish(id, ticket))
             __trap();
+#ifdef JQ_KERNEL_TIMING
+          timing::cta(35);
+#endif
           ++moved;
           budget -= cost;
         }
@@ -258,7 +264,14 @@ template <unsigned Workers> struct Controller {
                              ControlParams p, unsigned hysteresis, Log log) {
     unsigned moves = 0;
     while (true) {
+#ifdef JQ_KERNEL_TIMING
+      timing::cta(32);
+#endif
       auto pair = reduce(table, mail, p);
+#ifdef JQ_KERNEL_TIMING
+      timing::cta(33);
+#endif
+
       if (!threadIdx.x) {
         batch = move(b, table, mail, p, hysteresis, pair, p.limit - moves, log);
         stop = !batch;
@@ -313,16 +326,31 @@ template <unsigned Workers> struct Controller {
     for (unsigned i = threadIdx.x; i < Workers; i += blockDim.x)
       workers[i].speed = float(params.initialRate) / (1u << 16);
     while (true) {
+#ifdef JQ_KERNEL_TIMING
+      timing::cta(30);
+#endif
       for (unsigned i = threadIdx.x; i < Workers; i += blockDim.x)
         workers[i].update(progress[i].sample(), params);
       if (!threadIdx.x)
         stop = events.ready(done, total);
       __syncthreads();
+#ifdef JQ_KERNEL_TIMING
+      timing::cta(31);
+#endif
       if (stop)
         break;
       decide(b, table, mail, params, hysteresis, log);
+#ifdef JQ_KERNEL_TIMING
+      timing::cta(36);
+#endif
       __nanosleep(params.spin);
+#ifdef JQ_KERNEL_TIMING
+      timing::cta(37);
+#endif
     }
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(38);
+#endif
   }
 };
 } // namespace jq::l2::ctrl

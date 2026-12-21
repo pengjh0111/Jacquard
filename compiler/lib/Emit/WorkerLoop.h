@@ -128,6 +128,10 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   auto entered=l0::globaltimer_ns();
 #endif
   stamp(p,0);
+#ifdef JQ_KERNEL_TIMING
+  timing::init(p.timestamps);
+#endif
+
   if(p.timestamps&&!threadIdx.x)
     for(unsigned i=5;i<8;++i)p.timestamps[blockIdx.x*timestampCount+i]=0;
   Opening<C>::prefetch(p);
@@ -215,13 +219,30 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
     ,trace
 #endif
     );
+
+#ifdef JQ_KERNEL_TIMING
+  timing::cta(1);
+#endif
   boot.build(boot.params,events.base+C::counts);
   stamp(p,4);
+#ifdef JQ_KERNEL_TIMING
+  timing::cta(13);
+#ifdef JQ_REPEAT_BOOTSTRAP
+  boot.build(boot.params,events.base+C::counts);
+  timing::cta(14);
+#endif
+  timing::cta(15);
+#endif
+
   log.count=boot.total();
 #ifdef JQ_KERNEL_TRACE
   trace.mark(12);
 #endif
   packSelected(boot,static_cast<const T*>(p.x),address<T>(p,C::packed),pairs,C::maxTokens,C::topK,C::hidden,events,C::packDone,plan?plan+2+2*C::workers:nullptr);
+
+#ifdef JQ_KERNEL_TIMING
+  timing::cta(16);
+#endif
   if(plan && !blockIdx.x)for(unsigned worker=threadIdx.x;worker<C::workers;worker+=blockDim.x){
     auto start=l0::globaltimer_ns();
     auto offset=2+worker*2;
@@ -244,12 +265,24 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
 #ifdef JQ_KERNEL_TRACE
       trace.mark(13);
 #endif
+
+#ifdef JQ_KERNEL_TIMING
+      timing::cta(18);
+#endif
       events.resetLastCTA(C::departure,gridDim.x,generation,leases,C::leaseCount);
+
+#ifdef JQ_KERNEL_TIMING
+      timing::cta(19);
+#endif
       stamp(p,8);
   if constexpr(C::pdl)l0::launch_dependents();
       return;
     }
   }
+
+#ifdef JQ_KERNEL_TIMING
+  timing::cta(17);
+#endif
   executor.launch(log);
   if constexpr(C::controllers)if(!threadIdx.x)events.notify(C::workersReady);
   auto group=threadIdx.x/threadsPerGroup;
@@ -265,7 +298,15 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
       data.times[7]=sm.experts.lastFragment;
     }
   }
+
+#ifdef JQ_KERNEL_TIMING
+  timing::cta(18);
+#endif
   events.resetLastCTA(C::departure,gridDim.x,generation,leases,C::leaseCount);
+
+#ifdef JQ_KERNEL_TIMING
+  timing::cta(19);
+#endif
   stamp(p,8);
   if constexpr(C::pdl)l0::launch_dependents();
 }

@@ -60,6 +60,9 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
         lists.append(ids, t, k);
     }
     lists.publish();
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(26, first);
+#endif
   }
 
   template <class Logits, int Splits>
@@ -78,6 +81,9 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
       }
       return;
     }
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(24, b);
+#endif
     float logits[MaxPerLane];
     float maximum = -CUDART_INF_F;
     // Vectorize consecutive experts when the row stride preserves alignment.
@@ -115,6 +121,9 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
         maximum = fmaxf(maximum, v);
       }
     }
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(25, b);
+#endif
     for (int delta = warpSize / 2; delta > 0; delta /= 2)
       maximum = fmaxf(maximum, __shfl_xor_sync(fullWarpMask, maximum, delta));
     float total = 0;

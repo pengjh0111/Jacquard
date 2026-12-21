@@ -62,6 +62,10 @@ struct Tile {
 };
 
 struct PageWait {
+#ifdef JQ_KERNEL_TIMING
+  uint64_t full, firstMma, lastMma;
+#endif
+
   unsigned first = 0, total = 0;
 };
 
@@ -120,6 +124,10 @@ template <unsigned Depth> struct Pipe {
       if constexpr (Trace)
         start = clock();
       l0::mbar_wait_parity(full + slot(i), window.template phase<Depth>(i));
+#ifdef JQ_KERNEL_TIMING
+      if (wait && !i)
+        wait->full = l0::globaltimer_ns();
+#endif
       if constexpr (Trace) {
         unsigned elapsed = clock() - start;
         wait->total += elapsed;
@@ -129,6 +137,10 @@ template <unsigned Depth> struct Pipe {
       auto *w = address(i);
       auto *a = resident ? resident + (first + i) * Shape::actBytes : w + Shape::weightBytes;
       l0::fence_proxy_async_shared();
+#ifdef JQ_KERNEL_TIMING
+      if (wait && !i)
+        wait->firstMma = l0::globaltimer_ns();
+#endif
       Shape::step(math, w, a, half);
       l0::wgmma_wait<Inflight>();
       math.fence();
@@ -141,6 +153,11 @@ template <unsigned Depth> struct Pipe {
     }
     l0::wgmma_wait<0>();
     math.fence();
+#ifdef JQ_KERNEL_TIMING
+    if (wait)
+      wait->lastMma = l0::globaltimer_ns();
+#endif
+
 #pragma unroll
     for (unsigned i = 1; i <= Inflight; ++i)
       if (i <= pages)

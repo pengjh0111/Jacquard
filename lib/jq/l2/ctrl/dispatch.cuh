@@ -129,13 +129,25 @@ struct Dispatch {
         break;
       pool.template release<Depth>(windows[first % Capacity], f.pages);
       if (f.last) {
+#ifdef JQ_KERNEL_TIMING
+        timing::mark(44, f.lease.id);
+#endif
         if (!c.table.complete(f.lease.id, c.owner))
           __trap();
+#ifdef JQ_KERNEL_TIMING
+        timing::mark(45, f.lease.id);
+#endif
         doneCost += f.lease.cost;
         ++completed;
         c.progress->publish(doneCost, completed, issued, issued == completed);
+#ifdef JQ_KERNEL_TIMING
+        timing::mark(46, f.lease.id);
+#endif
         log.complete(f.lease, c.progress);
         c.counters.notify(c.globalDone);
+#ifdef JQ_KERNEL_TIMING
+        timing::mark(47, f.lease.id);
+#endif
       }
       Ref(head).store(++first, cuda::memory_order_release);
     }
@@ -146,6 +158,9 @@ struct Dispatch {
   template <class Log> __device__ bool start(const DispatchContext &c, Log &log) {
     if constexpr (requires { log.selecting(); })
       log.selecting();
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(48, tail);
+#endif
     unsigned incoming, ticket = 0;
     // Keep one incoming position for a prerequisite even if all
     // other positions contain blocked down projections.
@@ -157,6 +172,9 @@ struct Dispatch {
         if constexpr (requires { log.receive(ticket); })
           log.receive(ticket);
       }
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(49, tail);
+#endif
     auto &b = c.bootstrap;
     if (local.empty()) {
       if (head == tail) {
@@ -178,7 +196,14 @@ struct Dispatch {
              c.counters.ready(c.packBase + current.expert, b.counts[current.expert]);
     };
     auto ready = [&](unsigned id) {
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(54, id);
+      bool available = dependency(id);
+      timing::mark(available ? 55 : 56, id);
+      if (available)
+#else
       if (dependency(id))
+#endif
         return true;
       if constexpr (requires { log.blocked(id); })
         log.blocked(id);
@@ -188,7 +213,13 @@ struct Dispatch {
       if (c.future && current.projection)
         c.down.prefetch(current, b.E, c.future);
     };
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(50, tail);
+#endif
     auto k = local.select(c.scan, ready, prepare);
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(51, tail);
+#endif
     if (k.id == UINT_MAX) {
       cursor = current.end;
       return false;
@@ -205,6 +236,10 @@ struct Dispatch {
     ++issued;
     log.start(current);
     c.progress->publish(doneCost, completed, issued, false);
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(59, current.id);
+#endif
+
     return true;
   }
   template <class Log>
@@ -219,6 +254,9 @@ struct Dispatch {
       return false;
     }
     auto &l = current;
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(52, tail);
+#endif
     c.bootstrap.locate(l, cursor);
     if (l.variant.strategy == Strategy::resident && residentKey != l.offset) {
       if (head != tail)
@@ -238,6 +276,10 @@ struct Dispatch {
          cursor, 0};
     ++cursor;
     windows[tail++ % Capacity] = w;
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(53, tail);
+#endif
+
     return true;
   }
   __device__ Item describe(unsigned index) {
@@ -264,9 +306,15 @@ struct Dispatch {
 #ifdef JQ_KERNEL_TRACE
       fragment(item).published = l0::globaltimer_ns();
 #endif
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(57, index);
+#endif
       enqueue(item);
       item.kind = WorkKind::chain;
     }
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(58, index);
+#endif
     enqueue(item);
   }
 };

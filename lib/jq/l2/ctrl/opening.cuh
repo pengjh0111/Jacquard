@@ -65,6 +65,10 @@ template <class C> struct Opening {
                                     (C::hidden / 8) * (split + 1) / C::splits * 8);
       }
       __syncthreads();
+#ifdef JQ_KERNEL_TIMING
+      timing::cta(20);
+#endif
+
       if (!threadIdx.x)
         counters.arrive_last(C::logitsDone, 1, gridDim.x);
       while (!counters.ready(C::logitsDone, gridDim.x)) {
@@ -72,6 +76,9 @@ template <class C> struct Opening {
     }
 #ifdef JQ_KERNEL_TRACE
     trace.mark(10);
+#endif
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(21);
 #endif
     stamp(p, 2);
     route::TokenLists lists{counters.base + C::counts, pairs, C::maxTokens, counters,
@@ -104,10 +111,16 @@ template <class C> struct Opening {
       trace.emit(17);
     }
 #endif
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(22);
+#endif
     while (!counters.ready(C::selectDone, p.tokens)) {
     }
 #ifdef JQ_KERNEL_TRACE
     trace.mark(11);
+#endif
+#ifdef JQ_KERNEL_TIMING
+    timing::cta(23);
 #endif
     stamp(p, 3);
   }
