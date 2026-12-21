@@ -219,7 +219,7 @@ def _probe_file(directory: Path, target: dict, info: dict, options: list[str]) -
         if path.is_file():
             add(str(path.relative_to(headers)).encode())
             add(path.read_bytes())
-    cache = Path.home() / ".cache" / "jacquard" / "probes"
+    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "jacquard" / "probes"
     cache.mkdir(parents=True, exist_ok=True)
     path = cache / (digest.hexdigest() + ".json")
     if not path.exists():

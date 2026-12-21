@@ -166,8 +166,8 @@ template <int D, bool MMA> void trial(Device &d, Data p, int sms) {
 }
 } // namespace
 int main(int argc, char **argv) {
-  Args args("reps=15");
-  Device d(0, args);
+  Args args(argc == 4 ? "reps=" + string(argv[3]) : "reps=15");
+  Device d(argc == 4 ? std::stoi(argv[2]) : 0, args);
   constexpr int pages = 128;
   size_t size = size_t(d.sms) * 2 * pages * bytes;
   Buffer<uint8_t> w(size), packed(size), x(pages * dense);
@@ -199,7 +199,7 @@ int main(int argc, char **argv) {
   encode(map.p, w.p, d.sms * 256, pages * 128, 64);
   encode(map.p + 1, w.p, d.sms * 256, pages * 128, 128);
   encode(map.p + 2, x.p, 64, pages * 128, 64);
-  for (int sm : {1, 8, 33, 66, d.sms})
+  for (int sm : {1, std::max(1, d.sms / 16), std::max(1, d.sms / 4), std::max(1, d.sms / 2), d.sms})
     for (int source : {0, 1, 2, 3})
       for (int act : {0, 1})
         for (int rival : {0, 1, 2}) {
