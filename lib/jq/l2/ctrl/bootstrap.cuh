@@ -135,9 +135,12 @@ struct Bootstrap {
   }
 
   // Each thread owns a contiguous range, including when W exceeds Threads.
-  template <bool Maximum = false> __device__ PhasePair scan(PhasePair x, PhasePair &total) {
+  template <bool Maximum = false, bool Saturate = false>
+  __device__ PhasePair scan(PhasePair x, PhasePair &total) {
     unsigned lane = threadIdx.x % warpSize, warp = threadIdx.x / warpSize;
-    auto combine = [](unsigned a, unsigned b) { return Maximum ? max(a, b) : a + b; };
+    auto combine = [](unsigned a, unsigned b) {
+      return Maximum ? max(a, b) : a + (Saturate ? min(~a, b) : b);
+    };
     auto input = x;
 #pragma unroll
     for (unsigned d = 1; d < warpSize; d *= 2) {
@@ -150,6 +153,13 @@ struct Bootstrap {
     }
     if (lane == warpSize - 1)
       scratch[warp] = x;
+    if constexpr (Saturate) {
+      for (unsigned p = 0; p < 2; ++p) {
+        unsigned prev = __shfl_up_sync(fullWarpMask, x.v[p], 1);
+        x.v[p] = lane ? prev : 0;
+      }
+      input = {};
+    }
     __syncthreads();
     total = {};
 #pragma unroll
@@ -183,15 +193,32 @@ struct Bootstrap {
   __device__ unsigned size(const PhaseConfig &c) const {
     return routed(c, 1) + prefix[E].leases.v[1];
   }
+  __device__ unsigned sharedPrice(const PhaseConfig &c, unsigned p) const {
+    const auto &v = c.byCount[c.valid];
+    return (p ? c.sharedPages : c.shape.pages[0]) * v.pageCost[p] + v.fixed[p];
+  }
   __device__ unsigned load(const PhaseConfig &c, unsigned p, unsigned w) const {
     unsigned x = c.loads[2 * w + p];
     if (c.sharedRows) {
       unsigned n = sharedCount(c, p);
-      const auto &v = c.byCount[c.valid];
-      x += (n / W + unsigned(w < n % W)) *
-           ((p ? c.sharedPages : c.shape.pages[0]) * v.pageCost[p] + v.fixed[p]);
+      x += (n / W + unsigned(w < n % W)) * sharedPrice(c, p);
     }
     return x;
+  }
+  // Equal base loads cancel. Round-robin assigns one extra static unit
+  // to the first r workers. Fill the other workers to that breakpoint first.
+  __device__ static unsigned limit(unsigned total, unsigned workers, unsigned r, unsigned delta,
+                                   unsigned end) {
+    unsigned m = workers - r, h;
+    if (!r || !delta)
+      return min(Cost(total), Cost(end) * ceilDiv(total, workers));
+    Cost threshold = Cost(m) * delta;
+    if (total < threshold)
+      h = ceilDiv(total, m);
+    else
+      h = delta + ceilDiv(total - unsigned(threshold), workers);
+    unsigned high = min(end, r);
+    return min(Cost(total), Cost(high) * (h - min(h, delta)) + Cost(end - high) * h);
   }
   __device__ __noinline__ void build(const PhaseConfig &c, const unsigned *routeCounts) {
     unsigned t = threadIdx.x;
@@ -261,6 +288,19 @@ struct Bootstrap {
       prefix[e + 1].leases = prefix[e + 1].leases + shift;
     unsigned chunk = (W + Threads - 1) / Threads;
     unsigned lo = t * chunk, hi = min(lo + chunk, W);
+    bool different = false;
+    for (unsigned j = lo; j < hi; ++j)
+      for (unsigned p = 0; p < 2; ++p)
+        different |= c.loads[2 * j + p] != c.loads[p];
+    if (!__syncthreads_or(different)) {
+      for (unsigned j = lo; j < hi; ++j)
+        for (unsigned p = 0; p < 2; ++p) {
+          unsigned r = sharedCount(c, p) % W;
+          limits[j].v[p] = limit(total.v[p], W, r, r ? sharedPrice(c, p) : 0, j + 1);
+        }
+      __syncthreads();
+      return;
+    }
     for (unsigned j = lo; j < hi; ++j)
       limits[j] = {{load(c, 0, j), load(c, 1, j)}};
     __syncthreads();
@@ -271,10 +311,11 @@ struct Bootstrap {
     for (unsigned j = lo; j < hi; ++j) {
 #pragma unroll
       for (unsigned p = 0; p < 2; ++p) {
-        unsigned a = limits[j].v[p], f = 0;
+        unsigned a = limits[j].v[p];
+        Cost f = 0;
         for (unsigned s = 0; s < W; ++s) {
           unsigned b = limits[s].v[p];
-          f += min(~f, a - min(a, b));
+          f += a - min(a, b);
         }
         // Below the active breakpoint the tangent overestimates the
         // solution. Select the largest admissible breakpoint first.
@@ -295,7 +336,7 @@ struct Bootstrap {
       unsigned f = 0, n = 0, a = best.v[p];
       for (unsigned s = 0; s < W; ++s) {
         unsigned b = limits[s].v[p];
-        f += min(~f, a - min(a, b));
+        f += a - min(a, b);
         n += b <= a;
       }
       increment.v[p] = ceilDiv(total.v[p] - f, n);
@@ -309,17 +350,17 @@ struct Bootstrap {
     PhasePair cap{};
     for (unsigned j = lo; j < hi; ++j)
       for (unsigned p = 0; p < 2; ++p)
-        cap.v[p] += capacity(j, p);
+        cap.v[p] += min(~cap.v[p], capacity(j, p));
 #ifdef JQ_KERNEL_TIMING
     timing::cta(11);
 #endif
-    auto pos = scan(cap, ignored);
+    auto pos = scan<false, true>(cap, ignored);
 #ifdef JQ_KERNEL_TIMING
     timing::cta(12);
 #endif
     for (unsigned j = lo; j < hi; ++j) {
       for (unsigned p = 0; p < 2; ++p) {
-        pos.v[p] += capacity(j, p);
+        pos.v[p] += min(~pos.v[p], capacity(j, p));
         limits[j].v[p] = min(pos.v[p], total.v[p]);
       }
     }

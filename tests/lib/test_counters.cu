@@ -7,7 +7,8 @@ namespace {
 constexpr unsigned grid = 4;
 
 __global__ void relay(uint32_t *counters, int *result) {
-  jq::l1::Counters events{counters};
+  auto *generation = counters + 2 * (grid + 2);
+  auto events = jq::l1::Counters::active(counters, grid + 1, generation);
   if (threadIdx.x == 0) {
     unsigned block = blockIdx.x;
     if (block != 0)
@@ -18,7 +19,7 @@ __global__ void relay(uint32_t *counters, int *result) {
     if (events.arrive_last(grid, 2, grid * 2))
       atomicAdd(result + grid, 1);
   }
-  events.resetLastCTA(grid + 1, grid);
+  events.depart(grid + 1, generation, nullptr, 0);
 }
 } // namespace
 
@@ -26,13 +27,13 @@ int main() {
   selectDevice();
   uint32_t *counters;
   int *device;
-  std::array<uint32_t, grid + 2> hostCounters;
+  std::array<uint32_t, 2 * (grid + 2) + 2> hostCounters;
   std::array<int, grid + 1> host;
   check(cudaMalloc(&counters, sizeof(hostCounters)));
   check(cudaMalloc(&device, sizeof(host)));
   check(cudaMemset(counters, 0, sizeof(hostCounters)));
   void *args[]{&counters, &device};
-  for (int run = 0; run < 2; ++run) {
+  for (int run = 0; run < 7; ++run) {
     check(cudaMemset(device, 0, sizeof(host)));
     check(cudaLaunchCooperativeKernel(reinterpret_cast<void *>(relay), grid, jq::warpSize, args));
     check(cudaMemcpy(host.data(), device, sizeof(host), cudaMemcpyDeviceToHost));
@@ -40,7 +41,8 @@ int main() {
     if (host[grid] != 1)
       return EXIT_FAILURE;
     for (unsigned i = 0; i <= grid + 1; ++i) {
-      if (hostCounters[i] != 0 || (i < grid && host[i] != static_cast<int>(i + 1))) {
+      if (hostCounters[(grid + 2) * ((run + 1) % 2) + i] != 0 ||
+          (i < grid && host[i] != static_cast<int>(i + 1))) {
         std::fprintf(stderr, "test_counters: invalid relay or counter at index %u\n", i);
         return EXIT_FAILURE;
       }

@@ -29,30 +29,30 @@ struct Counters {
     return l0::atom_add_acq_rel_gpu(base + index, count) + count == target;
   }
 
-  // All CTAs have observed completion before the final CTA reclaims the
-  // counters. Epoch zero denotes never-used storage. Clear stale lease
-  // words only at wrap to avoid aliasing an inactive lease after 2^32 calls.
-  __device__ __forceinline__ void resetLastCTA(uint32_t doneIndex, uint32_t grid,
-                                               uint32_t *generation = nullptr,
-                                               uint64_t *leases = nullptr,
-                                               uint32_t capacity = 0) const {
-    bool last = false;
+  // The selector is independent of the lease epoch, which skips zero.
+  // All CTAs read the selector after the predecessor wait and before
+  // arriving at departure. Only the last arrival can advance it.
+  __device__ static Counters active(uint32_t *storage, uint32_t done, const uint32_t *generation) {
+    return {storage + generation[1] * (done + 1)};
+  }
+  __device__ __forceinline__ void depart(uint32_t done, uint32_t *generation, uint64_t *leases,
+                                         uint32_t capacity) const {
+    auto *next = generation[1] ? base - (done + 1) : base + (done + 1);
+    unsigned epoch = *generation;
+    for (unsigned i = blockIdx.x * blockDim.x + threadIdx.x; i <= done; i += gridDim.x * blockDim.x)
+      next[i] = 0;
     __syncthreads();
-    if (threadIdx.x == 0)
-      last = arrive_last(doneIndex, 1, grid);
+    bool last = !threadIdx.x && arrive_last(done, 1, gridDim.x);
     if (__syncthreads_or(last)) {
-      if (generation) {
-        uint32_t epoch = *generation;
+      if (epoch == UINT32_MAX) {
+        for (uint32_t i = threadIdx.x; i < capacity; i += blockDim.x)
+          leases[i] = 0;
         __syncthreads();
-        if (epoch == UINT32_MAX)
-          for (uint32_t i = threadIdx.x; i < capacity; i += blockDim.x)
-            leases[i] = 0;
-        __syncthreads();
-        if (!threadIdx.x)
-          *generation = epoch == UINT32_MAX ? 1 : (epoch ? epoch : 1) + 1;
       }
-      for (uint32_t index = threadIdx.x; index <= doneIndex; index += blockDim.x)
-        base[index] = 0;
+      if (!threadIdx.x) {
+        generation[1] ^= 1;
+        *generation = epoch == UINT32_MAX ? 1 : (epoch ? epoch : 1) + 1;
+      }
     }
   }
 };

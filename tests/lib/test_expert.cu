@@ -42,7 +42,7 @@ struct State {
   T slots[B * K][H];
   float weights[B * K];
   int ids[B * K];
-  unsigned counters[departure + 1], pairs[E * B], targets[B], load[W * 2], generation;
+  unsigned counters[2 * (departure + 1)], pairs[E * B], targets[B], load[W * 2], generation[2];
   uint64_t leases[B * K * (Config::upRows + Config::downRows) * Config::maxParts];
   unsigned mode[132], changes;
   Variant variants[B + 1];
@@ -61,8 +61,8 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
   extern __shared__ __align__(1024) unsigned char mem[];
   auto &store = *reinterpret_cast<ExpertStorage<Config> *>(mem);
   __shared__ PhaseStorage<E, W, Config::threads> storage;
-  jq::l1::Counters counters{s->counters};
-  jq::l2::route::TokenLists lists{s->counters, s->pairs, B, counters, E};
+  auto counters = jq::l1::Counters::active(s->counters, departure, s->generation);
+  jq::l2::route::TokenLists lists{counters.base, s->pairs, B, counters, E};
   auto warp = threadIdx.x / jq::warpSize;
   for (unsigned b = blockIdx.x + W * warp; b < B; b += W * (Config::threads / jq::warpSize)) {
     jq::l2::route::TopkSelect<16, 32>::select<float, 1, false>(nullptr, s->ids, s->weights, b,
@@ -80,11 +80,15 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
                            Config::maxParts,
                            0,
                            0});
-  boot.build(boot.params, s->counters);
+  boot.build(boot.params, counters.base);
   packSelected(boot, s->x[0], s->packed[0], s->pairs, B, K, H, counters, packBase);
-  DispatchContext context{
-      boot,     {s->leases, s->generation}, s->progress + blockIdx.x, counters, E + 1, blockIdx.x,
-      {s->mode}};
+  DispatchContext context{boot,
+                          {s->leases, s->generation[0]},
+                          s->progress + blockIdx.x,
+                          counters,
+                          E + 1,
+                          blockIdx.x,
+                          {s->mode}};
   context.hBase = hBase;
   context.packBase = packBase;
   context.preissue = Config::depth;
@@ -102,7 +106,7 @@ __global__ __launch_bounds__(Config::threads, 1) void launch(State *s, unsigned 
   unsigned cap =
       groupMask & (1u << (threadIdx.x / jq::threadsPerGroup)) ? Config::highCap : Config::lowCap;
   executor.execute(cap, ~0u, ~0u, 16, Log{&s->changes});
-  counters.resetLastCTA(departure, W, &s->generation, s->leases, std::size(s->leases));
+  counters.depart(departure, s->generation, s->leases, std::size(s->leases));
 }
 void encode(CUtensorMap &map, T *base, unsigned rows, unsigned cols, unsigned n) {
   cuuint64_t dim[]{cols, rows}, stride[]{cols * sizeof(T)};
@@ -130,7 +134,7 @@ int main() {
   s->mode[4 + N / 8 + 64] = 1;
   for (unsigned i = 1; i < W; ++i)
     s->load[i * 2] = s->load[i * 2 + 1] = 100000;
-  s->generation = 1;
+  s->generation[0] = 1;
   for (auto &v : s->variants)
     v = {N, 1, Strategy::stream, {1, 1}, {0, 0}};
   for (int e = 0; e < E; ++e) {

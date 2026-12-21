@@ -151,7 +151,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   int valid=*p.valid_tokens;
   auto *pairs=address<unsigned>(p,C::pairs);
   auto *targets=address<unsigned>(p,C::targets);
-  l1::Counters events{address<unsigned>(p,C::events)};
+  auto events=l1::Counters::active(address<unsigned>(p,C::events),C::departure,generation);
 #ifdef JQ_KERNEL_DEBUG
   DebugState debug{p.debug,uint64_t(rt[C::timeout])*1000000};
   if(valid<0||valid>p.tokens)
@@ -269,7 +269,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
 #ifdef JQ_KERNEL_TIMING
       timing::cta(18);
 #endif
-      events.resetLastCTA(C::departure,gridDim.x,generation,leases,C::leaseCount);
+      events.depart(C::departure,generation,leases,C::leaseCount);
 
 #ifdef JQ_KERNEL_TIMING
       timing::cta(19);
@@ -302,7 +302,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
 #ifdef JQ_KERNEL_TIMING
   timing::cta(18);
 #endif
-  events.resetLastCTA(C::departure,gridDim.x,generation,leases,C::leaseCount);
+  events.depart(C::departure,generation,leases,C::leaseCount);
 
 #ifdef JQ_KERNEL_TIMING
   timing::cta(19);

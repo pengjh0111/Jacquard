@@ -70,8 +70,8 @@ LogicalResult Kernel::verify() {
       failed(checkLayout(smem, smem.getRanges(), getSmemBytesAttr().getInt())))
     return failure();
   auto span = workspace.getRanges().getAs<DenseI64ArrayAttr>(schema::events);
-  if (!span || span[1] % 4)
-    return workspace.emitOpError("expected whole counter region");
-  return checkLayout(events, events.getRanges(), span[1] / 4);
+  if (!span || span[1] % 8)
+    return workspace.emitOpError("expected two whole counter banks");
+  return checkLayout(events, events.getRanges(), span[1] / 8);
 }
 } // namespace jq::sched

@@ -61,7 +61,7 @@ int main() {
   for (unsigned n = 0; n <= B; ++n)
     in->menu[n] = {8, 1, Strategy::stream, {130, 110}, {71, 65}};
   for (unsigned b : {0, 1, 2, 3, 4, 8, 16, 24, 32, 64, 128, 200, 256, 512, 700, 1024}) {
-    for (int dist = 0; dist < 4; ++dist) {
+    for (int dist = 0; dist < 6; ++dist) {
       for (auto &n : in->counts)
         n = 0;
       for (unsigned i = 0; i < b; ++i) {
@@ -71,6 +71,9 @@ int main() {
       for (auto &x : in->loads)
         x = {{unsigned(rng() % 800), unsigned(rng() % 700)}};
       in->loads[0].v[0] = 900000;
+      if (dist >= 4)
+        for (auto &x : in->loads)
+          x = {{dist == 4 ? 0u : UINT32_MAX - 10000, 19}};
       check(cudaMemset(results, 0, replicas * sizeof(Result)));
       unsigned target = dist == 3 ? 50000 : 1200;
       compute<<<replicas, threads>>>(in, results, b, target, dist == 2 ? 24000 : 0,
@@ -88,8 +91,26 @@ int main() {
           REQUIRE(!w || a.first == out.ranges[p][w - 1].end);
           REQUIRE(!w || out.limits[w].v[p] >= out.limits[w - 1].v[p]);
         }
-        if (!p)
-          REQUIRE(out.limits[0].v[0] == 0);
+        // Independent integer water level for arbitrary base loads.
+        auto load = [&](unsigned w) -> uint64_t {
+          unsigned n = (p ? 6 : 2) * ((b + 15) / 16);
+          return uint64_t(in->loads[w].v[p]) + (n / W + unsigned(w < n % W)) * (p ? 725 : 1111);
+        };
+        uint64_t lo = 0, hi = uint64_t(UINT32_MAX) * 2;
+        while (lo < hi) {
+          uint64_t level = (lo + hi) / 2, supplied = 0;
+          for (unsigned w = 0; w < W; ++w)
+            supplied += level - std::min(level, load(w));
+          if (supplied >= out.total.v[p])
+            hi = level;
+          else
+            lo = level + 1;
+        }
+        uint64_t prefix = 0;
+        for (unsigned w = 0; w < W; ++w) {
+          prefix += lo - std::min(lo, load(w));
+          REQUIRE(out.limits[w].v[p] == std::min<uint64_t>(out.total.v[p], prefix));
+        }
         REQUIRE(out.goals.v[p] <= target && out.goals.v[p] > 0);
         unsigned shared = 0;
         while (cursor < out.n && out.rows[cursor].projection == p && out.rows[cursor].expert == E) {

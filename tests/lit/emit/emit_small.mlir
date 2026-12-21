@@ -8,4 +8,4 @@
 // CHECK: void jq_moe(const __grid_constant__ KernelParams p)
 // CHECK: boot.build(boot.params,events.base+C::counts)
 // CHECK: executor.execute
-// CHECK: events.resetLastCTA
+// CHECK: events.depart

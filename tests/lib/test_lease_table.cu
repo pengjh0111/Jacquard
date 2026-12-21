@@ -35,7 +35,7 @@ __global__ void race(uint64_t *state, uint32_t *epoch, uint32_t *events) {
     if (call == 1 && state[n + 1] != 0)
       __trap();
   }
-  Counters{events}.resetLastCTA(0, 1, epoch, state, n + 2);
+  Counters::active(events, 0, epoch).depart(0, epoch, state, n + 2);
 }
 } // namespace
 int main() {
@@ -43,13 +43,13 @@ int main() {
   uint64_t *state;
   uint32_t *epoch, *events;
   check(cudaMalloc(&state, (n + 2) * sizeof(uint64_t)));
-  check(cudaMalloc(&epoch, sizeof(uint32_t)));
-  check(cudaMalloc(&events, sizeof(uint32_t)));
-  check(cudaMemset(events, 0, sizeof(uint32_t)));
+  check(cudaMalloc(&epoch, 2 * sizeof(uint32_t)));
+  check(cudaMalloc(&events, 2 * sizeof(uint32_t)));
+  check(cudaMemset(events, 0, 2 * sizeof(uint32_t)));
   check(cudaMemset(state, 0, (n + 2) * sizeof(uint64_t)));
   uint64_t stale = LeaseTable::encode(1, LeaseStatus::complete, 7);
   check(cudaMemcpy(state + n + 1, &stale, sizeof(stale), cudaMemcpyHostToDevice));
-  uint32_t start = UINT32_MAX - 2;
+  uint32_t start[]{UINT32_MAX - 2, 0};
   check(cudaMemcpy(epoch, &start, sizeof(start), cudaMemcpyHostToDevice));
   cudaStream_t stream;
   cudaGraph_t graph;

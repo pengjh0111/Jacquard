@@ -19,7 +19,10 @@ __device__ __forceinline__ void packSelected(const Bootstrap &boot, const T *x, 
                                              unsigned hidden, l1::Counters events, unsigned first,
                                              uint64_t *ready = nullptr) {
   auto n = boot.params.experts;
-  for (unsigned row = blockIdx.x; row < boot.tokens(); row += gridDim.x) {
+  unsigned total = boot.tokens();
+  unsigned chunk = Bootstrap::ceilDiv(total, gridDim.x);
+  unsigned stop = min(total, (blockIdx.x + 1) * chunk);
+  for (unsigned row = blockIdx.x * chunk; row < stop;) {
     unsigned lo = 0, hi = n;
     while (lo < hi) {
       unsigned mid = (lo + hi) / 2;
@@ -29,16 +32,18 @@ __device__ __forceinline__ void packSelected(const Bootstrap &boot, const T *x, 
         hi = mid;
     }
     unsigned e = lo;
+    unsigned firstRow = row;
+    row = min(stop, boot.prefix[e + 1].tokens);
     if (boot.params.byCount[boot.counts[e]].strategy != Strategy::packed)
       continue;
     unsigned begin = boot.offset(e);
-    CsrTokens rows{{int(e * stride + row - begin), pairs, int(k)}};
-    mem::pack_rows(out + row * hidden, x, rows, 1, hidden, 0, 1);
+    CsrTokens rows{{int(e * stride + firstRow - begin), pairs, int(k)}};
+    mem::pack_rows(out + firstRow * hidden, x, rows, row - firstRow, hidden, 0, 1);
     __syncthreads();
     if (!threadIdx.x) {
       if (ready)
         atomicMax(reinterpret_cast<unsigned long long *>(ready + e), l0::globaltimer_ns());
-      events.notify(first + e);
+      events.notify(first + e, row - firstRow);
 #ifdef JQ_KERNEL_TIMING
       timing::cta(60, e);
 #endif

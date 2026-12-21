@@ -112,7 +112,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         events.add("departure", 1);
         auto leaseCount = pairs * rows * c.maxParts +
                           (dim(schema::Is) ? batch * (2 * dim(schema::Is) + h) / 64 : 0);
-        workspace.add("generation", 4);
+        workspace.add("generation", 8);
         workspace.add("leases", 8 * leaseCount, 8);
         workspace.add("progress", 64 * c.workers, 64);
         workspace.add("pairs", 4 * batch * e, 16);
@@ -128,7 +128,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         workspace.add("slots", 2 * pairs * h, 16);
         workspace.add("partials", 4 * (pairs + e * (c.maxWidth - 1)) * (2 * i + h) * c.maxParts,
                       128);
-        workspace.add(schema::events, 4 * events.bytes(), 16);
+        workspace.add(schema::events, 8 * events.bytes(), 16);
         if (trace)
           workspace.add(
               schema::trace,
