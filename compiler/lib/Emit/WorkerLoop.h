@@ -94,10 +94,10 @@ struct LeaseLog {
     row[33]=decision;
     row[35]=l.variant.tokenRows;
   }
-  __device__ void complete(const Lease &l,l1::Progress *progress){
+  __device__ void complete(unsigned id,l1::Progress *progress){
     if(!words)return;
     auto sample=progress->sample();
-    auto row=words+Config::logWords*l.id;
+    auto row=words+Config::logWords*id;
     row[15]=sample.time;
     row[25]=sample.cost;
     row[26]=sample.completed;

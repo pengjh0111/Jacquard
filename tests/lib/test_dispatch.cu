@@ -19,7 +19,7 @@ struct State {
 struct Log {
   State *state;
   __device__ void start(Lease l) { atomicAdd(state->began + l.id, 1u); }
-  __device__ void complete(Lease l, jq::l1::Progress *) { atomicAdd(state->ended + l.id, 1u); }
+  __device__ void complete(unsigned id, jq::l1::Progress *) { atomicAdd(state->ended + id, 1u); }
 };
 __global__ void run(State *s, unsigned target) {
   __shared__ Dispatch<capacity, depth, capacity * depth, (64 + 8) * 64 * 2, 64, 64> dispatch;
@@ -79,7 +79,20 @@ __global__ void run(State *s, unsigned target) {
       if (!f.lease.projection && !f.part.index)
         c.counters.notify(1 + item.event);
       f.pages = 0;
-      f.finish();
+      if (f.lease.projection) {
+        item.kind = WorkKind::combine;
+        item.event = f.lease.id;
+        dispatch.enqueue(item);
+        f.finish();
+      } else
+        dispatch.finish(item.key);
+      break;
+    }
+    case WorkKind::combine: {
+      __nanosleep((item.key % 3) * 1000);
+      if (s->ended[item.event] || dispatch.records[item.key % dispatch.tickets].id != item.event)
+        __trap();
+      dispatch.finishSum(item.key);
       break;
     }
     default:
@@ -100,7 +113,9 @@ int main() {
       state->counts[i] = i * 6;
     unsigned transfer = capability(WorkKind::control);
     for (unsigned i = 0; i < 8; ++i)
-      state->masks[i] = ((i + target) % 3) ? transfer : capability(WorkKind::chain);
+      state->masks[i] = ((i + target) % 3)
+                            ? transfer
+                            : (capability(WorkKind::chain) | capability(WorkKind::combine));
     check(cudaMemcpy(device, state.get(), sizeof(State), cudaMemcpyHostToDevice));
     run<<<workers, 256>>>(device, target);
     check(cudaGetLastError());

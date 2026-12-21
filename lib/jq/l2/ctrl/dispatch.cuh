@@ -63,7 +63,23 @@ struct Dispatch {
     auto bytes = (rows + tokens) * (l.projection ? DownK : UpK) * sizeof(cutlass::bfloat16_t);
     return (bytes + UnitBytes - 1) / UnitBytes;
   }
-  WorkQueues<Capacity> queues;
+  // Slots and numerical completion have separate lifetimes. Reserve a
+  // ticket before publishing each unit. One more than the frame count
+  // allows the oldest pending sum to overlap its successor's first page.
+  static constexpr unsigned tickets = Capacity + 1;
+  struct Completion {
+    unsigned done, id, cost, last;
+  };
+  Completion records[tickets];
+  unsigned retired;
+  WorkQueues<tickets> queues;
+  __device__ void finishSum(unsigned index) {
+    Fragment::Ref(records[index % tickets].done).store(1, cuda::memory_order_release);
+  }
+  __device__ void finish(unsigned index) {
+    finishSum(index);
+    frames[index % Capacity].finish();
+  }
   l1::LocalSet<Capacity + 1> local;
   unsigned issued, completed, cursor, stop;
   uint64_t nextPoll;
@@ -82,7 +98,7 @@ struct Dispatch {
   __device__ unsigned oldest() { return Ref(head).load(cuda::memory_order_acquire); }
   __device__ Fragment &fragment(Item item) { return frames[item.key % Capacity]; }
   __device__ void enqueue(Item item) {
-    // Each active frame contributes at most one entry per queue. All
+    // Each ticket contributes at most one entry per queue. All
     // readers release the queue before executing anything.
     while (!queues.publish(item)) {
     }
@@ -100,7 +116,7 @@ struct Dispatch {
       r = {};
     local.ranges[0] = {c.owner, b.sharedCount(cfg, 0), cfg.workers};
     openingLock = 0;
-    issued = completed = head = tail = cursor = stop = 0;
+    issued = completed = retired = head = tail = cursor = stop = 0;
     nextPoll = doneCost = 0;
     current.end = 0;
     reserved = {};
@@ -128,28 +144,36 @@ struct Dispatch {
       if (!f.complete() || Fragment::Ref(f.started).load(cuda::memory_order_acquire) == 1)
         break;
       pool.template release<Depth>(windows[first % Capacity], f.pages);
-      if (f.last) {
+      Ref(head).store(++first, cuda::memory_order_release);
+    }
+    // Control is the only writer of both cursors. An early sum cannot
+    // retire until the feeder and chain have also released their frame.
+    while (retired != first) {
+      auto &r = records[retired % tickets];
+      if (!Ref(r.done).load(cuda::memory_order_acquire))
+        break;
+      if (r.last) {
 #ifdef JQ_KERNEL_TIMING
-        timing::mark(44, f.lease.id);
+        timing::mark(44, r.id);
 #endif
-        if (!c.table.complete(f.lease.id, c.owner))
+        if (!c.table.complete(r.id, c.owner))
           __trap();
 #ifdef JQ_KERNEL_TIMING
-        timing::mark(45, f.lease.id);
+        timing::mark(45, r.id);
 #endif
-        doneCost += f.lease.cost;
+        doneCost += r.cost;
         ++completed;
         c.progress->publish(doneCost, completed, issued, issued == completed);
 #ifdef JQ_KERNEL_TIMING
-        timing::mark(46, f.lease.id);
+        timing::mark(46, r.id);
 #endif
-        log.complete(f.lease, c.progress);
+        log.complete(r.id, c.progress);
         c.counters.notify(c.globalDone);
 #ifdef JQ_KERNEL_TIMING
-        timing::mark(47, f.lease.id);
+        timing::mark(47, r.id);
 #endif
       }
-      Ref(head).store(++first, cuda::memory_order_release);
+      ++retired;
     }
   }
 
@@ -177,7 +201,7 @@ struct Dispatch {
 #endif
     auto &b = c.bootstrap;
     if (local.empty()) {
-      if (head == tail) {
+      if (retired == tail) {
         auto now = l0::globaltimer_ns();
         if (now >= nextPoll) {
           nextPoll = now + c.poll;
@@ -244,12 +268,13 @@ struct Dispatch {
   }
   template <class Log>
   __device__ bool expand(const DispatchContext &c, Log &log, bool opening = false) {
-    if (tail - head == Capacity || (cursor == current.end && !start(c, log)))
+    if (tail - head == Capacity || tail - retired == tickets ||
+        (cursor == current.end && !start(c, log)))
       return false;
     if (opening && !tail)
       mode.active = mode.desired;
     if (mode.active != mode.desired) {
-      if (head == tail)
+      if (retired == tail)
         mode.drain();
       return false;
     }
@@ -257,7 +282,9 @@ struct Dispatch {
 #ifdef JQ_KERNEL_TIMING
     timing::mark(52, tail);
 #endif
-    c.bootstrap.locate(l, cursor);
+    // create() returns the first unit with its coordinates resolved.
+    if (cursor != l.begin)
+      c.bootstrap.locate(l, cursor);
     if (l.variant.strategy == Strategy::resident && residentKey != l.offset) {
       if (head != tail)
         return false;
@@ -274,6 +301,7 @@ struct Dispatch {
     auto &f = frames[tail % Capacity];
     f = {l,      l.part, cursor / l.blocks, l.page, l.stop - l.page, unsigned(cursor + 1 == l.end),
          cursor, 0};
+    records[tail % tickets] = {0, l.id, l.cost, f.last};
     ++cursor;
     windows[tail++ % Capacity] = w;
 #ifdef JQ_KERNEL_TIMING

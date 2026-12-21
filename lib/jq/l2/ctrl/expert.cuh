@@ -524,39 +524,45 @@ template <class C> struct Expert {
       timing::mark(73, item.key);
 #endif
       if (tail && l.projection) {
+        // Capture the entire row view in the queue entry before freeing
+        // the frame. Token lists and BF16 slots live until grid departure.
         item.kind = WorkKind::combine;
+        item.event = shared(l) ? l.offset : unsigned(pairs(l).slot0);
+        item.target = l.count | (max(1u, l.variant.tokenRows / rows) << 16);
 #ifdef JQ_KERNEL_TIMING
         timing::mark(72, item.key);
 #endif
         sm.dispatch.enqueue(item);
+        fragment.finish();
       } else {
 #ifdef JQ_KERNEL_TIMING
         timing::mark(79, item.key);
 #endif
-        fragment.finish();
+        sm.dispatch.finish(item.key);
       }
     }
   }
 
   __device__ __forceinline__ void combine(Item item) {
-    auto &fragment = sm.dispatch.fragment(item);
-    auto &l = fragment.lease;
+    unsigned count = item.target & 0xffff;
+    unsigned panels = item.target >> 16;
 #ifdef JQ_KERNEL_TIMING
     timing::mark(80, item.key);
-    timing::mark(81, l.count);
+    timing::mark(81, count);
     unsigned sums = 0;
 #endif
-    if (shared(l)) {
+    if (C::sharedIntermediate && item.expert == context.bootstrap.params.experts) {
 #ifdef JQ_KERNEL_TIMING
       sums +=
 #endif
-          data.combine.arrive(Dense{int(l.offset)}, l.count, item.row);
+          data.combine.arrive(Dense{int(item.event)}, count, item.row);
     } else {
-      for (unsigned i = 0, panels = max(1u, l.variant.tokenRows / rows); i < panels; ++i) {
+      for (unsigned i = 0; i < panels; ++i) {
 #ifdef JQ_KERNEL_TIMING
         sums +=
 #endif
-            data.combine.arrive(CsrTokens{pairs(l)}, l.count, item.row * panels + i);
+            data.combine.arrive(CsrTokens{{int(item.event), data.pairs, C::topK}}, count,
+                                item.row * panels + i);
       }
     }
 #ifdef JQ_KERNEL_TIMING
@@ -569,7 +575,7 @@ template <class C> struct Expert {
 #ifdef JQ_KERNEL_TIMING
       timing::mark(79, item.key);
 #endif
-      fragment.finish();
+      sm.dispatch.finishSum(item.key);
     }
   }
 

@@ -14,7 +14,7 @@ struct TrialLog {
   __device__ void chain(const Fragment &) {}
   __device__ void publish(const Lease &, unsigned) {}
   __device__ void start(const Lease &) {}
-  __device__ void complete(const Lease &, l1::Progress *) {}
+  __device__ void complete(unsigned, l1::Progress *) {}
 };
 
 // Instantiate a single production handler. These entries are assembled
