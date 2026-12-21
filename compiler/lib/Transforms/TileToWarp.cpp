@@ -40,15 +40,12 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     auto str = [&](StringRef k, StringRef v) { return named(k, b.getStringAttr(v)); };
     auto sym = [&](StringRef name) { return str("sym_name", name); };
     auto ref = [&](StringRef name) { return FlatSymbolRefAttr::get(ctx, name); };
-    auto config = createOp<Config>(
-        b, loc,
-        {sym("workers"), num("warps", c.threads / warpSize), num("threads", c.threads),
-         num("warpgroups", c.groups), num("register_pool", *limits->getInteger("registers")),
-         num("smem_limit", *limits->getInteger("smem")),
-         named("choices",
-               b.getDictionaryAttr({num("page_k", c.pageK), num("down_k", c.downK),
-                                    num("window", c.depth), num("unit_bytes", c.unitBytes)}))},
-        {}, {}, true);
+    auto config = createOp<Config>(b, loc,
+                                   {sym("workers"), num("warps", c.threads / warpSize),
+                                    num("threads", c.threads), num("warpgroups", c.groups),
+                                    num("register_pool", *limits->getInteger("registers")),
+                                    num("smem_limit", *limits->getInteger("smem"))},
+                                   {}, {}, true);
     b.setInsertionPointToEnd(&config.getBody().front());
     SmallVector<Attribute> simt, mma, pair;
     int64_t index = 0;
@@ -108,6 +105,8 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
           .push_back(id);
       return id;
     };
+    SmallVector<Attribute> consumers;
+    SmallVector<int64_t> rows, tokens;
     for (auto &v : *c.document.getObject("compile")->getArray("variants")) {
       auto n = *v.getAsObject()->getInteger("N");
       auto states = *v.getAsObject()->getInteger("S");
@@ -115,19 +114,33 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       auto executor = family == "share_weight" || family == "share_activation"
                           ? Executor::pair
                           : Executor::warpgroup;
-      add(WorkKind::chain, executor, "jq_warp.step",
-          {dtype, num("M", target->mma.m), num("N", n), num("S", states)}, n * states, family);
+      consumers.push_back(add(WorkKind::chain, executor, "jq_warp.step",
+                              {dtype, num("M", target->mma.m), num("N", n), num("S", states)},
+                              n * states, family));
+      rows.push_back(
+          family == "token" ? n : target->mma.m * states * (family == "share_activation" ? 2 : 1));
+      tokens.push_back(family == "token" ? target->mma.m : n * (family == "share_weight" ? 2 : 1));
     }
-    add(WorkKind::feed, Executor::warp, "jq_warp.feed");
+    auto suppliers = consumers;
+    suppliers.push_back(add(WorkKind::feed, Executor::warp, "jq_warp.feed"));
     pair.push_back(add(WorkKind::combine, Executor::warp, "jq_warp.reduce.combine", {dtype}));
-    pair.push_back(add(WorkKind::control, Executor::warp, "jq_warp.worker"));
+    auto control = add(WorkKind::control, Executor::warp, "jq_warp.worker");
+    pair.push_back(control);
+    suppliers.push_back(control);
     if (!problem.empty())
       return llvm::createStringError("%s", problem.c_str());
     createOp<Pool>(b, loc,
                    {num("slot_bytes", c.slotBytes), num("max_slots", c.slots),
                     num("page_activation", c.actBytes),
-                    num("fixed_bytes", c.smem - c.slots * c.slotBytes - c.actBytes * c.actSlots -
-                                           c.residentBytes)});
+                    num("fixed_bytes",
+                        c.smem - c.slots * c.slotBytes - c.actBytes * c.actSlots - c.residentBytes),
+                    named("page_k", b.getDenseI64ArrayAttr({c.pageK, c.downK})),
+                    num("depth", c.depth), num("unit_bytes", c.unitBytes),
+                    num("full_arrivals", warpSize + 1), num("empty_arrivals", 2 * warpsPerGroup),
+                    num("initial_phase", 0), named("suppliers", b.getArrayAttr(suppliers)),
+                    named("consumers", b.getArrayAttr(consumers)),
+                    named("weight_rows", b.getDenseI64ArrayAttr(rows)),
+                    named("token_rows", b.getDenseI64ArrayAttr(tokens))});
     mma.append(simt.begin(), simt.end());
     auto emitMode = [&](const auto &caps, StringRef name, bool together) {
       if (caps.empty())

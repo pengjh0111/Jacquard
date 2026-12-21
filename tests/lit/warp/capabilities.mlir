@@ -42,3 +42,15 @@
 // EXEC: 'jq_warp.worktype' op invalid executor warp for chain
 // RUN: sed 's/chain warpgroup/chain pair/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=PAIR
 // PAIR: 'jq_warp.mode' op paired chain requires two identical members for @mat
+// RUN: sed 's/full 33/full 32/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=FULL
+// FULL: incorrect full or empty participation budget
+// RUN: sed 's/phase 0/phase 1/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=WRAP
+// WRAP: invalid initial phase or window depth
+// RUN: sed 's/drain \[@mat\]/drain []/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=DRAIN
+// DRAIN: missing consumer or tile extent
+// RUN: sed 's/rows \[64\]/rows [63]/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=BYTES
+// BYTES: incorrect transaction extent for @mat
+// RUN: sed 's/drain \[@mat\] rows \[64\] tokens \[64\]/drain [@mat, @mat] rows [64, 64] tokens [64, 64]/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=DOUBLE
+// DOUBLE: invalid consumer or duplicate release @mat
+// RUN: sed 's/page_k \[64, 64\]/page_k [32, 64]/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=RANGE
+// RANGE: expected two positive panel-aligned K ranges

@@ -80,7 +80,8 @@ template <class Config> struct ExpertStorage {
   alignas(1024) uint8_t pages[bytes];
   alignas(1024) uint8_t resident[Config::residentBytes];
   __device__ void init(const DispatchContext &context) {
-    dispatch.pool.init();
+    dispatch.pool
+        .template init<Config::fullArrivals, Config::emptyArrivals, Config::initialPhase>();
     if (!threadIdx.x) {
       firstPage = firstChain = ~0ull;
       lastFragment = 0;

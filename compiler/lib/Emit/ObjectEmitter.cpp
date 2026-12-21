@@ -64,6 +64,7 @@ struct Generator {
 
     auto first = *kernels.begin();
     auto config = layer.lookupSymbol<Config>(first.getConfig());
+    auto pool = *config.getBody().front().getOps<Pool>().begin();
     auto layout = *first.getOps<sched::Workspace>().begin();
     workspace = layout.getRanges();
     bytes = layout->getAttrOfType<IntegerAttr>("bytes").getInt();
@@ -157,8 +158,8 @@ struct Generator {
       constant("inflight", c.inflight);
       constant("slots", c.slots);
       constant("actSlots", c.actSlots);
-      constant("actBytes", c.actBytes);
-      constant("weightBytes", c.slotBytes);
+      constant("actBytes", pool.getPageActivation());
+      constant("weightBytes", pool.getSlotBytes());
       constant("threads", c.threads);
       constant("workers", c.workers);
       constant("controllers", c.controllers);
@@ -170,10 +171,13 @@ struct Generator {
       constant("inboxes", std::max<int64_t>(0, offset(workspace, "inboxes")));
       constant("reserve", c.reserve);
       constant("reserveAct", c.reserveAct);
-      constant("pageK", c.pageK);
-      constant("downK", c.downK);
-      constant("unitBytes", c.unitBytes);
-      constant("depth", c.depth);
+      constant("pageK", pool.getPageK()[0]);
+      constant("downK", pool.getPageK()[1]);
+      constant("unitBytes", pool.getUnitBytes());
+      constant("depth", pool.getDepth());
+      constant("fullArrivals", pool.getFullArrivals());
+      constant("emptyArrivals", pool.getEmptyArrivals());
+      constant("initialPhase", pool.getInitialPhase());
       constant("capacity", c.active);
       constant("initialCap", c.registers);
       constant("lowCap", c.lowCap);

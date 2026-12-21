@@ -19,7 +19,8 @@ struct alignas(128) Data {
   CUtensorMap map, act;
 };
 
-template <unsigned N, unsigned S, unsigned K, bool Token, Share Pair, Input Source, bool Delegate>
+template <unsigned N, unsigned S, unsigned K, bool Token, Share Pair, Input Source, bool Delegate,
+          unsigned Pending>
 __global__ void exercise(Data *data, unsigned feedGroup) {
   using Shape = Tile<T, N, S, K, Token, Pair>;
   constexpr unsigned depth = 3;
@@ -47,7 +48,7 @@ __global__ void exercise(Data *data, unsigned feedGroup) {
         pipe.feed(source, pre);
     } else {
       typename Shape::Math math;
-      pipe.template run<Shape, 1, Delegate>(math, source, pre, half);
+      pipe.template run<Shape, Pending, Delegate>(math, source, pre, half);
       if constexpr (Token) {
         jq::l2::xform::TokenM<T, N>::store(math.acc[0], data->slots[0], maxRows, pairs,
                                            Shape::tokens, 0, data->weights);
@@ -86,7 +87,7 @@ void encode(CUtensorMap *desc, T *base, unsigned rows, unsigned height) {
 }
 
 template <unsigned N, unsigned S, unsigned K, bool Token = false, Share Pair = Share::none,
-          Input Source = Input::gather>
+          Input Source = Input::gather, unsigned Pending = 1>
 void verify(Data *d, Data &host) {
   using Shape = Tile<T, N, S, K, Token, Pair>;
   encode(&host.act, d->x[0], maxTokens, Shape::tokens);
@@ -103,7 +104,7 @@ void verify(Data *d, Data &host) {
         for (unsigned k = 0; k < length; ++k)
           host.x[i][k] = T(float((i + shift + k) % 13 - 6.f) / 32);
     auto test = [&]<bool Delegate>(unsigned feedGroup) {
-      auto kernel = exercise<N, S, K, Token, Pair, Source, Delegate>;
+      auto kernel = exercise<N, S, K, Token, Pair, Source, Delegate, Pending>;
       constexpr int bytes = Shape::pageBytes * 3;
       check(cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes));
       check(cudaMemcpy(d, &host, sizeof(host), cudaMemcpyHostToDevice));
@@ -162,6 +163,8 @@ int main() {
     for (unsigned j = 0; j < length; ++j)
       host->x[i][j] = T(float((i * 5 + j * 3 + i * j % 17) % 13 - 6.f) / 32);
   verify<8, 1, 64>(d, *host);
+  verify<8, 1, 64, false, Share::none, Input::gather, 0>(d, *host);
+  verify<16, 1, 128, false, Share::weight, Input::gather, 2>(d, *host);
   verify<16, 1, 128, false, Share::weight>(d, *host);
   verify<16, 1, 128, false, Share::activation>(d, *host);
   verify<8, 2, 64>(d, *host);

@@ -25,13 +25,14 @@ template <unsigned Units> struct PagePool {
 
   __device__ static constexpr Bits mask(unsigned n) { return n ? ~Bits(0) >> (64 - n) : 0; }
 
+  template <unsigned Full = warpSize + 1, unsigned Empty = 2 * warpsPerGroup, unsigned Initial = 0>
   __device__ void init() {
     if (!threadIdx.x)
       freeUnits = mask(Units);
     for (unsigned i = threadIdx.x; i < Units; i += blockDim.x) {
-      phase[i] = 0;
-      l0::mbar_init(full + i, warpSize + 1);
-      l0::mbar_init(empty + i, 2 * warpsPerGroup);
+      phase[i] = Initial;
+      l0::mbar_init(full + i, Full);
+      l0::mbar_init(empty + i, Empty);
     }
     l0::fence_mbar_init();
   }

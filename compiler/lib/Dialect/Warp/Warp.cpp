@@ -100,6 +100,58 @@ LogicalResult StaticLease::verify() {
 }
 
 namespace {
+LogicalResult verifyPool(Block &body, Pool pool, const TargetSpec &target) {
+  if (pool.getFullArrivals() != warpSize + 1 || pool.getEmptyArrivals() != 2 * warpsPerGroup)
+    return pool.emitOpError("incorrect full or empty participation budget");
+  if (pool.getInitialPhase() != 0 || !pool.getDepth() || pool.getDepth() > 32)
+    return pool.emitOpError("invalid initial phase or window depth");
+  auto k = pool.getPageK();
+  if (k.size() != 2 || !llvm::all_of(k, [&](auto p) {
+        return p > 0 && p <= int64_t(pool.getSlotBytes() / 2) && p % (panelBytes / 2) == 0;
+      }))
+    return pool.emitOpError("expected two positive panel-aligned K ranges");
+  auto bytes = pool.getSlotBytes() + pool.getPageActivation();
+  if (!pool.getUnitBytes() || pool.getUnitBytes() % 1024 || bytes % pool.getUnitBytes() ||
+      bytes / pool.getUnitBytes() * pool.getDepth() > 64)
+    return pool.emitOpError("invalid contiguous allocation unit or window extent");
+  auto rows = pool.getWeightRows(), tokens = pool.getTokenRows();
+  auto consumers = pool.getConsumers();
+  if (consumers.empty() || rows.size() != consumers.size() || tokens.size() != consumers.size())
+    return pool.emitOpError("missing consumer or tile extent");
+  llvm::SmallPtrSet<Operation *, 8> producers, readers;
+  for (auto ref : pool.getSuppliers().getAsRange<FlatSymbolRefAttr>()) {
+    auto op = resolve<WorkType>(pool, ref.getValue());
+    if (!op || op.getKind() == WorkKind::combine || !producers.insert(op).second)
+      return pool.emitOpError("invalid or repeated supplier ") << ref;
+  }
+  for (auto [i, ref] : llvm::enumerate(consumers.getAsRange<FlatSymbolRefAttr>())) {
+    auto op = resolve<WorkType>(pool, ref.getValue());
+    if (!op || op.getKind() != WorkKind::chain || !readers.insert(op).second)
+      return pool.emitOpError("invalid consumer or duplicate release ") << ref;
+    auto params = op.getParams();
+    auto family = params.getAs<StringAttr>("family");
+    auto n = params.getAs<IntegerAttr>("N"), states = params.getAs<IntegerAttr>("S");
+    if (!family || !n || !states || n.getInt() < 1 || n.getInt() > 256 || states.getInt() < 1 ||
+        states.getInt() > 2)
+      return pool.emitOpError("invalid MMA shape for ") << ref;
+    auto name = family.getValue();
+    bool token = name == "token";
+    auto m = target.mma.m;
+    auto height = token ? n.getInt() : m * states.getInt() * (name == "share_activation" ? 2 : 1);
+    auto width = token ? m : n.getInt() * (name == "share_weight" ? 2 : 1);
+    auto stride = std::max(k[0], k[1]) * 2;
+    if (rows[i] != height || tokens[i] != width || height * stride > int64_t(pool.getSlotBytes()) ||
+        width * stride > int64_t(pool.getPageActivation()))
+      return pool.emitOpError("incorrect transaction extent for ") << ref;
+  }
+  for (auto op : body.getOps<WorkType>()) {
+    if (op.getKind() == WorkKind::chain && !readers.contains(op))
+      return pool.emitOpError("missing consumer ") << op.getSymName();
+    if (op.getKind() != WorkKind::combine && !producers.contains(op))
+      return pool.emitOpError("missing supplier ") << op.getSymName();
+  }
+  return success();
+}
 LogicalResult verifyModes(Config config, const TargetSpec &target, const DeviceInfo &device,
                           Pool pool) {
   Block &body = config.getBody().front();
@@ -122,6 +174,8 @@ LogicalResult verifyModes(Config config, const TargetSpec &target, const DeviceI
     return pool.emitOpError("invalid slot bytes, slots, activation page or fixed bytes: ")
            << pool.getSlotBytes() << ", " << pool.getMaxSlots() << ", " << pool.getPageActivation()
            << ", " << pool.getFixedBytes();
+  if (failed(verifyPool(body, pool, target)))
+    return failure();
   llvm::SmallPtrSet<Operation *, 16> reachable;
   for (Mode mode : body.getOps<Mode>()) {
     auto caps = mode.getCaps();
@@ -174,9 +228,9 @@ LogicalResult verifyModes(Config config, const TargetSpec &target, const DeviceI
     if (bytes > memory)
       return mode.emitOpError("smem bytes ") << bytes << " exceed " << memory;
     auto k = mode.getMmaInflight();
-    if ((k != 1 && k != 2) || mode.getReservedSlots() < k + 1 ||
+    if (k > 2 || k >= pool.getDepth() || mode.getReservedSlots() != pool.getDepth() ||
         mode.getReservedSlots() >= mode.getSlots() ||
-        mode.getReservedActivation() < (k + 1) * pool.getPageActivation() ||
+        mode.getReservedActivation() != pool.getDepth() * pool.getPageActivation() ||
         mode.getReservedActivation() > mode.getActivationBytes() ||
         mode.getActivationBytes() - mode.getReservedActivation() < pool.getPageActivation())
       return mode.emitOpError(

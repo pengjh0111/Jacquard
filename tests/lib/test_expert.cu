@@ -8,6 +8,7 @@ using namespace jq::l2::ctrl;
 using T = cutlass::bfloat16_t;
 constexpr unsigned B = 17, K = 2, E = 5, H = 256, I = 128, W = 4, N = 8;
 struct Config {
+  static constexpr unsigned fullArrivals = 33, emptyArrivals = 8, initialPhase = 0;
   using Element = T;
   // Synthetic two-class test allocation. The compiled layer derives caps from its device.
   static constexpr int paired = 0, dual = 1, initialCap = 168, lowCap = 152, highCap = 176,
