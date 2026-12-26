@@ -22,7 +22,8 @@ LogicalResult connect(heddle::tileview::Layer layer) {
   llvm::DenseMap<Attribute, Operation *> writers;
   for (auto &op : body) {
     if (auto c = dyn_cast<Contract>(op))
-      writers[c.getDestAttr()] = &op;
+      if (!writers.try_emplace(c.getDestAttr(), &op).second)
+        return c.emitOpError("conflicting exclusive writes to ") << c.getDestAttr();
     if (auto s = dyn_cast<heddle::tileview::Select>(op)) {
       writers[s.getIdsAttr()] = &op;
       writers[s.getWeightsAttr()] = &op;

@@ -89,8 +89,10 @@ struct Generator {
       return llvm::createStringError("jq-emit: missing worker dispatch binding");
     auto lcount = workspace.getAs<DenseI64ArrayAttr>("leases")[1] / 8;
     constexpr int64_t logWords = 36, transferWords = 8;
-    const int64_t headerWords =
-        3 + 2 * c.workers + dim(schema::E) + c.maxTokens * (dim(schema::K) + bool(dim(schema::Is)));
+    auto bands = first.getBandsAttr().getInt();
+    auto logStride = std::max<int64_t>(1, bands);
+    const int64_t headerWords = 3 + 2 * c.workers + dim(schema::E) +
+                                logStride * c.maxTokens * (dim(schema::K) + bool(dim(schema::Is)));
     for (auto [idx, kernel] : llvm::enumerate(kernels)) {
       auto &entry = c.entries[idx];
       out << "#include <jq/l2/ctrl/controller.cuh>\n#include <jq/l2/ctrl/opening.cuh>\nnamespace "
@@ -157,6 +159,13 @@ struct Generator {
             << "};\n";
       }
       out << "}\n";
+      if (kernel.getRecordStride() != uint64_t(c.recordStride) ||
+          kernel.getBands() != uint64_t(c.sliced ? dim(schema::I) / 32 : 0))
+        return llvm::createStringError(
+            "execplan.kernel record stride or bands disagree with schedule");
+      constant("pairStride", kernel.getRecordStride());
+      constant("bandWords", (bands + 31) / 32);
+      constant("logStride", logStride);
       constant("maxTokens", c.maxTokens);
       constant("maxParts", c.maxParts);
       constant("maxWidth", c.maxWidth);
@@ -215,7 +224,7 @@ struct Generator {
       constant("masks", Capabilities::Masks);
       constant("sigma", Capabilities::Sigma);
       constant("phi", Capabilities::Phi);
-      constant("variants", c.variantOffset() + idx * (c.maxTokens + 1) * 6);
+      constant("variants", c.variantOffset() + idx * (c.recordStride + 1) * 6);
       constant("loads", c.loadsOffset());
       constant("leaseTarget", c.targetOffset());
       for (auto key : {"counts", "combine", "departure", "cut"})
@@ -309,6 +318,7 @@ struct Generator {
                        {"shared_intermediate",
                         dim(schema::Is) ? json::Value(dim(schema::Is)) : json::Value(nullptr)}});
       writer.attribute("runtime_bytes", c.binary().size());
+      writer.attribute("hidden_log_stride", logStride);
       writer.attribute("plan_header_words", headerWords);
       writer.attribute("plan_bytes", 8 * (headerWords + (logWords + transferWords) * lcount));
       writer.attribute("lease_words", logWords);

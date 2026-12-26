@@ -244,7 +244,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
 #ifdef JQ_KERNEL_TRACE
   trace.mark(12);
 #endif
-  packSelected(boot,static_cast<const T*>(p.x),address<T>(p,C::packed),pairs,C::maxTokens,C::topK,C::hidden,events,C::packDone,plan?plan+2+2*C::workers:nullptr);
+  packSelected(boot,static_cast<const T*>(p.x),address<T>(p,C::packed),pairs,C::pairStride,C::topK,C::hidden,events,C::packDone,plan?plan+2+2*C::workers:nullptr);
 
 #ifdef JQ_KERNEL_TIMING
   timing::cta(16);

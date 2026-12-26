@@ -149,8 +149,13 @@ def test_direct_dispatch(build_engine, device):
     x, count = inputs(block, 33, device)
     ids = torch.full((33, block.spec.routing.top_k), -1, dtype=torch.int32, device=device)
     weights = torch.zeros_like(ids, dtype=torch.float32)
-    ids[::2, 0], ids[::2, 1] = 0, 1
-    weights[:, 0], weights[:, 1] = 0.25, 0.75
+    # More grouped rows than capacity for one expert. The other expert
+    # would alias this list if its stride were measured in tokens.
+    ids[:, :] = 0
+    ids[::2, -1] = 1
+    ids[1::4, -1] = -1
+    weights.fill_(0.125)
+    weights[:, 0], weights[:, 1] = 0.0625, 0.3125
     for valid in (33, 1, 0, 17):
         count.fill_(valid)
         out = engine.forward_routed(0, x, ids, weights, count)

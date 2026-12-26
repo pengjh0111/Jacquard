@@ -83,7 +83,7 @@ template <class C> struct Opening {
     timing::cta(21);
 #endif
     stamp(p, 2);
-    route::TokenLists lists{counters.base + C::counts, pairs, C::maxTokens, counters,
+    route::TokenLists lists{counters.base + C::counts, pairs, C::pairStride, counters,
                             C::selectDone};
     unsigned first = (blockIdx.x * blockDim.x + threadIdx.x) / warpSize;
     for (unsigned token = first; token < unsigned(p.tokens); token += gridDim.x * units) {
@@ -91,10 +91,8 @@ template <class C> struct Opening {
       unsigned assigned = C::topK;
       if constexpr (!C::internal) {
         int id = lane < C::topK && token < valid ? ids[token * C::topK + lane] : -1;
-        // Each expert owns at most one entry per token. Check before
-        // append so neither the histogram nor its fixed stride can overflow.
-        unsigned same = __match_any_sync(fullWarpMask, id);
-        if (id < -1 || id >= int(C::experts) || (id >= 0 && (same & (same - 1)))) {
+        // Equal expert IDs still identify distinct source slots.
+        if (id < -1 || id >= int(C::experts)) {
 #ifdef JQ_KERNEL_DEBUG
           DebugState{p.debug}.fail(FailureKind::routeId, token * C::topK + lane, C::experts, id,
                                    l0::globaltimer_ns());

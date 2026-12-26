@@ -37,6 +37,7 @@ def decode(snapshot: np.ndarray, manifest: dict) -> dict[str, Any]:
     packs = end + manifest["layer"]["experts"]
     return {
         "pack_ns": words[end:packs].tolist(),
+        "hidden_stride": manifest["hidden_log_stride"],
         "hidden_ns": words[packs : header - 1].tolist(),
         "generation": int(words[1]),
         "forecasts": [
@@ -212,9 +213,19 @@ def check(plan: dict[str, Any]) -> None:
         ready = 0
         if p:
             for unit in range(begin, min(end, begin + blocks)):
-                t = plan["hidden_ns"][base[e] + unit % blocks * n]
-                require(0 < t <= lease["issue_ns"], "hidden dependency", key)
-                ready = max(ready, t)
+                stride = plan["hidden_stride"]
+                slot = (base[e] + unit % blocks * n) * stride
+                bands = 1
+                if stride > 1 and e != shared:
+                    up = geometry[e, 0]
+                    bands = 2 * inner // (64 * up[1])
+                # Use the producer's span. Down resets the row state count.
+                first_band = page * bands // pages
+                last_band = (stop * bands + pages - 1) // pages
+                for index in range(slot + first_band, slot + last_band):
+                    t = plan["hidden_ns"][index]
+                    require(0 < t <= lease["issue_ns"], "hidden dependency", (key, index))
+                    ready = max(ready, t)
         elif lease["strategy"] == 3:
             ready = plan["pack_ns"][e]
             require(0 < ready <= lease["issue_ns"], "packed activation dependency", key)

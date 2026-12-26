@@ -53,7 +53,7 @@ struct DispatchContext {
 // The sole control item owns non-atomic cursors. Its queue hand-off
 // transfers that ownership. Producers and consumers never take this lock.
 template <unsigned Capacity, unsigned Depth, unsigned Units, unsigned UnitBytes, unsigned UpK,
-          unsigned DownK, bool Direct = false>
+          unsigned DownK, bool Direct = false, unsigned BandWords = 0>
 struct Dispatch {
   static constexpr unsigned reserveUnits = Units / Capacity;
   static_assert(Units % (Depth * Capacity) == 0);
@@ -216,7 +216,8 @@ struct Dispatch {
       current = b.create<Direct>(id, c.owner);
       if (current.projection)
         return HiddenReady{c.counters, c.hBase}(current, b.hOffset(current.expert),
-                                                b.hTarget(current.expert));
+                                                b.hTarget(current.expert), BandWords,
+                                                BandWords && current.expert != b.E);
       return current.variant.strategy != Strategy::packed ||
              c.counters.ready(c.packBase + current.expert, b.counts[current.expert]);
     };

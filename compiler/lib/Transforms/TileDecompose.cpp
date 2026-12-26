@@ -135,6 +135,21 @@ class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
                                          c.getSymName().str().c_str());
         c.setMenuAttr(ArrayAttr::get(&getContext(), menu));
       }
+      // A producer band is one or more complete interleaved MMA rows.
+      // The device scales this base quantum by the selected variant span.
+      for (auto dep : layer.getOps<Dep>())
+        if (dep.getGoal() == Goal::expert_rows) {
+          auto up = layer.lookupSymbol<Contract>(dep.getSource());
+          auto down = layer.lookupSymbol<Contract>(dep.getSink());
+          if (!up || !down || up.getRecords() != down.getRecords() ||
+              up.getDest() != dep.getBuffer() || down.getActs() != dep.getBuffer() ||
+              up.getOutputView().getVersion() != down.getInputView().getVersion() ||
+              up.getRows() != 2 * down.getDepth() ||
+              down.getInputView().getMap() != RowMap::grouped)
+            return llvm::createStringError("tileview.dep: mismatched hidden coverage or records");
+          dep.setBandChannelsAttr(
+              IntegerAttr::get(IntegerType::get(&getContext(), 64), t->mma.m / 2));
+        }
     }
     return llvm::Error::success();
   }

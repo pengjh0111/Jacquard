@@ -65,6 +65,10 @@ class Engine:
         manifest = artifact.manifest
         layer = manifest["layer"]
         self._schedule = artifact.schedule
+        if self._schedule.get("schema") != 6:
+            raise SpecError(
+                f"Engine: expected schedule schema 6, got {self._schedule.get('schema')}"
+            )
         self._top_k = layer["top_k"]
         data = bytearray((artifact.dir / "runtime.bin").read_bytes())
         if len(data) != manifest["runtime_bytes"]:

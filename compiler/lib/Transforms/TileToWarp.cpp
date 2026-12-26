@@ -50,7 +50,10 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     SmallVector<Attribute> simt, mma, pair;
     int64_t index = 0;
     std::string problem;
-    auto dtype = str("T", "bf16");
+    std::string element;
+    llvm::raw_string_ostream os(element);
+    layer.getDtype().print(os);
+    auto dtype = str("T", element);
     auto weight = registry.select(
         "warp.fill.weight", {dtype, num("Rows", target->mma.m), num("PageK", c.pageK)}, {}, 0, 0);
     if (!weight)
@@ -159,6 +162,25 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     emitMode(c.streamCaps, "stream", false);
     if (c.paired())
       emitMode(c.caps, "pair", true);
+    auto records = layer.getOps<heddle::tileview::Plan>();
+    if (!llvm::hasSingleElement(records) ||
+        (*records.begin()).getRecordStride() != uint64_t(c.recordStride))
+      return llvm::createStringError("inconsistent tileview record stride");
+    int64_t bands = -1;
+    for (auto dep : layer.getOps<heddle::tileview::Dep>()) {
+      if (dep.getGoal() != heddle::tileview::Goal::expert_rows)
+        continue;
+      auto producer = layer.lookupSymbol<heddle::tileview::Contract>(dep.getSource());
+      auto reader = layer.lookupSymbol<heddle::tileview::Contract>(dep.getSink());
+      if (bands >= 0 || !producer || !reader || producer.getRecords() != reader.getRecords() ||
+          producer.getDest() != dep.getBuffer() || reader.getActs() != dep.getBuffer() ||
+          !dep.getBandChannels() || *dep.getBandChannels() != target->mma.m / 2 ||
+          producer.getRows() != reader.getDepth() * 2)
+        return llvm::createStringError("tileview.dep: invalid or duplicate hidden band coverage");
+      bands = c.sliced ? reader.getInputView().getStride() / int64_t(*dep.getBandChannels()) : 0;
+    }
+    if (bands < 0)
+      return llvm::createStringError("tileview.dep: missing hidden producer for routed Down");
     FlatSymbolRefAttr up[2], previous;
     auto place = [&](FlatSymbolRefAttr source) {
       createOp<StaticLease>(b, loc,
@@ -179,6 +201,11 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
                              named("after", b.getArrayAttr(deps)),
                              num("split_index", c.targetOffset()),
                              num("snap_index", Capabilities::Sigma)});
+        if (!shared) {
+          attrs.append(num("record_stride", c.recordStride));
+          if (projection == Projection::w2)
+            attrs.append(num("bands", bands));
+        }
         if (shared)
           attrs.append("is_static", b.getUnitAttr());
         createOp<LeaseLine>(b, loc, attrs.getAttrs());

@@ -130,6 +130,20 @@ namespace heddle::tileview {
 static Buffer bufferAt(Operation *op, StringRef name) {
   return dyn_cast_or_null<Buffer>(SymbolTable::lookupSymbolIn(op->getParentOp(), name));
 }
+LogicalResult ViewAttr::verify(Diagnostic emit, RowMap, Effect, int64_t version, int64_t offset,
+                               int64_t stride, int64_t alignment) {
+  if (version < 0 || version > 1 || offset != 0 || alignment != 16 || stride < 1)
+    return emit() << "unsupported global view version " << version << ", element offset " << offset
+                  << ", stride " << stride << ", vector alignment " << alignment;
+  return success();
+}
+static bool matches(ViewAttr view, Buffer storage, RowMap map, Effect effect, int64_t version) {
+  if (!storage || storage.getDims().empty())
+    return false;
+  auto pitch = dyn_cast<IntegerAttr>(storage.getDims().getValue().back());
+  return pitch && view.getStride() == pitch.getInt() && view.getMap() == map &&
+         view.getEffect() == effect && view.getVersion() == version;
+}
 LogicalResult Contract::verify() {
   if (auto options = getMenuAttr();
       options &&
@@ -164,6 +178,22 @@ LogicalResult Contract::verify() {
       elements[1] != IntegerAttr::get(getRowsAttr().getType(), outputRows) ||
       (routed && wd[0] != layer.getDims().get(jq::schema::E)))
     return emitOpError("incompatible output width or expert count");
+  bool down = getEpilogue() == Finish::weighted_slot || getEpilogue() == Finish::shared_slot;
+  if (routed != bool(getRecords()) || (routed && !layer.lookupSymbol<Plan>(*getRecords())))
+    return emitOpError("expected a common routed record source");
+  if (a == dest || w == dest ||
+      !matches(getInputView(), a,
+               routed ? (down ? RowMap::grouped : RowMap::gather) : RowMap::dense, Effect::read,
+               down) ||
+      !matches(getOutputView(), dest,
+               routed ? (down ? RowMap::scatter : RowMap::grouped) : RowMap::dense,
+               Effect::exclusive, 1) ||
+      !matches(getWeightView(), w, RowMap::weights, Effect::read, 0))
+    return emitOpError("incompatible view map, stride, version, alias or access effect");
+  if (w.getLayout().value().getKind() != (getEpilogue() == Finish::swiglu
+                                              ? dynamic_graph::LayoutKind::gate_up_interleave
+                                              : dynamic_graph::LayoutKind::row_major))
+    return emitOpError("weight view layout disagrees with epilogue");
   return success();
 }
 LogicalResult Select::verify() {
@@ -176,10 +206,25 @@ LogicalResult Select::verify() {
 LogicalResult Plan::verify() {
   if (!bufferAt(*this, getIds()) || !bufferAt(*this, getWeights()) || getLines().empty())
     return emitOpError("expected routes and nonempty lines");
+  auto layer = (*this)->getParentOfType<Layer>();
+  auto ids = bufferAt(*this, getIds()), weights = bufferAt(*this, getWeights());
+  auto packed = bufferAt(*this, getPacked());
+  auto capacity = jq::integer(layer.getDims(), jq::schema::Bmax);
+  auto k = jq::integer(layer.getDims(), jq::schema::K);
+  if (ids.getAbi() != Abi::topk_ids || weights.getAbi() != Abi::topk_weights ||
+      ids.getDims() != weights.getDims() || !ids.getDtype().isInteger(32) ||
+      !weights.getDtype().isF32() || !packed || packed.getKind() != BufferKind::packed ||
+      packed.getDtype() != layer.getDtype() ||
+      !matches(getPackedView(), packed, RowMap::grouped, Effect::exclusive, 1) ||
+      getRecordStrideAttr().getInt() !=
+          capacity * (layer.getMode() == dynamic_graph::Mode::internal ? 1 : k))
+    return emitOpError("incompatible record columns, grouped stride or packed view");
+  llvm::SmallDenseSet<Attribute> seen;
   for (auto value : getLines()) {
     auto line = dyn_cast_or_null<Contract>(
         SymbolTable::lookupSymbolIn((*this)->getParentOp(), cast<FlatSymbolRefAttr>(value)));
-    if (!line || line.getTokens() != Tokens::routed)
+    if (!line || line.getTokens() != Tokens::routed || line.getRecords() != getSymName() ||
+        !seen.insert(value).second)
       return emitOpError("expected routed contract ") << value;
   }
   return success();
@@ -194,6 +239,12 @@ LogicalResult Combine::verify() {
   if (slots.getDtype() != dtype ||
       (getSharedOut() && bufferAt(*this, *getSharedOut()).getDtype() != dtype))
     return emitOpError("expected slots with output dtype ") << dtype;
+  auto layer = (*this)->getParentOfType<Layer>();
+  auto plan = layer.lookupSymbol<Plan>(getRecords());
+  if (!plan || plan.getIds() != getIds() ||
+      getKAttr().getInt() != jq::integer(layer.getDims(), jq::schema::K) ||
+      !matches(getReduction(), slots, RowMap::reduce_slots, Effect::ordered, 1))
+    return emitOpError("ordered slot reduction requires the matching record source and stride");
   return success();
 }
 } // namespace heddle::tileview

@@ -36,9 +36,10 @@ struct Capabilities {
   std::vector<Entry> entries;
   int64_t feedOffset() const { return modesOffset() + 4 + 256; }
   int64_t controlOffset() const { return feedOffset() + 256; }
-  int64_t modesOffset() const { return variantOffset() + (maxTokens + 1) * 6 * entries.size(); }
+  int64_t modesOffset() const { return variantOffset() + (recordStride + 1) * 6 * entries.size(); }
   int64_t splits;
-  bool direct, pdl, routeMma, routeRows;
+  int64_t recordStride;
+  bool sliced, direct, pdl, routeMma, routeRows;
   std::vector<int64_t> widths, caps;
   std::vector<uint32_t> words;
   int64_t loadsOffset() const { return Masks + threads / 32; }

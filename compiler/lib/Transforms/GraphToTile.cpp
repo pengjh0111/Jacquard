@@ -94,6 +94,10 @@ public:
       buffer("local_ids", BufferKind::route_ids, {tokens, n(k)}, b.getI32Type());
       buffer("local_weights", BufferKind::route_weights, {tokens, n(k)}, f32);
     }
+    buffer("packed_x", BufferKind::packed, {pairs, n(h)}, shape.dtype);
+    auto view = [&](RowMap map, Effect effect, int64_t version, int64_t stride) {
+      return ViewAttr::get(ctx, map, effect, version, 0, stride, 16);
+    };
     buffer("hidden", BufferKind::h, {pairs, n(i)}, shape.dtype);
     buffer("slots", BufferKind::slots, {pairs, n(h)}, shape.dtype);
     if (shared) {
@@ -102,14 +106,23 @@ public:
     }
     auto contract = [&](StringRef name, StringRef w, StringRef a, StringRef dst, int64_t rows,
                         int64_t depth, Finish finish, bool routed, ActsIndex index) {
-      createOp<Contract>(
-          b, loc,
+      bool down = finish == Finish::weighted_slot || finish == Finish::shared_slot;
+      auto read = routed ? (down ? RowMap::grouped : RowMap::gather) : RowMap::dense;
+      auto write = routed ? (down ? RowMap::scatter : RowMap::grouped) : RowMap::dense;
+      NamedAttrList attrs(
           {s("sym_name", name), ref("weights", w), ref("acts", a), ref("dest", dst),
            num("rows", rows), num("depth", depth),
+           named("input_view", view(read, Effect::read, down, depth)),
+           named("weight_view", view(RowMap::weights, Effect::read, 0, depth)),
+           named("output_view",
+                 view(write, Effect::exclusive, 1, finish == Finish::swiglu ? rows / 2 : rows)),
            named("experts", ExpertsAttr::get(ctx, routed ? Experts::routed : Experts::none)),
            named("tokens", TokensAttr::get(ctx, routed ? Tokens::routed : Tokens::all)),
            named("acts_index", ActsIndexAttr::get(ctx, index)),
            named("epilogue", FinishAttr::get(ctx, finish))});
+      if (routed)
+        attrs.append(ref("records", "plan"));
+      createOp<Contract>(b, loc, attrs.getAttrs());
     };
     if (internal) {
       contract("router", "w_router", "x", "logits", e, h, Finish::logits, false, ActsIndex::token);
@@ -130,12 +143,17 @@ public:
     }
     createOp<Plan>(b, loc,
                    {s("sym_name", "plan"), ref("ids", "topk_ids"), ref("weights", "topk_w"),
+                    num("record_stride",
+                        shape.buckets.back() * graphLayer.getRouting().maxOccurrencesPerToken()),
+                    ref("packed", "packed_x"),
+                    named("packed_view", view(RowMap::grouped, Effect::exclusive, 1, h)),
                     named("lines", b.getArrayAttr({FlatSymbolRefAttr::get(ctx, "up"),
                                                    FlatSymbolRefAttr::get(ctx, "down")}))});
     contract("up", "w13", "x", "hidden", 2 * i, h, Finish::swiglu, true, ActsIndex::token);
     contract("down", "w2", "hidden", "slots", h, i, Finish::weighted_slot, true, ActsIndex::pair);
     NamedAttrList args({s("sym_name", "merge"), ref("slots", "slots"), ref("ids", "topk_ids"),
-                        ref("out", "out"), num("k", k)});
+                        ref("out", "out"), num("k", k), ref("records", "plan"),
+                        named("reduction", view(RowMap::reduce_slots, Effect::ordered, 1, h))});
     if (shared)
       args.append(ref("shared_out", "shared_out"));
     createOp<Combine>(b, loc, args.getAttrs());

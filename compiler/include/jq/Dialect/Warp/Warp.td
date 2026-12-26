@@ -53,7 +53,7 @@ def Warp_Pool : WarpMember<"pool"> {
 def Warp_LeaseLine : WarpMember<"lease_line", [Symbol]> {
   let arguments = (ins SymbolNameAttr:$sym_name, Warp_ProjectionAttr:$projection,
     UnitAttr:$is_static, FlatSymbolRefArrayAttr:$after, I64Attr:$split_index,
-    I64Attr:$snap_index);
+    I64Attr:$snap_index, OptionalAttr<I64Attr>:$bands, OptionalAttr<I64Attr>:$record_stride);
   let assemblyFormat = "$sym_name $projection (`static` $is_static^)? `after` $after `split` $split_index `snap` $snap_index attr-dict";
   let hasVerifier = 1;
 }

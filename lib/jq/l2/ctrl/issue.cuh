@@ -9,13 +9,45 @@ namespace jq::l2::ctrl {
 struct HiddenReady {
   l1::Counters events;
   unsigned first;
-  __device__ bool operator()(const Lease &l, unsigned offset, unsigned target) const {
+  // One device-scope RMW per *merged* producer. Each RMW acquires
+  // earlier writers in the word and releases the CTA's activation stores.
+  __device__ void publish(unsigned block, unsigned band, unsigned rows, unsigned words,
+                          bool sliced) const {
+    auto index = first + block * max(1u, words);
+    if (sliced)
+      cuda::atomic_ref<unsigned, cuda::thread_scope_device>(events.base[index + band / 32])
+          .fetch_or(1u << (band % 32), cuda::memory_order_acq_rel);
+    else
+      events.arrive_last(index, 1, rows);
+  }
+  __device__ static unsigned mask(unsigned word, unsigned lo, unsigned hi) {
+    unsigned left = lo - min(lo, 32 * word);
+    unsigned right = min(32u, hi - 32 * word);
+    return (~0u << left) & (~0u >> (32 - right));
+  }
+  __device__ bool covers(const Lease &l, unsigned block, unsigned rows, unsigned words) const {
+    // Intersect the half-open page cut with producer bands in a common
+    // integer coordinate system. Boundaries can bisect a producer band.
+    unsigned lo = l.page * rows / l.pages;
+    unsigned hi = Bootstrap::ceilDiv(l.stop * rows, l.pages);
+    for (unsigned word = lo / 32; word < Bootstrap::ceilDiv(hi, 32); ++word) {
+      unsigned wanted = mask(word, lo, hi);
+      unsigned available = l0::ld_acquire_gpu(events.base + first + block * words + word);
+      if ((available & wanted) != wanted)
+        return false;
+    }
+    return true;
+  }
+  __device__ bool operator()(const Lease &l, unsigned offset, unsigned target, unsigned words = 0,
+                             bool sliced = false) const {
     if (!l.projection)
       return true;
     unsigned n = min(l.end - l.begin, l.blocks);
     for (unsigned i = 0; i < n; ++i) {
       unsigned b = (l.begin + i) % l.blocks;
-      if (!events.ready(first + offset + b * l.variant.width, target))
+      unsigned block = offset + b * l.variant.width;
+      if (sliced ? !covers(l, block, target, words)
+                 : !events.ready(first + block * max(1u, words), target))
         return false;
     }
     return true;

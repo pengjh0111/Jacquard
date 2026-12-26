@@ -517,7 +517,11 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     if (plan->tokenRows)
       variants.push_back(Object{{"family", "token"}, {"N", plan->tokenRows}, {"S", 1}});
     auto shared = layer.getDims().getAs<IntegerAttr>(schema::Is);
+    auto records = layer.getOps<heddle::tileview::Plan>();
+    if (!llvm::hasSingleElement(records))
+      return llvm::createStringError("tileview: expected one grouped record source");
     Object limits{{"workers", workers},
+                  {"record_stride", (*records.begin()).getRecordStrideAttr().getInt()},
                   {"max_tokens", b},
                   {"experts", dim(schema::E)},
                   {"top_k", dim(schema::K)},
@@ -605,6 +609,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto unitBytes = plan->unit;
     bool direct = requested.getString("dispatch") == "direct";
     Object compile{
+        {"hidden", "slice"},
         {"dispatch", direct ? "direct" : "queue"},
         {"trace_records", num(policy, "trace_records", 1, 1 << 20)},
         {"kernel", Object{{"warpgroups", groups}, {"threads", threads}, {"max_parts", maxParts}}},
@@ -659,7 +664,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                             {"mode", direct ? "compute" : "auto"},
                             {"capability_masks", uniform(threads / warpSize, 255)}}}};
     Capabilities cfg{};
-    cfg.document = Object{{"schema", 5},
+    cfg.document = Object{{"schema", 6},
                           {"device", device->key()},
                           {"limits", std::move(limits)},
                           {"compile", std::move(compile)},

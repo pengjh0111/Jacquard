@@ -47,7 +47,7 @@ closed-form estimate of expert demand. The driver assembles individual
 register regions before selection and rejects unsafe complete entries
 after emission. Device code alone decides
 ownership. The legal resource checks are independent of calibration.
-A [v5 schedule](schedule.md) records both compiled capabilities and
+A [v6 schedule](schedule.md) records both compiled capabilities and
 runtime decisions that can be changed by updating tables. The
 instruction budget can partition the variant list into disjoint sets.
 Each entry covers a contiguous interval of possible input lengths

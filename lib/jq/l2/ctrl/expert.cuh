@@ -71,7 +71,7 @@ template <class Config> struct ExpertStorage {
   static constexpr unsigned bytes =
       Config::capacity * Config::depth * (Config::weightBytes + Config::actBytes);
   Dispatch<Config::capacity, Config::depth, bytes / Config::unitBytes, Config::unitBytes,
-           Config::pageK, Config::downK, Config::direct>
+           Config::pageK, Config::downK, Config::direct, Config::bandWords>
       dispatch;
 
   Selection mail[Config::threads / warpSize];
@@ -149,7 +149,7 @@ template <class C> struct Expert {
     return C::sharedIntermediate && l.expert == context.bootstrap.params.experts;
   }
   __device__ CsrPairs pairs(const Lease &l) {
-    return {int(l.expert * C::maxTokens + l.block * l.variant.width), data.pairs, C::topK};
+    return {int(l.expert * C::pairStride + l.block * l.variant.width), data.pairs, C::topK};
   }
   template <int N, int S, bool Token, mma::Share Sharing, int K>
   __device__ __forceinline__ void supplyPage(Item item, const Lease &l, uint8_t *dst, uint64_t *bar,
@@ -496,8 +496,10 @@ template <class C> struct Expert {
 #ifdef JQ_KERNEL_TIMING
           timing::mark(70, item.key);
 #endif
-          log.publish(l, item.event);
-          context.counters.arrive_last(data.hBase + item.event, 1, l.rows);
+          bool sliced = C::bandWords && !shared(l);
+          log.publish(l, item.event * C::logStride + (sliced ? item.row : 0));
+          HiddenReady{context.counters, data.hBase}.publish(item.event, item.row, l.rows,
+                                                            C::bandWords, sliced);
 #ifdef JQ_KERNEL_TIMING
           timing::mark(71, item.key);
 #endif

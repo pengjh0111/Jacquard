@@ -61,6 +61,22 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         config.emitError("missing jq-warp-workers dispatch table");
         return signalPassFailure();
       }
+      int64_t bands = -1, stride = -1;
+      for (auto line : config.getBody().front().getOps<heddle::warp::LeaseLine>()) {
+        if (line.getIsStatic())
+          continue;
+        if (!line.getRecordStride() || *line.getRecordStride() != uint64_t(c.recordStride)) {
+          line.emitOpError("invalid grouped record stride");
+          return signalPassFailure();
+        }
+        stride = *line.getRecordStride();
+        if (line.getProjection() == heddle::warp::Projection::w2 && line.getBands())
+          bands = *line.getBands();
+      }
+      if (bands != (c.sliced ? 2 * integer(layer.getDims(), schema::I) / target->mma.m : 0)) {
+        config.emitOpError("missing or inconsistent routed band count");
+        return signalPassFailure();
+      }
       OpBuilder b(&getContext());
       b.setInsertionPointToEnd(&layer.getBody().front());
       auto loc = layer.getLoc();
@@ -72,7 +88,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         auto name = idx ? "jq_moe_" + std::to_string(idx) : "jq_moe";
         auto kernel = createOp<heddle::execplan::Kernel>(
             b, loc,
-            {text("sym_name", name),
+            {text("sym_name", name), n("record_stride", stride), n("bands", bands),
              attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())),
              n("grid", c.workers + c.controllers), n("threads", c.threads), n("smem_bytes", c.smem),
              attr("interval", b.getDenseI64ArrayAttr({entry.first, entry.last})),
@@ -94,7 +110,8 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
              batch = c.maxTokens, pairs = k * batch;
         auto rows = (2 * i + h) / target->mma.m;
         if (h > UINT16_MAX || i > UINT16_MAX || e > UINT16_MAX || k > 32 || batch > UINT16_MAX ||
-            pairs * rows * c.maxParts > INT32_MAX) {
+            pairs * rows * c.maxParts > INT32_MAX || pairs > UINT16_MAX * 8LL ||
+            stride * e > INT32_MAX) {
           layer.emitError("dimensions exceed worker descriptor or lease index range");
           return signalPassFailure();
         }
@@ -110,7 +127,8 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
           workspace.add("credits", 16 * c.workers * (c.inbox + c.active + 2), 16);
         }
         events.add("pack_done", e);
-        events.add("h", pairs + (dim(schema::Is) ? batch : 0));
+        events.add("h", (pairs + (dim(schema::Is) ? batch : 0)) *
+                            std::max<int64_t>(1, (bands + 31) / 32));
         events.add("cut", pairs * rows);
         events.add("combine", batch * h / target->mma.m);
         events.add("departure", 1);
@@ -119,7 +137,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         workspace.add("generation", 8);
         workspace.add("leases", 8 * leaseCount, 8);
         workspace.add("progress", 64 * c.workers, 64);
-        workspace.add("pairs", 4 * batch * e, 16);
+        workspace.add("pairs", 4 * stride * e, 16);
         workspace.add("targets", 4 * batch);
         if (layer.getMode() == heddle::dynamic_graph::Mode::internal)
           workspace.add("logits", 4 * batch * e * c.splits, 16);

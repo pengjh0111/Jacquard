@@ -10,7 +10,7 @@ namespace {
 using namespace llvm;
 namespace j = llvm::json;
 Error invalid(const Twine &field, const Twine &why) {
-  return createStringError("schedule v5 %s: %s", field.str().c_str(), why.str().c_str());
+  return createStringError("schedule v6 %s: %s", field.str().c_str(), why.str().c_str());
 }
 Error merge(j::Object &base, const j::Object &patch, StringRef prefix) {
   for (auto &[name, value] : patch) {
@@ -109,7 +109,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
   auto *patch = parsed->getAsObject();
   if (!patch)
     return invalid(file, "expected an object");
-  if (patch->get("schema") && patch->getInteger("schema") != 5) {
+  if (patch->get("schema") && patch->getInteger("schema") != 6) {
     StringRef first = "schema";
     size_t pos = StringRef::npos;
     std::string field;
@@ -134,7 +134,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
     if (!field.empty())
       first = field;
     return invalid("schema",
-                   "unknown schema value, expected version 5, first unknown field " + first);
+                   "unknown schema value, expected version 6, first unknown field " + first);
   }
   for (auto &[name, v] : *patch) {
     StringRef key = name;
@@ -178,7 +178,7 @@ int64_t Capabilities::metadataBytes(int64_t experts, int64_t workers, int64_t th
 llvm::Error Capabilities::validate() {
   std::string message;
   Reader root{&document, "", message};
-  root.number("schema", 5, 5);
+  root.number("schema", 6, 6);
   auto limits = root.child("limits"), compile = root.child("compile"),
        runtime = root.child("runtime");
   auto kernel = compile.child("kernel"), pool = compile.child("pool"),
@@ -190,6 +190,13 @@ llvm::Error Capabilities::validate() {
   workers = grid - controllers;
   inbox = compile.child("inbox").number("capacity", 1, INT32_MAX / grid);
   maxTokens = limits.number("max_tokens", 1, UINT16_MAX);
+  recordStride =
+      limits.number("record_stride", maxTokens, maxTokens * limits.number("top_k", 1, 32));
+  auto coverage = compile.obj ? compile.obj->getString("hidden") : std::nullopt;
+  if (!coverage || (*coverage != "slice" && *coverage != "full"))
+    return invalid("compile.hidden",
+                   "expected slice or full, got " + coverage.value_or("<missing>").str());
+  sliced = *coverage == "slice";
   auto inner = limits.number("intermediate", 1);
   auto hidden = limits.number("hidden", 1);
   auto shared = limits.number("shared_intermediate", 0, INT32_MAX);
@@ -531,7 +538,8 @@ llvm::Error Capabilities::validate() {
       auto end = range.number("end", previous + 1, maxTokens);
       if (!message.empty())
         break;
-      append(range, end - previous + (previous == 0));
+      auto extend = field == "strategy" && end == maxTokens ? recordStride - maxTokens : 0;
+      append(range, end - previous + (previous == 0) + extend);
       previous = end;
     }
     if (previous != maxTokens || (field == "strategy" && segment + 1 != entries.size()))
@@ -598,7 +606,9 @@ llvm::Error Capabilities::validate() {
       if (!n)
         range.fail("kind", "forced strategy unavailable in entry");
     }
-    if (*type == "resident" && std::min(range.number("end"), entries[segment].last) > n)
+    auto maxCount = range.number("end") == maxTokens ? recordStride : range.number("end");
+    if (*type == "resident" &&
+        std::min(maxCount, entries[segment].last * (recordStride / maxTokens)) > n)
       range.fail("width", "resident activation requires a single token block");
     if (transposed && (*type == "resident" || *type == "outer"))
       range.fail("kind", "token_m requires gather or dense input");
@@ -645,7 +655,7 @@ llvm::Error Capabilities::validate() {
   // of price and block count rejects safe wide menus at long lengths.
   auto pairs = maxTokens * limits.number("top_k", 1, 32);
   for (unsigned i = 0; i < entries.size(); ++i) {
-    auto first = variantOffset() + i * (maxTokens + 1) * 6;
+    auto first = variantOffset() + i * (recordStride + 1) * 6;
     for (unsigned p = 0; p < 2; ++p) {
       auto rows = (p ? hidden : 2 * inner) / 64;
       auto pages = p ? inner / downK : hidden / pageK;
@@ -653,9 +663,9 @@ llvm::Error Capabilities::validate() {
         return invalid("runtime.tables.page_cost",
                        Twine("32-bit phase price overflow at projection ") + Twine(p));
       };
-      std::vector<int64_t> services(maxTokens + 1);
+      std::vector<int64_t> services(recordStride + 1);
       int64_t hi = 0;
-      for (int64_t n = 1; n <= maxTokens; ++n) {
+      for (int64_t n = 1; n <= recordStride; ++n) {
         auto v = &words[first + 6 * n];
         auto width = v[0] & 0xffffu;
         auto span = v[5] ? v[5] / 64 : (p ? 1u : ((v[0] >> 16) & 255u));
@@ -668,7 +678,7 @@ llvm::Error Capabilities::validate() {
       }
       auto bound = [&](int64_t a) {
         int64_t bias = 0;
-        for (int64_t n = 1; n <= maxTokens; ++n)
+        for (int64_t n = 1; n <= recordStride; ++n)
           bias = std::max(bias, services[n] - a * n);
         return pairs * a + experts * bias;
       };

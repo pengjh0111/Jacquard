@@ -47,6 +47,12 @@ def DynamicGraph_RoutingAttr : AttrDef<DynamicGraph_Dialect, "Routing"> {
   let parameters = (ins EnumParameter<DynamicGraph_Mode>:$mode, "int64_t":$topK,
     OptionalParameter<"std::optional<::heddle::dynamic_graph::Score>">:$score, OptionalParameter<"std::optional<bool>">:$renorm,
     OptionalParameter<"::mlir::Type">:$logits);
+  // External records preserve slot identity even for equal group keys.
+  let extraClassDeclaration = [{
+    int64_t maxOccurrencesPerToken() const {
+      return getMode() == Mode::internal ? 1 : getTopK();
+    }
+  }];
   let hasCustomAssemblyFormat = 1;
   let genVerifyDecl = 1;
 }

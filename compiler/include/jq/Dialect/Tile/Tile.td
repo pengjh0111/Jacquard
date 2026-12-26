@@ -32,7 +32,8 @@ def Tile_Contract : TileOp<"contract", [Symbol]> {
   let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$weights,
     FlatSymbolRefAttr:$acts, FlatSymbolRefAttr:$dest, Tile_ExpertsAttr:$experts,
     Tile_TokensAttr:$tokens, Tile_ActsIndexAttr:$acts_index, Tile_FinishAttr:$epilogue,
-    I64Attr:$rows, I64Attr:$depth, OptionalAttr<ArrayAttr>:$menu, OptionalAttr<TypedArrayAttrBase<Tile_TransferAttr,"transfer scopes">>:$channels,
+    I64Attr:$rows, I64Attr:$depth, Tile_View:$input_view, Tile_View:$output_view,
+    Tile_View:$weight_view, OptionalAttr<FlatSymbolRefAttr>:$records, OptionalAttr<ArrayAttr>:$menu, OptionalAttr<TypedArrayAttrBase<Tile_TransferAttr,"transfer scopes">>:$channels,
     OptionalAttr<TypedArrayAttrBase<Tile_OrderAttr,"block orders">>:$orders,
     OptionalAttr<TypedArrayAttrBase<Tile_PrefixAttr,"static prefixes">>:$prefixes);
   let assemblyFormat = "$sym_name $weights `,` $acts `->` $dest `experts` $experts `tokens` $tokens `index` $acts_index `finish` $epilogue `rows` $rows `depth` $depth attr-dict";
@@ -50,7 +51,8 @@ def Tile_Select : TileOp<"select", [Symbol]> {
 
 def Tile_Plan : TileOp<"plan", [Symbol]> {
   let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$ids,
-    FlatSymbolRefAttr:$weights, FlatSymbolRefArrayAttr:$lines);
+    FlatSymbolRefAttr:$weights, FlatSymbolRefArrayAttr:$lines,
+    I64Attr:$record_stride, FlatSymbolRefAttr:$packed, Tile_View:$packed_view);
   let assemblyFormat = "$sym_name `reads` $ids `,` $weights `lines` $lines attr-dict";
   let hasVerifier = 1;
 }
@@ -58,7 +60,7 @@ def Tile_Plan : TileOp<"plan", [Symbol]> {
 def Tile_Combine : TileOp<"combine", [Symbol]> {
   let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$slots,
     FlatSymbolRefAttr:$ids, OptionalAttr<FlatSymbolRefAttr>:$shared_out,
-    FlatSymbolRefAttr:$out, I64Attr:$k);
+    FlatSymbolRefAttr:$out, I64Attr:$k, Tile_View:$reduction, FlatSymbolRefAttr:$records);
   let assemblyFormat = "$sym_name $slots `,` $ids (`shared` $shared_out^)? `->` $out `k` $k attr-dict";
   let hasVerifier = 1;
 }
@@ -67,7 +69,7 @@ def Tile_Combine : TileOp<"combine", [Symbol]> {
 def Tile_Dep : TileOp<"dep"> {
   let arguments = (ins FlatSymbolRefAttr:$source, FlatSymbolRefAttr:$sink,
     FlatSymbolRefAttr:$buffer, OptionalAttr<FlatSymbolRefAttr>:$event,
-    Tile_GranularityAttr:$granularity, Tile_GoalAttr:$goal);
+    Tile_GranularityAttr:$granularity, Tile_GoalAttr:$goal, OptionalAttr<I64Attr>:$band_channels);
   let assemblyFormat = "$source `->` $sink `via` $buffer (`event` $event^)? `scope` $granularity `goal` $goal attr-dict";
   let hasVerifier = 1;
 }

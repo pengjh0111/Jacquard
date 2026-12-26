@@ -24,7 +24,7 @@ def Tile_BufferKind : TileView_Enum<"BufferKind", [
   I32EnumAttrCase<"weight", 2>,
   I32EnumAttrCase<"logits", 4>, I32EnumAttrCase<"route_ids", 5>,
   I32EnumAttrCase<"route_weights", 6>, I32EnumAttrCase<"h", 7>,
-  I32EnumAttrCase<"slots", 8>, I32EnumAttrCase<"shared_out", 9>, I32EnumAttrCase<"partials",10>]>;
+  I32EnumAttrCase<"slots", 8>, I32EnumAttrCase<"shared_out", 9>, I32EnumAttrCase<"partials",10>, I32EnumAttrCase<"packed",11>]>;
 def Tile_BufferKindAttr : EnumAttr<TileView_Dialect, Tile_BufferKind, "buffer_kind">;
 
 def Tile_Abi : TileView_Enum<"Abi", [
@@ -108,6 +108,23 @@ def Tile_Option : AttrDef<TileView_Dialect, "Option"> {
   let parameters = (ins EnumParameter<Tile_Form>:$form, "int64_t":$states, "int64_t":$maxN,
     "int64_t":$actGroup, EnumParameter<Tile_Cut>:$cut);
   let assemblyFormat = "`<` $form `,` $states `,` $maxN `,` $actGroup `,` $cut `>`";
+  let genVerifyDecl = 1;
+}
+// All offsets and strides are in elements. The storage symbol supplies
+// the element type, global address space, dimensions and weight layout.
+// Each map fixes both the row transform and its last contiguous axis.
+def Tile_RowMap : TileView_Enum<"RowMap", [
+  I32EnumAttrCase<"dense",0>, I32EnumAttrCase<"gather",1>,
+  I32EnumAttrCase<"grouped",2>, I32EnumAttrCase<"scatter",3>,
+  I32EnumAttrCase<"reduce_slots",4>, I32EnumAttrCase<"weights",5>]>;
+def Tile_Effect : TileView_Enum<"Effect", [
+  I32EnumAttrCase<"read",0>, I32EnumAttrCase<"exclusive",1>,
+  I32EnumAttrCase<"ordered",2>]>;
+def Tile_View : AttrDef<TileView_Dialect, "View"> {
+  let mnemonic = "view";
+  let parameters = (ins EnumParameter<Tile_RowMap>:$map, EnumParameter<Tile_Effect>:$effect,
+    "int64_t":$version, "int64_t":$offset, "int64_t":$stride, "int64_t":$alignment);
+  let assemblyFormat = "`<` $map `,` $effect `,` $version `,` $offset `,` $stride `,` $alignment `>`";
   let genVerifyDecl = 1;
 }
 #endif

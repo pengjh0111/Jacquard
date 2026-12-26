@@ -32,6 +32,7 @@ template <int N, int S, bool Token, mma::Share Sharing> struct Region {
                        sharedIntermediate = 0;
   static constexpr int residentBytes = maxWidth * hidden * sizeof(Element),
                        weightBytes = Shape::weightBytes, actBytes = Shape::actBytes;
+  static constexpr int pairStride = maxTokens, bandWords = 0, logStride = 1;
   static constexpr int upRows = 2 * intermediate / 64, downRows = hidden / 64;
   static constexpr int downK = pageK, unitBytes = weightBytes + actBytes;
   template <class F> __device__ static void visit(unsigned, F call) {
