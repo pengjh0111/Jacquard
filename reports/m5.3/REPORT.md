@@ -1,5 +1,7 @@
 # M5.3 • Heddle IR and single-device BF16 execution
 
+> **Acceptance correction, 2026-12-27.** The [independent review](REVIEW.md) confirms the published complete-layer ranking and large-input regressions. Strict G0 attribution and G1 acceptance remain open. Several invalid intermediate declarations reach emission, the access experiment changes schedule scope, and runtime updates can reuse stale prices. See the [reproduction commands](REVIEW.md#reproduction) and [new evidence](results/review/).
+
 ## Summary
 
 The v7 fixed default reduced geometric mean latency by **11.19%** versus clean 7043f76 across 300 same-session graph comparisons. Old / new was **1.1260**. All 100 inputs at B≤8 improved by more than 3%. The 60 large inputs had old / new **0.9751**. The largest single regression was **24.48%**. The best eligible peer still won 300/300. New / peer was **2.1317**. [Release results](#wp8-release-comparison) and [per-key table](results/release.csv) include exclusions and drift.
@@ -93,6 +95,8 @@ Run experiments/coverage/run.sh on 7043f76. The CPU replay expands 448,032 route
 The v7 segment control packs two 16-bit counts in one device-scope acq_rel word, preserving the bank lifetime and allocated stride. The cut is floor(pages/2). A producer intersecting both segments adds a credit to each in the same atomic operation. A full consumer needs both. This proof needs at most two parts and fewer than 65,536 bands, checked before compiling. The native bit representation can describe every legal cut without counts for overlapping segments. In 55 verified pairs bitmap / segment was 1.00503, range 0.9515–1.0384. The W1, W4 and W5 means were 0.99866, 1.00121 and 1.01267. There is no clear uniform winner. Retain the more general bitmap. The extra arithmetic alternative exists only in experiments/segments.
 
 ## Deviations and limitations
+
+The [follow-up contract audit](REVIEW.md#findings-that-block-full-acceptance) qualifies the A06–10 and A12 implementation claims below. It includes the W5 shared charge mismatch and the public runtime update reproducer. The [item-by-item dispositions](REVIEW.md#attribution-limits-and-acceptance-by-item) apply to the original implementation index.
 
 * A03–05. The fixed comparisons preserve logical ownership and issuer order. Atomic row append order and the interleaving of eligible physical groups can still vary. The recorded resource tuples agree across all three builds on 38/71 points. The differences include compilation and saved descriptor reads. They cannot be interpreted as pure CPU-free dispatch or cross-chain idle costs.
 * A08. A multi-block lease waits for the union of its readers. The first ready block cannot release unrelated unfinished blocks. This leaves possible head-of-line delay. No per-page advance is claimed.
