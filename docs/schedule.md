@@ -22,14 +22,16 @@ with the entry size estimates, entry time, modes and tables.
 
 ### Fixed dispatch
 
-Version 6 binds lease dispatch, the hidden read scope and maximum
-records per expert. Regenerate earlier schedules from the layer.
+Version 7 binds lease dispatch, the hidden read scope and maximum
+records per expert along with source-specific Up prices. Regenerate earlier schedules from the layer.
 External rows retain the source slot even when a token occurs more than
 once in the same expert. The final strategy interval extends through
 `limits.record_stride` for such counts. The lease target still indexes
 the valid token prefix. The slice plan publishes each merged band into
 a device bitmap and acquires every overlapping bit. The full plan is
-the explicit all-band control. Shared always reads its full projection. Direct dispatch fixes compute mode, disables
+the explicit all-band control. Shared always reads its full projection.
+
+Direct dispatch is the default. It fixes compute mode, disables
 migration and borrowing, assigns every lease initially and inspects
 one interval head at a time. The validator rejects contradictory
 overrides, including later table updates. Queue dispatch also accepts
@@ -64,7 +66,7 @@ events. The engine owns one workspace.
 | `compile.pdl` | supported boolean | launch and device wait | target support |
 | `compile.route` | ordered inclusive end, form (gemv or mma), splits (1, 2, 4 or 8) | opening and select | least calibrated opening time at each valid length |
 | `compile.hidden` | slice or full | routed hidden readiness | slice |
-| `compile.dispatch` | queue or direct | lease issue specialization | queue |
+| `compile.dispatch` | queue or direct | lease issue specialization | direct |
 | `compile.static.placement` | round_robin | shared expert bootstrap | cyclic key ownership |
 | `compile.prefix.pages` | integer through number of hidden panels | L2 prefetch | initial prefetch disabled |
 | `compile.fragments.capacity` | integer 1–64, subject to P6 | dispatch frames | feasible concurrent windows |
@@ -98,11 +100,11 @@ events. The engine owns one workspace.
 | `runtime.worker.poll` | positive ns | idle completion poll | calibrated sync time |
 | `runtime.lease.min_per_worker` | positive integer | per-phase bootstrap target | row and issue service balance |
 | `runtime.prefetch.w2_pages` | integer 0 through w2 extent | first blocked issue attempt | one GPU signal divided by the fastest page, clipped to the window and w2 extent |
-| `runtime.fragments.scan_limit` | integer 1 through compile limit | selection | capacity |
-| `runtime.ablation.borrow` | boolean | bounded extra warp claims within a short-work round | true |
-| `runtime.ablation.migrate` | boolean | controller | true |
+| `runtime.fragments.scan_limit` | integer 1 through compile limit | selection | 1 for direct, capacity for queue |
+| `runtime.ablation.borrow` | boolean | bounded extra warp claims within a short-work round | false for direct, true for queue |
+| `runtime.ablation.migrate` | boolean | controller | false for direct, true for queue |
 | `runtime.ablation.strategy` | auto or a compiled strategy | strategy expansion | auto |
-| `runtime.ablation.mode` | auto, compute or available stream | mode selection | auto |
+| `runtime.ablation.mode` | auto, compute or available stream | mode selection | compute for direct, auto for queue |
 | `runtime.ablation.capability_masks` | one byte value per warp | worker selection | all bits set |
 | `runtime.debug.timeout_ms` | positive integer ms | debug watchdog | debug.timeout_ms |
 | `runtime.debug.delay_ns` | integer 0–1000000 ns | debug item delay | zero |

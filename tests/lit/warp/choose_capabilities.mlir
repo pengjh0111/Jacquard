@@ -28,7 +28,7 @@
 // RUN: echo '{"runtime":{"tables":{"mode":[1]}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=SCORE
 // SCORE: runtime.tables.mode: expected array length
-// RUN: echo '{"compile":{"controllers":1,"inbox":{"capacity":1}},"runtime":{"phi":65536}}' >%t.json
+// RUN: echo '{"compile":{"dispatch":"queue","controllers":1,"inbox":{"capacity":1}},"runtime":{"phi":65536}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=INBOX
 // INBOX: compile.inbox.capacity: insufficient space
 // RUN: echo '{"runtime":{"control":{"hysteresis":[{"end":1,"ns":0}]}}}' >%t.json
@@ -87,3 +87,6 @@
 // RUN: echo '{"compile":{"pool":{"window":3}}}' >%t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=RESERVE
 // RESERVE: compile.pool.window
+// RUN: echo '{"runtime":{"tables":{"up_source_cost":[0,0,0,0,0,0,0,0]},"ablation":{"strategy":"packed"}}}' >%t.json
+// RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=DENSE
+// DENSE: missing or overflowing Up service for packed variant

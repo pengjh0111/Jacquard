@@ -25,7 +25,7 @@ def configurations(device):
             artifact = jq.compile(
                 routed(spec, mode),
                 device=device.index,
-                schedule={"compile": {"controllers": controllers}},
+                schedule={"compile": {"dispatch": "queue", "controllers": controllers}},
             )
             if controllers:
                 for kernel in artifact.manifest["kernels"]:
@@ -163,6 +163,7 @@ def test_mode_transitions(matrix, device):
         # the chosen wide menu only has one legal register cap.
         config = {
             "kernel": {"warpgroups": 3},
+            "dispatch": "queue",
             "controllers": routed_engine.artifact.schedule["compile"]["controllers"],
         }
         artifact = jq.compile(
@@ -268,7 +269,7 @@ def test_stress(device):
         spec,
         device=device.index,
         debug=True,
-        schedule={"compile": {"controllers": 1, "fragments": {"capacity": 1}}},
+        schedule={"compile": {"dispatch": "queue", "controllers": 1, "fragments": {"capacity": 1}}},
     )
     for mode in artifact.schedule["compile"]["modes"]:
         assert mode["slots"] == mode["reserved_slots"] + 1

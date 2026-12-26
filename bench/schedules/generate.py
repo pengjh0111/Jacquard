@@ -15,6 +15,7 @@ def main():
                 "schema": 7,
                 "compile": {
                     "controllers": controller,
+                    "dispatch": "queue",
                     "route": [
                         {
                             "end": max(json.loads(SPECS[key].read_text())["buckets"]),

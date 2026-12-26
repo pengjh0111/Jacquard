@@ -607,7 +607,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                    {"min_time", std::max<int64_t>(1, estimates.spin)},
                    {"hysteresis", std::move(estimates.hysteresis)}};
     auto unitBytes = plan->unit;
-    bool direct = requested.getString("dispatch") == "direct";
+    bool direct = requested.getString("dispatch").value_or("direct") == "direct";
     Object compile{
         {"hidden", "slice"},
         {"dispatch", direct ? "direct" : "queue"},

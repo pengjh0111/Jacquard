@@ -2,6 +2,7 @@
   "schema": 7,
   "compile": {
     "controllers": 0,
+    "dispatch": "queue",
     "route": [
       {
         "end": 1024,

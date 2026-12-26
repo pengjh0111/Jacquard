@@ -14,6 +14,7 @@ def test_pairs(device):
     spec = routed(SPECS["qwen3"], "external")
     options = {
         "compile": {
+            "dispatch": "queue",
             "kernel": {"warpgroups": 2},
             "fragments": {"capacity": 1},
             "variants": [dict(family="row", N=n, S=i) for n in (8, 16) for i in (1, 2)],
