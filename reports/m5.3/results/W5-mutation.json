@@ -1,0 +1,141 @@
+{
+  "ir": [
+    "tileview.contract @router @w_router, @x -> @logits experts none tokens all index token finish logits rows 64 depth 2048 {input_view = #tileview.view<dense, read, 0, 0, 2048, 16>, menu = [#tileview.option<rows_gemv, 1, 1, 1, row_tile>, #tileview.option<mma_splitk, 1, 256, 1, row_tile>, #tileview.option<mma_splitk, 1, 128, 1, row_tile>, #tileview.option<mma_splitk, 1, 64, 1, row_tile>, #tileview.option<mma_splitk, 1, 32, 1, row_tile>, #tileview.option<mma_splitk, 1, 16, 1, row_tile>, #tileview.option<mma_splitk, 1, 8, 1, row_tile>, #tileview.option<mma_splitk, 1, 256, 2, row_tile>, #tileview.option<mma_splitk, 1, 128, 2, row_tile>, #tileview.option<mma_splitk, 1, 64, 2, row_tile>, #tileview.option<mma_splitk, 1, 32, 2, row_tile>, #tileview.option<mma_splitk, 1, 16, 2, row_tile>, #tileview.option<mma_splitk, 1, 8, 2, row_tile>, #tileview.option<mma_splitk, 2, 128, 1, row_tile>, #tileview.option<mma_splitk, 2, 64, 1, row_tile>, #tileview.option<mma_splitk, 2, 32, 1, row_tile>, #tileview.option<mma_splitk, 2, 16, 1, row_tile>, #tileview.option<mma_splitk, 2, 8, 1, row_tile>, #tileview.option<mma_splitk, 2, 128, 2, row_tile>, #tileview.option<mma_splitk, 2, 64, 2, row_tile>, #tileview.option<mma_splitk, 2, 32, 2, row_tile>, #tileview.option<mma_splitk, 2, 16, 2, row_tile>, #tileview.option<mma_splitk, 2, 8, 2, row_tile>], output_view = #tileview.view<dense, exclusive, 1, 0, 64, 16>, weight_view = #tileview.view<weights, read, 0, 0, 2048, 16>}",
+    "tileview.contract @shared_up @ws13, @x -> @shared_h experts none tokens all index token finish swiglu rows 5632 depth 2048 {input_view = #tileview.view<dense, read, 0, 0, 2048, 16>, menu = [#tileview.option<static, 1, 256, 1, row_tile>, #tileview.option<static, 1, 128, 1, row_tile>, #tileview.option<static, 1, 64, 1, row_tile>, #tileview.option<static, 1, 32, 1, row_tile>, #tileview.option<static, 1, 16, 1, row_tile>, #tileview.option<static, 1, 8, 1, row_tile>, #tileview.option<static, 1, 256, 2, row_tile>, #tileview.option<static, 1, 128, 2, row_tile>, #tileview.option<static, 1, 64, 2, row_tile>, #tileview.option<static, 1, 32, 2, row_tile>, #tileview.option<static, 1, 16, 2, row_tile>, #tileview.option<static, 1, 8, 2, row_tile>, #tileview.option<static, 2, 128, 1, row_tile>, #tileview.option<static, 2, 64, 1, row_tile>, #tileview.option<static, 2, 32, 1, row_tile>, #tileview.option<static, 2, 16, 1, row_tile>, #tileview.option<static, 2, 8, 1, row_tile>, #tileview.option<static, 2, 128, 2, row_tile>, #tileview.option<static, 2, 64, 2, row_tile>, #tileview.option<static, 2, 32, 2, row_tile>, #tileview.option<static, 2, 16, 2, row_tile>, #tileview.option<static, 2, 8, 2, row_tile>], output_view = #tileview.view<dense, exclusive, 1, 0, 2816, 16>, weight_view = #tileview.view<weights, read, 0, 0, 2048, 16>}",
+    "tileview.contract @shared_down @ws2, @shared_h -> @shared_out experts none tokens all index token finish shared_slot rows 2048 depth 2816 {input_view = #tileview.view<dense, read, 1, 0, 2816, 16>, menu = [#tileview.option<static, 1, 256, 1, row_tile>, #tileview.option<static, 1, 128, 1, row_tile>, #tileview.option<static, 1, 64, 1, row_tile>, #tileview.option<static, 1, 32, 1, row_tile>, #tileview.option<static, 1, 16, 1, row_tile>, #tileview.option<static, 1, 8, 1, row_tile>, #tileview.option<static, 1, 256, 2, row_tile>, #tileview.option<static, 1, 128, 2, row_tile>, #tileview.option<static, 1, 64, 2, row_tile>, #tileview.option<static, 1, 32, 2, row_tile>, #tileview.option<static, 1, 16, 2, row_tile>, #tileview.option<static, 1, 8, 2, row_tile>, #tileview.option<static, 2, 128, 1, row_tile>, #tileview.option<static, 2, 64, 1, row_tile>, #tileview.option<static, 2, 32, 1, row_tile>, #tileview.option<static, 2, 16, 1, row_tile>, #tileview.option<static, 2, 8, 1, row_tile>, #tileview.option<static, 2, 128, 2, row_tile>, #tileview.option<static, 2, 64, 2, row_tile>, #tileview.option<static, 2, 32, 2, row_tile>, #tileview.option<static, 2, 16, 2, row_tile>, #tileview.option<static, 2, 8, 2, row_tile>], output_view = #tileview.view<dense, exclusive, 1, 0, 2048, 16>, weight_view = #tileview.view<weights, read, 0, 0, 2816, 16>}",
+    "tileview.plan @plan reads @topk_ids, @topk_w lines [@up, @down] {packed = @packed_x, packed_view = #tileview.view<grouped, exclusive, 1, 0, 2048, 16>, record_stride = 1024 : i64}",
+    "tileview.contract @up @w13, @x -> @hidden experts routed tokens routed index token finish swiglu rows 2816 depth 2048 {channels = [#tileview.transfer<cta>, #tileview.transfer<cluster>, #tileview.transfer<global>], input_view = #tileview.view<gather, read, 0, 0, 2048, 16>, menu = [#tileview.option<line, 1, 256, 1, row_tile>, #tileview.option<line, 1, 256, 1, page>, #tileview.option<line, 1, 128, 1, row_tile>, #tileview.option<line, 1, 128, 1, page>, #tileview.option<line, 1, 64, 1, row_tile>, #tileview.option<line, 1, 64, 1, page>, #tileview.option<line, 1, 32, 1, row_tile>, #tileview.option<line, 1, 32, 1, page>, #tileview.option<line, 1, 16, 1, row_tile>, #tileview.option<line, 1, 16, 1, page>, #tileview.option<line, 1, 8, 1, row_tile>, #tileview.option<line, 1, 8, 1, page>, #tileview.option<line, 1, 256, 2, row_tile>, #tileview.option<line, 1, 256, 2, page>, #tileview.option<line, 1, 128, 2, row_tile>, #tileview.option<line, 1, 128, 2, page>, #tileview.option<line, 1, 64, 2, row_tile>, #tileview.option<line, 1, 64, 2, page>, #tileview.option<line, 1, 32, 2, row_tile>, #tileview.option<line, 1, 32, 2, page>, #tileview.option<line, 1, 16, 2, row_tile>, #tileview.option<line, 1, 16, 2, page>, #tileview.option<line, 1, 8, 2, row_tile>, #tileview.option<line, 1, 8, 2, page>, #tileview.option<line, 2, 128, 1, row_tile>, #tileview.option<line, 2, 128, 1, page>, #tileview.option<line, 2, 64, 1, row_tile>, #tileview.option<line, 2, 64, 1, page>, #tileview.option<line, 2, 32, 1, row_tile>, #tileview.option<line, 2, 32, 1, page>, #tileview.option<line, 2, 16, 1, row_tile>, #tileview.option<line, 2, 16, 1, page>, #tileview.option<line, 2, 8, 1, row_tile>, #tileview.option<line, 2, 8, 1, page>, #tileview.option<line, 2, 128, 2, row_tile>, #tileview.option<line, 2, 128, 2, page>, #tileview.option<line, 2, 64, 2, row_tile>, #tileview.option<line, 2, 64, 2, page>, #tileview.option<line, 2, 32, 2, row_tile>, #tileview.option<line, 2, 32, 2, page>, #tileview.option<line, 2, 16, 2, row_tile>, #tileview.option<line, 2, 16, 2, page>, #tileview.option<line, 2, 8, 2, row_tile>, #tileview.option<line, 2, 8, 2, page>, #tileview.option<token_m, 1, 128, 1, row_tile>, #tileview.option<token_m, 1, 128, 1, page>, #tileview.option<token_m, 1, 256, 1, row_tile>, #tileview.option<token_m, 1, 256, 1, page>], orders = [#tileview.order<spatial>, #tileview.order<temporal>], output_view = #tileview.view<grouped, exclusive, 1, 0, 1408, 16>, prefixes = [#tileview.prefix<none>, #tileview.prefix<l2>, #tileview.prefix<ring>], records = @plan, strategies = [\"stream\", \"outer\", \"resident\", \"packed\"], weight_view = #tileview.view<weights, read, 0, 0, 2048, 16>}",
+    "tileview.contract @down @w2, @hidden -> @slots experts routed tokens routed index pair finish weighted_slot rows 2048 depth 1408 {channels = [#tileview.transfer<cta>, #tileview.transfer<cluster>, #tileview.transfer<global>], input_view = #tileview.view<grouped, read, 1, 0, 1408, 16>, menu = [#tileview.option<line, 1, 256, 1, row_tile>, #tileview.option<line, 1, 256, 1, page>, #tileview.option<line, 1, 128, 1, row_tile>, #tileview.option<line, 1, 128, 1, page>, #tileview.option<line, 1, 64, 1, row_tile>, #tileview.option<line, 1, 64, 1, page>, #tileview.option<line, 1, 32, 1, row_tile>, #tileview.option<line, 1, 32, 1, page>, #tileview.option<line, 1, 16, 1, row_tile>, #tileview.option<line, 1, 16, 1, page>, #tileview.option<line, 1, 8, 1, row_tile>, #tileview.option<line, 1, 8, 1, page>, #tileview.option<line, 1, 256, 2, row_tile>, #tileview.option<line, 1, 256, 2, page>, #tileview.option<line, 1, 128, 2, row_tile>, #tileview.option<line, 1, 128, 2, page>, #tileview.option<line, 1, 64, 2, row_tile>, #tileview.option<line, 1, 64, 2, page>, #tileview.option<line, 1, 32, 2, row_tile>, #tileview.option<line, 1, 32, 2, page>, #tileview.option<line, 1, 16, 2, row_tile>, #tileview.option<line, 1, 16, 2, page>, #tileview.option<line, 1, 8, 2, row_tile>, #tileview.option<line, 1, 8, 2, page>, #tileview.option<line, 2, 128, 1, row_tile>, #tileview.option<line, 2, 128, 1, page>, #tileview.option<line, 2, 64, 1, row_tile>, #tileview.option<line, 2, 64, 1, page>, #tileview.option<line, 2, 32, 1, row_tile>, #tileview.option<line, 2, 32, 1, page>, #tileview.option<line, 2, 16, 1, row_tile>, #tileview.option<line, 2, 16, 1, page>, #tileview.option<line, 2, 8, 1, row_tile>, #tileview.option<line, 2, 8, 1, page>, #tileview.option<line, 2, 128, 2, row_tile>, #tileview.option<line, 2, 128, 2, page>, #tileview.option<line, 2, 64, 2, row_tile>, #tileview.option<line, 2, 64, 2, page>, #tileview.option<line, 2, 32, 2, row_tile>, #tileview.option<line, 2, 32, 2, page>, #tileview.option<line, 2, 16, 2, row_tile>, #tileview.option<line, 2, 16, 2, page>, #tileview.option<line, 2, 8, 2, row_tile>, #tileview.option<line, 2, 8, 2, page>, #tileview.option<token_m, 1, 128, 1, row_tile>, #tileview.option<token_m, 1, 128, 1, page>, #tileview.option<token_m, 1, 256, 1, row_tile>, #tileview.option<token_m, 1, 256, 1, page>], orders = [#tileview.order<spatial>, #tileview.order<temporal>], output_view = #tileview.view<scatter, exclusive, 1, 0, 2048, 16>, records = @plan, weight_view = #tileview.view<weights, read, 0, 0, 1408, 16>}",
+    "tileview.combine @merge @slots, @topk_ids shared @shared_out -> @out k 6 {records = @plan, reduction = #tileview.view<reduce_slots, ordered, 1, 0, 2048, 16>}",
+    "tileview.dep @router -> @selection via @logits event @ready_router scope global goal router_units",
+    "tileview.dep @shared_up -> @shared_down via @shared_h event @ready_shared_up scope global goal shared_rows",
+    "tileview.dep @selection -> @plan via @topk_ids event @ready_selection scope global goal valid_tasks",
+    "tileview.dep @selection -> @plan via @topk_w event @ready_selection scope global goal valid_tasks",
+    "tileview.dep @plan -> @up via @topk_ids scope local goal local",
+    "tileview.dep @plan -> @down via @topk_ids scope local goal local",
+    "tileview.dep @up -> @down via @hidden event @ready_up scope expert goal expert_rows {band_channels = 32 : i64}",
+    "tileview.dep @down -> @merge via @slots event @ready_merge scope token_row goal valid_pairs",
+    "tileview.dep @shared_down -> @merge via @shared_out event @ready_merge scope token_row goal valid_tokens",
+    "warp.worktype @chain0 chain warpgroup regs 4 smem 0 impl @mma_step cost 0 params {M = 64 : i64, N = 8 : i64, S = 1 : i64, T = \"bf16\", shape = #warp<shape row>, supply = #warp<supply delegate>, weight_impl = @tma_page}",
+    "warp.worktype @chain1 chain warpgroup regs 8 smem 0 impl @mma_step cost 1 params {M = 64 : i64, N = 8 : i64, S = 2 : i64, T = \"bf16\", shape = #warp<shape row>, supply = #warp<supply delegate>, weight_impl = @tma_page}",
+    "warp.worktype @chain2 chain warpgroup regs 8 smem 0 impl @mma_step cost 2 params {M = 64 : i64, N = 16 : i64, S = 1 : i64, T = \"bf16\", shape = #warp<shape row>, supply = #warp<supply self>, weight_impl = @tma_page}",
+    "warp.worktype @chain3 chain warpgroup regs 16 smem 0 impl @mma_step cost 3 params {M = 64 : i64, N = 32 : i64, S = 1 : i64, T = \"bf16\", shape = #warp<shape row>, supply = #warp<supply delegate>, weight_impl = @tma_page}",
+    "warp.worktype @chain4 chain warpgroup regs 64 smem 0 impl @mma_step cost 4 params {M = 64 : i64, N = 128 : i64, S = 1 : i64, T = \"bf16\", shape = #warp<shape token>, supply = #warp<supply delegate>, weight_impl = @tma_page}",
+    "warp.worktype @feed5 feed warp regs 1 smem 0 impl @feed cost 5 params {}",
+    "warp.worktype @combine6 combine warp regs 1 smem 0 impl @combine_unit cost 6 params {T = \"bf16\"}",
+    "warp.worktype @control7 control warp regs 1 smem 0 impl @worker cost 7 params {}",
+    "warp.lease_line @static_w13 w13 static after [] split 286 snap 3",
+    "warp.lease_line @routed_w13 w13 after [] split 286 snap 3 {record_stride = 1024 : i64}",
+    "warp.lease_line @static_w2 w2 static after [@static_w13] split 286 snap 3",
+    "warp.lease_line @routed_w2 w2 after [@routed_w13] split 286 snap 3 {bands = 44 : i64, record_stride = 1024 : i64}"
+  ],
+  "negative": "<stdin>:1:1: error: jq-tile-to-warp: tileview.dep: missing hidden producer for routed Down",
+  "source": [
+    "static constexpr int direct=1;",
+    "static constexpr int pairStride=1024;",
+    "static constexpr int bandWords=2;",
+    "static constexpr int feed=7721;"
+  ],
+  "stamp": {
+    "command": "python /root/Jacquard_workspace/Jacquard/reports/m5.3/experiments/mutations/verify.py",
+    "commit": "2bdeceb57482d6518f52b1d417020e376a402dd1",
+    "dirty": false,
+    "gpu": {
+      "index": "0",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-26T11:37:21.991131+00:00",
+    "seed": 919,
+    "uuid": "73c1a37e-d3c0-dc24-b81d-6a5563ebe677"
+  },
+  "w": "W5",
+  "mode": "internal",
+  "b": 16,
+  "r": "natural",
+  "execution": {
+    "self": {
+      "error": 0.015625,
+      "chains": 2766,
+      "feeds": 0,
+      "warps": [],
+      "sample": [],
+      "chain_warps": [
+        0,
+        4,
+        8
+      ]
+    },
+    "delegate": {
+      "error": 0.015625,
+      "chains": 2766,
+      "feeds": 2766,
+      "warps": [
+        0,
+        4,
+        8
+      ],
+      "sample": [
+        [
+          0,
+          0,
+          93,
+          0,
+          0,
+          0,
+          32,
+          1,
+          1798285279230768192,
+          1798285279230797408
+        ],
+        [
+          0,
+          0,
+          94,
+          0,
+          0,
+          0,
+          32,
+          1,
+          1798285279230797920,
+          1798285279230826816
+        ],
+        [
+          0,
+          0,
+          95,
+          0,
+          0,
+          0,
+          32,
+          1,
+          1798285279230842944,
+          1798285279230871104
+        ],
+        [
+          0,
+          0,
+          1166,
+          1,
+          0,
+          0,
+          44,
+          1,
+          1798285279230871616,
+          1798285279230903232
+        ]
+      ],
+      "chain_warps": [
+        0,
+        4,
+        8
+      ]
+    }
+  }
+}

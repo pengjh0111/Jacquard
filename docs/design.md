@@ -12,7 +12,9 @@ determine how much work each expert needs.
 Jacquard registers four dialects in the Heddle C++ namespace. The
 migration changes text and primitive keys together. Regenerate IR and
 installed manifests with the same compiler. Pass options, project
-attributes, Python APIs and the schedule and calibration formats are unchanged.
+attributes and Python APIs are unchanged. The rename itself kept the
+schedule and calibration formats. The subsequent execution changes
+require schedule v7 and continue to use calibration schema 6.
 
 | Previous text | Current text | C++ namespace | Responsibility |
 |---|---|---|---|
@@ -20,6 +22,50 @@ attributes, Python APIs and the schedule and calibration formats are unchanged.
 | `jq_tile` | `tileview` | `heddle::tileview` | Accesses, decomposition and dependencies |
 | `jq_warp` | `warp` | `heddle::warp` | Participants, primitives, resources and handoffs |
 | `jq_sched` | `execplan` | `heddle::execplan` | Bindings, synchronization and storage |
+
+### Grouped row identity and fixed execution
+
+A record carries its logical source slot `t * top_k + j`. The Plan
+stores that key at an expert-local row q. The local order is defined
+by the actual device append. Gather divides the key by top_k to get
+the token. Packing, when selected, writes a separate dense buffer at
+`prefix[expert].tokens + q`. Hidden storage uses the same grouped row.
+The weighted Down epilogue scatters back through the original slot.
+Different valid slots can carry the same external expert ID. The
+internal top-k operation emits distinct experts per token. The Plan
+therefore reserves different record strides for the two entry points.
+Both paths bound the live aggregate by the number of valid slots.
+Only the final consumer folds those slots in increasing j order.
+
+A tileview access refers to a buffer and version with a typed row map,
+effect, element offset, pitch and alignment. The current handlers accept
+the dense, grouped, gathered, scatter and interleaved-weight forms
+verified by the contraction, Plan and combine operations. Unsupported
+strides and offsets are errors. A View is an address relation. The
+selected packed strategy is responsible for the actual movement and
+its readiness event.
+
+TileEvents establishes symbolic writers and readers. TileDecompose
+carries hidden coverage into the candidate menu. TileToWarp binds the
+chosen scope and record geometry. At execution, each merged band
+publishes only after the FP32 fixup, SwiGLU, store and proxy fence.
+A routed Down cut [a,b) in a P-page input with H merged bands requires
+band indices [floor(aH/P), ceil(bH/P)). Acquire the intersected masks
+in each token block of the lease before requesting its first window.
+Shared work uses a full target. Frame reuse, final slot readability,
+combine ticket completion and global lease completion remain distinct.
+A CTA barrier cannot publish a value to another CTA.
+
+The default schedule uses one control item to advance disjoint direct
+intervals. Shared and routed Up precede their consumers in each local
+order. A blocked lease owns no new window. Within the CTA, eligible
+workers still acquire feed, chain, combine and control tasks using the
+validated masks and participant counts. Queue dispatch can be selected
+at compile time for transfer, borrowing or automatic register modes.
+A physical group number selects the resources of a collective. It does
+not choose its work kind. Window rotation retains ordered retirement
+and changes permission to use a released low run only under the
+sole-issuer rule in Dispatch::firstRequest.
 
 ## Compiler pipeline
 
@@ -2143,3 +2189,16 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
 | Hot shapes | Shared weight with row or transposed groups, or unpaired chains | Retain the existing production families | Transposed pair beat the row pair by 1.602× and lost to default on every tested key | The isolated specialization stays outside the registry | M5.2 report, Q10 |
 | Completion forecast | Pre-route demand or post-count original-owner event replay | Evaluate the latter offline using K64 service measurements | Conditional median absolute error 20.55% versus compiled 42.57% on GPU 0 | Counts and original ownership are unavailable at compile time | M5.2 report, Q11 |
 | Output ownership | Preallocated shared output or independently allocated Torch outputs | Preserve independently held outputs and captured graph storage | Both runtime ops had zero allocator calls over 100 replays | Concurrent execution needs separate domains or ordered streams | 6f355b2, 8e0a91c |
+
+### M5.3 decisions
+
+| ID | Where | Options | Choice | Evidence | Impact | Commit |
+|---|---|---|---|---|---|---|
+| M5.3-D01 | A33, dialects and registry | Dual names or one spelling | Regenerate the registry and all four dialects together | Ten entry points, 100 normalized snapshots, SASS and cache tests in heddle and cache | No change to CLI passes, Python API or v4 at the rename | a1d6096 |
+| M5.3-D02 | A03–05, Dispatch | Copy the executor or specialize the owner interval | One control owner advances fixed intervals. Replay descriptors only in the report build | 71 complete cases, F1/F0 1.1120 and F2/F1 1.0620 in arms | Schedule v5 excludes migration, borrowing and unassigned work in direct mode | c62a7e1 |
+| M5.3-D03 | A06–08, Plan and HiddenReady | Per-expert unique token capacity or retain every source slot. Full counter, segment counts or coverage bits | Use Bmax × k possible records per external expert and publish merged bands by device-scope RMW | Repeated IDs, reverse completion, 119,744 smaller predecessor sets. Bitmap / two counters 1.00503 on 55 keys | v6 sizes workspace and log stride. Bitmap keys can express cuts crossing word boundaries without replicating a counter per consumer | c0ffa2d |
+| M5.3-D04 | A09–10, TileToWarp through WarpToSched | Implicit order or typed shape, participants and supply | Bind registry contracts and the feed table through verified opcodes | W1 and W5 mutations move 1,512 and 2,766 feeds. Removing the producer fails | The same body supports both supplies and independent data coverage | 2bdeceb |
+| M5.3-D05 | A11–12, RuntimeTables | Infer input from phase or use actual input | Separate dense and resident Up prices. Keep the WGMMA path | 15 gather pairs, full vector and paired panels. Native / one-frame K128 at 0.74662 and 0.75295. Missing packed service fails lit | Schedule v7 consumes schema 6 fragment coordinates. Override must have an available price | f0ce49d |
+| M5.3-D06 | A13–15, page and combine tests | Change all splits and reclaim the reserve, or retain legal choices | Keep ordered FP32 fixup and the unrestricted storage envelope | Same / different CTA 0.93929 over 15 forced split cases. Storage-only comparison 1.00007 over 55 keys | Guard panel order, physical parity and cancellation without changing precision | de0b953 |
+| M5.3-D07 | A16–17, Dispatch::firstRequest | Static protected low run, full out-of-order reclamation or rotate after release | Let the sole unmet requester use the released run when the older high window is complete in extent | 55 pairs per arm in variants, 1.0314 and 1.0449. Blocked frames 24,416 to zero over 21 instrumented inputs. Large inputs can regress | Keep ordered head retirement, outstanding tickets and the reserve | 52efe58 |
+| M5.3-D08 | A18–20, ChooseCapabilities | General queue, direct, novel hints or adaptive rules | Default to direct. Preserve explicit queue mode. Do not promote early issue, hints or a new adaptive algorithm | Equal-resource 38-key F2/F1 1.0631. See release and regression for large-input costs | Rules freeze before launch. Exact work still depends on route. Dynamic features require a queue schedule | 20b3dfd |

@@ -1,0 +1,1206 @@
+{
+  "stamp": {
+    "command": "python -u /root/Jacquard_workspace/Jacquard/reports/m5.3/experiments/pages/pages.py",
+    "commit": "20b3dfd7905f2ccedc4afd38d9ecb53889ddd622",
+    "dirty": false,
+    "gpu": {
+      "index": "2",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-26T14:01:10.366520+00:00",
+    "uuid": "701b606f-5e57-e434-5e2b-d5cc774c3c9e",
+    "seed": 919
+  },
+  "menu": [
+    {
+      "w": "W1",
+      "setting": "K-64-64",
+      "compile": {
+        "cluster": 1,
+        "controllers": 1,
+        "dispatch": "direct",
+        "entries": [
+          {
+            "end": 1024,
+            "widths": [
+              8,
+              16,
+              32
+            ]
+          }
+        ],
+        "fragments": {
+          "capacity": 1,
+          "scan_limit": 1
+        },
+        "hidden": "slice",
+        "inbox": {
+          "capacity": 128
+        },
+        "kernel": {
+          "max_parts": 2,
+          "threads": 256,
+          "warpgroups": 2
+        },
+        "modes": [
+          {
+            "activation_bytes": 24576,
+            "caps": [
+              256,
+              256
+            ],
+            "executors": [
+              "mma",
+              "mma"
+            ],
+            "mma_inflight": 1,
+            "reserved_activation": 2,
+            "reserved_slots": 2,
+            "resident_bytes": 32768,
+            "slots": 3
+          }
+        ],
+        "pdl": true,
+        "pool": {
+          "page_k": [
+            64,
+            64
+          ],
+          "slot_bytes": 16384,
+          "unit_bytes": 1024,
+          "window": 2
+        },
+        "prefix": {
+          "pages": 0
+        },
+        "route": [
+          {
+            "end": 2,
+            "form": "gemv",
+            "splits": 8
+          },
+          {
+            "end": 4,
+            "form": "gemv",
+            "splits": 4
+          },
+          {
+            "end": 30,
+            "form": "gemv",
+            "splits": 2
+          },
+          {
+            "end": 46,
+            "form": "gemv",
+            "splits": 1
+          },
+          {
+            "end": 922,
+            "form": "mma",
+            "splits": 8
+          },
+          {
+            "end": 1024,
+            "form": "mma",
+            "splits": 4
+          }
+        ],
+        "static": {
+          "placement": "round_robin"
+        },
+        "strategies": [
+          "stream",
+          "outer",
+          "resident",
+          "packed"
+        ],
+        "trace_records": 8192,
+        "variants": [
+          {
+            "N": 8,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 8,
+            "S": 2,
+            "family": "row"
+          },
+          {
+            "N": 16,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 32,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 128,
+            "S": 1,
+            "family": "token"
+          }
+        ]
+      }
+    },
+    {
+      "w": "W1",
+      "setting": "K-128-64",
+      "reason": "Traceback (most recent call last):\n  File \"/tmp/jq53/final/reports/m5.1/diagnosis/build.py\", line 117, in build\n    a = jq.compile(spec, schedule=s, trace=kind == \"trace\", out_dir=str(p))\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 320, in compile\n    raise CompileError(f\"jacquard compile unsafe WGMMA code generation\\n{diagnostics}\")\njacquard.driver.CompileError: jacquard compile unsafe WGMMA code generation\nptxas info    : (C7510) Potential Performance Loss: wgmma.mma_async instructions are serialized due to wgmma pipeline crossing function boundary at a function call in the function 'jq_moe'\nptxas info    : 58 bytes gmem\nptxas info    : Compiling entry function 'jq_moe' for 'sm_90a'\nptxas info    : Function properties for jq_moe\n    32 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 255 registers, used 16 barriers, 32 bytes cumulative stack size\nptxas info    : Compile time = 12821.456 ms\nptxas info    : Function properties for _ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Function properties for _ZZN2jq2l24ctrl6ExpertINS_10generated06ConfigEE3runILi128ENS3_8LeaseLogEEEvjjT0_ENKUlvE1_clILi16ELi1ELb0ELNS0_3mma5ShareE0EEEDav\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Function properties for _ZZN2jq2l24ctrl6ExpertINS_10generated06ConfigEE3runILi128ENS3_8LeaseLogEEEvjjT0_ENKUlvE1_clILi32ELi1ELb0ELNS0_3mma5ShareE0EEEDav\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n\n"
+    },
+    {
+      "w": "W1",
+      "setting": "K-64-128",
+      "reason": "Traceback (most recent call last):\n  File \"/tmp/jq53/final/reports/m5.1/diagnosis/build.py\", line 117, in build\n    a = jq.compile(spec, schedule=s, trace=kind == \"trace\", out_dir=str(p))\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 320, in compile\n    raise CompileError(f\"jacquard compile unsafe WGMMA code generation\\n{diagnostics}\")\njacquard.driver.CompileError: jacquard compile unsafe WGMMA code generation\nptxas info    : (C7510) Potential Performance Loss: wgmma.mma_async instructions are serialized due to wgmma pipeline crossing function boundary at a function call in the function 'jq_moe'\nptxas info    : 58 bytes gmem\nptxas info    : Compiling entry function 'jq_moe' for 'sm_90a'\nptxas info    : Function properties for jq_moe\n    32 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 255 registers, used 16 barriers, 32 bytes cumulative stack size\nptxas info    : Compile time = 12154.623 ms\nptxas info    : Function properties for _ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Function properties for _ZZN2jq2l24ctrl6ExpertINS_10generated06ConfigEE3runILi128ENS3_8LeaseLogEEEvjjT0_ENKUlvE1_clILi16ELi1ELb0ELNS0_3mma5ShareE0EEEDav\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Function properties for _ZZN2jq2l24ctrl6ExpertINS_10generated06ConfigEE3runILi128ENS3_8LeaseLogEEEvjjT0_ENKUlvE1_clILi32ELi1ELb0ELNS0_3mma5ShareE0EEEDav\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n\n"
+    },
+    {
+      "w": "W1",
+      "setting": "K-128-128",
+      "compile": {
+        "cluster": 1,
+        "controllers": 1,
+        "dispatch": "direct",
+        "entries": [
+          {
+            "end": 1024,
+            "widths": [
+              8,
+              16,
+              32
+            ]
+          }
+        ],
+        "fragments": {
+          "capacity": 1,
+          "scan_limit": 1
+        },
+        "hidden": "slice",
+        "inbox": {
+          "capacity": 128
+        },
+        "kernel": {
+          "max_parts": 2,
+          "threads": 256,
+          "warpgroups": 2
+        },
+        "modes": [
+          {
+            "activation_bytes": 49152,
+            "caps": [
+              256,
+              256
+            ],
+            "executors": [
+              "mma",
+              "mma"
+            ],
+            "mma_inflight": 1,
+            "reserved_activation": 2,
+            "reserved_slots": 2,
+            "resident_bytes": 32768,
+            "slots": 3
+          }
+        ],
+        "pdl": true,
+        "pool": {
+          "page_k": [
+            128,
+            128
+          ],
+          "slot_bytes": 32768,
+          "unit_bytes": 2048,
+          "window": 2
+        },
+        "prefix": {
+          "pages": 0
+        },
+        "route": [
+          {
+            "end": 2,
+            "form": "gemv",
+            "splits": 8
+          },
+          {
+            "end": 4,
+            "form": "gemv",
+            "splits": 4
+          },
+          {
+            "end": 30,
+            "form": "gemv",
+            "splits": 2
+          },
+          {
+            "end": 46,
+            "form": "gemv",
+            "splits": 1
+          },
+          {
+            "end": 922,
+            "form": "mma",
+            "splits": 8
+          },
+          {
+            "end": 1024,
+            "form": "mma",
+            "splits": 4
+          }
+        ],
+        "static": {
+          "placement": "round_robin"
+        },
+        "strategies": [
+          "stream",
+          "outer",
+          "resident",
+          "packed"
+        ],
+        "trace_records": 8192,
+        "variants": [
+          {
+            "N": 8,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 8,
+            "S": 2,
+            "family": "row"
+          },
+          {
+            "N": 16,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 32,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 128,
+            "S": 1,
+            "family": "token"
+          }
+        ]
+      }
+    },
+    {
+      "w": "W1",
+      "setting": "K-256-256",
+      "reason": "Traceback (most recent call last):\n  File \"/tmp/jq53/final/reports/m5.1/diagnosis/build.py\", line 117, in build\n    a = jq.compile(spec, schedule=s, trace=kind == \"trace\", out_dir=str(p))\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 295, in compile\n    log = _run(\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 49, in _run\n    raise CompileError(\njacquard.driver.CompileError: /tmp/jq53/env-final/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1\nloc(\"/tmp/jq53/capture-final/art/W1/internal/K-256-256/prod/input.mlir\":1:1): error: jq-choose-capabilities: no legal ptxas probe and calibrated fragment layout for compile.pool.window and page_k for groups=2 frames=1\n\n"
+    },
+    {
+      "w": "W4",
+      "setting": "K-64-64",
+      "compile": {
+        "cluster": 1,
+        "controllers": 1,
+        "dispatch": "direct",
+        "entries": [
+          {
+            "end": 1024,
+            "widths": [
+              8,
+              16,
+              32
+            ]
+          }
+        ],
+        "fragments": {
+          "capacity": 1,
+          "scan_limit": 1
+        },
+        "hidden": "slice",
+        "inbox": {
+          "capacity": 8
+        },
+        "kernel": {
+          "max_parts": 2,
+          "threads": 256,
+          "warpgroups": 2
+        },
+        "modes": [
+          {
+            "activation_bytes": 24576,
+            "caps": [
+              256,
+              256
+            ],
+            "executors": [
+              "mma",
+              "mma"
+            ],
+            "mma_inflight": 1,
+            "reserved_activation": 2,
+            "reserved_slots": 2,
+            "resident_bytes": 65536,
+            "slots": 3
+          }
+        ],
+        "pdl": true,
+        "pool": {
+          "page_k": [
+            64,
+            64
+          ],
+          "slot_bytes": 16384,
+          "unit_bytes": 1024,
+          "window": 2
+        },
+        "prefix": {
+          "pages": 0
+        },
+        "route": [
+          {
+            "end": 4,
+            "form": "gemv",
+            "splits": 8
+          },
+          {
+            "end": 191,
+            "form": "gemv",
+            "splits": 2
+          },
+          {
+            "end": 1024,
+            "form": "gemv",
+            "splits": 1
+          }
+        ],
+        "static": {
+          "placement": "round_robin"
+        },
+        "strategies": [
+          "stream",
+          "outer",
+          "resident",
+          "packed"
+        ],
+        "trace_records": 8192,
+        "variants": [
+          {
+            "N": 8,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 8,
+            "S": 2,
+            "family": "row"
+          },
+          {
+            "N": 16,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 32,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 128,
+            "S": 1,
+            "family": "token"
+          }
+        ]
+      }
+    },
+    {
+      "w": "W4",
+      "setting": "K-128-64",
+      "reason": "Traceback (most recent call last):\n  File \"/tmp/jq53/final/reports/m5.1/diagnosis/build.py\", line 117, in build\n    a = jq.compile(spec, schedule=s, trace=kind == \"trace\", out_dir=str(p))\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 295, in compile\n    log = _run(\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 49, in _run\n    raise CompileError(\njacquard.driver.CompileError: /tmp/jq53/env-final/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1\nloc(\"/tmp/jq53/capture-final/art/W4/internal/K-128-64/prod/input.mlir\":1:1): error: jq-choose-capabilities: no legal ptxas probe and calibrated fragment layout for compile.pool.window and page_k for groups=2 frames=1\n\n"
+    },
+    {
+      "w": "W4",
+      "setting": "K-64-128",
+      "reason": "Traceback (most recent call last):\n  File \"/tmp/jq53/final/reports/m5.1/diagnosis/build.py\", line 117, in build\n    a = jq.compile(spec, schedule=s, trace=kind == \"trace\", out_dir=str(p))\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 295, in compile\n    log = _run(\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 49, in _run\n    raise CompileError(\njacquard.driver.CompileError: /tmp/jq53/env-final/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1\nloc(\"/tmp/jq53/capture-final/art/W4/internal/K-64-128/prod/input.mlir\":1:1): error: jq-choose-capabilities: no legal ptxas probe and calibrated fragment layout for compile.pool.window and page_k for groups=2 frames=1\n\n"
+    },
+    {
+      "w": "W4",
+      "setting": "K-128-128",
+      "reason": "Traceback (most recent call last):\n  File \"/tmp/jq53/final/reports/m5.1/diagnosis/build.py\", line 117, in build\n    a = jq.compile(spec, schedule=s, trace=kind == \"trace\", out_dir=str(p))\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 295, in compile\n    log = _run(\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 49, in _run\n    raise CompileError(\njacquard.driver.CompileError: /tmp/jq53/env-final/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1\nloc(\"/tmp/jq53/capture-final/art/W4/internal/K-128-128/prod/input.mlir\":1:1): error: jq-choose-capabilities: no legal ptxas probe and calibrated fragment layout for compile.pool.window and page_k for groups=2 frames=1\n\n"
+    },
+    {
+      "w": "W4",
+      "setting": "K-256-256",
+      "reason": "Traceback (most recent call last):\n  File \"/tmp/jq53/final/reports/m5.1/diagnosis/build.py\", line 117, in build\n    a = jq.compile(spec, schedule=s, trace=kind == \"trace\", out_dir=str(p))\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 295, in compile\n    log = _run(\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 49, in _run\n    raise CompileError(\njacquard.driver.CompileError: /tmp/jq53/env-final/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1\nloc(\"/tmp/jq53/capture-final/art/W4/internal/K-256-256/prod/input.mlir\":1:1): error: jq-choose-capabilities: no legal ptxas probe and calibrated fragment layout for compile.pool.window and page_k for groups=2 frames=1\n\n"
+    },
+    {
+      "w": "W5",
+      "setting": "K-64-64",
+      "compile": {
+        "cluster": 1,
+        "controllers": 1,
+        "dispatch": "direct",
+        "entries": [
+          {
+            "end": 1024,
+            "widths": [
+              8,
+              16,
+              32
+            ]
+          }
+        ],
+        "fragments": {
+          "capacity": 1,
+          "scan_limit": 1
+        },
+        "hidden": "slice",
+        "inbox": {
+          "capacity": 64
+        },
+        "kernel": {
+          "max_parts": 2,
+          "threads": 256,
+          "warpgroups": 2
+        },
+        "modes": [
+          {
+            "activation_bytes": 24576,
+            "caps": [
+              256,
+              256
+            ],
+            "executors": [
+              "mma",
+              "mma"
+            ],
+            "mma_inflight": 1,
+            "reserved_activation": 2,
+            "reserved_slots": 2,
+            "resident_bytes": 32768,
+            "slots": 3
+          }
+        ],
+        "pdl": true,
+        "pool": {
+          "page_k": [
+            64,
+            64
+          ],
+          "slot_bytes": 16384,
+          "unit_bytes": 1024,
+          "window": 2
+        },
+        "prefix": {
+          "pages": 0
+        },
+        "route": [
+          {
+            "end": 2,
+            "form": "gemv",
+            "splits": 4
+          },
+          {
+            "end": 33,
+            "form": "gemv",
+            "splits": 2
+          },
+          {
+            "end": 108,
+            "form": "gemv",
+            "splits": 1
+          },
+          {
+            "end": 1024,
+            "form": "mma",
+            "splits": 8
+          }
+        ],
+        "static": {
+          "placement": "round_robin"
+        },
+        "strategies": [
+          "stream",
+          "outer",
+          "resident",
+          "packed"
+        ],
+        "trace_records": 8192,
+        "variants": [
+          {
+            "N": 8,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 8,
+            "S": 2,
+            "family": "row"
+          },
+          {
+            "N": 16,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 32,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 128,
+            "S": 1,
+            "family": "token"
+          }
+        ]
+      }
+    },
+    {
+      "w": "W5",
+      "setting": "K-128-64",
+      "reason": "Traceback (most recent call last):\n  File \"/tmp/jq53/final/reports/m5.1/diagnosis/build.py\", line 117, in build\n    a = jq.compile(spec, schedule=s, trace=kind == \"trace\", out_dir=str(p))\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 320, in compile\n    raise CompileError(f\"jacquard compile unsafe WGMMA code generation\\n{diagnostics}\")\njacquard.driver.CompileError: jacquard compile unsafe WGMMA code generation\nptxas info    : (C7510) Potential Performance Loss: wgmma.mma_async instructions are serialized due to wgmma pipeline crossing function boundary at a function call in the function 'jq_moe'\nptxas info    : 42 bytes gmem\nptxas info    : Compiling entry function 'jq_moe' for 'sm_90a'\nptxas info    : Function properties for jq_moe\n    32 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 171 registers, used 16 barriers, 32 bytes cumulative stack size\nptxas info    : Compile time = 18133.080 ms\nptxas info    : Function properties for _ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Function properties for _ZZN2jq2l24ctrl6ExpertINS_10generated06ConfigEE3runILi128ENS3_8LeaseLogEEEvjjT0_ENKUlvE1_clILi128ELi1ELb1ELNS0_3mma5ShareE0EEEDav\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Function properties for _ZZN2jq2l24ctrl6ExpertINS_10generated06ConfigEE3runILi128ENS3_8LeaseLogEEEvjjT0_ENKUlvE1_clILi16ELi1ELb0ELNS0_3mma5ShareE0EEEDav\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Function properties for _ZZN2jq2l24ctrl6ExpertINS_10generated06ConfigEE3runILi128ENS3_8LeaseLogEEEvjjT0_ENKUlvE1_clILi32ELi1ELb0ELNS0_3mma5ShareE0EEEDav\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n\n"
+    },
+    {
+      "w": "W5",
+      "setting": "K-64-128",
+      "reason": "Traceback (most recent call last):\n  File \"/tmp/jq53/final/reports/m5.1/diagnosis/build.py\", line 117, in build\n    a = jq.compile(spec, schedule=s, trace=kind == \"trace\", out_dir=str(p))\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 320, in compile\n    raise CompileError(f\"jacquard compile unsafe WGMMA code generation\\n{diagnostics}\")\njacquard.driver.CompileError: jacquard compile unsafe WGMMA code generation\nptxas info    : (C7510) Potential Performance Loss: wgmma.mma_async instructions are serialized due to wgmma pipeline crossing function boundary at a function call in the function 'jq_moe'\nptxas info    : 42 bytes gmem\nptxas info    : Compiling entry function 'jq_moe' for 'sm_90a'\nptxas info    : Function properties for jq_moe\n    32 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 172 registers, used 16 barriers, 32 bytes cumulative stack size\nptxas info    : Compile time = 19905.445 ms\nptxas info    : Function properties for _ZN2jq2l24ctrl9Bootstrap5buildERKNS1_11PhaseConfigEPKj\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Function properties for _ZZN2jq2l24ctrl6ExpertINS_10generated06ConfigEE3runILi128ENS3_8LeaseLogEEEvjjT0_ENKUlvE1_clILi128ELi1ELb1ELNS0_3mma5ShareE0EEEDav\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Function properties for _ZZN2jq2l24ctrl6ExpertINS_10generated06ConfigEE3runILi128ENS3_8LeaseLogEEEvjjT0_ENKUlvE1_clILi16ELi1ELb0ELNS0_3mma5ShareE0EEEDav\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Function properties for _ZZN2jq2l24ctrl6ExpertINS_10generated06ConfigEE3runILi128ENS3_8LeaseLogEEEvjjT0_ENKUlvE1_clILi32ELi1ELb0ELNS0_3mma5ShareE0EEEDav\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n\n"
+    },
+    {
+      "w": "W5",
+      "setting": "K-128-128",
+      "compile": {
+        "cluster": 1,
+        "controllers": 1,
+        "dispatch": "direct",
+        "entries": [
+          {
+            "end": 1024,
+            "widths": [
+              8,
+              16,
+              32
+            ]
+          }
+        ],
+        "fragments": {
+          "capacity": 1,
+          "scan_limit": 1
+        },
+        "hidden": "slice",
+        "inbox": {
+          "capacity": 64
+        },
+        "kernel": {
+          "max_parts": 2,
+          "threads": 256,
+          "warpgroups": 2
+        },
+        "modes": [
+          {
+            "activation_bytes": 49152,
+            "caps": [
+              256,
+              256
+            ],
+            "executors": [
+              "mma",
+              "mma"
+            ],
+            "mma_inflight": 1,
+            "reserved_activation": 2,
+            "reserved_slots": 2,
+            "resident_bytes": 32768,
+            "slots": 3
+          }
+        ],
+        "pdl": true,
+        "pool": {
+          "page_k": [
+            128,
+            128
+          ],
+          "slot_bytes": 32768,
+          "unit_bytes": 2048,
+          "window": 2
+        },
+        "prefix": {
+          "pages": 0
+        },
+        "route": [
+          {
+            "end": 2,
+            "form": "gemv",
+            "splits": 4
+          },
+          {
+            "end": 33,
+            "form": "gemv",
+            "splits": 2
+          },
+          {
+            "end": 108,
+            "form": "gemv",
+            "splits": 1
+          },
+          {
+            "end": 1024,
+            "form": "mma",
+            "splits": 8
+          }
+        ],
+        "static": {
+          "placement": "round_robin"
+        },
+        "strategies": [
+          "stream",
+          "outer",
+          "resident",
+          "packed"
+        ],
+        "trace_records": 8192,
+        "variants": [
+          {
+            "N": 8,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 8,
+            "S": 2,
+            "family": "row"
+          },
+          {
+            "N": 16,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 32,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 128,
+            "S": 1,
+            "family": "token"
+          }
+        ]
+      }
+    },
+    {
+      "w": "W5",
+      "setting": "K-256-256",
+      "reason": "Traceback (most recent call last):\n  File \"/tmp/jq53/final/reports/m5.1/diagnosis/build.py\", line 117, in build\n    a = jq.compile(spec, schedule=s, trace=kind == \"trace\", out_dir=str(p))\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 295, in compile\n    log = _run(\n  File \"/tmp/jq53/final/python/jacquard/driver.py\", line 49, in _run\n    raise CompileError(\njacquard.driver.CompileError: /tmp/jq53/env-final/lib/python3.10/site-packages/jacquard/bin/jq-compile exited with status 1\nloc(\"/tmp/jq53/capture-final/art/W5/internal/K-256-256/prod/input.mlir\":1:1): error: jq-choose-capabilities: no legal ptxas probe and calibrated fragment layout for compile.pool.window and page_k for groups=2 frames=1\n\n"
+    },
+    {
+      "w": "W1",
+      "setting": "QK-64-64",
+      "compile": {
+        "cluster": 1,
+        "controllers": 1,
+        "dispatch": "queue",
+        "entries": [
+          {
+            "end": 1024,
+            "widths": [
+              8,
+              16,
+              32
+            ]
+          }
+        ],
+        "fragments": {
+          "capacity": 1,
+          "scan_limit": 1
+        },
+        "hidden": "slice",
+        "inbox": {
+          "capacity": 128
+        },
+        "kernel": {
+          "max_parts": 2,
+          "threads": 256,
+          "warpgroups": 2
+        },
+        "modes": [
+          {
+            "activation_bytes": 24576,
+            "caps": [
+              256,
+              256
+            ],
+            "executors": [
+              "mma",
+              "mma"
+            ],
+            "mma_inflight": 1,
+            "reserved_activation": 2,
+            "reserved_slots": 2,
+            "resident_bytes": 32768,
+            "slots": 3
+          }
+        ],
+        "pdl": true,
+        "pool": {
+          "page_k": [
+            64,
+            64
+          ],
+          "slot_bytes": 16384,
+          "unit_bytes": 1024,
+          "window": 2
+        },
+        "prefix": {
+          "pages": 0
+        },
+        "route": [
+          {
+            "end": 2,
+            "form": "gemv",
+            "splits": 8
+          },
+          {
+            "end": 4,
+            "form": "gemv",
+            "splits": 4
+          },
+          {
+            "end": 30,
+            "form": "gemv",
+            "splits": 2
+          },
+          {
+            "end": 46,
+            "form": "gemv",
+            "splits": 1
+          },
+          {
+            "end": 922,
+            "form": "mma",
+            "splits": 8
+          },
+          {
+            "end": 1024,
+            "form": "mma",
+            "splits": 4
+          }
+        ],
+        "static": {
+          "placement": "round_robin"
+        },
+        "strategies": [
+          "stream",
+          "outer",
+          "resident",
+          "packed"
+        ],
+        "trace_records": 8192,
+        "variants": [
+          {
+            "N": 8,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 8,
+            "S": 2,
+            "family": "row"
+          },
+          {
+            "N": 16,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 32,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 128,
+            "S": 1,
+            "family": "token"
+          }
+        ]
+      }
+    },
+    {
+      "w": "W1",
+      "setting": "QK-128-128",
+      "compile": {
+        "cluster": 1,
+        "controllers": 1,
+        "dispatch": "queue",
+        "entries": [
+          {
+            "end": 1024,
+            "widths": [
+              8,
+              16,
+              32
+            ]
+          }
+        ],
+        "fragments": {
+          "capacity": 1,
+          "scan_limit": 1
+        },
+        "hidden": "slice",
+        "inbox": {
+          "capacity": 128
+        },
+        "kernel": {
+          "max_parts": 2,
+          "threads": 256,
+          "warpgroups": 2
+        },
+        "modes": [
+          {
+            "activation_bytes": 49152,
+            "caps": [
+              256,
+              256
+            ],
+            "executors": [
+              "mma",
+              "mma"
+            ],
+            "mma_inflight": 1,
+            "reserved_activation": 2,
+            "reserved_slots": 2,
+            "resident_bytes": 32768,
+            "slots": 3
+          }
+        ],
+        "pdl": true,
+        "pool": {
+          "page_k": [
+            128,
+            128
+          ],
+          "slot_bytes": 32768,
+          "unit_bytes": 2048,
+          "window": 2
+        },
+        "prefix": {
+          "pages": 0
+        },
+        "route": [
+          {
+            "end": 2,
+            "form": "gemv",
+            "splits": 8
+          },
+          {
+            "end": 4,
+            "form": "gemv",
+            "splits": 4
+          },
+          {
+            "end": 30,
+            "form": "gemv",
+            "splits": 2
+          },
+          {
+            "end": 46,
+            "form": "gemv",
+            "splits": 1
+          },
+          {
+            "end": 922,
+            "form": "mma",
+            "splits": 8
+          },
+          {
+            "end": 1024,
+            "form": "mma",
+            "splits": 4
+          }
+        ],
+        "static": {
+          "placement": "round_robin"
+        },
+        "strategies": [
+          "stream",
+          "outer",
+          "resident",
+          "packed"
+        ],
+        "trace_records": 8192,
+        "variants": [
+          {
+            "N": 8,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 8,
+            "S": 2,
+            "family": "row"
+          },
+          {
+            "N": 16,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 32,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 128,
+            "S": 1,
+            "family": "token"
+          }
+        ]
+      }
+    },
+    {
+      "w": "W5",
+      "setting": "QK-64-64",
+      "compile": {
+        "cluster": 1,
+        "controllers": 1,
+        "dispatch": "queue",
+        "entries": [
+          {
+            "end": 1024,
+            "widths": [
+              8,
+              16,
+              32
+            ]
+          }
+        ],
+        "fragments": {
+          "capacity": 1,
+          "scan_limit": 1
+        },
+        "hidden": "slice",
+        "inbox": {
+          "capacity": 64
+        },
+        "kernel": {
+          "max_parts": 2,
+          "threads": 256,
+          "warpgroups": 2
+        },
+        "modes": [
+          {
+            "activation_bytes": 24576,
+            "caps": [
+              256,
+              256
+            ],
+            "executors": [
+              "mma",
+              "mma"
+            ],
+            "mma_inflight": 1,
+            "reserved_activation": 2,
+            "reserved_slots": 2,
+            "resident_bytes": 32768,
+            "slots": 3
+          }
+        ],
+        "pdl": true,
+        "pool": {
+          "page_k": [
+            64,
+            64
+          ],
+          "slot_bytes": 16384,
+          "unit_bytes": 1024,
+          "window": 2
+        },
+        "prefix": {
+          "pages": 0
+        },
+        "route": [
+          {
+            "end": 2,
+            "form": "gemv",
+            "splits": 4
+          },
+          {
+            "end": 33,
+            "form": "gemv",
+            "splits": 2
+          },
+          {
+            "end": 108,
+            "form": "gemv",
+            "splits": 1
+          },
+          {
+            "end": 1024,
+            "form": "mma",
+            "splits": 8
+          }
+        ],
+        "static": {
+          "placement": "round_robin"
+        },
+        "strategies": [
+          "stream",
+          "outer",
+          "resident",
+          "packed"
+        ],
+        "trace_records": 8192,
+        "variants": [
+          {
+            "N": 8,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 8,
+            "S": 2,
+            "family": "row"
+          },
+          {
+            "N": 16,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 32,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 128,
+            "S": 1,
+            "family": "token"
+          }
+        ]
+      }
+    },
+    {
+      "w": "W5",
+      "setting": "QK-128-128",
+      "compile": {
+        "cluster": 1,
+        "controllers": 1,
+        "dispatch": "queue",
+        "entries": [
+          {
+            "end": 1024,
+            "widths": [
+              8,
+              16,
+              32
+            ]
+          }
+        ],
+        "fragments": {
+          "capacity": 1,
+          "scan_limit": 1
+        },
+        "hidden": "slice",
+        "inbox": {
+          "capacity": 64
+        },
+        "kernel": {
+          "max_parts": 2,
+          "threads": 256,
+          "warpgroups": 2
+        },
+        "modes": [
+          {
+            "activation_bytes": 49152,
+            "caps": [
+              256,
+              256
+            ],
+            "executors": [
+              "mma",
+              "mma"
+            ],
+            "mma_inflight": 1,
+            "reserved_activation": 2,
+            "reserved_slots": 2,
+            "resident_bytes": 32768,
+            "slots": 3
+          }
+        ],
+        "pdl": true,
+        "pool": {
+          "page_k": [
+            128,
+            128
+          ],
+          "slot_bytes": 32768,
+          "unit_bytes": 2048,
+          "window": 2
+        },
+        "prefix": {
+          "pages": 0
+        },
+        "route": [
+          {
+            "end": 2,
+            "form": "gemv",
+            "splits": 4
+          },
+          {
+            "end": 33,
+            "form": "gemv",
+            "splits": 2
+          },
+          {
+            "end": 108,
+            "form": "gemv",
+            "splits": 1
+          },
+          {
+            "end": 1024,
+            "form": "mma",
+            "splits": 8
+          }
+        ],
+        "static": {
+          "placement": "round_robin"
+        },
+        "strategies": [
+          "stream",
+          "outer",
+          "resident",
+          "packed"
+        ],
+        "trace_records": 8192,
+        "variants": [
+          {
+            "N": 8,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 8,
+            "S": 2,
+            "family": "row"
+          },
+          {
+            "N": 16,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 32,
+            "S": 1,
+            "family": "row"
+          },
+          {
+            "N": 128,
+            "S": 1,
+            "family": "token"
+          }
+        ]
+      }
+    }
+  ]
+}

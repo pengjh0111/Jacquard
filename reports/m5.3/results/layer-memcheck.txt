@@ -1,0 +1,3 @@
+command=bash reports/m5.3/experiments/audit/run.sh commit=20b3dfd7905f2ccedc4afd38d9ecb53889ddd622 dirty=false
+========= COMPUTE-SANITIZER
+========= ERROR SUMMARY: 0 errors

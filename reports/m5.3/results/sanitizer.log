@@ -1,0 +1,19 @@
+command=bash reports/m5.3/experiments/safety/run.sh commit=20b3dfd7905f2ccedc4afd38d9ecb53889ddd622 dirty=false
+uuid, name, driver_version
+GPU-344fa712-6ca8-3673-b04b-33b9c3cbffac, NVIDIA H800, 580.173.02
+NVIDIA (R) Compute Sanitizer
+Copyright (c) 2020-2025 NVIDIA Corporation
+Version 2025.1.0.0 (build 35583870) (public-release)
+compute-sanitizer --tool memcheck --error-exitcode 32 build/tests/lib/test_page_pool
+========= COMPUTE-SANITIZER
+========= ERROR SUMMARY: 0 errors
+compute-sanitizer --tool memcheck --error-exitcode 32 build/tests/lib/test_issue
+========= COMPUTE-SANITIZER
+========= ERROR SUMMARY: 0 errors
+compute-sanitizer --tool memcheck --error-exitcode 32 build/tests/lib/test_combine_unit
+========= COMPUTE-SANITIZER
+BF16 combine max_abs_slots=0.0164470673 max_abs_output=0.0296049118 max_abs_reference=10.0789471
+========= ERROR SUMMARY: 0 errors
+compute-sanitizer --tool memcheck --error-exitcode 32 build/tests/lib/test_last_arrival
+========= COMPUTE-SANITIZER
+========= ERROR SUMMARY: 0 errors

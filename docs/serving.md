@@ -126,3 +126,23 @@ non-prefix masks, unreduced per-expert results and distributed execution
 are unsupported. Configurations bypassing the unquantized method hook
 are outside this plugin's registration boundary. Check the bound layer
 count and GPU trace on a new deployment.
+
+## M5.3 fixed execution
+
+Rebuild the local wheel and regenerate prepared artifacts after the
+Heddle migration. A read-only deployment needs an exact match for
+the current compiler, installed registry, headers, calibration, target
+device and schedule. The Python entry points and plugin name are
+unchanged. The default v7 plan uses direct ownership. To exercise
+migration, borrowing or automatic mode changes, request
+`{"compile": {"dispatch": "queue"}}` at compile time. A runtime update
+cannot change the compiled dispatch kind.
+
+The M5.3 installed-wheel check uses vLLM 0.11.0, EP1 and a local
+synthetic two-layer BF16 Qwen3 MoE. The framework performs the gate
+and passes the selected weights and IDs to the routed op. It receives
+a single weighted output per token. This interface cannot substitute
+for an unreduced per-expert result. The check includes eager, spawned
+worker, captured graph, plugin-off and fixed-prefix runs. A tied
+next-token score in the synthetic test changes a greedy continuation.
+See `reports/m5.3/REPORT.md` for the exact boundary and measurement.

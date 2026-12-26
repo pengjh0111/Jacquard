@@ -1,0 +1,215 @@
+{
+  "stamp": {
+    "command": "python /root/Jacquard_workspace/Jacquard/reports/m5.3/experiments/mutations/access.py",
+    "commit": "2bdeceb57482d6518f52b1d417020e376a402dd1",
+    "dirty": false,
+    "gpu": {
+      "index": "3",
+      "name": "NVIDIA H800",
+      "driver_version": "580.173.02",
+      "clocks.max.sm": "1980",
+      "clocks.max.memory": "2619",
+      "power.limit": "700.00",
+      "other_processes": []
+    },
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "time": "2026-12-26T12:04:25.340234+00:00",
+    "seed": 919,
+    "uuid": "5b5e235a-09a2-fe8b-7754-916b7eb85976"
+  },
+  "w": "W1",
+  "mode": "external",
+  "r": "uniform",
+  "b": 4,
+  "observations": {
+    "sliced": {
+      "error": 0.00390625,
+      "hidden": "slice",
+      "access": "auto",
+      "pack": [
+        0,
+        20,
+        22,
+        24,
+        27,
+        28,
+        35,
+        41,
+        46,
+        53,
+        57,
+        59,
+        64,
+        68,
+        71,
+        72,
+        74,
+        75,
+        77,
+        83,
+        86,
+        88,
+        108,
+        117,
+        118,
+        125,
+        127
+      ],
+      "hidden_stride": 24,
+      "keys": 324,
+      "sample": [
+        [
+          0,
+          1798286721990586176
+        ],
+        [
+          1,
+          1798286721990631712
+        ],
+        [
+          2,
+          1798286721990663904
+        ],
+        [
+          3,
+          1798286721990625856
+        ],
+        [
+          4,
+          1798286721990660800
+        ],
+        [
+          5,
+          1798286721990586208
+        ]
+      ],
+      "lease_count": 1512,
+      "domain_equal": true,
+      "ids_equal": true,
+      "output_equal": true,
+      "chains": 1512,
+      "feed": 0,
+      "config": [
+        "static constexpr int bandWords=1;",
+        "static constexpr int logStride=24;"
+      ]
+    },
+    "whole": {
+      "error": 0.00390625,
+      "hidden": "full",
+      "access": "auto",
+      "pack": [
+        0,
+        20,
+        22,
+        24,
+        27,
+        28,
+        35,
+        41,
+        46,
+        53,
+        57,
+        59,
+        64,
+        68,
+        71,
+        72,
+        74,
+        75,
+        77,
+        83,
+        86,
+        88,
+        108,
+        117,
+        118,
+        125,
+        127
+      ],
+      "hidden_stride": 1,
+      "keys": 27,
+      "sample": [
+        [
+          0,
+          1798286723583468928
+        ],
+        [
+          1,
+          1798286723583469632
+        ],
+        [
+          2,
+          1798286723583474624
+        ],
+        [
+          3,
+          1798286723583468736
+        ],
+        [
+          4,
+          1798286723583474752
+        ],
+        [
+          5,
+          1798286723583469280
+        ]
+      ],
+      "lease_count": 1512,
+      "domain_equal": true,
+      "ids_equal": true,
+      "output_equal": true,
+      "chains": 1512,
+      "feed": 0,
+      "config": [
+        "static constexpr int bandWords=0;",
+        "static constexpr int logStride=1;"
+      ]
+    },
+    "indirect": {
+      "error": 0.00390625,
+      "hidden": "slice",
+      "access": "stream",
+      "pack": [],
+      "hidden_stride": 24,
+      "keys": 324,
+      "sample": [
+        [
+          0,
+          1798286725238101984
+        ],
+        [
+          1,
+          1798286725238156352
+        ],
+        [
+          2,
+          1798286725238200096
+        ],
+        [
+          3,
+          1798286725238145376
+        ],
+        [
+          4,
+          1798286725238193344
+        ],
+        [
+          5,
+          1798286725238102016
+        ]
+      ],
+      "lease_count": 1512,
+      "domain_equal": true,
+      "ids_equal": true,
+      "output_equal": true,
+      "chains": 1512,
+      "feed": 0,
+      "config": [
+        "static constexpr int bandWords=1;",
+        "static constexpr int logStride=24;"
+      ]
+    }
+  }
+}

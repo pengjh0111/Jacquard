@@ -1,0 +1,5 @@
+{'command': 'python /tmp/jq53/cache.py before', 'commit': '7043f769e26fe49626d0b33e9bd4ccf0764aa5ac', 'dirty': False, 'gpu': {'index': '0', 'name': 'NVIDIA H800', 'driver_version': '580.173.02', 'clocks.max.sm': '1980', 'clocks.max.memory': '2619', 'power.limit': '700.00', 'other_processes': []}, 'torch': '2.8.0+cu128', 'cuda': '12.8', 'time': '2026-12-26T10:04:55.863540+00:00'}
+hit /tmp/jq53/cache-test/086f6dd5fee8e126fedc36b327e36172b517c225fd9024b70a549e4b7cbc035e
+{'command': 'python /tmp/jq53/work/heddle/cache.py after', 'commit': 'a1d6096059a02c837eda9ac8df7049ea15b71657', 'dirty': False, 'gpu': {'index': '0', 'name': 'NVIDIA H800', 'driver_version': '580.173.02', 'clocks.max.sm': '1980', 'clocks.max.memory': '2619', 'power.limit': '700.00', 'other_processes': []}, 'torch': '2.8.0+cu128', 'cuda': '12.8', 'time': '2026-12-26T10:31:55.751199+00:00'}
+prepare: no exact match at /tmp/jq53/cache-test/a0f747724d07f53975fbac027e4d419ad62b8691f46a6fcc7f278abd9860e98c for spec, schedule, device, calibration and installed compiler. Run prepare before worker startup
+hit /tmp/jq53/cache-test/a0f747724d07f53975fbac027e4d419ad62b8691f46a6fcc7f278abd9860e98c

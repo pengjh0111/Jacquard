@@ -93,3 +93,22 @@ longer chains. P10's fixed term describes the MMA region. Activation
 and reduction costs outside that region require separate probes.
 An early shared transfer can hide the first routed issue from the
 first-page timestamp. These limitations matter when interpreting E5.
+
+## Heddle activation sources
+
+Schedule version 7 binds the activation source separately from the
+projection. For a routed Up gather, use source 0 with the Up page K.
+Packing publishes a dense buffer, so a packed Up uses source 1 with
+that same Up K. A resident Up uses source 2 and zero activation
+preissue. Down reads dense H using its own K. The two extra entries
+per variant in `runtime.tables.up_source_cost` hold the dense and
+resident Up page prices in that order. Zero means the optional
+service is unavailable. A forced strategy selecting such an entry
+fails validation. The exact key also includes depth, preissue,
+orientation, tile, sharing, supply and measurement extent.
+
+These coordinates already exist in calibration schema 6. Regenerate
+older schedules with the installed compiler. Profiles do not price a
+variant measured on a different device or a different activation path.
+See the M5.3 source, layout and preissue experiments for the separation
+between fixed-price ablations and native automatic choices.

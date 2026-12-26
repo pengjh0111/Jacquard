@@ -1,0 +1,155 @@
+{
+  "stamp": {
+    "commit": "7043f769e26fe49626d0b33e9bd4ccf0764aa5ac",
+    "dirty": false,
+    "command": "bash reports/m5.3/experiments/heddle/run.sh before"
+  },
+  "entries": [
+    {
+      "w": "W1",
+      "mode": "external",
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 245
+      },
+      "smem": 192512,
+      "sass_lines": 95681,
+      "snapshots": 10
+    },
+    {
+      "w": "W1",
+      "mode": "internal",
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 247
+      },
+      "smem": 229376,
+      "sass_lines": 98705,
+      "snapshots": 10
+    },
+    {
+      "w": "W2",
+      "mode": "external",
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 245
+      },
+      "smem": 225280,
+      "sass_lines": 95681,
+      "snapshots": 10
+    },
+    {
+      "w": "W2",
+      "mode": "internal",
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 168
+      },
+      "smem": 231424,
+      "sass_lines": 167553,
+      "snapshots": 10
+    },
+    {
+      "w": "W3",
+      "mode": "external",
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 245
+      },
+      "smem": 190464,
+      "sass_lines": 95681,
+      "snapshots": 10
+    },
+    {
+      "w": "W3",
+      "mode": "internal",
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 255
+      },
+      "smem": 227328,
+      "sass_lines": 98225,
+      "snapshots": 10
+    },
+    {
+      "w": "W4",
+      "mode": "external",
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 168
+      },
+      "smem": 222208,
+      "sass_lines": 164385,
+      "snapshots": 10
+    },
+    {
+      "w": "W4",
+      "mode": "internal",
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 168
+      },
+      "smem": 173056,
+      "sass_lines": 165169,
+      "snapshots": 10
+    },
+    {
+      "w": "W5",
+      "mode": "external",
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 249
+      },
+      "smem": 190464,
+      "sass_lines": 115297,
+      "snapshots": 10
+    },
+    {
+      "w": "W5",
+      "mode": "internal",
+      "resources": {
+        "stack_bytes": 0,
+        "spill_store_bytes": 0,
+        "spill_load_bytes": 0,
+        "registers": 255
+      },
+      "smem": 227328,
+      "sass_lines": 117873,
+      "snapshots": 10
+    }
+  ],
+  "registry_keys": [
+    "jq_warp.step",
+    "jq_warp.fill.weight",
+    "jq_warp.fill.act",
+    "jq_warp.fill.act",
+    "jq_warp.finish.swiglu",
+    "jq_warp.finish.store_f32",
+    "jq_warp.router.mma",
+    "jq_warp.router.rows",
+    "jq_warp.select",
+    "jq_warp.finish.weighted_slot",
+    "jq_warp.reduce.combine",
+    "jq_warp.worker",
+    "jq_warp.feed",
+    "jq_warp.counter"
+  ]
+}
