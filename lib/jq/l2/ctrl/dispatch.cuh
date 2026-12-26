@@ -177,6 +177,12 @@ struct Dispatch {
     }
   }
 
+  // A resident frame already owns its whole contiguous run. If the
+  // low run rotated out, the only issuer holds the oldest unmet request.
+  __device__ bool firstRequest() {
+    return head == tail ||
+           (Capacity == 2 && head + 1 == tail && windows[head % Capacity].base >= reserveUnits);
+  }
   __device__ bool stopped() { return Ref(stop).load(cuda::memory_order_acquire); }
 
   template <class Log> __device__ bool start(const DispatchContext &c, Log &log) {
@@ -270,7 +276,7 @@ struct Dispatch {
       return false;
     }
     if constexpr (Direct) {
-      reserved = pool.template acquire<Depth>(stride(current), reserveUnits, head == tail);
+      reserved = pool.template acquire<Depth>(stride(current), reserveUnits, firstRequest());
       if (reserved) {
         auto &range = local.ranges[k.source];
         range.first += range.stride;
@@ -279,7 +285,7 @@ struct Dispatch {
       }
     } else
       reserved = issue<Depth>(pool, local, k, c.table, current.owner, c.owner, b.W, stride(current),
-                              reserveUnits, head == tail);
+                              reserveUnits, firstRequest());
     if (!reserved) {
       cursor = current.end;
       return false;
@@ -324,7 +330,7 @@ struct Dispatch {
     }
     auto w = reserved;
     if (!w)
-      w = pool.template acquire<Depth>(stride(current), reserveUnits, head == tail);
+      w = pool.template acquire<Depth>(stride(current), reserveUnits, firstRequest());
     if (!w)
       return false;
     reserved = {};
