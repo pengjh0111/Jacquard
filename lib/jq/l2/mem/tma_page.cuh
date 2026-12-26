@@ -13,7 +13,7 @@ template <class T, int Rows, int PageK> struct TmaPage {
       .cpp = "jq::l2::mem::TmaPage",
       .requirements = R"({"copy.tma":true})",
       .params = R"({"T":["bf16","f16"],"Rows":[64,128],"PageK":[64,128,256]})",
-      .implements = "jq_warp.fill.weight",
+      .implements = "warp.fill.weight",
       .templ = "T,Rows,PageK",
       .fill = "tma"};
   static constexpr int span = swizzleSpanBytes / sizeof(T);

@@ -15,8 +15,8 @@ using namespace mlir;
 #define GET_OP_CLASSES
 #include "jq/Dialect/Sched/SchedOps.cpp.inc"
 
-namespace jq::sched {
-void JqSchedDialect::initialize() {
+namespace heddle::execplan {
+void ExecPlanDialect::initialize() {
   addAttributes<
 #define GET_ATTRDEF_LIST
 #include "jq/Dialect/Sched/SchedAttrs.cpp.inc"
@@ -46,14 +46,14 @@ static LogicalResult checkLayout(Operation *op, DictionaryAttr ranges, int64_t c
 }
 
 LogicalResult Kernel::verify() {
-  auto layer = (*this)->getParentOfType<tile::Layer>();
-  auto cfg =
-      layer ? dyn_cast_or_null<warp::Config>(mlir::SymbolTable::lookupSymbolIn(layer, getConfig()))
-            : warp::Config{};
+  auto layer = (*this)->getParentOfType<heddle::tileview::Layer>();
+  auto cfg = layer ? dyn_cast_or_null<heddle::warp::Config>(
+                         mlir::SymbolTable::lookupSymbolIn(layer, getConfig()))
+                   : heddle::warp::Config{};
   if (!cfg || getGridAttr().getInt() < 1 || getThreads() != cfg.getWarps() * 32 ||
       getSmemBytesAttr().getInt() < 1 || getInterval().size() != 2 || getInterval().front() < 1 ||
       getInterval().back() < getInterval().front() ||
-      getInterval().back() > integer(layer.getDims(), schema::Bmax))
+      getInterval().back() > jq::integer(layer.getDims(), jq::schema::Bmax))
     return emitOpError("invalid launch configuration");
   Block &body = getBody().front();
   if (!llvm::hasSingleElement(body.getOps<Events>()) ||
@@ -69,9 +69,9 @@ LogicalResult Kernel::verify() {
   if (failed(checkLayout(workspace, workspace.getRanges(), bytes.getInt())) ||
       failed(checkLayout(smem, smem.getRanges(), getSmemBytesAttr().getInt())))
     return failure();
-  auto span = workspace.getRanges().getAs<DenseI64ArrayAttr>(schema::events);
+  auto span = workspace.getRanges().getAs<DenseI64ArrayAttr>(jq::schema::events);
   if (!span || span[1] % 8)
     return workspace.emitOpError("expected two whole counter banks");
   return checkLayout(events, events.getRanges(), span[1] / 8);
 }
-} // namespace jq::sched
+} // namespace heddle::execplan

@@ -15,12 +15,12 @@ namespace jq {
 namespace {
 class TileBuilder {
 public:
-  TileBuilder(func::FuncOp func, graph::MoeLayer layer, const LayerShape &shape)
+  TileBuilder(func::FuncOp func, heddle::dynamic_graph::MoeLayer layer, const LayerShape &shape)
       : func(func), graphLayer(layer), b(func), loc(layer.getLoc()), shape(shape) {}
 
   LogicalResult lower() {
     auto mode = graphLayer.getRouting().getMode();
-    bool internal = mode == graph::Mode::internal;
+    bool internal = mode == heddle::dynamic_graph::Mode::internal;
     auto checkInput = [&](Value value, llvm::StringRef expected) -> LogicalResult {
       auto arg = llvm::dyn_cast<BlockArgument>(value);
       auto name =
@@ -50,15 +50,15 @@ public:
                         num(schema::Bmax, shape.buckets.back())});
     if (shared)
       dims.append(num(schema::Is, is));
-    auto layer = createOp<tile::Layer>(b, loc,
-                                       {s("sym_name", func.getSymName()),
-                                        named("dims", dims.getDictionary(b.getContext())),
-                                        named("dtype", TypeAttr::get(shape.dtype)),
-                                        named("mode", graph::ModeAttr::get(b.getContext(), mode)),
-                                        named("buckets", b.getDenseI64ArrayAttr(shape.buckets))},
-                                       {}, {}, true);
+    auto layer = createOp<heddle::tileview::Layer>(
+        b, loc,
+        {s("sym_name", func.getSymName()), named("dims", dims.getDictionary(b.getContext())),
+         named("dtype", TypeAttr::get(shape.dtype)),
+         named("mode", heddle::dynamic_graph::ModeAttr::get(b.getContext(), mode)),
+         named("buckets", b.getDenseI64ArrayAttr(shape.buckets))},
+        {}, {}, true);
     b.setInsertionPointToEnd(&layer.getBody().front());
-    using namespace tile;
+    using namespace heddle::tileview;
     auto ctx = b.getContext();
     auto tokens = SymDimAttr::get(ctx, SymDim::tokens);
     auto pairs = SymDimAttr::get(ctx, SymDim::pairs);
@@ -77,7 +77,7 @@ public:
           {"ws2", graphLayer.getWs2()}}) {
       if (!value)
         continue;
-      auto type = llvm::cast<graph::WeightType>(value.getType());
+      auto type = llvm::cast<heddle::dynamic_graph::WeightType>(value.getType());
       auto arg = llvm::dyn_cast<BlockArgument>(value);
       auto param =
           arg ? func.getArgAttrOfType<StringAttr>(arg.getArgNumber(), "jq.param") : StringAttr{};
@@ -114,12 +114,13 @@ public:
     if (internal) {
       contract("router", "w_router", "x", "logits", e, h, Finish::logits, false, ActsIndex::token);
       auto r = graphLayer.getRouting();
-      createOp<tile::Select>(b, loc,
-                             {s("sym_name", "selection"), ref("logits", "logits"),
-                              ref("ids", "topk_ids"), ref("weights", "topk_w"), num("k", k),
-                              named("score", graph::ScoreAttr::get(ctx, *r.getScore())),
-                              named("renorm", b.getBoolAttr(*r.getRenorm())),
-                              named("logits_dtype", TypeAttr::get(r.getLogits()))});
+      createOp<heddle::tileview::Select>(
+          b, loc,
+          {s("sym_name", "selection"), ref("logits", "logits"), ref("ids", "topk_ids"),
+           ref("weights", "topk_w"), num("k", k),
+           named("score", heddle::dynamic_graph::ScoreAttr::get(ctx, *r.getScore())),
+           named("renorm", b.getBoolAttr(*r.getRenorm())),
+           named("logits_dtype", TypeAttr::get(r.getLogits()))});
     }
     if (shared) {
       contract("shared_up", "ws13", "x", "shared_h", 2 * is, h, Finish::swiglu, false,
@@ -152,22 +153,24 @@ private:
   NamedAttribute ref(llvm::StringRef key, llvm::StringRef value) {
     return named(key, FlatSymbolRefAttr::get(b.getContext(), value));
   }
-  void buffer(llvm::StringRef name, tile::BufferKind kind, llvm::ArrayRef<Attribute> dims,
-              Type dtype, std::optional<tile::Abi> abi = {}, Attribute layout = {},
+  void buffer(llvm::StringRef name, heddle::tileview::BufferKind kind,
+              llvm::ArrayRef<Attribute> dims, Type dtype,
+              std::optional<heddle::tileview::Abi> abi = {}, Attribute layout = {},
               StringAttr param = {}) {
-    NamedAttrList attrs(
-        {s("sym_name", name), named("kind", tile::BufferKindAttr::get(b.getContext(), kind)),
-         named("dims", b.getArrayAttr(dims)), named("dtype", TypeAttr::get(dtype))});
+    NamedAttrList attrs({s("sym_name", name),
+                         named("kind", heddle::tileview::BufferKindAttr::get(b.getContext(), kind)),
+                         named("dims", b.getArrayAttr(dims)),
+                         named("dtype", TypeAttr::get(dtype))});
     if (abi)
-      attrs.append("abi", tile::AbiAttr::get(b.getContext(), *abi));
+      attrs.append("abi", heddle::tileview::AbiAttr::get(b.getContext(), *abi));
     if (layout)
       attrs.append(named("layout", layout));
     if (param)
       attrs.append(named("param", param));
-    createOp<tile::Buffer>(b, loc, attrs.getAttrs());
+    createOp<heddle::tileview::Buffer>(b, loc, attrs.getAttrs());
   }
   func::FuncOp func;
-  graph::MoeLayer graphLayer;
+  heddle::dynamic_graph::MoeLayer graphLayer;
   OpBuilder b;
   Location loc;
   LayerShape shape;
@@ -198,16 +201,18 @@ private:
                            std::greater_equal<>()) != buckets.asArrayRef().end())
       return llvm::createStringError("jq.buckets must be positive and strictly increasing");
     for (auto func : llvm::make_early_inc_range(module.getOps<func::FuncOp>())) {
-      auto layers = func.getOps<graph::MoeLayer>();
+      auto layers = func.getOps<heddle::dynamic_graph::MoeLayer>();
       if (!llvm::hasSingleElement(layers))
-        return llvm::createStringError("expected one jq_graph.moe_layer in @%s",
+        return llvm::createStringError("expected one dynamic_graph.moe_layer in @%s",
                                        func.getSymName().str().c_str());
       auto layer = *layers.begin();
       auto x = llvm::cast<RankedTensorType>(layer.getX().getType());
-      auto w13 = llvm::cast<graph::WeightType>(layer.getW13().getType()).getShape();
+      auto w13 = llvm::cast<heddle::dynamic_graph::WeightType>(layer.getW13().getType()).getShape();
       std::optional<int64_t> shared;
       if (layer.getWs13())
-        shared = llvm::cast<graph::WeightType>(layer.getWs13().getType()).getShape()[0] / 2;
+        shared =
+            llvm::cast<heddle::dynamic_graph::WeightType>(layer.getWs13().getType()).getShape()[0] /
+            2;
       LayerShape shape{
           x.getDimSize(1),    w13[1] / 2,          w13[0], layer.getRouting().getTopK(), shared,
           x.getElementType(), buckets.asArrayRef()};

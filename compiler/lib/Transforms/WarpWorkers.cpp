@@ -9,11 +9,11 @@ namespace {
 class WarpWorkers : public impl::WarpWorkersBase<WarpWorkers> {
   void runOnOperation() override {
     OpBuilder b(&getContext());
-    getOperation().walk([&](warp::Config cfg) {
+    getOperation().walk([&](heddle::warp::Config cfg) {
       auto &body = cfg.getBody().front();
       b.setInsertionPointToEnd(&body);
-      for (auto type : body.getOps<warp::WorkType>()) {
-        createOp<warp::Opcode>(
+      for (auto type : body.getOps<heddle::warp::WorkType>()) {
+        createOp<heddle::warp::Opcode>(
             b, type.getLoc(),
             {b.getNamedAttr("sym_name",
                             b.getStringAttr("op" + std::to_string(type.getCostIndex()))),

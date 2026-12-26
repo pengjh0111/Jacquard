@@ -17,7 +17,8 @@ int main(int argc, char **argv) {
   jq::registerTestRename();
   jq::registerTestCostModel();
   mlir::DialectRegistry registry;
-  registry.insert<jq::graph::JqGraphDialect, jq::tile::JqTileDialect, jq::warp::JqWarpDialect,
-                  jq::sched::JqSchedDialect, mlir::func::FuncDialect>();
+  registry.insert<heddle::dynamic_graph::DynamicGraphDialect, heddle::tileview::TileViewDialect,
+                  heddle::warp::WarpDialect, heddle::execplan::ExecPlanDialect,
+                  mlir::func::FuncDialect>();
   return mlir::asMainReturnCode(mlir::MlirOptMain(argc, argv, "Jacquard IR optimizer", registry));
 }

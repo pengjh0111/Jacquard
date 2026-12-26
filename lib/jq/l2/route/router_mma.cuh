@@ -13,7 +13,7 @@ template <class T> struct RouterMma {
                                          .cpp = "jq::l2::route::RouterMma",
                                          .requirements = R"({"mma.family":"warpgroup_async"})",
                                          .params = R"({"T":["bf16"]})",
-                                         .implements = "jq_warp.router.mma",
+                                         .implements = "warp.router.mma",
                                          .templ = "T"};
   static constexpr int M = 64, N = 8, K = swizzleSpanBytes / sizeof(T);
   alignas(1024) uint8_t panel[2][(M + N) * swizzleSpanBytes];

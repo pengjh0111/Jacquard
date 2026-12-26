@@ -62,8 +62,9 @@ int main(int argc, char **argv) {
     return 0;
   }
   DialectRegistry registry;
-  registry.insert<func::FuncDialect, jq::graph::JqGraphDialect, jq::tile::JqTileDialect,
-                  jq::warp::JqWarpDialect, jq::sched::JqSchedDialect>();
+  registry.insert<func::FuncDialect, heddle::dynamic_graph::DynamicGraphDialect,
+                  heddle::tileview::TileViewDialect, heddle::warp::WarpDialect,
+                  heddle::execplan::ExecPlanDialect>();
   MLIRContext context(registry);
   context.loadAllAvailableDialects();
   auto input = parseSourceFile<ModuleOp>(source.getValue(), &context);

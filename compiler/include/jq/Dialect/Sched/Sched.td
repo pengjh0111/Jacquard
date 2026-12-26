@@ -5,7 +5,7 @@ include "jq/Dialect/Sched/SchedAttrs.td"
 
 
 
-class SchedOp<string name, list<Trait> traits = []> : Op<JqSched_Dialect, name, traits>;
+class SchedOp<string name, list<Trait> traits = []> : Op<ExecPlan_Dialect, name, traits>;
 
 def Sched_Kernel : SchedOp<"kernel", [Symbol, SymbolTable, SingleBlock, NoTerminator]> {
   let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$config, I64Attr:$grid,

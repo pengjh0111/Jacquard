@@ -10,7 +10,7 @@ namespace jq {
 #define GEN_PASS_DEF_TILETOWARP
 #include "jq/Transforms/Passes.h.inc"
 namespace {
-using namespace warp;
+using namespace heddle::warp;
 class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
   void runOnOperation() override {
     if (auto err = lower()) {
@@ -29,7 +29,7 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       return cfg.takeError();
     auto &c = *cfg;
     auto *limits = c.document.getObject("limits");
-    auto layer = *module.getOps<tile::Layer>().begin();
+    auto layer = *module.getOps<heddle::tileview::Layer>().begin();
     OpRegistry registry(module->getAttrOfType<ArrayAttr>("jq.ops"), attr, *target);
     auto ctx = &getContext();
     OpBuilder b(ctx);
@@ -51,28 +51,27 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     int64_t index = 0;
     std::string problem;
     auto dtype = str("T", "bf16");
-    auto weight =
-        registry.select("jq_warp.fill.weight",
-                        {dtype, num("Rows", target->mma.m), num("PageK", c.pageK)}, {}, 0, 0);
+    auto weight = registry.select(
+        "warp.fill.weight", {dtype, num("Rows", target->mma.m), num("PageK", c.pageK)}, {}, 0, 0);
     if (!weight)
       return weight.takeError();
-    auto pick = registry.select("jq_warp.select", {}, {}, integer(layer.getDims(), schema::K),
+    auto pick = registry.select("warp.select", {}, {}, integer(layer.getDims(), schema::K),
                                 integer(layer.getDims(), schema::E));
     if (!pick)
       return pick.takeError();
-    if (layer.getMode() == graph::Mode::internal) {
+    if (layer.getMode() == heddle::dynamic_graph::Mode::internal) {
       for (bool mma : {false, true}) {
         if (!(mma ? c.routeMma : c.routeRows))
           continue;
         auto route =
-            registry.select(mma ? "jq_warp.router.mma" : "jq_warp.router.rows", {dtype}, {}, 0, 0);
+            registry.select(mma ? "warp.router.mma" : "warp.router.rows", {dtype}, {}, 0, 0);
         if (!route)
           return route.takeError();
       }
     }
     for (auto index : {"token", "pair"}) {
       auto fill = registry.select(
-          "jq_warp.fill.act", {dtype, num("BK_bytes", panelBytes), str("index", index)}, {}, 0, 0);
+          "warp.fill.act", {dtype, num("BK_bytes", panelBytes), str("index", index)}, {}, 0, 0);
       if (!fill)
         return fill.takeError();
     }
@@ -114,7 +113,7 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       auto executor = family == "share_weight" || family == "share_activation"
                           ? Executor::pair
                           : Executor::warpgroup;
-      consumers.push_back(add(WorkKind::chain, executor, "jq_warp.step",
+      consumers.push_back(add(WorkKind::chain, executor, "warp.step",
                               {dtype, num("M", target->mma.m), num("N", n), num("S", states)},
                               n * states, family));
       rows.push_back(
@@ -122,9 +121,9 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       tokens.push_back(family == "token" ? target->mma.m : n * (family == "share_weight" ? 2 : 1));
     }
     auto suppliers = consumers;
-    suppliers.push_back(add(WorkKind::feed, Executor::warp, "jq_warp.feed"));
-    pair.push_back(add(WorkKind::combine, Executor::warp, "jq_warp.reduce.combine", {dtype}));
-    auto control = add(WorkKind::control, Executor::warp, "jq_warp.worker");
+    suppliers.push_back(add(WorkKind::feed, Executor::warp, "warp.feed"));
+    pair.push_back(add(WorkKind::combine, Executor::warp, "warp.reduce.combine", {dtype}));
+    auto control = add(WorkKind::control, Executor::warp, "warp.worker");
     pair.push_back(control);
     suppliers.push_back(control);
     if (!problem.empty())

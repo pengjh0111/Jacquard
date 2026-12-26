@@ -42,7 +42,7 @@ template <int MaxPerLane, int MaxK> struct TopkSelect {
       .cpp = "jq::l2::route::TopkSelect",
       .requirements = R"json({})json",
       .params = R"json({"score":["softmax"],"MaxPerLane":[16],"MaxK":[32]})json",
-      .implements = "jq_warp.select",
+      .implements = "warp.select",
       .templ = "MaxPerLane,MaxK",
       .maxK = 32,
       .maxE = 512};

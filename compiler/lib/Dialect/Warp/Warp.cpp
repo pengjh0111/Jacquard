@@ -15,8 +15,8 @@ using namespace mlir;
 #define GET_OP_CLASSES
 #include "jq/Dialect/Warp/WarpOps.cpp.inc"
 
-namespace jq::warp {
-void JqWarpDialect::initialize() {
+namespace heddle::warp {
+void WarpDialect::initialize() {
   addAttributes<
 #define GET_ATTRDEF_LIST
 #include "jq/Dialect/Warp/WarpAttrs.cpp.inc"
@@ -32,9 +32,9 @@ LogicalResult Config::verify() {
     return emitOpError("missing warpgroups");
   return success();
 }
-} // namespace jq::warp
+} // namespace heddle::warp
 
-namespace jq::warp {
+namespace heddle::warp {
 namespace {
 template <class Op> Op resolve(Operation *op, StringRef name) {
   return dyn_cast_or_null<Op>(mlir::SymbolTable::lookupSymbolIn(op->getParentOp(), name));
@@ -100,14 +100,15 @@ LogicalResult StaticLease::verify() {
 }
 
 namespace {
-LogicalResult verifyPool(Block &body, Pool pool, const TargetSpec &target) {
-  if (pool.getFullArrivals() != warpSize + 1 || pool.getEmptyArrivals() != 2 * warpsPerGroup)
+LogicalResult verifyPool(Block &body, Pool pool, const jq::TargetSpec &target) {
+  if (pool.getFullArrivals() != jq::warpSize + 1 ||
+      pool.getEmptyArrivals() != 2 * jq::warpsPerGroup)
     return pool.emitOpError("incorrect full or empty participation budget");
   if (pool.getInitialPhase() != 0 || !pool.getDepth() || pool.getDepth() > 32)
     return pool.emitOpError("invalid initial phase or window depth");
   auto k = pool.getPageK();
   if (k.size() != 2 || !llvm::all_of(k, [&](auto p) {
-        return p > 0 && p <= int64_t(pool.getSlotBytes() / 2) && p % (panelBytes / 2) == 0;
+        return p > 0 && p <= int64_t(pool.getSlotBytes() / 2) && p % (jq::panelBytes / 2) == 0;
       }))
     return pool.emitOpError("expected two positive panel-aligned K ranges");
   auto bytes = pool.getSlotBytes() + pool.getPageActivation();
@@ -152,13 +153,13 @@ LogicalResult verifyPool(Block &body, Pool pool, const TargetSpec &target) {
   }
   return success();
 }
-LogicalResult verifyModes(Config config, const TargetSpec &target, const DeviceInfo &device,
+LogicalResult verifyModes(Config config, const jq::TargetSpec &target, const jq::DeviceInfo &device,
                           Pool pool) {
   Block &body = config.getBody().front();
   uint64_t groups = config.getWarpgroups().value_or(0);
-  if (!groups || groups > target.threadsPerCtaMax / threadsPerGroup ||
-      config.getWarps() != groups * warpsPerGroup ||
-      config.getThreads() != groups * threadsPerGroup)
+  if (!groups || groups > target.threadsPerCtaMax / jq::threadsPerGroup ||
+      config.getWarps() != groups * jq::warpsPerGroup ||
+      config.getThreads() != groups * jq::threadsPerGroup)
     return config.emitOpError("invalid thread geometry for warpgroups ") << groups;
   if (!target.regs.realloc || !target.has({"regs.realloc"}))
     return config.emitOpError("register modes require regs.realloc");
@@ -187,7 +188,7 @@ LogicalResult verifyModes(Config config, const TargetSpec &target, const DeviceI
     for (auto [cap, list] : llvm::zip_equal(caps, lists)) {
       if (!target.regs.realloc->contains(cap))
         return mode.emitOpError("illegal setmaxnreg value ") << cap;
-      total += cap * threadsPerGroup;
+      total += cap * jq::threadsPerGroup;
       auto allowed = dyn_cast<ArrayAttr>(list);
       if (!allowed)
         return mode.emitOpError("expected capability list, got ") << list;
@@ -207,7 +208,7 @@ LogicalResult verifyModes(Config config, const TargetSpec &target, const DeviceI
         if (work.getExecutor() == Executor::pair &&
             (groups != 2 || lists[0] != lists[1] || caps[0] != caps[1]))
           return mode.emitOpError("paired chain requires two identical members for ") << entry;
-        uint64_t parallel = work.getExecutor() == Executor::warp ? warpsPerGroup : 1;
+        uint64_t parallel = work.getExecutor() == Executor::warp ? jq::warpsPerGroup : 1;
         maxScratch = std::max(maxScratch, parallel * work.getSmem());
         reachable.insert(work);
       }
@@ -215,7 +216,7 @@ LogicalResult verifyModes(Config config, const TargetSpec &target, const DeviceI
     }
     if (total > registers)
       return mode.emitOpError("register allocation ") << total << " exceeds pool " << registers;
-    auto launchQuantum = groups * threadsPerGroup * target.regs.realloc->step;
+    auto launchQuantum = groups * jq::threadsPerGroup * target.regs.realloc->step;
     auto usable = registers / launchQuantum * launchQuantum;
     if (total > usable)
       return mode.emitOpError("register allocation ")
@@ -259,10 +260,12 @@ LogicalResult Config::verifyRegions() {
   if (!llvm::hasSingleElement(pools) || !llvm::hasSingleElement(controls))
     return emitOpError("expected exactly one pool and one controller");
   auto module = (*this)->getParentOfType<ModuleOp>();
-  auto target = TargetSpec::read(module->getAttrOfType<DictionaryAttr>("jq.target"), "jq.target");
+  auto target =
+      jq::TargetSpec::read(module->getAttrOfType<DictionaryAttr>("jq.target"), "jq.target");
   if (!target)
     return emitOpError() << llvm::toString(target.takeError());
-  auto device = DeviceInfo::read(module->getAttrOfType<DictionaryAttr>("jq.device"), "jq.device");
+  auto device =
+      jq::DeviceInfo::read(module->getAttrOfType<DictionaryAttr>("jq.device"), "jq.device");
   if (!device)
     return emitOpError() << llvm::toString(device.takeError());
   auto control = *controls.begin();
@@ -279,4 +282,4 @@ LogicalResult Opcode::verify() {
     return emitOpError("invalid work type or index ") << getWorktype() << ", " << getCode();
   return success();
 }
-} // namespace jq::warp
+} // namespace heddle::warp

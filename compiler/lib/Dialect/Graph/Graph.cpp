@@ -9,7 +9,7 @@ using namespace mlir;
 #include "jq/Dialect/Graph/GraphDialect.cpp.inc"
 #include "jq/Dialect/Graph/GraphEnums.cpp.inc"
 
-namespace jq::graph {
+namespace heddle::dynamic_graph {
 static ParseResult parseWeightShape(AsmParser &parser, llvm::SmallVectorImpl<int64_t> &shape,
                                     Type &element) {
   return failure(parser.parseDimensionList(shape, /*allowDynamic=*/false) ||
@@ -21,7 +21,7 @@ static void printWeightShape(AsmPrinter &printer, llvm::ArrayRef<int64_t> shape,
     printer << dim << 'x';
   printer << element;
 }
-} // namespace jq::graph
+} // namespace heddle::dynamic_graph
 
 #define GET_ATTRDEF_CLASSES
 #include "jq/Dialect/Graph/GraphAttrs.cpp.inc"
@@ -30,8 +30,8 @@ static void printWeightShape(AsmPrinter &printer, llvm::ArrayRef<int64_t> shape,
 #define GET_OP_CLASSES
 #include "jq/Dialect/Graph/GraphOps.cpp.inc"
 
-namespace jq::graph {
-void JqGraphDialect::initialize() {
+namespace heddle::dynamic_graph {
+void DynamicGraphDialect::initialize() {
   addAttributes<
 #define GET_ATTRDEF_LIST
 #include "jq/Dialect/Graph/GraphAttrs.cpp.inc"
@@ -55,7 +55,7 @@ Attribute RoutingAttr::parse(AsmParser &parser, Type) {
     return {};
   auto mode = symbolizeMode(spelling);
   if (!mode) {
-    parser.emitError(loc) << "jq_graph.routing: invalid mode " << spelling;
+    parser.emitError(loc) << "dynamic_graph.routing: invalid mode " << spelling;
     return {};
   }
   if (parser.parseComma() || parser.parseKeyword("top_k") || parser.parseEqual() ||
@@ -70,7 +70,7 @@ Attribute RoutingAttr::parse(AsmParser &parser, Type) {
       return {};
     score = symbolizeScore(spelling);
     if (!score) {
-      parser.emitError(loc) << "jq_graph.routing: invalid score " << spelling;
+      parser.emitError(loc) << "dynamic_graph.routing: invalid score " << spelling;
       return {};
     }
     if (parser.parseComma() || parser.parseKeyword("renorm") || parser.parseEqual() ||
@@ -81,7 +81,7 @@ Attribute RoutingAttr::parse(AsmParser &parser, Type) {
                  .Case("false", false)
                  .Default(std::nullopt);
     if (!renorm) {
-      parser.emitError(loc) << "jq_graph.routing: invalid renorm " << spelling;
+      parser.emitError(loc) << "dynamic_graph.routing: invalid renorm " << spelling;
       return {};
     }
     if (parser.parseComma() || parser.parseKeyword("logits") || parser.parseEqual() ||
@@ -105,20 +105,20 @@ LogicalResult RoutingAttr::verify(llvm::function_ref<InFlightDiagnostic()> emitE
                                   int64_t topK, std::optional<Score> score,
                                   std::optional<bool> renorm, Type logits) {
   if (topK < 1)
-    return emitError() << "jq_graph.routing: expected top_k >= 1, got " << topK;
+    return emitError() << "dynamic_graph.routing: expected top_k >= 1, got " << topK;
   if (mode == Mode::internal && (!score || !renorm || !logits))
-    return emitError() << "jq_graph.routing: internal mode requires score, renorm and logits";
+    return emitError() << "dynamic_graph.routing: internal mode requires score, renorm and logits";
   if (mode == Mode::external && (score || renorm || logits))
-    return emitError() << "jq_graph.routing: external mode accepts only mode and top_k";
+    return emitError() << "dynamic_graph.routing: external mode accepts only mode and top_k";
   return success();
 }
 
 LogicalResult LayoutAttr::verify(llvm::function_ref<InFlightDiagnostic()> emitError,
                                  LayoutKind kind, std::optional<int64_t> group) {
   if (kind == LayoutKind::gate_up_interleave && (!group || *group < 1))
-    return emitError() << "jq_graph.layout: gate_up_interleave requires a positive group size";
+    return emitError() << "dynamic_graph.layout: gate_up_interleave requires a positive group size";
   if (kind == LayoutKind::row_major && group)
-    return emitError() << "jq_graph.layout: row_major group is invalid: " << *group;
+    return emitError() << "dynamic_graph.layout: row_major group is invalid: " << *group;
   return success();
 }
 
@@ -128,9 +128,9 @@ LogicalResult WeightType::verify(llvm::function_ref<InFlightDiagnostic()> emitEr
                                  llvm::ArrayRef<int64_t> shape, Type type, LayoutAttr) {
   if ((shape.size() != 2 && shape.size() != 3) ||
       llvm::any_of(shape, [](int64_t dim) { return dim < 1; }))
-    return emitError() << "jq_graph.weight: expected positive rank-2 or rank-3 dimensions";
+    return emitError() << "dynamic_graph.weight: expected positive rank-2 or rank-3 dimensions";
   if (!isStorageType(type))
-    return emitError() << "jq_graph.weight: expected bf16 or f16 element type, got " << type;
+    return emitError() << "dynamic_graph.weight: expected bf16 or f16 element type, got " << type;
   return success();
 }
 
@@ -248,4 +248,4 @@ LogicalResult MoeLayer::verify() {
                     internal ? getResult(2).getType() : getWeights().getType(), routing.getTopK(),
                     experts);
 }
-} // namespace jq::graph
+} // namespace heddle::dynamic_graph

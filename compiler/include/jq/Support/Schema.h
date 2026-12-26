@@ -16,6 +16,6 @@ inline constexpr llvm::StringLiteral plan_counts = "plan_counts";
 inline constexpr llvm::StringLiteral plan_offsets = "plan_offsets";
 inline constexpr llvm::StringLiteral plan_pairs = "plan_pairs";
 inline constexpr llvm::StringLiteral cta_done = "cta_done";
-inline constexpr llvm::StringLiteral swiglu = "jq_warp.finish.swiglu";
-inline constexpr llvm::StringLiteral identity = "jq_warp.finish.store_f32";
+inline constexpr llvm::StringLiteral swiglu = "warp.finish.swiglu";
+inline constexpr llvm::StringLiteral identity = "warp.finish.store_f32";
 } // namespace jq::schema

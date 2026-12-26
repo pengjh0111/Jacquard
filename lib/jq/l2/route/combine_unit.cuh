@@ -11,7 +11,7 @@ template <class T> struct CombineUnit {
                                          .header = "jq/l2/route/combine_unit.cuh",
                                          .cpp = "jq::l2::route::CombineUnit",
                                          .params = R"({"T":["bf16","f16"]})",
-                                         .implements = "jq_warp.reduce.combine",
+                                         .implements = "warp.reduce.combine",
                                          .templ = "T"};
 
   const int32_t *ids;

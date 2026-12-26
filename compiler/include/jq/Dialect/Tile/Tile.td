@@ -5,11 +5,11 @@ include "jq/Dialect/Tile/TileAttrs.td"
 include "jq/Dialect/Graph/Graph.td"
 
 
-class TileOp<string mnemonic, list<Trait> traits = []> : Op<JqTile_Dialect, mnemonic, traits>;
+class TileOp<string mnemonic, list<Trait> traits = []> : Op<TileView_Dialect, mnemonic, traits>;
 
 def Tile_Layer : TileOp<"layer", [Symbol, SymbolTable, SingleBlock, NoTerminator, IsolatedFromAbove]> {
   let arguments = (ins SymbolNameAttr:$sym_name, DictionaryAttr:$dims, TypeAttr:$dtype,
-                       JqGraph_ModeAttr:$mode, DenseI64ArrayAttr:$buckets);
+                       DynamicGraph_ModeAttr:$mode, DenseI64ArrayAttr:$buckets);
   let regions = (region AnyRegion:$body);
   let assemblyFormat = "$sym_name attr-dict-with-keyword $body";
   let hasVerifier = 1;
@@ -17,7 +17,7 @@ def Tile_Layer : TileOp<"layer", [Symbol, SymbolTable, SingleBlock, NoTerminator
 
 def Tile_Buffer : TileOp<"buffer", [Symbol]> {
   let arguments = (ins SymbolNameAttr:$sym_name, Tile_BufferKindAttr:$kind, OptionalAttr<Tile_AbiAttr>:$abi, ArrayAttr:$dims,
-                       TypeAttr:$dtype, OptionalAttr<JqGraph_LayoutAttr>:$layout, OptionalAttr<StrAttr>:$param);
+                       TypeAttr:$dtype, OptionalAttr<DynamicGraph_LayoutAttr>:$layout, OptionalAttr<StrAttr>:$param);
   let assemblyFormat = "$sym_name $kind (`abi` `(` $abi^ `)`)? custom<BufferDims>($dims) $dtype attr-dict";
   let hasVerifier = 1;
 }
@@ -42,7 +42,7 @@ def Tile_Contract : TileOp<"contract", [Symbol]> {
 def Tile_Select : TileOp<"select", [Symbol]> {
   let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$logits,
     FlatSymbolRefAttr:$ids, FlatSymbolRefAttr:$weights, I64Attr:$k,
-    JqGraph_ScoreAttr:$score, BoolAttr:$renorm, TypeAttr:$logits_dtype,
+    DynamicGraph_ScoreAttr:$score, BoolAttr:$renorm, TypeAttr:$logits_dtype,
     OptionalAttr<ArrayAttr>:$placement);
   let assemblyFormat = "$sym_name $logits `->` $ids `,` $weights `k` $k `score` $score attr-dict";
   let hasVerifier = 1;

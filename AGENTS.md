@@ -1,7 +1,7 @@
 # Jacquard — Agent Guide
 
 Jacquard compiles one Mixture-of-Experts (MoE) layer into a single persistent GPU megakernel.
-The compiler lowers a layer through four MLIR dialects (jq_graph -> jq_tile -> jq_warp -> jq_sched)
+The compiler lowers a layer through four MLIR dialects (dynamic_graph -> tileview -> warp -> execplan)
 and emits CUDA C++ that instantiates the hand-written warp-level library jq-lib.
 Read docs/design.md before changing any interface.
 
@@ -83,7 +83,7 @@ is committed. Reports of earlier milestones change only to correct factual error
 
 ## Commits
 
-- Format: `[scope] summary`, for example `[compiler] add jq_tile dialect`.
+- Format: `[scope] summary`, for example `[compiler] add tileview dialect`.
 - Scopes: build, compiler, lib, runtime, frontend, tests, bench, reports, docs, scripts.
 - English, imperative mood, at most 72 characters, no trailing period. Add a body only when the
   reason is not obvious, at most 3 lines.

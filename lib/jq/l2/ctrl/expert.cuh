@@ -95,7 +95,7 @@ struct FeedBinding {
                                          .cls = "ctrl",
                                          .header = "jq/l2/ctrl/expert.cuh",
                                          .cpp = "jq::l2::ctrl::Expert",
-                                         .implements = "jq_warp.feed",
+                                         .implements = "warp.feed",
                                          .templ = "Config"};
 };
 struct ExpertBinding {
@@ -103,7 +103,7 @@ struct ExpertBinding {
                                          .cls = "ctrl",
                                          .header = "jq/l2/ctrl/expert.cuh",
                                          .cpp = "jq::l2::ctrl::Expert",
-                                         .implements = "jq_warp.worker",
+                                         .implements = "warp.worker",
                                          .templ = "Config"};
 };
 template <class C> struct Expert {

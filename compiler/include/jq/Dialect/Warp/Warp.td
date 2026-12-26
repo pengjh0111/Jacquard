@@ -5,7 +5,7 @@ include "jq/Dialect/Warp/WarpAttrs.td"
 include "jq/Dialect/Tile/TileAttrs.td"
 
 
-class WarpOp<string name, list<Trait> traits = []> : Op<JqWarp_Dialect, name, traits>;
+class WarpOp<string name, list<Trait> traits = []> : Op<Warp_Dialect, name, traits>;
 
 def Warp_Config : WarpOp<"config", [Symbol, SymbolTable, SingleBlock, NoTerminator]> {
   let arguments = (ins SymbolNameAttr:$sym_name, I64Attr:$warps, UnitAttr:$realloc,

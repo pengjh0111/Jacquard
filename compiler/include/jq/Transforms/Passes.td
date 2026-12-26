@@ -18,7 +18,7 @@ def AttachSpecs : Pass<"jq-attach-specs", "::mlir::ModuleOp"> {
 
 def GraphNormalize : Pass<"jq-graph-normalize", "::mlir::ModuleOp"> {
   let summary = "Fold the imported MoE graph into a single layer operation";
-  let dependentDialects = ["::jq::graph::JqGraphDialect", "::mlir::func::FuncDialect"];
+  let dependentDialects = ["::heddle::dynamic_graph::DynamicGraphDialect", "::mlir::func::FuncDialect"];
 }
 
 def GraphLayout : Pass<"jq-graph-layout", "::mlir::ModuleOp"> {
@@ -27,7 +27,7 @@ def GraphLayout : Pass<"jq-graph-layout", "::mlir::ModuleOp"> {
 
 def GraphToTile : Pass<"jq-graph-to-tile", "::mlir::ModuleOp"> {
   let summary = "Lower a layer to whole-program contractions";
-  let dependentDialects = ["::jq::tile::JqTileDialect"];
+  let dependentDialects = ["::heddle::tileview::TileViewDialect"];
 }
 def TileEvents : Pass<"jq-tile-events", "::mlir::ModuleOp"> {
   let summary = "Derive cross-CTA event dependencies from buffer accesses";
@@ -41,14 +41,14 @@ def ChooseCapabilities : Pass<"jq-choose-capabilities", "::mlir::ModuleOp"> {
 }
 def TileToWarp : Pass<"jq-tile-to-warp", "::mlir::ModuleOp"> {
   let summary = "Bind contractions to lease lines and worker capabilities";
-  let dependentDialects = ["::jq::warp::JqWarpDialect"];
+  let dependentDialects = ["::heddle::warp::WarpDialect"];
 }
 def WarpWorkers : Pass<"jq-warp-workers", "::mlir::ModuleOp"> {
   let summary = "Bind typed work to worker dispatch entries";
 }
 def WarpToSched : Pass<"jq-warp-to-sched", "::mlir::ModuleOp"> {
   let summary = "Allocate the workspace and shared memory for a kernel entry";
-  let dependentDialects = ["::jq::sched::JqSchedDialect"];
+  let dependentDialects = ["::heddle::execplan::ExecPlanDialect"];
   let options = [Option<"trace", "trace", "bool", "false", "Allocate trace records">];
 }
 def EmitCuda : Pass<"jq-emit-cuda", "::mlir::ModuleOp"> {

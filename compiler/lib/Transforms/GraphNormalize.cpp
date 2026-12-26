@@ -20,7 +20,7 @@ public:
 
 private:
   static LogicalResult normalize(func::FuncOp function) {
-    using namespace graph;
+    using namespace heddle::dynamic_graph;
     auto unsupported = [](Operation *op) -> LogicalResult {
       return op->emitError() << "jq-graph-normalize: unsupported pattern at " << op->getName();
     };

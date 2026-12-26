@@ -11,7 +11,7 @@ struct Counters {
                                          .cls = "sync",
                                          .header = "jq/l1/counters.cuh",
                                          .cpp = "jq::l1::Counters",
-                                         .implements = "jq_warp.counter",
+                                         .implements = "warp.counter",
                                          .templ = ""};
 
   uint32_t *base;

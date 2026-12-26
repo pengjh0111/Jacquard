@@ -18,7 +18,7 @@ class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
     }
   }
   llvm::Error run() {
-    using namespace tile;
+    using namespace heddle::tileview;
     auto module = getOperation();
     auto t = TargetSpec::read(module->getAttrOfType<DictionaryAttr>("jq.target"), "jq.target");
     if (!t)

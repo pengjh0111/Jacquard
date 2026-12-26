@@ -18,11 +18,11 @@ using namespace mlir;
 using llvm::StringRef;
 
 namespace jq {
-llvm::Expected<CudaArtifacts> emitObjects(tile::Layer, bool);
+llvm::Expected<CudaArtifacts> emitObjects(heddle::tileview::Layer, bool);
 llvm::Expected<CudaArtifacts> emitCuda(ModuleOp module, bool debug) {
-  auto layers = module.getOps<tile::Layer>();
+  auto layers = module.getOps<heddle::tileview::Layer>();
   if (!llvm::hasSingleElement(layers))
-    return llvm::createStringError("jq-emit: expected a single jq_tile.layer");
+    return llvm::createStringError("jq-emit: expected a single tileview.layer");
   auto layer = *layers.begin();
   return emitObjects(layer, debug);
 }

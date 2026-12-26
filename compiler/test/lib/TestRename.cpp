@@ -41,9 +41,9 @@ public:
     return "Rename program objects and all symbol references";
   }
   void runOnOperation() override {
-    for (auto layer : getOperation().getOps<tile::Layer>())
+    for (auto layer : getOperation().getOps<heddle::tileview::Layer>())
       layer.walk([](Operation *op) {
-        if (llvm::isa<tile::Layer, warp::Config>(op))
+        if (llvm::isa<heddle::tileview::Layer, heddle::warp::Config>(op))
           return;
         auto attrs = op->getAttrDictionary();
         op->setAttrs(llvm::cast<DictionaryAttr>(rewrite(attrs)));

@@ -1,4 +1,4 @@
-"""Import the captured operators into textual jq_graph IR."""
+"""Import the captured operators into textual dynamic_graph IR."""
 
 import itertools
 import json
@@ -25,12 +25,12 @@ _RESULT_NAMES = ("out", "topk_ids", "topk_weights")
 
 def _type(value: torch.Tensor, weight: bool = False) -> str:
     if value.dtype not in _TYPES:
-        raise FrontendError(f"jq_graph importer unsupported tensor dtype {value.dtype}")
+        raise FrontendError(f"dynamic_graph importer unsupported tensor dtype {value.dtype}")
     if weight:
         shape = "x".join(str(i) for i in value.shape)
-        return f"!jq_graph.weight<{shape}x{_TYPES[value.dtype]}>"
+        return f"!dynamic_graph.weight<{shape}x{_TYPES[value.dtype]}>"
     if value.ndim != 2:
-        raise FrontendError(f"jq_graph importer expected rank-2 tensor, got {value.shape}")
+        raise FrontendError(f"dynamic_graph importer expected rank-2 tensor, got {value.shape}")
     return f"tensor<?x{value.shape[1]}x{_TYPES[value.dtype]}>"
 
 
@@ -48,9 +48,9 @@ def to_graph_ir(ep: ExportedProgram, buckets: Sequence[int]) -> str:
         try:
             result = values[node]
         except KeyError as exc:
-            raise FrontendError(f"jq_graph importer unsupported operand {node}") from exc
+            raise FrontendError(f"dynamic_graph importer unsupported operand {node}") from exc
         if not isinstance(result[0], str):
-            raise FrontendError(f"jq_graph importer expected a tensor operand, got {node}")
+            raise FrontendError(f"dynamic_graph importer expected a tensor operand, got {node}")
         return result
 
     router = torch.ops.jq.router_topk.default
@@ -60,7 +60,7 @@ def to_graph_ir(ep: ExportedProgram, buckets: Sequence[int]) -> str:
             item = signature[node.name]
             tensor = node.meta.get("val")
             if not isinstance(tensor, torch.Tensor):
-                raise FrontendError(f"jq_graph importer unsupported placeholder {node.target}")
+                raise FrontendError(f"dynamic_graph importer unsupported placeholder {node.target}")
             if item.kind == InputKind.PARAMETER:
                 fqn = item.target
                 name = fqn.removeprefix("jq_")
@@ -73,7 +73,7 @@ def to_graph_ir(ep: ExportedProgram, buckets: Sequence[int]) -> str:
                 attr = f'jq.input = "{node.name}"'
                 ty = _type(tensor)
             else:
-                raise FrontendError(f"jq_graph importer unsupported input {node.target}")
+                raise FrontendError(f"dynamic_graph importer unsupported input {node.target}")
             values[node] = (f"%{name}", ty)
             parameters[node] = f"%{name}: {ty} {{{attr}}}"
         elif node.op == "call_function" and node.target is router:
@@ -83,8 +83,8 @@ def to_graph_ir(ep: ExportedProgram, buckets: Sequence[int]) -> str:
             w_name, w_type = value(w)
             ids_type, weights_type = (_type(t) for t in node.meta["val"])
             lines += [
-                f"    %ids, %tw = jq_graph.router_topk {x_name}, {w_name}",
-                f"        {{top_k = {top_k} : i64, score = #jq_graph.score<{score}>, "
+                f"    %ids, %tw = dynamic_graph.router_topk {x_name}, {w_name}",
+                f"        {{top_k = {top_k} : i64, score = #dynamic_graph.score<{score}>, "
                 f"renorm = {str(renorm).lower()}, logits_type = {logits}}}",
                 f"        : ({x_type}, {w_type})",
                 f"        -> ({ids_type}, {weights_type})",
@@ -93,7 +93,7 @@ def to_graph_ir(ep: ExportedProgram, buckets: Sequence[int]) -> str:
         elif node.op == "call_function" and node.target is operator.getitem:
             source, index = node.args
             if not isinstance(source, Node) or source.target is not router or index not in (0, 1):
-                raise FrontendError(f"jq_graph importer unsupported target {node.target}")
+                raise FrontendError(f"dynamic_graph importer unsupported target {node.target}")
             values[node] = values[source][index]
         elif node.op == "call_function" and node.target is experts:
             x, ids, weights, w13, w2, ws13, ws2, act = node.args
@@ -103,7 +103,7 @@ def to_graph_ir(ep: ExportedProgram, buckets: Sequence[int]) -> str:
             )
             shared = ""
             if (ws13 is None) != (ws2 is None):
-                raise FrontendError("jq_graph importer expected both shared expert weights")
+                raise FrontendError("dynamic_graph importer expected both shared expert weights")
             if ws13 is not None:
                 extras, extra_types = zip(value(ws13), value(ws2), strict=True)
                 shared = f" shared({', '.join(extras)})"
@@ -111,8 +111,8 @@ def to_graph_ir(ep: ExportedProgram, buckets: Sequence[int]) -> str:
             ty = _type(node.meta["val"])
             arg_types = ", ".join(types[:3]) + ",\n           " + ", ".join(types[3:])
             lines += [
-                f"    %y = jq_graph.moe_experts {', '.join(names)}{shared} "
-                f"{{activation = #jq_graph.act<{act}>}}",
+                f"    %y = dynamic_graph.moe_experts {', '.join(names)}{shared} "
+                f"{{activation = #dynamic_graph.act<{act}>}}",
                 f"        : ({arg_types})",
                 f"        -> {ty}",
             ]
@@ -126,13 +126,13 @@ def to_graph_ir(ep: ExportedProgram, buckets: Sequence[int]) -> str:
             names, types = zip(*outputs, strict=True)
             lines.append(f"    return {', '.join(names)} : {', '.join(types)}")
         else:
-            raise FrontendError(f"jq_graph importer unsupported target {node.target}")
+            raise FrontendError(f"dynamic_graph importer unsupported target {node.target}")
     arg_order = ("x", "w_router", "w13", "w2", "ws13", "ws2")
     if "w_router" not in inputs:
         arg_order = ("x", "ids", "tw", "w13", "w2", "ws13", "ws2")
     arg_nodes = [inputs.get(key) for key in arg_order if inputs.get(key) is not None]
     if set(arg_nodes) != set(parameters):
-        raise FrontendError("jq_graph importer unsupported layer inputs")
+        raise FrontendError("dynamic_graph importer unsupported layer inputs")
     args_text = ",\n                   ".join(parameters[node] for node in arg_nodes)
     outputs_text = ",\n          ".join(result_lines)
     bucket_text = ", ".join(str(i) for i in buckets)

@@ -429,7 +429,7 @@ llvm::Error Capabilities::validate() {
   auto fixedCosts = tables.numbers("chain_fixed", 2 * variants.size(), 0, INT32_MAX);
   if (!message.empty())
     return invalid("validation", message);
-  auto bit = [](warp::WorkKind kind) { return 1u << unsigned(kind); };
+  auto bit = [](heddle::warp::WorkKind kind) { return 1u << unsigned(kind); };
   bool safeFeed = true;
   for (const auto &allocation : {caps, streamCaps}) {
     if (allocation.empty())
@@ -446,14 +446,14 @@ llvm::Error Capabilities::validate() {
       bool mma = allocation[g] >= registers;
       auto bits = mma ? all : any;
       allowed |= bits;
-      bool takesChain = mma && (all & bit(warp::WorkKind::chain));
+      bool takesChain = mma && (all & bit(heddle::warp::WorkKind::chain));
       chain |= takesChain;
-      if (bits & bit(warp::WorkKind::feed)) {
+      if (bits & bit(heddle::warp::WorkKind::feed)) {
         ++feedGroups;
         independentFeed |= !takesChain;
       }
     }
-    auto required = bit(warp::WorkKind::combine) | bit(warp::WorkKind::control);
+    auto required = bit(heddle::warp::WorkKind::combine) | bit(heddle::warp::WorkKind::control);
     if (!chain || (allowed & required) != required)
       return invalid("runtime.ablation.capability_masks",
                      "missing complete chain group or combine/control executor");
@@ -461,8 +461,8 @@ llvm::Error Capabilities::validate() {
     safeFeed &= independentFeed || feedGroups > active;
   }
   if (paired()) {
-    auto required =
-        bit(warp::WorkKind::chain) | bit(warp::WorkKind::control) | bit(warp::WorkKind::combine);
+    auto required = bit(heddle::warp::WorkKind::chain) | bit(heddle::warp::WorkKind::control) |
+                    bit(heddle::warp::WorkKind::combine);
     for (auto bits : mask)
       if ((bits & required) != required)
         return invalid("runtime.ablation.capability_masks",

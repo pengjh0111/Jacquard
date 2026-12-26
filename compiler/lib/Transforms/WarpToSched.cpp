@@ -50,14 +50,14 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
       return signalPassFailure();
     }
     auto &c = *cfg;
-    for (auto layer : module.getOps<tile::Layer>()) {
-      auto configs = layer.getOps<warp::Config>();
+    for (auto layer : module.getOps<heddle::tileview::Layer>()) {
+      auto configs = layer.getOps<heddle::warp::Config>();
       if (!llvm::hasSingleElement(configs)) {
         layer.emitError("jq-warp-to-sched requires one worker config");
         return signalPassFailure();
       }
       auto config = *configs.begin();
-      if (config.getBody().front().getOps<warp::Opcode>().empty()) {
+      if (config.getBody().front().getOps<heddle::warp::Opcode>().empty()) {
         config.emitError("missing jq-warp-workers dispatch table");
         return signalPassFailure();
       }
@@ -70,14 +70,15 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
       for (auto [idx, entry] : llvm::enumerate(c.entries)) {
         b.setInsertionPointToEnd(&layer.getBody().front());
         auto name = idx ? "jq_moe_" + std::to_string(idx) : "jq_moe";
-        auto kernel = createOp<sched::Kernel>(
+        auto kernel = createOp<heddle::execplan::Kernel>(
             b, loc,
             {text("sym_name", name),
              attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())),
              n("grid", c.workers + c.controllers), n("threads", c.threads), n("smem_bytes", c.smem),
              attr("interval", b.getDenseI64ArrayAttr({entry.first, entry.last})),
-             attr("static_placement", sched::StaticPlacementAttr::get(
-                                          &getContext(), sched::StaticPlacement::round_robin)),
+             attr("static_placement",
+                  heddle::execplan::StaticPlacementAttr::get(
+                      &getContext(), heddle::execplan::StaticPlacement::round_robin)),
              text("target_name", target->name), text("nvcc_arch", target->nvccArch),
              attr("compute_capability", b.getDenseI64ArrayAttr(target->capability))},
             {}, {}, true);
@@ -117,7 +118,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         workspace.add("progress", 64 * c.workers, 64);
         workspace.add("pairs", 4 * batch * e, 16);
         workspace.add("targets", 4 * batch);
-        if (layer.getMode() == graph::Mode::internal)
+        if (layer.getMode() == heddle::dynamic_graph::Mode::internal)
           workspace.add("logits", 4 * batch * e * c.splits, 16);
         workspace.add("packed", 2 * pairs * h, 128);
         workspace.add("hidden", 2 * pairs * i, 128);
@@ -136,10 +137,10 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
                  c.smem - c.slots * c.slotBytes - c.actSlots * c.actBytes - c.residentBytes);
         smem.add("pages", c.slots * c.slotBytes);
         smem.add("activation", c.actSlots * c.actBytes + c.residentBytes);
-        createOp<sched::Events>(b, loc, {attr("ranges", events.attr())});
-        createOp<sched::Workspace>(
+        createOp<heddle::execplan::Events>(b, loc, {attr("ranges", events.attr())});
+        createOp<heddle::execplan::Workspace>(
             b, loc, {attr("ranges", workspace.attr()), n("bytes", workspace.bytes())});
-        createOp<sched::Smem>(b, loc, {attr("ranges", smem.attr())});
+        createOp<heddle::execplan::Smem>(b, loc, {attr("ranges", smem.attr())});
       }
     }
   }

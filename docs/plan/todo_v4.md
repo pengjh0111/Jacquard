@@ -25,7 +25,7 @@ M6、M7、M8 之间没有强依赖。
 
 ### 2.1 工作项与执行者（方案第 4 节）
 
-- [ ] **M5.1** jq\_warp 改为 worktype、mode、pool、lease\_line、static\_lease、controller；verifier 检查能力、寄存器、smem、键序无环与 P6 预留；删除 role、ring、queue。
+- [ ] **M5.1** warp 改为 worktype、mode、pool、lease\_line、static\_lease、controller；verifier 检查能力、寄存器、smem、键序无环与 P6 预留；删除 role、ring、queue。
 - [ ] **M5.2** jq-lib L1：页槽池（每槽 full 与 empty 屏障、smem 空闲表）、按能力分类的就绪队列、本地租约队列与收件箱游标、部分和暂存。
 - [ ] **M5.3** 通用 worker 循环（jq-warp-workers）：选择函数按方案第 5.5 节的优先级，非阻塞开始，受阻时取键最小的就绪项；chain 页间顺带发 wload；每个 warp 的能力掩码是运行期字段。
 

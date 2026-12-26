@@ -19,7 +19,7 @@ public:
       module.emitError() << "jq-graph-layout: " << llvm::toString(target.takeError());
       return signalPassFailure();
     }
-    auto result = module.walk([&](graph::MoeLayer layer) {
+    auto result = module.walk([&](heddle::dynamic_graph::MoeLayer layer) {
       return failed(assignLayouts(layer, target->mma.accRowPairStride)) ? WalkResult::interrupt()
                                                                         : WalkResult::advance();
     });
@@ -28,8 +28,8 @@ public:
   }
 
 private:
-  static LogicalResult assignLayouts(graph::MoeLayer layer, int64_t group) {
-    using namespace graph;
+  static LogicalResult assignLayouts(heddle::dynamic_graph::MoeLayer layer, int64_t group) {
+    using namespace heddle::dynamic_graph;
     auto function = layer->getParentOfType<func::FuncOp>();
     if (!function)
       return layer.emitError("jq-graph-layout: expected a layer in func.func");

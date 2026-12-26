@@ -38,11 +38,11 @@ add_library(jq-compiler STATIC
 
 
     lib/Transforms/WarpToSched.cpp)
-add_dependencies(jq-compiler JqPassIncGen JqGraphIncGen JqTileIncGen JqWarpIncGen JqSchedIncGen)
+add_dependencies(jq-compiler JqPassIncGen DynamicGraphIncGen TileViewIncGen WarpIncGen ExecPlanIncGen)
 target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass MLIRFuncDialect)
 
 add_library(jq-test-passes STATIC test/lib/TestRename.cpp test/lib/TestCostModel.cpp)
-add_dependencies(jq-test-passes JqGraphIncGen JqTileIncGen JqWarpIncGen)
+add_dependencies(jq-test-passes DynamicGraphIncGen TileViewIncGen WarpIncGen)
 target_link_libraries(jq-test-passes PRIVATE jq-compiler)
 
 add_subdirectory(tools/jq-opt)

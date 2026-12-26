@@ -3,9 +3,9 @@
 // RUN: not jq-opt %inputs/internal.mlir --jq-graph-normalize --jq-graph-layout 2>&1 | FileCheck %s --check-prefix=ERROR
 
 // CHECK: func.func @layer
-// CHECK-SAME: !jq_graph.weight<128x2048xbf16, #jq_graph.layout<row_major>>
-// CHECK-SAME: !jq_graph.weight<128x1536x2048xbf16, #jq_graph.layout<gate_up_interleave, 8>>
-// CHECK-SAME: !jq_graph.weight<128x2048x768xbf16, #jq_graph.layout<row_major>>
+// CHECK-SAME: !dynamic_graph.weight<128x2048xbf16, #dynamic_graph.layout<row_major>>
+// CHECK-SAME: !dynamic_graph.weight<128x1536x2048xbf16, #dynamic_graph.layout<gate_up_interleave, 8>>
+// CHECK-SAME: !dynamic_graph.weight<128x2048x768xbf16, #dynamic_graph.layout<row_major>>
 // ERROR: jq-graph-layout: jq.target: expected a mapping
 
 //--- ops.json

@@ -342,7 +342,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     int64_t groupFilter = constraint("kernel", "warpgroups"),
             frameFilter = constraint("fragments", "capacity");
     auto pdl = target->has({"launch.pdl"});
-    auto layers = module.getOps<tile::Layer>();
+    auto layers = module.getOps<heddle::tileview::Layer>();
     if (!llvm::hasSingleElement(layers))
       return llvm::createStringError("expected one layer");
     auto layer = *layers.begin();
@@ -350,7 +350,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto h = dim(schema::H), i = dim(schema::I), b = dim(schema::Bmax);
     if (!layer.getDtype().isBF16())
       return llvm::createStringError("capability set requires bf16");
-    for (auto c : layer.getOps<tile::Contract>())
+    for (auto c : layer.getOps<heddle::tileview::Contract>())
       if (!c.getMenuAttr() || c.getMenuAttr().empty())
         return llvm::createStringError("missing jq-tile-decompose menu for %s",
                                        c.getSymName().str().c_str());
@@ -449,7 +449,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                        tokenMenu,
                        sampleOpening}
                     .run(widths, outerWidth, groupFilter, frameFilter, inflight,
-                         layer.getMode() == graph::Mode::internal);
+                         layer.getMode() == heddle::dynamic_graph::Mode::internal);
     if (!plan)
       return plan.takeError();
     auto groups = plan->groups, active = plan->active, pageK = plan->page, downK = plan->down;
@@ -478,17 +478,18 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
       auto n = widths[j];
       auto added = n <= outerWidth ? 2 : 1;
       for (int states = 1; states <= added; ++states) {
-        for (auto c : layer.getOps<tile::Contract>()) {
-          if (c.getExperts() != tile::Experts::routed ||
-              (states > 1 && c.getEpilogue() != tile::Finish::swiglu))
+        for (auto c : layer.getOps<heddle::tileview::Contract>()) {
+          if (c.getExperts() != heddle::tileview::Experts::routed ||
+              (states > 1 && c.getEpilogue() != heddle::tileview::Finish::swiglu))
             continue;
-          if (!llvm::any_of(c.getMenuAttr().getAsRange<tile::OptionAttr>(), [&](auto opt) {
-                return opt.getForm() == tile::Form::line && opt.getMaxN() == n &&
-                       opt.getStates() == states && opt.getActGroup() == 1;
-              }))
+          if (!llvm::any_of(
+                  c.getMenuAttr().getAsRange<heddle::tileview::OptionAttr>(), [&](auto opt) {
+                    return opt.getForm() == heddle::tileview::Form::line && opt.getMaxN() == n &&
+                           opt.getStates() == states && opt.getActGroup() == 1;
+                  }))
             return llvm::createStringError("no legal menu entry for N=%lld S=%d", (long long)n,
                                            states);
-          if (c.getEpilogue() == tile::Finish::swiglu) {
+          if (c.getEpilogue() == heddle::tileview::Finish::swiglu) {
             auto available = c->getAttrOfType<ArrayAttr>("strategies");
             if (!available || available.size() != 4)
               return llvm::createStringError("incomplete activation menu");
@@ -580,7 +581,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                            downK,
                            outerWidth,
                            residentWidth,
-                           layer.getMode() == graph::Mode::internal,
+                           layer.getMode() == heddle::dynamic_graph::Mode::internal,
                            dual,
                            plan->supply};
     pricing.frames = active;
@@ -666,11 +667,12 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     if (auto err = probes.validate(cfg))
       return err;
     for (auto n : cfg.tokenRows) {
-      for (auto c : layer.getOps<tile::Contract>())
-        if (c.getExperts() == tile::Experts::routed &&
-            !llvm::any_of(c.getMenuAttr().getAsRange<tile::OptionAttr>(), [&](auto opt) {
-              return opt.getForm() == tile::Form::token_m && opt.getMaxN() == n;
-            }))
+      for (auto c : layer.getOps<heddle::tileview::Contract>())
+        if (c.getExperts() == heddle::tileview::Experts::routed &&
+            !llvm::any_of(
+                c.getMenuAttr().getAsRange<heddle::tileview::OptionAttr>(), [&](auto opt) {
+                  return opt.getForm() == heddle::tileview::Form::token_m && opt.getMaxN() == n;
+                }))
           return llvm::createStringError("missing token_m candidate at N=%lld", (long long)n);
     }
     auto *compiled = cfg.document.getObject("compile");

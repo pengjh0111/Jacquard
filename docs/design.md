@@ -7,6 +7,20 @@ shared expert use SwiGLU. Each call has one launch. The layer input
 sets a maximum token count for storage, while actual token counts
 determine how much work each expert needs.
 
+## Heddle IR
+
+Jacquard registers four dialects in the Heddle C++ namespace. The
+migration changes text and primitive keys together. Regenerate IR and
+installed manifests with the same compiler. Pass options, project
+attributes, Python APIs and the schedule and calibration formats are unchanged.
+
+| Previous text | Current text | C++ namespace | Responsibility |
+|---|---|---|---|
+| `jq_graph` | `dynamic_graph` | `heddle::dynamic_graph` | Dynamic domains, routing and contributions |
+| `jq_tile` | `tileview` | `heddle::tileview` | Accesses, decomposition and dependencies |
+| `jq_warp` | `warp` | `heddle::warp` | Participants, primitives, resources and handoffs |
+| `jq_sched` | `execplan` | `heddle::execplan` | Bindings, synchronization and storage |
+
 ## Compiler pipeline
 
 The frontend exports real and meta blocks through the same operations.
@@ -33,7 +47,7 @@ closed-form estimate of expert demand. The driver assembles individual
 register regions before selection and rejects unsafe complete entries
 after emission. Device code alone decides
 ownership. The legal resource checks are independent of calibration.
-A [v3 schedule](schedule.md) records both compiled capabilities and
+A [v4 schedule](schedule.md) records both compiled capabilities and
 runtime decisions that can be changed by updating tables. The
 instruction budget can partition the variant list into disjoint sets.
 Each entry covers a contiguous interval of possible input lengths

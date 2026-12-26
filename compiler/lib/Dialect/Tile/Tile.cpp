@@ -11,7 +11,7 @@ using namespace mlir;
 #include "jq/Dialect/Tile/TileDialect.cpp.inc"
 
 #include "jq/Dialect/Tile/TileEnums.cpp.inc"
-namespace jq::tile {
+namespace heddle::tileview {
 using Diagnostic = llvm::function_ref<InFlightDiagnostic()>;
 
 template <class Enum> static ParseResult parseEnum(AsmParser &p, Enum &out) {
@@ -61,15 +61,15 @@ static ParseResult parseBufferDims(AsmParser &p, ArrayAttr &dims) {
 static void printBufferDims(AsmPrinter &p, Operation *, ArrayAttr dims) {
   printDims<SymDimAttr>(p, dims);
 }
-} // namespace jq::tile
+} // namespace heddle::tileview
 
 #define GET_ATTRDEF_CLASSES
 #include "jq/Dialect/Tile/TileAttrs.cpp.inc"
 #define GET_OP_CLASSES
 #include "jq/Dialect/Tile/TileOps.cpp.inc"
 
-namespace jq::tile {
-void JqTileDialect::initialize() {
+namespace heddle::tileview {
+void TileViewDialect::initialize() {
   addAttributes<
 #define GET_ATTRDEF_LIST
 #include "jq/Dialect/Tile/TileAttrs.cpp.inc"
@@ -81,12 +81,12 @@ void JqTileDialect::initialize() {
 }
 
 LogicalResult Layer::verify() {
-  using namespace schema;
+  using namespace jq::schema;
   auto dims = getDims();
   for (auto key : {H, I, E, K, Bmax})
-    if (!dims.getAs<IntegerAttr>(key) || integer(dims, key) < 1)
+    if (!dims.getAs<IntegerAttr>(key) || jq::integer(dims, key) < 1)
       return emitOpError("missing or invalid dimension ") << key;
-  if (getBuckets().empty() || getBuckets().back() != integer(dims, Bmax) ||
+  if (getBuckets().empty() || getBuckets().back() != jq::integer(dims, Bmax) ||
       llvm::any_of(getBuckets(), [](int64_t b) { return b <= 0; }) ||
       std::adjacent_find(getBuckets().begin(), getBuckets().end(), std::greater_equal<>()) !=
           getBuckets().end())
@@ -125,8 +125,8 @@ LogicalResult Event::verify() {
     return emitOpError("local dependencies cannot allocate counters");
   return success();
 }
-} // namespace jq::tile
-namespace jq::tile {
+} // namespace heddle::tileview
+namespace heddle::tileview {
 static Buffer bufferAt(Operation *op, StringRef name) {
   return dyn_cast_or_null<Buffer>(SymbolTable::lookupSymbolIn(op->getParentOp(), name));
 }
@@ -162,7 +162,7 @@ LogicalResult Contract::verify() {
   auto outputRows = getEpilogue() == Finish::swiglu ? getRows() / 2 : getRows();
   if (!layer || elements.size() != 2 ||
       elements[1] != IntegerAttr::get(getRowsAttr().getType(), outputRows) ||
-      (routed && wd[0] != layer.getDims().get(schema::E)))
+      (routed && wd[0] != layer.getDims().get(jq::schema::E)))
     return emitOpError("incompatible output width or expert count");
   return success();
 }
@@ -196,9 +196,9 @@ LogicalResult Combine::verify() {
     return emitOpError("expected slots with output dtype ") << dtype;
   return success();
 }
-} // namespace jq::tile
+} // namespace heddle::tileview
 
-namespace jq::tile {
+namespace heddle::tileview {
 LogicalResult Dep::verify() {
   auto *parent = (*this)->getParentOp();
   if (!SymbolTable::lookupSymbolIn(parent, getSource()) ||
@@ -229,9 +229,9 @@ LogicalResult Dep::verify() {
   }
   return success();
 }
-} // namespace jq::tile
+} // namespace heddle::tileview
 
-namespace jq::tile {
+namespace heddle::tileview {
 LogicalResult OptionAttr::verify(Diagnostic emit, Form form, int64_t states, int64_t maxN,
                                  int64_t actGroup, Cut cut) {
   if (form == Form::token_m) {
@@ -246,4 +246,4 @@ LogicalResult OptionAttr::verify(Diagnostic emit, Form form, int64_t states, int
     return emit() << "invalid states, width or consumer count";
   return success();
 }
-} // namespace jq::tile
+} // namespace heddle::tileview

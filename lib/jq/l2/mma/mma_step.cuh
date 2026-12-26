@@ -14,7 +14,7 @@ template <class T, int M, int S, int N> struct MmaStep {
       .cpp = "jq::l2::mma::MmaStep",
       .requirements = R"({"mma.family":"warpgroup_async"})",
       .params = R"({"T":["bf16","f16"],"M":[64],"S":[1,2],"N":{"min":8,"max":256,"step":8}})",
-      .implements = "jq_warp.step",
+      .implements = "warp.step",
       .templ = "T,M,S,N",
       .rowsPerWg = M};
   static constexpr int elements = M * N / threadsPerGroup;

@@ -17,7 +17,7 @@ template <class T, int N, int PageK> struct TmaRows {
       .params =
           R"({"T":["bf16","f16"],"N":{"min":8,"max":256,"step":8},"BK_bytes":[128],"index":["pair"]})",
       .stream = "activations",
-      .implements = "jq_warp.fill.act",
+      .implements = "warp.fill.act",
       .templ = "T,N,PageK",
       .fill = "tma"};
 

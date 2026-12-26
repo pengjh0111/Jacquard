@@ -11,7 +11,7 @@ template <class T> struct RouterRows {
                                          .header = "jq/l2/route/router_rows.cuh",
                                          .cpp = "jq::l2::route::RouterRows",
                                          .params = R"({"T":["bf16","f16"]})",
-                                         .implements = "jq_warp.router.rows",
+                                         .implements = "warp.router.rows",
                                          .templ = "T"};
   __device__ __forceinline__ static void run(const T *x, const T *w, float *logits, int hidden,
                                              int experts, int valid, int start, int count, int warp,

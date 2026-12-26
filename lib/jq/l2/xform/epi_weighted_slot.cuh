@@ -12,7 +12,7 @@ template <int M, int S, int N> struct EpiWeightedSlot {
       .cpp = "jq::l2::xform::EpiWeightedSlot",
       .requirements = R"({"mma.family":"warpgroup_async"})",
       .params = R"({"M":[64],"S":[1,2],"N":{"min":8,"max":256,"step":8}})",
-      .implements = "jq_warp.finish.weighted_slot",
+      .implements = "warp.finish.weighted_slot",
       .templ = "M,S,N"};
   template <class Rows, class T>
   __device__ __forceinline__ static void run(const float (&acc)[S][M * N / threadsPerGroup],

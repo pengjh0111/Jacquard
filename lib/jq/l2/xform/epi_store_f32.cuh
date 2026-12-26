@@ -26,7 +26,7 @@ template <int BMw, int N> struct EpiStoreF32 {
                                          .requirements =
                                              R"json({"mma.family":"warpgroup_async"})json",
                                          .params = R"json({"N":{"min":8,"max":256,"step":8}})json",
-                                         .implements = "jq_warp.finish.store_f32",
+                                         .implements = "warp.finish.store_f32",
                                          .templ = "BMw,N"};
 
   template <class Rows>

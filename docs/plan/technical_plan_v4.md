@@ -335,14 +335,14 @@ setmaxnreg 以整个 warpgroup 为单位；增加寄存器的一方会停住，�
 
 ## 8. 编译器 pipeline 与 IR
 
-lowering 仍是 graph → tile → warp → sched → CUDA，前端、jq\_graph 与 jq\_tile 不变。jq\_warp 从“角色与环”改为“工作项类型、寄存器模式与池”；jq\_sched 增加控制平面的数据布局。分层边界不变：编译器不生成 warp 内的计算代码，工作项的实现、自举函数与控制循环都来自 jq-lib。
+lowering 仍是 graph → tile → warp → sched → CUDA，前端、dynamic_graph 与 tileview 不变。warp 从“角色与环”改为“工作项类型、寄存器模式与池”；execplan 增加控制平面的数据布局。分层边界不变：编译器不生成 warp 内的计算代码，工作项的实现、自举函数与控制循环都来自 jq-lib。
 
 | 方言 | M4.6 | v4 |
 | --- | --- | --- |
-| jq\_graph | MoE 层算子、路由规范、布局 | 不变 |
-| jq\_tile | 整层 tile 算子、事件与合法菜单 | 不变；菜单扩展到激活策略 |
-| jq\_warp | config、role（control、weight、act、aux、compute）、ring、queue、opcode、line、static\_program | worktype（操作数、能力需求、状态占用、成本表引用）、mode、pool、lease\_line（键序与切分模板）、static\_lease、controller；删除 role、ring、queue |
-| jq\_sched | 表布局、workspace、每档 schedule | 租约表、收件箱、进度表、token 列表、部分和槽与计数器的布局；运行期表；一份不分档的 schedule |
+| dynamic_graph | MoE 层算子、路由规范、布局 | 不变 |
+| tileview | 整层 tile 算子、事件与合法菜单 | 不变；菜单扩展到激活策略 |
+| warp | config、role（control、weight、act、aux、compute）、ring、queue、opcode、line、static\_program | worktype（操作数、能力需求、状态占用、成本表引用）、mode、pool、lease\_line（键序与切分模板）、static\_lease、controller；删除 role、ring、queue |
+| execplan | 表布局、workspace、每档 schedule | 租约表、收件箱、进度表、token 列表、部分和槽与计数器的布局；运行期表；一份不分档的 schedule |
 
 **pass 顺序。**
 

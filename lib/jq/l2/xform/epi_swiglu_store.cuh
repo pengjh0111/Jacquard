@@ -13,7 +13,7 @@ template <class T, int BMw, int N> struct EpiSwiGLUStore {
       .cpp = "jq::l2::xform::EpiSwiGLUStore",
       .requirements = R"json({"mma.family":"warpgroup_async"})json",
       .params = R"json({"T":["bf16","f16"],"N":{"min":8,"max":256,"step":8}})json",
-      .implements = "jq_warp.finish.swiglu",
+      .implements = "warp.finish.swiglu",
       .templ = "T,BMw,N"};
 
   template <int S, class Rows>

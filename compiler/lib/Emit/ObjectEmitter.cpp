@@ -13,7 +13,7 @@ using namespace mlir;
 namespace json = llvm::json;
 namespace jq {
 namespace {
-using namespace warp;
+using namespace heddle::warp;
 StringRef typeName(Type t) {
   if (t.isBF16())
     return "cutlass::bfloat16_t";
@@ -32,7 +32,7 @@ int64_t offset(DictionaryAttr ranges, StringRef field) {
   return attr ? attr[0] : -1;
 }
 struct Generator {
-  tile::Layer layer;
+  heddle::tileview::Layer layer;
   CudaArtifacts result;
   llvm::raw_string_ostream out;
   llvm::StringMap<DictionaryAttr> ops;
@@ -40,13 +40,13 @@ struct Generator {
   json::Array launches;
   int64_t bytes = 0;
   DictionaryAttr workspace;
-  Generator(tile::Layer layer) : layer(layer), out(result.source) {
+  Generator(heddle::tileview::Layer layer) : layer(layer), out(result.source) {
     auto entries = layer->getParentOfType<ModuleOp>()->getAttrOfType<ArrayAttr>("jq.ops");
     for (auto entry : entries.getAsRange<DictionaryAttr>())
       ops[string(entry, "name")] = entry;
     int i = 0;
-    for (auto buf : layer.getOps<tile::Buffer>())
-      if (buf.getKind() == tile::BufferKind::weight)
+    for (auto buf : layer.getOps<heddle::tileview::Buffer>())
+      if (buf.getKind() == heddle::tileview::BufferKind::weight)
         weights[buf.getSymName()] = i++;
   }
   int64_t dim(StringRef key) {
@@ -58,17 +58,17 @@ struct Generator {
     if (!cfg)
       return cfg.takeError();
     auto &c = *cfg;
-    auto kernels = layer.getOps<sched::Kernel>();
+    auto kernels = layer.getOps<heddle::execplan::Kernel>();
     if (std::distance(kernels.begin(), kernels.end()) != int64_t(c.entries.size()))
       return llvm::createStringError("jq-emit: entry count disagrees with schedule");
 
     auto first = *kernels.begin();
     auto config = layer.lookupSymbol<Config>(first.getConfig());
     auto pool = *config.getBody().front().getOps<Pool>().begin();
-    auto layout = *first.getOps<sched::Workspace>().begin();
+    auto layout = *first.getOps<heddle::execplan::Workspace>().begin();
     workspace = layout.getRanges();
     bytes = layout->getAttrOfType<IntegerAttr>("bytes").getInt();
-    auto events = (*first.getOps<sched::Events>().begin()).getRanges();
+    auto events = (*first.getOps<heddle::execplan::Events>().begin()).getRanges();
     std::string executor;
     SmallVector<std::pair<int64_t, int64_t>> widths;
     json::Array types;
@@ -112,24 +112,25 @@ struct Generator {
       constant("topK", dim(schema::K));
       constant("upRows", 2 * dim(schema::I) / 64);
       constant("downRows", dim(schema::H) / 64);
-      constant("internal", layer.getMode() == graph::Mode::internal);
+      constant("internal", layer.getMode() == heddle::dynamic_graph::Mode::internal);
       constant("numWeights", weights.size());
       int router = 0, sharedUp = 0, sharedDown = 0;
       bool renorm = false;
       StringRef logit = "float";
-      for (auto s : layer.getOps<tile::Select>()) {
+      for (auto s : layer.getOps<heddle::tileview::Select>()) {
         renorm = s.getRenorm();
         logit = s.getLogitsDtype().isBF16() ? "cutlass::bfloat16_t" : "float";
       }
       out << "using Logit=" << logit << ";\n";
       constant("renorm", renorm);
-      for (auto contract : layer.getOps<tile::Contract>()) {
+      for (auto contract : layer.getOps<heddle::tileview::Contract>()) {
         int index = weights.lookup(contract.getWeights());
-        if (contract.getEpilogue() == tile::Finish::logits)
+        if (contract.getEpilogue() == heddle::tileview::Finish::logits)
           router = index;
-        else if (contract.getExperts() == tile::Experts::routed)
-          constant(contract.getEpilogue() == tile::Finish::swiglu ? "up" : "down", index);
-        else if (contract.getEpilogue() == tile::Finish::swiglu)
+        else if (contract.getExperts() == heddle::tileview::Experts::routed)
+          constant(contract.getEpilogue() == heddle::tileview::Finish::swiglu ? "up" : "down",
+                   index);
+        else if (contract.getEpilogue() == heddle::tileview::Finish::swiglu)
           sharedUp = index;
         else
           sharedDown = index;
@@ -257,22 +258,22 @@ struct Generator {
                                       {"opcodes", json::Array(types)}});
     }
     json::Array inputs, outputs, params;
-    for (auto buf : layer.getOps<tile::Buffer>()) {
+    for (auto buf : layer.getOps<heddle::tileview::Buffer>()) {
       if (auto abi = buf.getAbi())
-        (buf.getKind() == tile::BufferKind::input ? inputs : outputs)
-            .push_back(tile::stringifyAbi(*abi));
-      if (buf.getKind() != tile::BufferKind::weight)
+        (buf.getKind() == heddle::tileview::BufferKind::input ? inputs : outputs)
+            .push_back(heddle::tileview::stringifyAbi(*abi));
+      if (buf.getKind() != heddle::tileview::BufferKind::weight)
         continue;
       SmallVector<int64_t> shape;
       for (auto size : buf.getDims())
         shape.push_back(cast<IntegerAttr>(size).getInt());
-      auto layout = cast<graph::LayoutAttr>(*buf.getLayout());
+      auto layout = cast<heddle::dynamic_graph::LayoutAttr>(*buf.getLayout());
       auto rows = shape[0] * (shape.size() == 3 ? shape[1] : 1);
       json::Object item{
           {"name", buf.getSymName()},
           {"param", *buf.getParam()},
           {"shape", array(shape)},
-          {"layout", graph::stringifyLayoutKind(layout.getKind())},
+          {"layout", heddle::dynamic_graph::stringifyLayoutKind(layout.getKind())},
           {"tma", json::Object{{"rows", rows}, {"cols", shape.back()}, {"box", array({64, 64})}}}};
       if (auto group = layout.getGroup())
         item["group"] = *group;
@@ -293,15 +294,16 @@ struct Generator {
               {"num_sms", integer(layer->getParentOfType<ModuleOp>()->getAttrOfType<DictionaryAttr>(
                                       "jq.device"),
                                   "num_sms")}});
-      writer.attribute("layer", json::Object{{"hidden", dim(schema::H)},
-                                             {"intermediate", dim(schema::I)},
-                                             {"experts", dim(schema::E)},
-                                             {"top_k", dim(schema::K)},
-                                             {"dtype", layer.getDtype().isBF16() ? "bf16" : "f16"},
-                                             {"mode", graph::stringifyMode(layer.getMode())},
-                                             {"shared_intermediate",
-                                              dim(schema::Is) ? json::Value(dim(schema::Is))
-                                                              : json::Value(nullptr)}});
+      writer.attribute(
+          "layer",
+          json::Object{{"hidden", dim(schema::H)},
+                       {"intermediate", dim(schema::I)},
+                       {"experts", dim(schema::E)},
+                       {"top_k", dim(schema::K)},
+                       {"dtype", layer.getDtype().isBF16() ? "bf16" : "f16"},
+                       {"mode", heddle::dynamic_graph::stringifyMode(layer.getMode())},
+                       {"shared_intermediate",
+                        dim(schema::Is) ? json::Value(dim(schema::Is)) : json::Value(nullptr)}});
       writer.attribute("runtime_bytes", c.binary().size());
       writer.attribute("plan_header_words", headerWords);
       writer.attribute("plan_bytes", 8 * (headerWords + (logWords + transferWords) * lcount));
@@ -313,12 +315,15 @@ struct Generator {
       writer.attribute("outputs", std::move(outputs));
       writer.attribute("weights", std::move(params));
       json::Array activationMaps;
-      for (auto experts : {tile::Experts::routed, tile::Experts::none})
-        for (auto contract : layer.getOps<tile::Contract>())
-          if (contract.getEpilogue() == tile::Finish::swiglu && contract.getExperts() == experts)
+      for (auto experts : {heddle::tileview::Experts::routed, heddle::tileview::Experts::none})
+        for (auto contract : layer.getOps<heddle::tileview::Contract>())
+          if (contract.getEpilogue() == heddle::tileview::Finish::swiglu &&
+              contract.getExperts() == experts)
             activationMaps.push_back(
-                array({offset(workspace, experts == tile::Experts::routed ? "hidden" : "shared_h"),
-                       dim(schema::Bmax) * (experts == tile::Experts::routed ? dim(schema::K) : 1),
+                array({offset(workspace,
+                              experts == heddle::tileview::Experts::routed ? "hidden" : "shared_h"),
+                       dim(schema::Bmax) *
+                           (experts == heddle::tileview::Experts::routed ? dim(schema::K) : 1),
                        int64_t(contract.getRows() / 2), 64, c.maxWidth}));
       activationMaps.push_back(
           array({offset(workspace, "packed"), dim(schema::Bmax) * dim(schema::K), dim(schema::H),
@@ -346,7 +351,7 @@ struct Generator {
   }
 };
 } // namespace
-llvm::Expected<CudaArtifacts> emitObjects(tile::Layer layer, bool debug) {
+llvm::Expected<CudaArtifacts> emitObjects(heddle::tileview::Layer layer, bool debug) {
   return Generator(layer).emitAll(debug);
 }
 } // namespace jq

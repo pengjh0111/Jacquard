@@ -11,8 +11,8 @@ namespace jq {
 #include "jq/Transforms/Passes.h.inc"
 
 namespace {
-LogicalResult connect(tile::Layer layer) {
-  using namespace tile;
+LogicalResult connect(heddle::tileview::Layer layer) {
+  using namespace heddle::tileview;
   if (!layer.getOps<Dep>().empty())
     return layer.emitOpError("dependencies already materialized");
   auto &body = layer.getBody().front();
@@ -23,7 +23,7 @@ LogicalResult connect(tile::Layer layer) {
   for (auto &op : body) {
     if (auto c = dyn_cast<Contract>(op))
       writers[c.getDestAttr()] = &op;
-    if (auto s = dyn_cast<tile::Select>(op)) {
+    if (auto s = dyn_cast<heddle::tileview::Select>(op)) {
       writers[s.getIdsAttr()] = &op;
       writers[s.getWeightsAttr()] = &op;
     }
@@ -54,7 +54,7 @@ LogicalResult connect(tile::Layer layer) {
     createOp<Dep>(b, layer.getLoc(), attrs.getAttrs());
   };
   for (auto &op : body) {
-    if (auto select = dyn_cast<tile::Select>(op)) {
+    if (auto select = dyn_cast<heddle::tileview::Select>(op)) {
       auto *source = writers.lookup(select.getLogitsAttr());
       if (!source)
         return op.emitOpError("missing logits producer");
@@ -91,7 +91,7 @@ LogicalResult connect(tile::Layer layer) {
 class TileEvents : public impl::TileEventsBase<TileEvents> {
 public:
   void runOnOperation() override {
-    for (auto layer : getOperation().getOps<tile::Layer>())
+    for (auto layer : getOperation().getOps<heddle::tileview::Layer>())
       if (failed(connect(layer)))
         return signalPassFailure();
   }

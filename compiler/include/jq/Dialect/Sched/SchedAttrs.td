@@ -5,20 +5,20 @@ include "mlir/IR/EnumAttr.td"
 include "mlir/IR/OpBase.td"
 include "mlir/IR/SymbolInterfaces.td"
 
-def JqSched_Dialect : Dialect {
-  let name = "jq_sched";
-  let cppNamespace = "::jq::sched";
+def ExecPlan_Dialect : Dialect {
+  let name = "execplan";
+  let cppNamespace = "::heddle::execplan";
   let summary = "Persistent kernel placement and memory layout";
   let useDefaultAttributePrinterParser = 1;
 }
 
-class JqSched_Enum<string name, list<I32EnumAttrCase> cases> : I32EnumAttr<name, name, cases> {
-  let cppNamespace = "::jq::sched";
+class ExecPlan_Enum<string name, list<I32EnumAttrCase> cases> : I32EnumAttr<name, name, cases> {
+  let cppNamespace = "::heddle::execplan";
   let genSpecializedAttr = 0;
 }
 
-def Sched_StaticPlacement : JqSched_Enum<"StaticPlacement", [
+def Sched_StaticPlacement : ExecPlan_Enum<"StaticPlacement", [
   I32EnumAttrCase<"round_robin", 0>, I32EnumAttrCase<"packed", 1>, I32EnumAttrCase<"lpt", 2>, I32EnumAttrCase<"explicit_", 3>]>;
-def Sched_StaticPlacementAttr : EnumAttr<JqSched_Dialect, Sched_StaticPlacement, "static_placement">;
+def Sched_StaticPlacementAttr : EnumAttr<ExecPlan_Dialect, Sched_StaticPlacement, "static_placement">;
 
 #endif
