@@ -12,7 +12,9 @@ template <class T> struct CombineUnit {
                                          .cpp = "jq::l2::route::CombineUnit",
                                          .params = R"({"T":["bf16","f16"]})",
                                          .implements = "warp.reduce.combine",
-                                         .templ = "T"};
+                                         .templ = "T",
+                                         .handoff = "final_store",
+                                         .participantWarps = 1};
 
   const int32_t *ids;
   const T *slots, *shared;

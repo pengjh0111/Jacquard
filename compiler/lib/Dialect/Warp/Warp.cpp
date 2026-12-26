@@ -39,17 +39,39 @@ namespace {
 template <class Op> Op resolve(Operation *op, StringRef name) {
   return dyn_cast_or_null<Op>(mlir::SymbolTable::lookupSymbolIn(op->getParentOp(), name));
 }
-LogicalResult registered(Operation *op, StringRef impl) {
+LogicalResult registered(WorkType op, StringRef impl) {
   auto module = op->getParentOfType<ModuleOp>();
   auto ops = module->getAttrOfType<ArrayAttr>("jq.ops");
   if (ops)
     for (auto value : ops) {
       auto entry = dyn_cast<DictionaryAttr>(value);
       auto name = entry ? entry.getAs<StringAttr>("name") : StringAttr();
-      if (name && name.getValue() == impl)
+      if (name && name.getValue() == impl) {
+        auto warps = entry.getAs<IntegerAttr>("participant_warps");
+        auto handoff = entry.getAs<StringAttr>("handoff");
+        StringRef boundary;
+        switch (op.getKind()) {
+        case WorkKind::chain:
+          boundary = "mma_drain";
+          break;
+        case WorkKind::feed:
+          boundary = "page_full";
+          break;
+        case WorkKind::control:
+          boundary = "issue";
+          break;
+        case WorkKind::combine:
+          boundary = "final_store";
+          break;
+        }
+        if (!warps || warps.getInt() != (op.getKind() == WorkKind::chain ? jq::warpsPerGroup : 1) ||
+            !handoff || handoff.getValue() != boundary)
+          return op.emitOpError("registry participant_warps or handoff mismatch for @")
+                 << impl << ", expected " << boundary;
         return success();
+      }
     }
-  return op->emitOpError("unknown registry implementation @") << impl;
+  return op.emitOpError("unknown registry implementation @") << impl;
 }
 } // namespace
 
@@ -69,6 +91,17 @@ LogicalResult WorkType::verify() {
   if (!valid)
     return emitOpError("invalid executor ")
            << stringifyExecutor(getExecutor()) << " for " << stringifyWorkKind(getKind());
+  auto shape = getParams().getAs<ChainShapeAttr>("shape");
+  auto supply = getParams().getAs<SupplyAttr>("supply");
+  if (getKind() == WorkKind::chain) {
+    if (!shape || !supply)
+      return emitOpError("missing chain shape or supply protocol");
+    bool pair = shape.getValue() == ChainShape::share_weight ||
+                shape.getValue() == ChainShape::share_activation;
+    if (pair != (getExecutor() == Executor::pair) || (pair && supply.getValue() != Supply::self))
+      return emitOpError("shape requires matching collective and pair self supply");
+  } else if (shape || supply)
+    return emitOpError("only a chain has a shape and supply protocol");
   return registered(*this, getImpl());
 }
 
@@ -130,16 +163,17 @@ LogicalResult verifyPool(Block &body, Pool pool, const jq::TargetSpec &target) {
     if (!op || op.getKind() != WorkKind::chain || !readers.insert(op).second)
       return pool.emitOpError("invalid consumer or duplicate release ") << ref;
     auto params = op.getParams();
-    auto family = params.getAs<StringAttr>("family");
+    auto family = params.getAs<ChainShapeAttr>("shape");
     auto n = params.getAs<IntegerAttr>("N"), states = params.getAs<IntegerAttr>("S");
     if (!family || !n || !states || n.getInt() < 1 || n.getInt() > 256 || states.getInt() < 1 ||
         states.getInt() > 2)
       return pool.emitOpError("invalid MMA shape for ") << ref;
     auto name = family.getValue();
-    bool token = name == "token";
+    bool token = name == ChainShape::token;
     auto m = target.mma.m;
-    auto height = token ? n.getInt() : m * states.getInt() * (name == "share_activation" ? 2 : 1);
-    auto width = token ? m : n.getInt() * (name == "share_weight" ? 2 : 1);
+    auto height =
+        token ? n.getInt() : m * states.getInt() * (name == ChainShape::share_activation ? 2 : 1);
+    auto width = token ? m : n.getInt() * (name == ChainShape::share_weight ? 2 : 1);
     auto stride = std::max(k[0], k[1]) * 2;
     if (rows[i] != height || tokens[i] != width || height * stride > int64_t(pool.getSlotBytes()) ||
         width * stride > int64_t(pool.getPageActivation()))

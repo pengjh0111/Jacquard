@@ -30,6 +30,9 @@ int main(int argc, char **argv) {
       file << ",\"fill\":\"" << op.fill << '"';
     if (!op.stream.empty())
       file << ",\"stream\":\"" << op.stream << '"';
+    if (op.participantWarps)
+      file << ",\"participant_warps\":" << op.participantWarps << ",\"handoff\":\"" << op.handoff
+           << '"';
     if (op.rowsPerWg)
       file << ",\"rows_per_wg\":" << op.rowsPerWg;
     if (op.maxK)

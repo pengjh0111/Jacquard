@@ -9,7 +9,7 @@ class SchedOp<string name, list<Trait> traits = []> : Op<ExecPlan_Dialect, name,
 
 def Sched_Kernel : SchedOp<"kernel", [Symbol, SymbolTable, SingleBlock, NoTerminator]> {
   let arguments = (ins SymbolNameAttr:$sym_name, FlatSymbolRefAttr:$config, I64Attr:$grid,
-                       I64Attr:$threads, I64Attr:$smem_bytes, I64Attr:$record_stride, I64Attr:$bands, DenseI64ArrayAttr:$interval,
+                       I64Attr:$threads, I64Attr:$smem_bytes, I64Attr:$feed_offset, I64Attr:$record_stride, I64Attr:$bands, DenseI64ArrayAttr:$interval,
                        Sched_DispatchAttr:$dispatch, Sched_StaticPlacementAttr:$static_placement, StrAttr:$target_name,
                        StrAttr:$nvcc_arch, DenseI64ArrayAttr:$compute_capability);
   let regions = (region AnyRegion:$body);

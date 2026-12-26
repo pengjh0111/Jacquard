@@ -41,7 +41,7 @@
 // RUN: sed 's/chain warpgroup/chain warp/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=EXEC
 // EXEC: 'warp.worktype' op invalid executor warp for chain
 // RUN: sed 's/chain warpgroup/chain pair/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=PAIR
-// PAIR: 'warp.mode' op paired chain requires two identical members for @mat
+// PAIR: shape requires matching collective and pair self supply
 // RUN: sed 's/full 33/full 32/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=FULL
 // FULL: incorrect full or empty participation budget
 // RUN: sed 's/phase 0/phase 1/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=WRAP

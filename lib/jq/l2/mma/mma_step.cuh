@@ -16,6 +16,8 @@ template <class T, int M, int S, int N> struct MmaStep {
       .params = R"({"T":["bf16","f16"],"M":[64],"S":[1,2],"N":{"min":8,"max":256,"step":8}})",
       .implements = "warp.step",
       .templ = "T,M,S,N",
+      .handoff = "mma_drain",
+      .participantWarps = warpsPerGroup,
       .rowsPerWg = M};
   static constexpr int elements = M * N / threadsPerGroup;
   float acc[S][elements];

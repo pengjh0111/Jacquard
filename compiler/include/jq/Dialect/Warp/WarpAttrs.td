@@ -27,6 +27,14 @@ def Warp_Executor : Warp_Enum<"Executor", [
   I32EnumAttrCase<"warpgroup", 2>,I32EnumAttrCase<"pair", 3>]>;
 def Warp_ExecutorAttr : EnumAttr<Warp_Dialect, Warp_Executor, "executor">;
 
+def Warp_ChainShape : Warp_Enum<"ChainShape", [
+  I32EnumAttrCase<"row", 0>, I32EnumAttrCase<"token", 1>,
+  I32EnumAttrCase<"share_weight", 2>, I32EnumAttrCase<"share_activation", 3>]>;
+def Warp_ChainShapeAttr : EnumAttr<Warp_Dialect, Warp_ChainShape, "shape">;
+def Warp_Supply : Warp_Enum<"Supply", [
+  I32EnumAttrCase<"self", 0>, I32EnumAttrCase<"delegate", 1>]>;
+def Warp_SupplyAttr : EnumAttr<Warp_Dialect, Warp_Supply, "supply">;
+
 def Warp_Projection : Warp_Enum<"Projection", [
   I32EnumAttrCase<"w13", 0>, I32EnumAttrCase<"w2", 1>]>;
 def Warp_ProjectionAttr : EnumAttr<Warp_Dialect, Warp_Projection, "projection">;

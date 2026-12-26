@@ -96,7 +96,9 @@ struct FeedBinding {
                                          .header = "jq/l2/ctrl/expert.cuh",
                                          .cpp = "jq::l2::ctrl::Expert",
                                          .implements = "warp.feed",
-                                         .templ = "Config"};
+                                         .templ = "Config",
+                                         .handoff = "page_full",
+                                         .participantWarps = 1};
 };
 struct ExpertBinding {
   static constexpr reg::OpTraits kTraits{.name = "worker",
@@ -104,7 +106,9 @@ struct ExpertBinding {
                                          .header = "jq/l2/ctrl/expert.cuh",
                                          .cpp = "jq::l2::ctrl::Expert",
                                          .implements = "warp.worker",
-                                         .templ = "Config"};
+                                         .templ = "Config",
+                                         .handoff = "issue",
+                                         .participantWarps = 1};
 };
 template <class C> struct Expert {
   using T = typename C::Element;

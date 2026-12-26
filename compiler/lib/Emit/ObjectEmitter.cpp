@@ -79,7 +79,8 @@ struct Generator {
         return llvm::createStringError("unknown registry impl %s", type.getImpl().str().c_str());
       if (type.getKind() == WorkKind::control)
         executor = string(impl, "cpp").str();
-      if (type.getKind() == WorkKind::chain && string(type.getParams(), "family") == "row")
+      if (type.getKind() == WorkKind::chain &&
+          type.getParams().getAs<ChainShapeAttr>("shape").getValue() == ChainShape::row)
         widths.emplace_back(integer(type.getParams(), "N"), integer(type.getParams(), "S"));
       types.push_back(json::Object{{"name", stringifyWorkKind(type.getKind())},
                                    {"id", int64_t(code.getCode())},
@@ -200,7 +201,9 @@ struct Generator {
       constant("paired", c.paired());
       constant("switchBarrier", 15);
       constant("modeTable", c.modesOffset());
-      constant("feed", c.feedOffset());
+      if (kernel.getFeedOffset() != uint64_t(c.feedOffset()))
+        return llvm::createStringError("execplan.kernel: inconsistent feed_offset");
+      constant("feed", kernel.getFeedOffset());
       constant("smem", c.smem);
       constant("pdl", c.pdl);
       constant("prefix", c.prefix);

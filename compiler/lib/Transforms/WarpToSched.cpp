@@ -61,6 +61,39 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         config.emitError("missing jq-warp-workers dispatch table");
         return signalPassFailure();
       }
+      // Opcode IDs are stable under renaming and declaration reordering.
+      // Bind the requested providers, then validate every reachable mode.
+      using namespace heddle::warp;
+      auto &feeds = *c.document.getObject("runtime")->getObject("tables")->getArray("feed");
+      auto &tiles = *c.document.getObject("compile")->getArray("variants");
+      SmallVector<bool> bound(feeds.size(), false);
+      for (auto code : config.getBody().front().getOps<Opcode>()) {
+        auto work = config.lookupSymbol<WorkType>(code.getWorktype());
+        if (work.getKind() != WorkKind::chain)
+          continue;
+        auto i = code.getCode();
+        auto params = work.getParams();
+        if (i >= feeds.size() || bound[i] ||
+            tiles[i].getAsObject()->getString("family") !=
+                stringifyChainShape(params.getAs<ChainShapeAttr>("shape").getValue()) ||
+            tiles[i].getAsObject()->getInteger("N") != integer(params, "N") ||
+            tiles[i].getAsObject()->getInteger("S") != integer(params, "S")) {
+          code.emitOpError("duplicate or inconsistent chain binding at index ") << i;
+          return signalPassFailure();
+        }
+        bound[i] = true;
+        feeds[i] = stringifySupply(params.getAs<SupplyAttr>("supply").getValue()).str();
+      }
+      if (!llvm::all_of(bound, [](bool v) { return v; })) {
+        config.emitOpError("unbound chain supply");
+        return signalPassFailure();
+      }
+      auto validated = Capabilities::read(c.dump());
+      if (!validated) {
+        config.emitOpError() << llvm::toString(validated.takeError());
+        return signalPassFailure();
+      }
+      module->setAttr("jq.capabilities", StringAttr::get(&getContext(), validated->dump()));
       int64_t bands = -1, stride = -1;
       for (auto line : config.getBody().front().getOps<heddle::warp::LeaseLine>()) {
         if (line.getIsStatic())
@@ -88,8 +121,8 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         auto name = idx ? "jq_moe_" + std::to_string(idx) : "jq_moe";
         auto kernel = createOp<heddle::execplan::Kernel>(
             b, loc,
-            {text("sym_name", name), n("record_stride", stride), n("bands", bands),
-             attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())),
+            {text("sym_name", name), n("feed_offset", c.feedOffset()), n("record_stride", stride),
+             n("bands", bands), attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())),
              n("grid", c.workers + c.controllers), n("threads", c.threads), n("smem_bytes", c.smem),
              attr("interval", b.getDenseI64ArrayAttr({entry.first, entry.last})),
              attr("dispatch", heddle::execplan::DispatchAttr::get(

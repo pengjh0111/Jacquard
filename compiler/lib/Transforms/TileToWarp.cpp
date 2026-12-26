@@ -79,7 +79,8 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
         return fill.takeError();
     }
     auto add = [&](WorkKind kind, Executor executor, StringRef micro,
-                   ArrayRef<NamedAttribute> params = {}, int64_t n = 0, StringRef family = {}) {
+                   ArrayRef<NamedAttribute> params = {}, int64_t n = 0,
+                   ChainShape family = ChainShape::row) {
       auto impl = registry.select(micro, params, {}, 0, 0);
       if (!impl) {
         auto msg = llvm::toString(impl.takeError());
@@ -90,8 +91,9 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       auto name = stringifyWorkKind(kind).str() + std::to_string(index);
       auto attrs = NamedAttrList(params);
       if (n) {
-        attrs.set("family", b.getStringAttr(family));
-        attrs.set("strategy", b.getStringAttr("table"));
+        attrs.set("shape", ChainShapeAttr::get(ctx, family));
+        auto &feed = *c.document.getObject("runtime")->getObject("tables")->getArray("feed");
+        attrs.set("supply", SupplyAttr::get(ctx, *symbolizeSupply(*feed[index].getAsString())));
         attrs.set("weight_impl", ref(string(*weight, "name")));
       }
       createOp<WorkType>(b, loc,
@@ -112,16 +114,20 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     for (auto &v : *c.document.getObject("compile")->getArray("variants")) {
       auto n = *v.getAsObject()->getInteger("N");
       auto states = *v.getAsObject()->getInteger("S");
-      auto family = *v.getAsObject()->getString("family");
-      auto executor = family == "share_weight" || family == "share_activation"
+      auto family = *symbolizeChainShape(*v.getAsObject()->getString("family"));
+      auto executor = family == ChainShape::share_weight || family == ChainShape::share_activation
                           ? Executor::pair
                           : Executor::warpgroup;
       consumers.push_back(add(WorkKind::chain, executor, "warp.step",
                               {dtype, num("M", target->mma.m), num("N", n), num("S", states)},
                               n * states, family));
-      rows.push_back(
-          family == "token" ? n : target->mma.m * states * (family == "share_activation" ? 2 : 1));
-      tokens.push_back(family == "token" ? target->mma.m : n * (family == "share_weight" ? 2 : 1));
+      rows.push_back(family == ChainShape::token
+                         ? n
+                         : target->mma.m * states *
+                               (family == ChainShape::share_activation ? 2 : 1));
+      tokens.push_back(family == ChainShape::token
+                           ? target->mma.m
+                           : n * (family == ChainShape::share_weight ? 2 : 1));
     }
     auto suppliers = consumers;
     suppliers.push_back(add(WorkKind::feed, Executor::warp, "warp.feed"));
@@ -181,7 +187,7 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     }
     if (bands < 0)
       return llvm::createStringError("tileview.dep: missing hidden producer for routed Down");
-    FlatSymbolRefAttr up[2], previous;
+    FlatSymbolRefAttr up[2];
     auto place = [&](FlatSymbolRefAttr source) {
       createOp<StaticLease>(b, loc,
                             {named("source", source),
@@ -195,8 +201,6 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
         SmallVector<Attribute> deps;
         if (projection == Projection::w2)
           deps.push_back(up[shared]);
-        if (previous && !llvm::is_contained(deps, previous))
-          deps.push_back(previous);
         NamedAttrList attrs({sym(name), named("projection", ProjectionAttr::get(ctx, projection)),
                              named("after", b.getArrayAttr(deps)),
                              num("split_index", c.targetOffset()),
@@ -211,9 +215,8 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
         createOp<LeaseLine>(b, loc, attrs.getAttrs());
         if (shared)
           place(ref(name));
-        previous = ref(name);
         if (projection == Projection::w13)
-          up[shared] = previous;
+          up[shared] = ref(name);
       }
     }
     createOp<Controller>(b, loc,
