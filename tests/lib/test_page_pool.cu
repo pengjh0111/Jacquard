@@ -41,9 +41,61 @@ __global__ void contend() {
   if (used || pool.freeUnits != pool.mask(18))
     __trap();
 }
+// Rotate a complete two-frame pool. One application thread models the
+// unique control owner. The barriers themselves advance on the GPU.
+template <unsigned D, unsigned Stride> __global__ void rotate() {
+  __shared__ jq::l1::PagePool<48> pool;
+  pool.init();
+  __syncthreads();
+  if (threadIdx.x)
+    return;
+  constexpr unsigned span = 24;
+  static_assert(D * Stride == span);
+  auto a = pool.acquire<D>(Stride, span, true);
+  auto b = pool.acquire<D>(Stride, span, false);
+  if (!a || a.base || !b || b.base != span || pool.freeUnits)
+    __trap();
+  // Finishing B first cannot move a ticket past A. With neither window
+  // physically returned the allocator must reject even the oldest request.
+  if (pool.acquire<D>(Stride, span, true))
+    __trap();
+  for (unsigned gen = 0; gen < 257; ++gen) {
+    auto old = (gen & 1) ? b : a;
+    unsigned pages = 1 + gen % (D * 3);
+    for (unsigned page = 0; page < pages; ++page) {
+      auto j = old.slot(page % D);
+      jq::l0::mbar_arrive_count<jq::warpSize + 1>(pool.full + j);
+      jq::l0::mbar_wait_parity(pool.full + j, old.template phase<D>(page));
+      jq::l0::mbar_arrive_count<2 * jq::warpsPerGroup>(pool.empty + j);
+      jq::l0::mbar_wait_parity(pool.empty + j, old.template phase<D>(page));
+    }
+    pool.release<D>(old, pages);
+    if (!(gen & 1) && pool.acquire<D>(Stride, span, false))
+      __trap();
+    auto cancelled = pool.acquire<D>(Stride, span, true);
+    if (!cancelled || cancelled.base != old.base)
+      __trap();
+    pool.release<D>(cancelled, 0);
+    auto next = pool.acquire<D>(Stride, span, true);
+    if (!next || next.base != old.base || next.phases != cancelled.phases)
+      __trap();
+    for (unsigned j = 0; j < D; ++j) {
+      unsigned uses = (pages + D - 1 - j) / D;
+      if (next.template phase<D>(j) != (old.template phase<D>(j) ^ (uses & 1)))
+        __trap();
+    }
+    ((gen & 1) ? b : a) = next;
+  }
+  pool.release<D>(a, 0);
+  pool.release<D>(b, 0);
+  if (pool.freeUnits != pool.mask(48))
+    __trap();
+}
 } // namespace
 int main() {
   selectDevice();
+  rotate<3, 8><<<1, 32>>>();
+  rotate<2, 12><<<1, 32>>>();
   contend<<<1, 12 * jq::warpSize>>>();
   check(cudaDeviceSynchronize());
 }

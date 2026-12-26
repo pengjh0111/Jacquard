@@ -9,11 +9,11 @@ struct Data {
   int ids[b * k];
   float weights[b * k];
   alignas(16) T slots[b * k * h], shared[b * h];
-  uint32_t events[2];
+  uint32_t events[4];
   int owners;
   alignas(16) T output[b * h];
 };
-__global__ void combine(Data *d) {
+template <int Width> __global__ void combine(Data *d) {
   int j = blockIdx.x;
   __nanosleep((clock64() ^ (j * 733u)) % 1000);
   __shared__ uint32_t pairs[b], targets[2];
@@ -28,7 +28,7 @@ __global__ void combine(Data *d) {
   }
   __syncthreads();
   jq::l2::route::CombineUnit<T> unit{
-      d->ids, d->slots, d->shared, d->output, targets, {d->events}, 0, h, k, b, valid, 4, 128};
+      d->ids, d->slots, d->shared, d->output, targets, {d->events}, 0, h, k, b, valid, 4, Width};
   int owners;
   if (j < k) {
     float acc[2][4];
@@ -44,8 +44,12 @@ __global__ void combine(Data *d) {
   __syncthreads();
   if (threadIdx.x >= jq::warpSize)
     return;
-  owners = j < k ? unit.arrive(jq::CsrTokens{{0, pairs, k}}, valid - (j == 1), 0)
-                 : unit.arrive(jq::Dense{0}, valid, 0);
+  owners = 0;
+  for (int p = 0; p < (h + Width - 1) / Width; ++p) {
+    int tile = j % 2 ? p : (h + Width - 1) / Width - 1 - p;
+    owners += j < k ? unit.arrive(jq::CsrTokens{{0, pairs, k}}, valid - (j == 1), tile)
+                    : unit.arrive(jq::Dense{0}, valid, tile);
+  }
   if (threadIdx.x % 32 == 0)
     atomicAdd(&d->owners, owners);
 }
@@ -59,10 +63,17 @@ int main() {
   }
   float peak = 0, slotError = 0, outputError = 0;
   for (int r = 0; r < 6; ++r) {
-    d->events[0] = d->events[1] = d->owners = 0;
-    combine<<<k + 1, 128>>>(d);
+    for (auto &event : d->events)
+      event = 0;
+    d->owners = 0;
+    for (auto &v : d->output)
+      v = T(-999.f);
+    if (r % 2)
+      combine<64><<<k + 1, 128>>>(d);
+    else
+      combine<128><<<k + 1, 128>>>(d);
     check(cudaDeviceSynchronize());
-    if (d->owners != 2)
+    if (d->owners != (r % 2 ? 4 : 2))
       return EXIT_FAILURE;
     for (int t = 0; t < b; t++)
       for (int m = 0; m < h; m++) {
