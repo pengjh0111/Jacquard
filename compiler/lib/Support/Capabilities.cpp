@@ -10,7 +10,7 @@ namespace {
 using namespace llvm;
 namespace j = llvm::json;
 Error invalid(const Twine &field, const Twine &why) {
-  return createStringError("schedule v4 %s: %s", field.str().c_str(), why.str().c_str());
+  return createStringError("schedule v5 %s: %s", field.str().c_str(), why.str().c_str());
 }
 Error merge(j::Object &base, const j::Object &patch, StringRef prefix) {
   for (auto &[name, value] : patch) {
@@ -109,7 +109,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
   auto *patch = parsed->getAsObject();
   if (!patch)
     return invalid(file, "expected an object");
-  if (patch->get("schema") && patch->getInteger("schema") != 4) {
+  if (patch->get("schema") && patch->getInteger("schema") != 5) {
     StringRef first = "schema";
     size_t pos = StringRef::npos;
     std::string field;
@@ -134,7 +134,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
     if (!field.empty())
       first = field;
     return invalid("schema",
-                   "unknown schema value, expected version 4, first unknown field " + first);
+                   "unknown schema value, expected version 5, first unknown field " + first);
   }
   for (auto &[name, v] : *patch) {
     StringRef key = name;
@@ -178,7 +178,7 @@ int64_t Capabilities::metadataBytes(int64_t experts, int64_t workers, int64_t th
 llvm::Error Capabilities::validate() {
   std::string message;
   Reader root{&document, "", message};
-  root.number("schema", 4, 4);
+  root.number("schema", 5, 5);
   auto limits = root.child("limits"), compile = root.child("compile"),
        runtime = root.child("runtime");
   auto kernel = compile.child("kernel"), pool = compile.child("pool"),
@@ -495,6 +495,19 @@ llvm::Error Capabilities::validate() {
   auto borrow = ablation.obj->getBoolean("borrow");
   if (!borrow)
     return invalid("runtime.ablation.borrow", "expected boolean");
+  auto dispatch = compile.obj->getString("dispatch");
+  if (!dispatch || (*dispatch != "direct" && *dispatch != "queue"))
+    return invalid("compile.dispatch",
+                   "expected direct or queue, got " + dispatch.value_or("<missing>").str());
+  direct = *dispatch == "direct";
+  if (direct) {
+    if (*migrate || *borrow || *modeName != "compute")
+      return invalid("compile.dispatch=direct",
+                     "requires runtime.ablation migrate=false, borrow=false and mode=compute");
+    if (phi || scan != 1)
+      return invalid("compile.dispatch=direct",
+                     "requires runtime.phi=0 and fragments.scan_limit=1");
+  }
   words.push_back(*borrow);
   words.insert(words.end(), mask.begin(), mask.end());
   words.insert(words.end(), load.begin(), load.begin() + 2 * workers);

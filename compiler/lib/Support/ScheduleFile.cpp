@@ -33,6 +33,7 @@ std::string scheduleSchema() {
                    "compile.cluster",
                    "compile.pdl",
                    "compile.route",
+                   "compile.dispatch",
                    "compile.static.placement",
                    "compile.prefix.pages",
                    "compile.fragments.capacity",
@@ -64,7 +65,7 @@ std::string scheduleSchema() {
                    "runtime.ablation.capability_masks"})
     fields.push_back(key);
   return llvm::formatv("{0:2}\n", llvm::json::Value(llvm::json::Object{
-                                      {"schema", 4}, {"fields", std::move(fields)}}))
+                                      {"schema", 5}, {"fields", std::move(fields)}}))
       .str();
 }
 llvm::Error updateRuntime(llvm::StringRef directory, llvm::StringRef overrides) {

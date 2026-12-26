@@ -106,6 +106,10 @@ struct Generator {
         out << "static constexpr " << (value > INT32_MAX ? "uint64_t" : "int") << " " << name << "="
             << value << ";\n";
       };
+      bool direct = kernel.getDispatch() == heddle::execplan::Dispatch::direct;
+      if (direct != c.direct)
+        return llvm::createStringError("execplan.kernel dispatch disagrees with compile.dispatch");
+      constant("direct", direct);
       constant("hidden", dim(schema::H));
       constant("intermediate", dim(schema::I));
       constant("experts", dim(schema::E));

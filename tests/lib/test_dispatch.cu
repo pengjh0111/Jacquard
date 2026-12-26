@@ -21,8 +21,9 @@ struct Log {
   __device__ void start(Lease l) { atomicAdd(state->began + l.id, 1u); }
   __device__ void complete(unsigned id, jq::l1::Progress *) { atomicAdd(state->ended + id, 1u); }
 };
-__global__ void run(State *s, unsigned target) {
-  __shared__ Dispatch<capacity, depth, capacity * depth, (64 + 8) * 64 * 2, 64, 64> dispatch;
+template <bool Direct> __global__ void run(State *s, unsigned target) {
+  __shared__ Dispatch<capacity, depth, capacity * depth, (64 + 8) * 64 * 2, 64, 64, Direct>
+      dispatch;
 
   __shared__ PhaseStorage<experts, workers, 256> storage;
   Bootstrap boot(storage, {s->variants,
@@ -105,41 +106,45 @@ int main() {
   selectDevice();
   State *device;
   check(cudaMalloc(&device, sizeof(State)));
-  for (unsigned target : {3, 13, 21, 200}) {
-    auto state = std::make_unique<State>();
-    for (auto &v : state->variants)
-      v = {8, 1, Strategy::stream, {1, 1}, {0, 0}};
-    for (unsigned i = 0; i < experts; ++i)
-      state->counts[i] = i * 6;
-    unsigned transfer = capability(WorkKind::control);
-    for (unsigned i = 0; i < 8; ++i)
-      state->masks[i] = ((i + target) % 3)
-                            ? transfer
-                            : (capability(WorkKind::chain) | capability(WorkKind::combine));
-    check(cudaMemcpy(device, state.get(), sizeof(State), cudaMemcpyHostToDevice));
-    run<<<workers, 256>>>(device, target);
-    check(cudaGetLastError());
-    check(cudaMemcpy(state.get(), device, sizeof(State), cudaMemcpyDeviceToHost));
-    if (!state->total || state->total != state->events[0])
-      return 1;
-    for (unsigned i = 0; i < state->total; ++i)
-      if (state->began[i] != 1 || state->ended[i] != 1)
+  for (bool direct : {true, false})
+    for (unsigned target : {3, 13, 21, 200}) {
+      auto state = std::make_unique<State>();
+      for (auto &v : state->variants)
+        v = {8, 1, Strategy::stream, {1, 1}, {0, 0}};
+      for (unsigned i = 0; i < experts; ++i)
+        state->counts[i] = i * 6;
+      unsigned transfer = capability(WorkKind::control);
+      for (unsigned i = 0; i < 8; ++i)
+        state->masks[i] = ((i + target) % 3)
+                              ? transfer
+                              : (capability(WorkKind::chain) | capability(WorkKind::combine));
+      check(cudaMemcpy(device, state.get(), sizeof(State), cudaMemcpyHostToDevice));
+      if (direct)
+        run<true><<<workers, 256>>>(device, target);
+      else
+        run<false><<<workers, 256>>>(device, target);
+      check(cudaGetLastError());
+      check(cudaMemcpy(state.get(), device, sizeof(State), cudaMemcpyDeviceToHost));
+      if (!state->total || state->total != state->events[0])
         return 1;
-    unsigned completed = 0;
-    for (auto &p : state->progress) {
-      if (p.issued != p.completed || !p.idle)
+      for (unsigned i = 0; i < state->total; ++i)
+        if (state->began[i] != 1 || state->ended[i] != 1)
+          return 1;
+      unsigned completed = 0;
+      for (auto &p : state->progress) {
+        if (p.issued != p.completed || !p.idle)
+          return 1;
+        completed += p.completed;
+      }
+      if (completed != state->total)
         return 1;
-      completed += p.completed;
+      for (auto &projection : state->seen)
+        for (unsigned e = 0; e < experts; ++e)
+          for (unsigned b = 0; b < blocks; ++b)
+            for (auto &row : projection[e][b])
+              for (auto seen : row)
+                if (seen != unsigned(b * 8 < state->counts[e]))
+                  return 1;
     }
-    if (completed != state->total)
-      return 1;
-    for (auto &projection : state->seen)
-      for (unsigned e = 0; e < experts; ++e)
-        for (unsigned b = 0; b < blocks; ++b)
-          for (auto &row : projection[e][b])
-            for (auto seen : row)
-              if (seen != unsigned(b * 8 < state->counts[e]))
-                return 1;
-  }
   check(cudaFree(device));
 }

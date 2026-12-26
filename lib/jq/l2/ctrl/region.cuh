@@ -20,6 +20,7 @@ struct TrialLog {
 // Instantiate a single production handler. These entries are assembled
 // only. The final layer assembly also checks interactions among handlers.
 template <int N, int S, bool Token, mma::Share Sharing> struct Region {
+  static constexpr bool direct = false;
   using Element = cutlass::bfloat16_t;
   static constexpr int pageK = swizzleSpanBytes / sizeof(Element);
   using Shape = mma::Tile<Element, N, S, pageK, Token, Sharing>;

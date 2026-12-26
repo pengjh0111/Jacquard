@@ -32,6 +32,11 @@ struct LeaseTable {
     return encode(generation, LeaseStatus::granted, owner);
   }
   __device__ Word unassigned() const { return encode(generation, LeaseStatus::unassigned, 0); }
+  // A fixed disjoint interval has no other writer, including the controller.
+  __device__ void issueOwned(unsigned id, unsigned owner) const {
+    State(words[id]).store(encode(generation, LeaseStatus::issued, owner),
+                           cuda::memory_order_release);
+  }
   __device__ bool issue(unsigned id, Word initial, unsigned owner) const {
     return transition(id, initial, grant(owner), encode(generation, LeaseStatus::issued, owner));
   }

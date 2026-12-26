@@ -53,7 +53,7 @@ struct DispatchContext {
 // The sole control item owns non-atomic cursors. Its queue hand-off
 // transfers that ownership. Producers and consumers never take this lock.
 template <unsigned Capacity, unsigned Depth, unsigned Units, unsigned UnitBytes, unsigned UpK,
-          unsigned DownK>
+          unsigned DownK, bool Direct = false>
 struct Dispatch {
   static constexpr unsigned reserveUnits = Units / Capacity;
   static_assert(Units % (Depth * Capacity) == 0);
@@ -188,14 +188,15 @@ struct Dispatch {
     unsigned incoming, ticket = 0;
     // Keep one incoming position for a prerequisite even if all
     // other positions contain blocked down projections.
-    for (unsigned phase = 0; phase < 2; ++phase)
-      while (c.inbox[phase].capacity && local.count < Capacity + 1 - phase &&
-             c.inbox[phase].receive(incoming, &ticket)) {
-        if (!local.insert(incoming))
-          __trap();
-        if constexpr (requires { log.receive(ticket); })
-          log.receive(ticket);
-      }
+    if constexpr (!Direct)
+      for (unsigned phase = 0; phase < 2; ++phase)
+        while (c.inbox[phase].capacity && local.count < Capacity + 1 - phase &&
+               c.inbox[phase].receive(incoming, &ticket)) {
+          if (!local.insert(incoming))
+            __trap();
+          if constexpr (requires { log.receive(ticket); })
+            log.receive(ticket);
+        }
 #ifdef JQ_KERNEL_TIMING
     timing::mark(49, tail);
 #endif
@@ -212,7 +213,7 @@ struct Dispatch {
       return false;
     }
     auto dependency = [&](unsigned id) {
-      current = b.create(id);
+      current = b.create<Direct>(id, c.owner);
       if (current.projection)
         return HiddenReady{c.counters, c.hBase}(current, b.hOffset(current.expert),
                                                 b.hTarget(current.expert));
@@ -240,7 +241,26 @@ struct Dispatch {
 #ifdef JQ_KERNEL_TIMING
     timing::mark(50, tail);
 #endif
-    auto k = local.select(c.scan, ready, prepare);
+    auto next = [&]() -> l1::PendingLease {
+      if constexpr (!Direct)
+        return local.select(c.scan, ready, prepare);
+      // The unique control item (or the opening lock) owns these cursors.
+      // Shared and routed producers precede both consumer intervals.
+      for (unsigned i = 0; i < 4; ++i) {
+        auto &range = local.ranges[i];
+        if (range.first >= range.end)
+          continue;
+        if (ready(range.first))
+          return {range.first, i, 0};
+        if (!range.prepared) {
+          prepare(range.first);
+          range.prepared = 1;
+        }
+        break;
+      }
+      return {UINT_MAX, 0, 0};
+    };
+    auto k = next();
 #ifdef JQ_KERNEL_TIMING
     timing::mark(51, tail);
 #endif
@@ -248,8 +268,17 @@ struct Dispatch {
       cursor = current.end;
       return false;
     }
-    reserved = issue<Depth>(pool, local, k, c.table, current.owner, c.owner, b.W, stride(current),
-                            reserveUnits, head == tail);
+    if constexpr (Direct) {
+      reserved = pool.template acquire<Depth>(stride(current), reserveUnits, head == tail);
+      if (reserved) {
+        auto &range = local.ranges[k.source];
+        range.first += range.stride;
+        range.prepared = 0;
+        c.table.issueOwned(k.id, c.owner);
+      }
+    } else
+      reserved = issue<Depth>(pool, local, k, c.table, current.owner, c.owner, b.W, stride(current),
+                              reserveUnits, head == tail);
     if (!reserved) {
       cursor = current.end;
       return false;

@@ -1,5 +1,5 @@
 {
-  "schema": 4,
+  "schema": 5,
   "compile": {
     "controllers": 1,
     "route": [

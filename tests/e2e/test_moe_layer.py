@@ -142,3 +142,23 @@ def test_opening_timestamps(build_engine, device):
     first = times.clone()
     graph.replay()
     assert (times[:, 0] > first[:, 8]).all()
+
+
+def test_direct_dispatch(build_engine, device):
+    engine, block = build_engine("shared_ext", schedule={"compile": {"dispatch": "direct"}})
+    x, count = inputs(block, 33, device)
+    ids = torch.full((33, block.spec.routing.top_k), -1, dtype=torch.int32, device=device)
+    weights = torch.zeros_like(ids, dtype=torch.float32)
+    ids[::2, 0], ids[::2, 1] = 0, 1
+    weights[:, 0], weights[:, 1] = 0.25, 0.75
+    for valid in (33, 1, 0, 17):
+        count.fill_(valid)
+        out = engine.forward_routed(0, x, ids, weights, count)
+        if valid:
+            check_experts(out, x, ids, weights, block, valid)
+        else:
+            assert torch.count_nonzero(out) == 0
+    runtime = engine.runtime_schedule()
+    runtime["ablation"]["migrate"] = True
+    with pytest.raises(jq.CompileError, match="compile.dispatch=direct"):
+        engine.set_runtime_schedule(runtime)

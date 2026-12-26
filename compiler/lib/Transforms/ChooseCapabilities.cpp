@@ -603,7 +603,9 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                    {"min_time", std::max<int64_t>(1, estimates.spin)},
                    {"hysteresis", std::move(estimates.hysteresis)}};
     auto unitBytes = plan->unit;
+    bool direct = requested.getString("dispatch") == "direct";
     Object compile{
+        {"dispatch", direct ? "direct" : "queue"},
         {"trace_records", num(policy, "trace_records", 1, 1 << 20)},
         {"kernel", Object{{"warpgroups", groups}, {"threads", threads}, {"max_parts", maxParts}}},
         {"modes", std::move(modes)},
@@ -650,14 +652,14 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
         {"prefetch", Object{{"w2_pages", estimates.future}}},
         {"debug", Object{{"timeout_ms", timeout},
                          {"delay_ns", num(root.getAs<DictionaryAttr>("debug"), "delay_ns", 0)}}},
-        {"fragments", Object{{"scan_limit", active}}},
+        {"fragments", Object{{"scan_limit", direct ? 1 : active}}},
         {"ablation", Object{{"strategy", "auto"},
-                            {"migrate", true},
-                            {"borrow", true},
-                            {"mode", "auto"},
+                            {"migrate", !direct},
+                            {"borrow", !direct},
+                            {"mode", direct ? "compute" : "auto"},
                             {"capability_masks", uniform(threads / warpSize, 255)}}}};
     Capabilities cfg{};
-    cfg.document = Object{{"schema", 4},
+    cfg.document = Object{{"schema", 5},
                           {"device", device->key()},
                           {"limits", std::move(limits)},
                           {"compile", std::move(compile)},

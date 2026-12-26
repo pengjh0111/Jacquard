@@ -1,4 +1,4 @@
-# Schedule v4
+# Schedule v5
 
 A schedule describes the capabilities of a single BF16 layer. The
 compiler chooses the available kernels. The device assigns the work
@@ -16,9 +16,19 @@ engine.set_runtime_schedule(edited["runtime"])
 Pass a dictionary or a JSON path. Objects merge recursively and arrays
 replace the whole array. Use `jq-compile --schedule FILE` to apply the
 same patch at the command line. The resolved `schedule.json` includes
-`schema` (4), `device` and `limits`. These identify the target, available
+`schema` (5), `device` and `limits`. These identify the target, available
 resources and layer dimensions. They must match on import. Inputs from older versions are rejected with the first unknown field. The compiler also writes `compile_report.json`
 with the entry size estimates, entry time, modes and tables.
+
+### Fixed dispatch
+
+Version 5 binds lease dispatch in the executable plan. Regenerate v4
+schedules from the layer. Direct dispatch fixes compute mode, disables
+migration and borrowing, assigns every lease initially and inspects
+one interval head at a time. The validator rejects contradictory
+overrides, including later table updates. Queue dispatch also accepts
+these settings for a matched control. Both forms use the same local
+page, chain and combine queues.
 
 ## Field reference
 
@@ -47,6 +57,7 @@ events. The engine owns one workspace.
 | `compile.cluster` | integer 1 | launch | one CTA per SM |
 | `compile.pdl` | supported boolean | launch and device wait | target support |
 | `compile.route` | ordered inclusive end, form (gemv or mma), splits (1, 2, 4 or 8) | opening and select | least calibrated opening time at each valid length |
+| `compile.dispatch` | queue or direct | lease issue specialization | queue |
 | `compile.static.placement` | round_robin | shared expert bootstrap | cyclic key ownership |
 | `compile.prefix.pages` | integer through number of hidden panels | L2 prefetch | initial prefetch disabled |
 | `compile.fragments.capacity` | integer 1–64, subject to P6 | dispatch frames | feasible concurrent windows |
@@ -153,7 +164,7 @@ cannot enable missing handlers.
 
 ## Where the v2 fields went
 
-| Former setting | v4 destination |
+| Former setting | v5 destination |
 |---|---|
 | kernel.page_k | pool.page_k, ordered by projection |
 | pool.depth and operand tickets | pool.window and pool.unit_bytes, cyclic for one fragment |

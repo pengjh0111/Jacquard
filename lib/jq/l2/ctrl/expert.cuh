@@ -71,7 +71,7 @@ template <class Config> struct ExpertStorage {
   static constexpr unsigned bytes =
       Config::capacity * Config::depth * (Config::weightBytes + Config::actBytes);
   Dispatch<Config::capacity, Config::depth, bytes / Config::unitBytes, Config::unitBytes,
-           Config::pageK, Config::downK>
+           Config::pageK, Config::downK, Config::direct>
       dispatch;
 
   Selection mail[Config::threads / warpSize];

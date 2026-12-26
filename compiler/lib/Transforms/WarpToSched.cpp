@@ -76,6 +76,9 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
              attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())),
              n("grid", c.workers + c.controllers), n("threads", c.threads), n("smem_bytes", c.smem),
              attr("interval", b.getDenseI64ArrayAttr({entry.first, entry.last})),
+             attr("dispatch", heddle::execplan::DispatchAttr::get(
+                                  &getContext(), c.direct ? heddle::execplan::Dispatch::direct
+                                                          : heddle::execplan::Dispatch::queue)),
              attr("static_placement",
                   heddle::execplan::StaticPlacementAttr::get(
                       &getContext(), heddle::execplan::StaticPlacement::round_robin)),

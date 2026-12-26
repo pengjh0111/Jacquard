@@ -438,7 +438,7 @@ struct Bootstrap {
     l.count = min(count - pos, unsigned(l.variant.width));
     l.offset = offset(l.expert) + pos;
   }
-  __device__ Lease create(unsigned id) const {
+  template <bool Owned = false> __device__ Lease create(unsigned id, unsigned owner = 0) const {
     const auto &c = params;
     unsigned p = id >= sharedCount(c, 0) && id >= base(c, 1);
     unsigned local = id - base(c, p);
@@ -467,13 +467,17 @@ struct Bootstrap {
     local = i - prefix[e].leases.v[p];
     unsigned start = u.offset(local);
     unsigned price = prefix[e].cost.v[p] + start;
-    unsigned l = i >= assigned(c, p) ? W : 0, r = W;
-    while (l < r) {
-      unsigned m = l + (r - l) / 2;
-      if (limits[m].v[p] <= price)
-        l = m + 1;
-      else
-        r = m;
+    unsigned l = owner;
+    if constexpr (!Owned) {
+      l = i >= assigned(c, p) ? W : 0;
+      unsigned r = W;
+      while (l < r) {
+        unsigned m = l + (r - l) / 2;
+        if (limits[m].v[p] <= price)
+          l = m + 1;
+        else
+          r = m;
+      }
     }
     unsigned part = local % u.parts;
     TileChoice v{variant.width, variant.states, variant.strategy, variant.tokenRows};

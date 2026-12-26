@@ -12,7 +12,7 @@ def main():
         folder.mkdir(exist_ok=True)
         for name, controller in (("internal", 0), ("external", 1)):
             document = {
-                "schema": 4,
+                "schema": 5,
                 "compile": {
                     "controllers": controller,
                     "route": [

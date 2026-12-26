@@ -21,4 +21,8 @@ def Sched_StaticPlacement : ExecPlan_Enum<"StaticPlacement", [
   I32EnumAttrCase<"round_robin", 0>, I32EnumAttrCase<"packed", 1>, I32EnumAttrCase<"lpt", 2>, I32EnumAttrCase<"explicit_", 3>]>;
 def Sched_StaticPlacementAttr : EnumAttr<ExecPlan_Dialect, Sched_StaticPlacement, "static_placement">;
 
+def Sched_Dispatch : ExecPlan_Enum<"Dispatch", [
+  I32EnumAttrCase<"queue", 0>, I32EnumAttrCase<"direct", 1>]>;
+def Sched_DispatchAttr : EnumAttr<ExecPlan_Dialect, Sched_Dispatch, "dispatch">;
+
 #endif

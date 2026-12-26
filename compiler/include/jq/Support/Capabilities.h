@@ -38,7 +38,7 @@ struct Capabilities {
   int64_t controlOffset() const { return feedOffset() + 256; }
   int64_t modesOffset() const { return variantOffset() + (maxTokens + 1) * 6 * entries.size(); }
   int64_t splits;
-  bool pdl, routeMma, routeRows;
+  bool direct, pdl, routeMma, routeRows;
   std::vector<int64_t> widths, caps;
   std::vector<uint32_t> words;
   int64_t loadsOffset() const { return Masks + threads / 32; }
