@@ -10,7 +10,7 @@ namespace {
 using namespace llvm;
 namespace j = llvm::json;
 Error invalid(const Twine &field, const Twine &why) {
-  return createStringError("schedule v6 %s: %s", field.str().c_str(), why.str().c_str());
+  return createStringError("schedule v7 %s: %s", field.str().c_str(), why.str().c_str());
 }
 Error merge(j::Object &base, const j::Object &patch, StringRef prefix) {
   for (auto &[name, value] : patch) {
@@ -109,7 +109,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
   auto *patch = parsed->getAsObject();
   if (!patch)
     return invalid(file, "expected an object");
-  if (patch->get("schema") && patch->getInteger("schema") != 6) {
+  if (patch->get("schema") && patch->getInteger("schema") != 7) {
     StringRef first = "schema";
     size_t pos = StringRef::npos;
     std::string field;
@@ -134,7 +134,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
     if (!field.empty())
       first = field;
     return invalid("schema",
-                   "unknown schema value, expected version 6, first unknown field " + first);
+                   "unknown schema value, expected version 7, first unknown field " + first);
   }
   for (auto &[name, v] : *patch) {
     StringRef key = name;
@@ -178,7 +178,7 @@ int64_t Capabilities::metadataBytes(int64_t experts, int64_t workers, int64_t th
 llvm::Error Capabilities::validate() {
   std::string message;
   Reader root{&document, "", message};
-  root.number("schema", 6, 6);
+  root.number("schema", 7, 7);
   auto limits = root.child("limits"), compile = root.child("compile"),
        runtime = root.child("runtime");
   auto kernel = compile.child("kernel"), pool = compile.child("pool"),
@@ -432,6 +432,7 @@ llvm::Error Capabilities::validate() {
     return invalid("compile.inbox.capacity", "insufficient space for unassigned leases");
   auto load = tables.numbers("static_load", 2 * grid, 0, INT32_MAX);
   auto prices = tables.numbers("page_cost", 2 * variants.size(), 1, INT32_MAX);
+  auto extra = tables.numbers("up_source_cost", 2 * variants.size(), 0, INT32_MAX);
   auto merge = tables.numbers("merge_cost", 2 * variants.size(), 0, INT32_MAX);
   auto fixedCosts = tables.numbers("chain_fixed", 2 * variants.size(), 0, INT32_MAX);
   if (!message.empty())
@@ -643,8 +644,14 @@ llvm::Error Capabilities::validate() {
       return size_t(0);
     };
     auto up = index(false), down = index(true);
+    auto upPrice = *type == "packed" ? extra[up] : *type == "resident" ? extra[up + 1] : prices[up];
+    if (!upPrice || upPrice * (hidden / pageK) + fixedCosts[up] > INT32_MAX) {
+      range.fail("kind", Twine("missing or overflowing Up service for ") + *type + " variant " +
+                             Twine(up / 2));
+      return;
+    }
     for (int64_t i = 0; i < length; ++i)
-      for (auto value : {n | (states << 16) | (strategy << 24), prices[up], prices[down],
+      for (auto value : {n | (states << 16) | (strategy << 24), upPrice, prices[down],
                          fixedCosts[up], fixedCosts[down], transposed})
         words.push_back(value);
   });

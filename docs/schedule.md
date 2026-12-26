@@ -1,4 +1,4 @@
-# Schedule v6
+# Schedule v7
 
 A schedule describes the capabilities of a single BF16 layer. The
 compiler chooses the available kernels. The device assigns the work
@@ -16,7 +16,7 @@ engine.set_runtime_schedule(edited["runtime"])
 Pass a dictionary or a JSON path. Objects merge recursively and arrays
 replace the whole array. Use `jq-compile --schedule FILE` to apply the
 same patch at the command line. The resolved `schedule.json` includes
-`schema` (6), `device` and `limits`. These identify the target, available
+`schema` (7), `device` and `limits`. These identify the target, available
 resources and layer dimensions. They must match on import. Inputs from older versions are rejected with the first unknown field. The compiler also writes `compile_report.json`
 with the entry size estimates, entry time, modes and tables.
 
@@ -70,7 +70,8 @@ events. The engine owns one workspace.
 | `compile.fragments.capacity` | integer 1–64, subject to P6 | dispatch frames | feasible concurrent windows |
 | `compile.fragments.scan_limit` | integer 1 through capacity | validation | capacity |
 | `compile.trace_records` | integer 1–1048576 per warp | trace storage | trace_records |
-| `runtime.tables.page_cost` | positive ns per page, two per variant | bootstrap | maximum of fragment service, stream time and resident MMA time |
+| `runtime.tables.up_source_cost` | dense packed Up and resident Up ns/page per variant, zero means unavailable | bootstrap | uses the Up page width, depth, provider and preissue (zero for resident). An unavailable selected source is an error |
+| `runtime.tables.page_cost` | positive ns per page for gather Up and dense Down, two per variant | bootstrap | maximum of fragment service, stream time and resident MMA time |
 | `runtime.tables.chain_fixed` | nonnegative ns per chain, two per variant | bootstrap | step setup, lease issue, progress and optional feed pickup |
 | `runtime.tables.merge_cost` | nonnegative amortized merge ns per unit, two per variant | bootstrap fixed term | reduce |
 | `runtime.tables.strategy` | expert count ranges per entry | bootstrap | cheapest calibrated strategy and legal forced widths |
@@ -171,7 +172,7 @@ cannot enable missing handlers.
 
 ## Where the v2 fields went
 
-| Former setting | v6 destination |
+| Former setting | v7 destination |
 |---|---|
 | kernel.page_k | pool.page_k, ordered by projection |
 | pool.depth and operand tickets | pool.window and pool.unit_bytes, cyclic for one fragment |

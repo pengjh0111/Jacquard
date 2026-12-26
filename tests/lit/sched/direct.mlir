@@ -10,4 +10,4 @@
 // PHI: compile.dispatch=direct: requires runtime.phi=0
 // RUN: echo '{"schema":4}' > %t.json
 // RUN: not jq-opt %inputs/internal.mlir %program --jq-tile-decompose --jq-choose-capabilities="schedule=%t.json" 2>&1 | FileCheck %s --check-prefix=OLD
-// OLD: schedule v6 schema: unknown schema value, expected version 6
+// OLD: schedule v7 schema: unknown schema value, expected version 7

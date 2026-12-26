@@ -28,6 +28,7 @@ def test_pairs(device):
         built["variants"].append({"family": "share_" + sharing, "N": 8, "S": 1})
         for key in ("page_cost", "merge_cost", "chain_fixed"):
             tables[key].extend(tables[key][-2:])
+        tables["up_source_cost"].extend([0, 0])
         tables["mode"].append(0)
         tables["feed"].append("self")
     artifact = jq.compile(spec, device=device.index, schedule=schedule)

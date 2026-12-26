@@ -46,6 +46,7 @@ std::string scheduleSchema() {
                    "runtime.mode_lookahead",
                    "runtime.ablation.mode",
                    "runtime.tables.page_cost",
+                   "runtime.tables.up_source_cost",
                    "runtime.tables.chain_fixed",
                    "runtime.tables.merge_cost",
                    "runtime.tables.strategy",
@@ -66,7 +67,7 @@ std::string scheduleSchema() {
                    "runtime.ablation.capability_masks"})
     fields.push_back(key);
   return llvm::formatv("{0:2}\n", llvm::json::Value(llvm::json::Object{
-                                      {"schema", 6}, {"fields", std::move(fields)}}))
+                                      {"schema", 7}, {"fields", std::move(fields)}}))
       .str();
 }
 llvm::Error updateRuntime(llvm::StringRef directory, llvm::StringRef overrides) {

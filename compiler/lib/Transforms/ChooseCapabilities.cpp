@@ -638,6 +638,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                   {"mode", std::move(estimates.mode)},
                   {"reconf", cost},
                   {"page_cost", std::move(estimates.page)},
+                  {"up_source_cost", std::move(estimates.upSource)},
                   {"chain_fixed", std::move(estimates.fixed)},
                   {"merge_cost", std::move(estimates.merge)},
                   {"strategy", std::move(estimates.strategy)},
@@ -664,7 +665,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                             {"mode", direct ? "compute" : "auto"},
                             {"capability_masks", uniform(threads / warpSize, 255)}}}};
     Capabilities cfg{};
-    cfg.document = Object{{"schema", 6},
+    cfg.document = Object{{"schema", 7},
                           {"device", device->key()},
                           {"limits", std::move(limits)},
                           {"compile", std::move(compile)},

@@ -152,8 +152,15 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
     auto &o = *variants[v].getAsObject();
     bool delegate = v < p.delegated.size() && p.delegated[v];
     double gain = 0;
+    // Extra Up sources use UpK even when dense Down uses another K.
+    // A missing service has no valid price and cannot be selected.
+    for (int64_t source : {1, 2}) {
+      auto extra = service(v, 0, source, delegate);
+      upSource.push_back(extra ? std::max<int64_t>(1, integer(extra->page)) : 0);
+    }
     for (unsigned phase : {0, 1}) {
-      auto s = service(v, phase, phase, delegate);
+      const int64_t input = phase ? 1 : 0;
+      auto s = service(v, phase, input, delegate);
       if (!s)
         return createStringError("cost model: missing fragment service for variant %u, phase %u, "
                                  "K=%lld, D=%lld, preissue=%lld",
@@ -166,7 +173,7 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
       fixed.push_back(integer(s->fixed));
       merge.push_back(integer(s->merge));
       if (p.dual && o.getString("family") == "row") {
-        auto other = service(v, phase, phase, !delegate);
+        auto other = service(v, phase, input, !delegate);
         if (other)
           gain += (delegate ? 1 : -1) * ((other->page - s->page) * pages + other->fixed - s->fixed);
       }

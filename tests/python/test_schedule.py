@@ -8,6 +8,6 @@ def test_schedule_fields():
     document = (Path(__file__).resolve().parents[2] / "docs/schedule.md").read_text()
     fields = re.findall(r"^\| `((?:runtime|compile)\.[^`]+)`", document, flags=re.M)
     compiled = schema()
-    assert compiled["schema"] == 6
+    assert compiled["schema"] == 7
     assert sorted(fields) == sorted(compiled["fields"])
     assert len(set(fields)) == len(fields)
