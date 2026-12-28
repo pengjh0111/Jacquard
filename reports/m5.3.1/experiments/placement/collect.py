@@ -21,6 +21,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--pilot", type=int)
+    parser.add_argument("--edges", type=Path)
     args = parser.parse_args()
     root = args.out
     require(root.is_absolute() and not root.resolve().is_relative_to(run.ROOT), "external output")
@@ -30,6 +31,13 @@ def main() -> None:
     )
     require(not stamp["dirty"] or stamp["pilot"], "dirty placement study")
     require(args.pilot is None or args.pilot in SIZES, "unknown pilot size")
+    sizes = SIZES
+    if args.edges:
+        from placement.defaults import boundaries
+
+        require(args.pilot is None, "partial edge set")
+        sizes, default = boundaries(args.edges, stamp["commit"])
+        require(stamp["uuid"] == default["stamp"]["uuid"], "edge device")
     root.mkdir()
     ds = run.Dataset("W1", root / "inputs", 919)
     spec = routed(ds.spec, "internal")
@@ -73,7 +81,7 @@ def main() -> None:
             for task in tasks:
                 task.result()
 
-    for b in (args.pilot,) if args.pilot else SIZES:
+    for b in (args.pilot,) if args.pilot else sizes:
         job, _ = ds.job(b, "natural")
         folder = root / str(b)
         folder.mkdir()

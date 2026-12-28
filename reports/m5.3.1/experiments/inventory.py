@@ -88,7 +88,9 @@ def validate(doc: dict, root: Path) -> None:
                     and hashlib.sha256(file.read_bytes()).hexdigest() == value,
                     "ledger study member " + member,
                 )
-    record = strict(gzip.decompress((root / "contracts/contracts.json.gz").read_bytes()))
+    contracts = {item["evidence"] for item in tables["contracts"].values()}
+    require(len(contracts) == 1, "mixed probe evidence")
+    record = strict(gzip.decompress((root / contracts.pop()).read_bytes()))
     require(set(record["cases"]) == CONTRACTS, "ledger probe set")
     for name, case in record["cases"].items():
         entry = tables["contracts"][name]

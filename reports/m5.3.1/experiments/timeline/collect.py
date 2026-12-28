@@ -62,6 +62,7 @@ def capture(path, ds, job, method, mode, base, stamp):
                     timeline=trace,
                     retain=retain,
                     cyclic=cyclic,
+                    source_log=trace and "activation" in stamp,
                     common=path.parent.parent / "cuts-0" if cyclic else None,
                 )
                 if retain or trace or cyclic
@@ -115,6 +116,9 @@ def capture(path, ds, job, method, mode, base, stamp):
         result = call()
         y = obs.tensor(result[0])["sha256"]
         ids = obs.tensor(result[1])["sha256"]
+        if "activation" in stamp:
+            require(result[1].dtype == torch.int32, "activation trace expects int32 IDs")
+            meta.setdefault("routes", []).append(result[1].cpu().tolist())
         expected = next(r for r in meta["errors"] if r["index"] == [0, 0, layer])
         require(y == expected["output"] and ids == expected["ids"], "timing output differs")
         file = root / f"layer-{layer}.npz"

@@ -38,6 +38,14 @@ __device__ __forceinline__ void packSelected(const Bootstrap &boot, const T *x, 
       continue;
     unsigned begin = boot.offset(e);
     CsrTokens rows{{int(e * stride + firstRow - begin), pairs, int(k)}};
+#ifdef JQ_DIAG_INPUT
+    if (!threadIdx.x) {
+      timing::mark(129, e);
+      timing::mark(130, firstRow);
+      for (unsigned r = 0; r < row - firstRow; ++r)
+        timing::mark(131, rows.pairs.row(r));
+    }
+#endif
     mem::pack_rows(out + firstRow * hidden, x, rows, row - firstRow, hidden, 0, 1);
     __syncthreads();
     if (!threadIdx.x) {
@@ -169,6 +177,20 @@ template <class C> struct Expert {
       typename Shape::template Supply<I, List> src{
           weight,  data.x,   dense ? dense + l.count - 1 : nullptr, list, row, l.offset,
           l.count, C::hidden};
+#ifdef JQ_DIAG_INPUT
+      if (!(threadIdx.x % warpSize)) {
+        timing::mark(124, item.key);
+        timing::mark(125, unsigned(I));
+        timing::mark(126, page);
+        if (page == item.page) {
+          if constexpr (I == mma::Input::dense)
+            timing::mark(127, src.offset);
+          else if constexpr (I == mma::Input::gather)
+            for (unsigned r = 0; r < src.len; ++r)
+              timing::mark(128, src.list.row(r));
+        }
+      }
+#endif
       src(dst, bar, page);
     };
     if (l.projection || l.variant.strategy == Strategy::packed)
@@ -403,11 +425,19 @@ template <class C> struct Expert {
         unsigned claim = 0;
         if (!(threadIdx.x % warpSize))
           claim = atomicExch(&sm.dispatch.residentClaim, 1u);
-        if (!__shfl_sync(fullWarpMask, claim, 0))
+        if (!__shfl_sync(fullWarpMask, claim, 0)) {
+#ifdef JQ_DIAG_INPUT
+          if (!(threadIdx.x % warpSize)) {
+            timing::mark(132, item.key);
+            for (unsigned row = 0; row < l.count; ++row)
+              timing::mark(133, pairs(l).row(row));
+          }
+#endif
           for (unsigned page = 0; page < l.pages; ++page)
             mem::GatherRows<T, N, bk>::template issue<panels>(
                 sm.resident + page * N * C::pageK * sizeof(T), data.x, C::hidden,
                 CsrTokens{pairs(l)}, l.count, page, &sm.dispatch.residentFull);
+        }
       }
       l0::mbar_wait_parity(&sm.dispatch.residentFull, sm.dispatch.residentPhase);
     }
@@ -725,15 +755,16 @@ template <class C> struct Expert {
 #endif
         if (job.item.kind == WorkKind::chain) {
           if constexpr (Threads >= threadsPerGroup)
-            C::visit(
-                job.item.variant,
-                [&]<int N, int S, bool Token = false, mma::Share Sharing = mma::Share::none>() {
-                  if constexpr ((Threads == 2 * threadsPerGroup) == (Sharing != mma::Share::none))
-                    project(sm.dispatch.fragment(job.item).lease.projection,
-                            [&]<int K>() { chain<N, S, Token, Sharing, K>(job, log); });
-                  else
-                    __trap();
-                });
+            C::visit(job.item.variant,
+                     [&]<int N, int S, bool Token = false, mma::Share Sharing = mma::Share::none>()
+                         __attribute__((always_inline)) {
+                           if constexpr ((Threads == 2 * threadsPerGroup) ==
+                                         (Sharing != mma::Share::none))
+                             project(sm.dispatch.fragment(job.item).lease.projection,
+                                     [&]<int K>() { chain<N, S, Token, Sharing, K>(job, log); });
+                           else
+                             __trap();
+                         });
           else
             __trap();
         } else {

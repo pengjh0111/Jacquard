@@ -21,7 +21,7 @@ def point(doc: dict, *, pilot: bool = False) -> dict:
         and stamp["pilot"] is pilot
         and stamp["seed"] == 919
         and stamp["key"][:2] == ["W1", "natural"]
-        and stamp["key"][2] in SIZES
+        and stamp["key"][2] > 0
         and stamp["uuid"]
         and not stamp["gpu"]["other_processes"],
         "placement identity",
@@ -55,8 +55,17 @@ def point(doc: dict, *, pilot: bool = False) -> dict:
 def validate(doc: dict, revision: str) -> list:
     require(doc["history"] == historical(), "placement historical counts")
     runs = doc["runs"]
+    sizes = list(SIZES)
+    if "defaults" in doc:
+        from placement.defaults import verify
+
+        transitions = verify(doc["defaults"], revision)["transitions"]
+        sizes = sorted({size for left, right, _ in transitions for size in (left, right)})
+        require(sizes, "no edge interventions")
+        inputs = {v["b"]: v for v in doc["defaults"]["runs"]}
+
     require(
-        [entry["partition"]["stamp"]["key"][2] for entry in runs] == list(SIZES),
+        [entry["partition"]["stamp"]["key"][2] for entry in runs] == sizes,
         "placement population",
     )
     first = runs[0]["partition"]["stamp"]
@@ -69,6 +78,18 @@ def validate(doc: dict, revision: str) -> list:
             [row["images"] for row in raw["index"]] == [x["images"] for x in runs[0]["index"]],
             "placement executable drift",
         )
+        if "defaults" in doc:
+            ref = inputs[stamp["key"][2]]
+            entry = raw["observations"][0]
+            require(
+                stamp["uuid"] == doc["defaults"]["stamp"]["uuid"]
+                and all(
+                    entry["identity"][field] == ref["identity"][field]
+                    for field in ("inputs", "weights")
+                )
+                and [r["ids"] for r in entry["errors"]] == [r["ids"] for r in ref["errors"]],
+                "default edge identity",
+            )
         result.append(point(raw))
     return result
 
@@ -131,13 +152,21 @@ def main() -> None:
     parser.add_argument("--lab", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--edges", type=Path)
     args = parser.parse_args()
+    sizes = SIZES
+    if args.edges:
+        from placement.defaults import boundaries
+
+        sizes, default = boundaries(args.edges, args.revision)
     require(not args.out.exists(), "fresh placement archive")
     require(
-        {p.parent.name for p in args.lab.glob("*/index.json")} == {str(s) for s in SIZES},
+        {p.parent.name for p in args.lab.glob("*/index.json")} == {str(s) for s in sizes},
         "placement folder population",
     )
-    doc = dict(history=historical(), runs=[read(args.lab / str(s)) for s in SIZES])
+    doc = dict(history=historical(), runs=[read(args.lab / str(s)) for s in sizes])
+    if args.edges:
+        doc["defaults"] = default
     rows = validate(doc, args.revision)
     faults(doc["runs"][0])
     data = lzma.compress(serial(doc))

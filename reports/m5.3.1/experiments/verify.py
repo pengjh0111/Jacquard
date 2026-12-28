@@ -49,6 +49,8 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--sources", metavar="CODE_SHA")
+    mode.add_argument("--default-cuts", metavar="CODE_SHA")
     mode.add_argument("--placement", metavar="CODE_SHA")
     mode.add_argument("--placement-history", action="store_true")
     mode.add_argument("--inventory", action="store_true")
@@ -101,6 +103,24 @@ def main() -> None:
         faults()
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.sources:
+        from sources.pack import verify
+
+        print(
+            json.dumps(
+                verify(strict(lzma.decompress(args.results.read_bytes())), args.sources),
+                allow_nan=False,
+            )
+        )
+    elif args.default_cuts:
+        from placement.defaults import verify
+
+        print(
+            json.dumps(
+                verify(strict(lzma.decompress(args.results.read_bytes())), args.default_cuts),
+                allow_nan=False,
+            )
+        )
     elif args.placement:
         from placement.pack import verify
 

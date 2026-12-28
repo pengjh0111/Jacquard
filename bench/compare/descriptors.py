@@ -27,12 +27,13 @@ def specialize(
     retain: bool = False,
     protect: bool = False,
     loans: bool = False,
+    source_log: bool = False,
     cyclic: int = 0,
     common: Path | None = None,
 ) -> driver.Artifact:
     # Normalize omitted and explicit defaults before consulting the cache.
     # Every matched control must reference the exact same assembled parent.
-    return _image(base, read, ceiling, timeline, retain, protect, loans, cyclic, common)
+    return _image(base, read, ceiling, timeline, retain, protect, loans, source_log, cyclic, common)
 
 
 @lru_cache(maxsize=16)
@@ -44,6 +45,7 @@ def _image(
     retain: bool,
     protect: bool,
     loans: bool,
+    source_log: bool,
     cyclic: int,
     common: Path | None,
 ) -> driver.Artifact:
@@ -63,7 +65,7 @@ def _image(
     ):
         shutil.copyfile(base / file, directory / file)
     options = [] if read is None else ["-include", str(INCLUDE)]
-    if sum((retain, protect, loans, bool(cyclic))) > 1:
+    if sum((retain, protect, loans, source_log, bool(cyclic))) > 1:
         raise ValueError("diagnostic interventions must be isolated")
     if (common is None) != (not cyclic):
         raise ValueError("cyclic image needs a shared compilation base")
@@ -104,6 +106,10 @@ def _image(
         with (directory / "runtime.bin").open("ab") as stream:
             stream.write(bytes(4))
         manifest["runtime_bytes"] += 4
+    if source_log:
+        if not timeline or read is not None:
+            raise ValueError("source trace requires an ordinary timing image")
+        options.append("-DJQ_DIAG_INPUT")
     if retain:
         if (
             read is not None

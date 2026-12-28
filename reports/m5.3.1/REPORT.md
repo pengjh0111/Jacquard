@@ -22,7 +22,7 @@ All historical measurements are controls only.
 | A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
 | A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 26b0052 on 18 F0/F1/F2 comparisons, automatic service and L5 open |
 | A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 service lookup and 24 paired keys, X1 and X2 open |
-| A13 | Split and placement | WP6 X3 | PARTIAL · A2 acceptance open |
+| A13 | Split and placement | WP6 X3 | PARTIAL · six clean matched controls at 717f46f, automatic edges open |
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · A2 acceptance open |
 | A15 | Reachable resource budget | WP6 X5 | PARTIAL · A2 acceptance open |
 | A16 | First issue and exit | WP7 | PARTIAL · A2 acceptance open |
@@ -122,7 +122,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D27 | WP2, routed hidden matrix | Extend the external tensor ABI or pad a real internal matrix | Use the common typed row stride as the physical descriptor width and the store leading dimension. Retain logical K for arithmetic and dependency cuts | views.mlir, typed_access.py and relations.py compare shifted and padded layouts | Adds only the declared internal storage. No policy change, schedule change or new user layout | a59edf2 |
 | M5.3.1-D28 | WP3, execplan and warp line closure | Trust disjoint intervals or verify the entire launch and storage contract | Derive the required storage and projection bindings once for both lowering and verification. Bind trace presence, target, scheduling fields and launch range at each kernel | storage.mlir and 13 extra stage-10 interventions in contracts/suffix.py | Reject stale and unsupported placement, waits, counts and pitches before emission. New execplan snapshots require an explicit trace bit. Runtime ABI stays at v9 | f429b6a |
 | M5.3.1-D29 | WP7, native histories and action evidence | Merge independent sessions or classify repeated pairs | Require two different captures with identical input, UUID and source. Preserve any residual drift and classify resource and work changes separately. Store each loan transaction once with an exact inverse | regressions.py, compact.py and the seed 919 20-key action matrix | Keeps action costs separate from executable policy. Unresolved repeat or release requirements stay open | 30ca2ed |
-| M5.3.1-D30 | WP6 X3, diagnostic Direct ranges | Compile three kernels or share the ordinary and instrumented images across arms | Keep both images fixed. Vary one partition word and a private permutation word in separate comparisons. Rotate only ordinal ownership of the second part within its projection | placement/check.py, cyclic.cuh and the 60-key R52 census | Distinguishes physical overlap from locality and equalizes page load by worker. No production schedule override or automatic policy change | WP6 placement |
+| M5.3.1-D30 | WP6 X3, diagnostic Direct ranges | Compile three kernels or share the ordinary and instrumented images across arms | Keep both images fixed. Vary one partition word and a private permutation word in separate comparisons. Rotate only ordinal ownership of the second part within its projection | placement/check.py, cyclic.cuh and the 60-key R52 census | Distinguishes physical overlap from locality and equalizes page load by worker. No production schedule override or automatic policy change | 717f46f |
+| M5.3.1-D31 | WP6 X1, activation supply and WGMMA | Infer data traffic from a strategy tag or observe actual calls | Observe each supply page, compact destination and resident claim in a diagnostic build. Require inlining on the collective visitor to keep WGMMA inside its caller | sources/check.py and W5 diagnostic C7510 during development | Ordinary execution has no observation branch. Schedule prices and initial owners may vary. Report those differences. Keep assembler rejection active | WP6 input |
 
 
 ## Checks and deviations
@@ -1671,3 +1672,85 @@ finished in 1250.10 s with 381 passes and one optional checkpoint
 skip. Additional lint and format checks covered bench/compare and
 the experiment drivers. The optimized self-test, installed protocol
 replay, historical census and staged diff checks passed.
+
+## WP6 • Actual placement and split observations at 717f46f
+
+The clean [six-key study](results/placement-717f46f.json.xz)
+used device 2 with a new installation, seed 919 and all W1
+natural rotations. The exact commands follow the
+[placement instructions](experiments/README.md#matched-split-and-placement-controls).
+The timing image was identical across all 18 arms, with 255
+registers, 16 barriers, 229376 dynamic shared bytes, zero local
+bytes and one active CTA per SM. Each diagnostic observation used a
+separate common image. Median times are microseconds per call.
+The two local columns are independent forward and reverse pairs
+against different interventions. All 12 comparisons were drift clean.
+
+| B | Unsplit | Local vs unsplit | Local vs remote CTA | Remote CTA | Pairs | Two local groups | Local windows intersect | Remote windows intersect | Peak pages by layer |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 30 | 627.76 | 953.09 | 949.72 | 977.67 | 5992 | 2763 | 511 | 541 | 476, 488 |
+| 31 | 650.26 | 991.08 | 992.02 | 1008.95 | 6272 | 2710 | 500 | 565 | 520, 520 |
+| 32 | 665.73 | 1030.29 | 1030.29 | 1044.72 | 6440 | 2670 | 475 | 548 | 532, 520 |
+| 46 | 727.24 | 1107.93 | 1107.55 | 1124.21 | 6888 | 2843 | 518 | 523 | 576, 564 |
+| 47 | 702.15 | 1074.84 | 1074.71 | 1094.08 | 6692 | 2582 | 491 | 579 | 532, 564 |
+| 64 | 755.43 | 1146.29 | 1145.97 | 1186.27 | 6972 | 2893 | 491 | 568 | 576, 576 |
+
+For each of partition and placement, all 6 requested controls were
+legal, selected, emitted, actually different and executed. Each had
+two rotated layers. Both split arms covered 39256 pairs with one
+winner each. The second half won 38198 local and 33255 cross-CTA
+merges. Computed FP32 partial payload across these 12 layer instances
+was 114688000 bytes written and the same read per split arm, counting
+each invocation once. This is an address-domain calculation, with no
+hardware traffic counter. The unsplit arm has no partial payload.
+
+The geometric means were 0.65492 unsplit/local and 0.97902
+local/cross-CTA. All six forced splits cost over 3% against the
+unsplit control. Only 2986 of the 16461 pairs on different local
+groups had intersecting computation windows. Increasing cross-CTA
+window intersections to 3324 did not recover the split cost. Cut
+count also changed the number of leases, page handoffs and merge
+obligations. The total difference cannot isolate any one of these.
+The cyclic experiment remains diagnostic. The automatic policy is
+unchanged.
+
+### Default boundaries and X1 source controls
+
+The six batches in the table do not guarantee a default split.
+The added driver examines each B from 1 through 80 plus five larger
+checks. It joins each plan to the same layer of the replay diagnostic.
+The dependent comparison uses the union of adjacent B pairs where
+the presence of a split changes in a common layer and projection.
+An extra rotation on one side cannot create a transition by itself.
+
+D31 compares three complete native Direct calls at the same row
+geometry for expert counts 1–8. Larger counts always use packed
+TokenM with 128 output rows. This explicit population is independent
+of model and benchmark outcome. The diagnostic trace logs each K
+page at the actual supply invocation. It also records the compact
+slot, gather row, physical packed offset and resident staging owner.
+The independent reader checks every descriptor row, original route
+association, page set, numerical result, runtime price word, input,
+graph boundary and raw timing sample. Requested bytes are derived
+from observed geometry. They do not constitute hardware counters.
+Each source has its own legal prices. Changed initial placement must
+be reported separately. Independent A/B orientation, arbitrary
+segments and lifetime stress remain open.
+
+**Deviations.** W5 initially hit C7510 during assembly of the source
+diagnostic. No such image was executed. The collector instantiates
+the same explicitly inlined collective visitor in both images. The
+rejection remains active. A flat width-eight W4 proposal failed
+the 32-bit phase-zero bound. The new experiment specifies the same
+wide upper range for every arm before compilation and preserves the
+rejection for the invalid proposal. One development recheck named
+the wrong Git revision. It failed the session comparison. Running the
+updated reader with the original development SHA passed the 12 pilot
+keys and four targeted corruptions. No pilot supplies release timing.
+The new visitor requires fresh final-code measurements.
+
+The input diagnostics change passed scripts/check.sh on an isolated
+build at 717f46f plus the patch. All 32 lit and 37 CUDA tests passed.
+Pytest reported 381 passes and one optional skip in 1320.54 s.
+Lint and formatting passed. Rechecking the archived six-key study
+with verify.sh --placement at its recorded revision also succeeded.

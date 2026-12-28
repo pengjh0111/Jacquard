@@ -331,7 +331,8 @@ def paired(doc: dict, methods: list, calls: int) -> dict:
                 require(ms > 0, "placement event")
                 numeric(us, ms * 1000 / calls, "placement normalization")
         values = [
-            (a["samples_us"], b["samples_us"]) for a, b in zip(raw[:2], raw[:1:-1], strict=True)
+            (a["samples_us"], b["samples_us"])
+            for a, b in zip(raw[: len(methods)], reversed(raw[len(methods) :]), strict=True)
         ]
         need = any(abs(median(b) / median(a) - 1) > 0.03 for a, b in values)
     require(not need or len(attempts) == 2, "placement missing retry")
