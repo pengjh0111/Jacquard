@@ -173,6 +173,11 @@ def check_admission(item: dict, method: str, point: dict, captures: set) -> tupl
 
 
 def check_replays(errors: list, info: dict, key: tuple) -> None:
+    require(not replay_changes(errors, info, key), "replay mismatch")
+
+
+def replay_changes(errors: list, info: dict, key: tuple) -> list:
+    """Validate every row before reporting unequal repetitions."""
     w, route, b = key
     h = WORKLOADS[w][0]
     layers = len(info["weights"])
@@ -184,6 +189,7 @@ def check_replays(errors: list, info: dict, key: tuple) -> None:
         "layer coverage",
     )
     stable = {}
+    changes = []
     for row in errors:
         replay, _, layer = row["index"]
         require(
@@ -199,7 +205,13 @@ def check_replays(errors: list, info: dict, key: tuple) -> None:
         check_error(row, b, h)
         result = tuple(row[f] for f in ("ids", "weights", "output"))
         if replay != 3:
-            require(stable.setdefault(layer, result) == result, "replay mismatch")
+            previous = stable.setdefault(layer, result)
+            for field, old, new in zip(("ids", "weights", "output"), previous, result, strict=True):
+                if old != new:
+                    changes.append(
+                        dict(index=row["index"], field=field, original=old, observed=new)
+                    )
+    return changes
 
 
 def check_series(table: dict, admission: dict, captures: set) -> list:

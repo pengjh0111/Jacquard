@@ -7,7 +7,8 @@ import subprocess
 import sys
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from importlib.metadata import version
+from functools import cache
+from importlib.metadata import distributions, version
 from pathlib import Path
 
 import torch
@@ -31,6 +32,30 @@ def tensor(value: torch.Tensor) -> dict:
 
 def inputs(values: dict) -> dict:
     return {name: tensor(t) for name, t in values.items()}
+
+
+@cache
+def deepgemm_owner() -> dict:
+    """Identify the actual shared object even when bundled in a larger wheel."""
+    from deep_gemm import deep_gemm_cpp
+
+    path = Path(deep_gemm_cpp.__file__).resolve()
+    owners = [
+        dist
+        for dist in distributions()
+        if any(
+            f.name == path.name and dist.locate_file(f).resolve() == path for f in dist.files or ()
+        )
+    ]
+    if len(owners) != 1:
+        raise ValueError(f"DeepGEMM extension {path} has {len(owners)} recorded owners")
+    dist = owners[0]
+    return dict(
+        distribution=dist.name,
+        version=dist.version,
+        extension=sha(path.read_bytes()),
+        library=str(path),
+    )
 
 
 def identity(method: str, data: dict) -> dict:
@@ -59,11 +84,12 @@ def identity(method: str, data: dict) -> dict:
                     commit=git("rev-parse", "HEAD"), dirty=bool(git("status", "--porcelain"))
                 )
                 break
+    elif method == "deepgemm":
+        info.update(deepgemm_owner())
     else:
         package = {
             "flashinfer": "flashinfer-python",
             "trtllm": "tensorrt-llm",
-            "deepgemm": "deep-gemm",
         }.get(method.split("-")[0], method.split("-")[0])
         info.update(version=version(package))
     return info

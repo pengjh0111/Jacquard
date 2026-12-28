@@ -130,11 +130,20 @@ def prepare(method, x, ids, weights, state, routing, meta):
             VanillaMoE,
         )
 
-        router = (
-            (RenormalizeMoeRoutingMethod if renorm else DefaultMoeRoutingMethod)(k)
+        native = (
+            (RenormalizeMoeRoutingMethod if renorm else DefaultMoeRoutingMethod)
             if full
-            else StaticMoeRoutingMethod(ids, weights)
+            else StaticMoeRoutingMethod
         )
+
+        class ObservedRouter(native):
+            # Preserve the actual native choice from this invocation. The
+            # same tensors feed the installed layer and the diagnostic graph.
+            def apply(self, router_logits):
+                self.selected = super().apply(router_logits)
+                return self.selected
+
+        router = ObservedRouter(k) if full else ObservedRouter(ids, weights)
         cls = VanillaMoE if method == "trtllm-vanilla" else CutlassFusedMoE
         layer = cls(
             routing_method=router,
@@ -152,31 +161,23 @@ def prepare(method, x, ids, weights, state, routing, meta):
             layer.w3_w1_weight.copy_(torch.cat(w13.chunk(2, 1)[::-1], 1))
             layer.w2_weight.copy_(w2)
 
-        def route():
-            return router.apply(logits())
     else:
         raise ValueError(method)
 
     def call():
         if method.startswith("trtllm-"):
             y = layer(x, logits() if full else weights)
+            i, p = router.selected
+            del router.selected
         else:
             i, p = route() if full else (ids, weights)
             y = experts(x, i, p, w13, w2)
         if shared is not None:
             g, u = F.linear(x, shared).chunk(2, -1)
             y = y + F.linear(F.silu(g) * u, state["jq_ws2"])
-        if method.startswith("trtllm-"):
-            return y
         return y, i, p
 
     if method == "torch-grouped":
         call = torch.compile(call, mode="max-autotune-no-cudagraphs", fullgraph=True)
 
-    def inspect_output():
-        res = call()
-        if method.startswith("trtllm-"):
-            return res, *(route() if full else (ids, weights))
-        return res
-
-    return call, inspect_output
+    return call, call

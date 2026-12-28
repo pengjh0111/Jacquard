@@ -2,10 +2,11 @@
 
 import gzip
 import json
+import lzma
 from pathlib import Path
 
 from archive import strict
-from evidence import check_replays, check_schedule, require
+from evidence import check_schedule, replay_changes, require
 from matrix import R53, WORKLOADS
 
 BACKENDS = {
@@ -38,7 +39,7 @@ def check_result(row: dict, key: tuple, method: str, stamp: dict, *, pilot: bool
         "qualification identity",
     )
     run = row["run"]
-    if "failure" in row:
+    if "failure" in row and row["failure"]["stage"] != "repeatability":
         failure = row["failure"]
         require(
             bool(failure["message"])
@@ -68,7 +69,11 @@ def check_result(row: dict, key: tuple, method: str, stamp: dict, *, pilot: bool
         and (("ids" in info["inputs"]) == (route != "natural")),
         "qualification input",
     )
-    check_replays(row["errors"], info, key)
+    changes = replay_changes(row["errors"], info, key)
+    rejection = dict(stage="repeatability", message="replay mismatch", changes=changes)
+    require(
+        row.get("failure") == (rejection if changes else None), "qualification replay disposition"
+    )
     calls = run["nodes"]
     require(
         len(calls) == 2
@@ -121,7 +126,7 @@ def check_result(row: dict, key: tuple, method: str, stamp: dict, *, pilot: bool
             )
         if run["source"] == "untuned":
             return False
-    return True
+    return not changes
 
 
 def verify(root: Path, method: str, workload: str | None = None, *, pilot: bool = False) -> dict:
@@ -130,11 +135,20 @@ def verify(root: Path, method: str, workload: str | None = None, *, pilot: bool 
         for w in ((workload,) if workload else WORKLOADS)
         for idx, key in enumerate(domain(w, method))
     }
-    require({f.name for f in root.glob("*.json.gz")} == set(keys), "qualification set")
+    if root.is_file():
+        bundle = strict(lzma.decompress(root.read_bytes()))
+        require(set(bundle) == set(keys), "compressed qualification set")
+    else:
+        bundle = None
+        require({f.name for f in root.glob("*.json.gz")} == set(keys), "qualification set")
     stamp = None
     result = {}
     for name, key in keys.items():
-        row = strict(gzip.decompress((root / name).read_bytes()))
+        row = (
+            bundle[name]
+            if bundle is not None
+            else strict(gzip.decompress((root / name).read_bytes()))
+        )
         if stamp is None:
             stamp = row["stamp"]
         result[key] = check_result(row, key, method, stamp, pilot=pilot)

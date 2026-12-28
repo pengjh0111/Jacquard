@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import lzma
 import subprocess
 import sys
 import zlib
@@ -57,6 +58,7 @@ def main() -> None:
     mode.add_argument("--single-row", action="store_true")
     mode.add_argument("--clock-index", metavar="CODE_SHA")
     mode.add_argument("--qualification", metavar="METHOD")
+    mode.add_argument("--tuning", metavar="CODE_SHA")
     parser.add_argument("--workload")
     parser.add_argument("--dot", action="store_true")
     mode.add_argument("--views", action="store_true")
@@ -71,6 +73,11 @@ def main() -> None:
 
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.tuning:
+        from peer_archive import check_search
+
+        records = strict(lzma.decompress(args.results.read_bytes()))
+        print(json.dumps(check_search(records, args.tuning), allow_nan=False))
     elif args.qualification:
         from qualification import verify
 
@@ -142,6 +149,7 @@ if __name__ == "__main__":
         ValueError,
         OSError,
         zlib.error,
+        lzma.LZMAError,
         subprocess.CalledProcessError,
     ) as exc:
         print(f"rejected: {exc}", file=sys.stderr)

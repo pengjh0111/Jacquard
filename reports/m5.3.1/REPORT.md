@@ -20,7 +20,7 @@ All historical measurements are controls only.
 | A08 | Coverage and publication | WP2 D1 | PARTIAL · 100 early issues over 5120 Down leases, lifecycle open |
 | A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and two provider interventions, reachability open |
 | A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
-| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · registered WarpDot probe through F0/F1/F2, clean paired trials open |
+| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 26b0052 WarpDot probe through F0/F1/F2, clean paired trials open |
 | A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 service lookup and 24 paired keys, X1 and X2 open |
 | A13 | Split and placement | WP6 X3 | PARTIAL · A2 acceptance open |
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · A2 acceptance open |
@@ -110,7 +110,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D15 | WP5, ordinary graph nodes | Profile extra launches or query the live capture | Inspect the CUDA graph between calls in the separate copy-free admission capture. Record actual function names, grid, block and dynamic bytes | diagnostics/nodes.py and the W1 two-entry pilot | Detects added copies, memsets and wrong launches per call. Node enumeration does not imply temporal order. No observer in timed calls | b8cb45e |
 | M5.3.1-D16 | WP5, external bridge | Recompute a router answer or preserve the first accepted output | Save the actual internal replay at layer zero after admission. Join its X, IDs, probabilities, state, device and seed to the independent single-layer external pair | measure.py capture_routing and archive.check_suite | 26 additional controls. No internal/external ratios or changes to the 71-key denominator | b8cb45e |
 | M5.3.1-D17 | WP5, peer selection | Use the nearest key or search the installed grid | Add explicit shape search with raw event arrays and exclusions. Treat native graph errors as exclusions and check tuned entries against the grid | tune.py, peers/collect.py and qualification.py | Tuning and collection are separate. An absent or failed peer cannot win a point | b8cb45e |
-| M5.3.1-D18 | WP6, single-row projection | Direct global loads with 32 lanes per row or an octet on each swizzled panel | Use the latter in one WarpDot body for all four warps, with an FP32 sum across panels and the existing partial and epilogue ABI. Expose only a full-compile phase probe with frozen row8 prices | test_warp_dot, lit/warp/single_row, levels and single_row | Keeps asynchronous page retirement and F0/F1/F2 comparable. Changed lane mapping requires new measurements. No automatic eligibility or inherited A1 times | WP6 single row |
+| M5.3.1-D18 | WP6, single-row projection | Direct global loads with 32 lanes per row or an octet on each swizzled panel | Use the latter in one WarpDot body for all four warps, with an FP32 sum across panels and the existing partial and epilogue ABI. Expose only a full-compile phase probe with frozen row8 prices | test_warp_dot, lit/warp/single_row, levels and single_row | Keeps asynchronous page retirement and F0/F1/F2 comparable. Changed lane mapping requires new measurements. No automatic eligibility or inherited A1 times | 26b0052 |
+| M5.3.1-D19 | WP5, peer identity and repetition | Abort a suite on the first mismatch or keep each independent exclusion | Require all numerical and input checks. Record differing fields for equal-input replays and exclude that key. Identify bundled DeepGEMM by the loaded extension and its owning wheel. Preserve native TensorRT-LLM router outputs in the same call | qualification, observations, frameworks and peer_archive | No second top-k or alternate timing path. The off-grid winners are checked against the complete search and installed tables | WP5 peer audit |
 
 
 ## Checks and deviations
@@ -800,3 +801,82 @@ This scope covers the direct arithmetic fixture only. Removing the
 hit tag from an actual F1, F2 or F0 developer trace triggered the
 single-row coverage diagnostic. Replacing it with a duplicate claim
 triggered the repeated event diagnostic. Clean measurement is next.
+
+## WP5 peer qualification, tuning and exclusions
+
+The [native archive](results/peers-b8cb45e) records clean b8cb45e
+collection. Each method used its own process and a fresh output tree.
+Run the qualification and tuning commands in the
+[guide](experiments/README.md) with the actual native interpreters.
+The checks cover two passes, two diagnostic replays, normal consecutive
+replay and a changed X. These are admission cases at seed 919. There is
+no performance ranking in this archive.
+
+| Method | Accepted / expected | Interpretation |
+|---|---:|---|
+| JQ installed default | 40 / 40 | B=1,8,64,1024, both entries, all shapes. One matching function, grid, block and dynamic allocation per ordinary graph call |
+| JQ R53 | 20 / 20 | B=8,64, both entries |
+| SGLang Triton | 20 / 20 | Installed 0.5.5 |
+| vLLM Triton | 20 / 20 | Installed 0.11.0 |
+| SGLang triton-kernels | 16 / 20 | Four W5 graph failures |
+| Torch grouped | 20 / 20 | Standalone graph checks |
+| Torch eager | 0 / 20 | Graph capture errors, excluded |
+| TensorRT-LLM Vanilla | 0 / 20 | Worker cleanup failed after capture failure |
+| DeepGEMM | 0 / 20 | Harness metadata error before invocation. No operator judgement |
+
+The initial FlashInfer and TensorRT-LLM CUTLASS sweeps stopped at
+the first equal-input output digest mismatch. The incomplete runs are
+excluded. D19 preserves all repeated outputs, reruns the element
+checks before classifying changed fields, and restarts a failed
+worker for the next independent input. An unreported mismatch or
+an inconsistent exclusion record fails verification. No admission
+threshold changed. A synthetic changed-digest test initially assigned
+the same value as the fixture. Flipping a bit now reliably exercises
+the mismatch diagnostic even with assertions disabled.
+
+TensorRT-LLM 0.21.0 in the local environment calls its supplied
+routing method in both Vanilla and CUTLASS. The harness now returns the
+actual native apply result alongside the layer output and retains
+no additional per-call tensor after use. It also reports capture
+errors before allocator cleanup. No third-party source changed.
+The DeepGEMM library belongs to sgl-kernel 0.3.16.post5 in the SGLang
+environment. The loader records the wheel that owns the actual binary
+and its digest. Earlier failures came from looking up an unrelated
+distribution name. Development rechecks on the revised observer
+admitted 20 DeepGEMM probes, 4 FlashInfer probes and 4 TensorRT-LLM
+CUTLASS probes. Each of the latter two had 16 output repeatability
+exclusions despite passing the elementwise test. These pilot counts
+need a new clean run. TensorRT-LLM Vanilla continued to fail Graph
+capture. Eager times cannot replace any missing rows.
+
+### Explicit missing-key search
+
+Each of the following searches used 864 configurations, 856 admissible
+and eight resource exclusions. The archive contains every exclusion and
+every accepted ten-event series. The independent checker re-enumerates
+the ordered product, verifies the input shapes and digests across the
+two frameworks, and checks the first minimum against both the recorded
+choice and checked-in configuration. The four new entries per backend
+leave all previous tuning keys unchanged. Seed 42 uses uniform routes
+for tuning. The two searches ran on different UUIDs and provide no
+paired comparison of backend performance.
+
+| W1 batch | SGLang selected M,N,K,G,warps,stages | vLLM selected M,N,K,G,warps,stages |
+|---:|---|---|
+| 30 | 16,64,128,1,4,3 | 16,64,128,1,4,3 |
+| 31 | 16,64,128,1,4,3 | 16,64,128,1,4,3 |
+| 46 | 16,128,128,1,8,3 | 16,128,128,1,8,4 |
+| 47 | 16,64,128,1,4,3 | 16,128,128,1,8,4 |
+
+Next steps are fresh qualification of affected peers and the 71-key
+mechanism suite with 26 separate captured external controls. G0 and G1
+remain open. The installed competitors, policies and target specifications
+have not been modified.
+
+The WP5 peer audit gate ran `CUDA_VISIBLE_DEVICES=1 scripts/check.sh`
+in a separate installation. All 31 lit, 37 CUDA and 381 Python tests
+passed, with one optional local checkpoint skip. Pytest took 1383.02
+seconds. Lint and formatting passed. Separate checks covered the bench
+and report sources, the optimized offline self-test, the tuner and
+all nine archived method domains. The four domains containing
+exclusions returned nonzero with the expected exclusion diagnostic.

@@ -10,7 +10,7 @@ from pathlib import Path
 import torch
 from archive import serial, write_once
 from compare import admission, run
-from evidence import require
+from evidence import replay_changes, require
 from matrix import WORKLOADS
 from qualification import BACKENDS, check_result, domain
 
@@ -33,6 +33,12 @@ def capture(ds, worker, method, key, stamp, root):
                 record["errors"] = admission.evaluate(job, ds.spec, response, output)
             except (AssertionError, ValueError) as exc:
                 record["failure"] = dict(stage="reference", message=str(exc))
+    if "errors" in record:
+        changes = replay_changes(record["errors"], response["identity"], key)
+        if changes:
+            record["failure"] = dict(
+                stage="repeatability", message="replay mismatch", changes=changes
+            )
     return record
 
 
@@ -63,6 +69,7 @@ def main():
                 if worker is None:
                     worker = run.Worker(native, "", cache=root / "cache")
                 row = capture(ds, worker, args.method, key, stamp, root)
+                check_result(row, key, args.method, stamp, pilot=args.pilot)
                 write_once(root / f"{w}-{idx}.json.gz", gzip.compress(serial(row), mtime=0))
                 print(
                     key, args.method, row.get("failure", {}).get("message", "graph checked")[:240]
@@ -70,8 +77,6 @@ def main():
                 if "failure" in row:
                     worker.close()
                     worker = None
-                else:
-                    check_result(row, key, args.method, stamp, pilot=args.pilot)
         finally:
             if worker:
                 worker.close()

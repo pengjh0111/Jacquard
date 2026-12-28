@@ -348,3 +348,27 @@ and frame identity. Only normal Graph samples enter the mask comparison.
 The optional --pilot --arm jq-f1 run is for debugging and cannot pass
 the complete verifier. The ordinary execution uses a single kernel.
 A changed-input F0 replay first captures the matching alternate plan.
+
+For bundled DeepGEMM set DEEPGEMM_PYTHON to the interpreter that
+provides the extension. For a complete peer sweep capture all methods
+individually. A new lab directory must be empty. Do not reuse the
+admission data to infer output legality for a different workload.
+
+```sh
+export DEEPGEMM_PYTHON="$SGLANG_PYTHON"
+exp=reports/m5.3.1/experiments
+revision=$(git rev-parse b8cb45e)
+dest=reports/m5.3.1/results/peers-b8cb45e
+bash "$exp/verify.sh" --tuning "$revision" --results "$dest/search.json.xz"
+bash "$exp/verify.sh" --qualification jq-default --results "$dest/jq-default.json.xz"
+python "$exp/peer_archive.py" --revision "$revision" --lab "$LAB" --out "$LAB/search.json.xz"
+python "$exp/peer_archive.py" --revision "$revision" --lab "$LAB" --method "$m" --out "$LAB/$m.json.xz"
+```
+
+Use the actual clean source revision for new collections. The two
+packing commands above expect the corresponding original lab inputs
+for that revision. The tuning verifier reconstructs the full candidate
+product and takes the first minimum median among resource-legal rows.
+It checks that the selected configurations are the ones the benchmark
+will read. The tuning inputs match across backends. Their tuning GPUs
+differ, so those absolute times are unsuitable for peer ratios.

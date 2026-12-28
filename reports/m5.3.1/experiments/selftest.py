@@ -266,6 +266,7 @@ def self_test() -> None:
         "eager": "non-graph method",
         "schedule": "runtime words",
         "replay": "layer coverage",
+        "unstable": "replay mismatch",
         "cache": "native revision",
         "tuning": "tuning provenance",
         "direction": "ABBA order",
@@ -316,6 +317,8 @@ def self_test() -> None:
                 item["run"]["artifact"]["resolved"]["runtime"]["phi"] = 1
             if name == "replay":
                 row["index"] = [0, 1, 0]
+            if name == "unstable":
+                row["output"] = f"{int(row['output'], 16) ^ 1:064x}"
             if name == "cache":
                 item["run"]["identity"]["commit"] = R53
             if name == "tuning":

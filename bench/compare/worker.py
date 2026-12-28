@@ -240,10 +240,12 @@ def main() -> None:
                 with torch.cuda.stream(torch.cuda.Stream()):
                     result = execute(json.loads(line))
                     torch.cuda.synchronize()
+                gc.collect()
+                torch.cuda.empty_cache()
             except Exception as exc:
+                # A rejected graph capture can leave the allocator unusable.
+                # Report the original exception before any cleanup attempt.
                 result = {"error": f"{type(exc).__name__} {str(exc)[:1200]}"}
-            gc.collect()
-            torch.cuda.empty_cache()
             print(json.dumps(result, allow_nan=False), file=pipe)
 
 
