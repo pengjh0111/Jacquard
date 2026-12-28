@@ -435,24 +435,38 @@ template <class C> struct Expert {
 #ifdef JQ_KERNEL_TIMING
     mma::PageWait sample{};
 #endif
-    auto runPages = [&]<bool Delegate>() {
+    auto runPages = [&]<bool Delegate, bool Dot>() {
 #ifdef JQ_KERNEL_TRACE
-      pipe.template run<Shape, C::inflight, Delegate, true>(
+      pipe.template run<Shape, C::inflight, Delegate, true, Dot>(
           math, supply, issued, half, resident ? sm.resident : nullptr, &wait);
 #else
-      pipe.template run<Shape, C::inflight, Delegate>(math, supply, issued, half,
-                                                      resident ? sm.resident : nullptr
+      pipe.template run<Shape, C::inflight, Delegate, false, Dot>(math, supply, issued, half,
+                                                                  resident ? sm.resident : nullptr
 #ifdef JQ_KERNEL_TIMING
-                                                      ,
-                                                      &sample
+                                                                  ,
+                                                                  &sample
 #endif
       );
 #endif
     };
+    auto invoke = [&]<bool Delegate>() {
+      if constexpr (C::singleRowPhases && !Token && N == 8 && S == 1 &&
+                    Sharing == mma::Share::none) {
+        if (l.count == 1 && !isShared && (C::singleRowPhases & (1u << l.projection))) {
+#ifdef JQ_KERNEL_TIMING
+          if (!(threadIdx.x % participants))
+            timing::mark(118, item.key);
+#endif
+          runPages.template operator()<Delegate, true>();
+          return;
+        }
+      }
+      runPages.template operator()<Delegate, false>();
+    };
     if (delegated)
-      runPages.template operator()<true>();
+      invoke.template operator()<true>();
     else
-      runPages.template operator()<false>();
+      invoke.template operator()<false>();
 #ifdef JQ_KERNEL_TRACE
     trace->pageWait += wait.total;
     trace->firstWait += wait.first;

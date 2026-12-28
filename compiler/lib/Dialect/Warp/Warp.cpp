@@ -103,6 +103,13 @@ LogicalResult WorkType::verify() {
       return emitOpError("shape requires matching collective and pair self supply");
   } else if (shape || supply)
     return emitOpError("only a chain has a shape and supply protocol");
+  if (auto other = getParams().get("single_row_impl")) {
+    auto ref = dyn_cast<FlatSymbolRefAttr>(other);
+    if (!ref || getKind() != WorkKind::chain || shape.getValue() != ChainShape::row)
+      return emitOpError("single_row_impl requires a row chain and a symbol reference");
+    if (failed(registered(*this, ref.getValue())))
+      return failure();
+  }
   return registered(*this, getImpl());
 }
 

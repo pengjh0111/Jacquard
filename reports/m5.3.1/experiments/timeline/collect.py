@@ -84,7 +84,10 @@ def capture(path, ds, job, method, mode, base, stamp):
         ]
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         output = Path(tmp) / "graph.pt"
-        obs.graph_outputs(normal, data, str(output), change)
+        nodes = [] if "probe" in stamp else None
+        obs.graph_outputs(normal, data, str(output), change, node_log=nodes)
+        if nodes is not None:
+            meta["nodes"] = nodes
         meta["errors"] = admission.evaluate(job, ds.spec, meta, output)
 
     def watches(e, ts):
@@ -118,6 +121,7 @@ def capture(path, ds, job, method, mode, base, stamp):
         time_calls(calls * 2, raw=True) for calls in (normal, light, detail, detail, light, normal)
     ]
     write_once(root / "observation.json", serial(meta))
+    return normal
 
 
 def main():

@@ -41,6 +41,8 @@ def ChooseCapabilities : Pass<"jq-choose-capabilities", "::mlir::ModuleOp"> {
 }
 def TileToWarp : Pass<"jq-tile-to-warp", "::mlir::ModuleOp"> {
   let summary = "Bind contractions to lease lines and worker capabilities";
+  let options = [Option<"probeSingleRow", "probe-single-row", "unsigned", "0",
+                  "Diagnostic frozen-plan single-row phase mask">];
   let dependentDialects = ["::heddle::warp::WarpDialect"];
 }
 def WarpWorkers : Pass<"jq-warp-workers", "::mlir::ModuleOp"> {

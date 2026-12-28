@@ -4,12 +4,32 @@ import ctypes as ct
 import math
 import re
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import torch
 import yaml
 from compare.observations import sha
 from jacquard import driver
+
+
+def instructions(path: Path) -> dict:
+    dump = subprocess.check_output(["cuobjdump", "-sass", path], text=True)
+    result = {}
+    for entry in dump.split("Function : ")[1:]:
+        symbol, body = entry.split("\n", 1)
+        name = subprocess.check_output(["c++filt", symbol.strip()], text=True)
+        match = re.search(r"::project<(\d+)u, (true|false)>", name)
+        if not match:
+            continue
+        key = "1" if match[2] == "true" else match[1]
+        if key in result or (match[2] == "true" and match[1] != "8"):
+            raise ValueError(f"unexpected projection template {name}")
+        ops = Counter(re.findall(r"/\*[0-9a-f]+\*/\s+(?:@!?\w+\s+)?([A-Z][\w.]*)", body))
+        result[key] = dict(symbol=name.strip(), sha256=sha(body.encode()), instructions=ops)
+    if set(result) != {"1", "8", "16", "32", "128"}:
+        raise ValueError(f"missing projection SASS, found {list(result)}")
+    return result
 
 
 def build(out: Path) -> dict:
@@ -48,6 +68,7 @@ def build(out: Path) -> dict:
         diagnostics=log.stderr,
         source=sha(source.read_bytes()),
         binary=sha((out / "project.so").read_bytes()),
+        code=instructions(out / "project.so"),
     )
 
 

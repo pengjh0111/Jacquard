@@ -310,3 +310,41 @@ external controls. A bridge reads X, IDs and weights from the actual
 first layer of the first internal diagnostic replay. Its ABBA pairs
 use a single external layer and are summarized separately. For a pilot
 with both sides use --suite mechanisms --pilot --pilot-index 71.
+
+## WP6 single-row projection
+
+Run on an idle device with the installed compiler and library of the
+same clean checkout. Allow up to four hours per full-layer shard,
+including all assembly. Keep at least 20 GiB of free scratch per
+workload and route. This diagnostic freezes the existing packed row8
+services. No experiment changes the default deployment rule.
+
+```sh
+exp=reports/m5.3.1/experiments
+for w in W1 W2 W3 W4 W5
+do
+  bash "$exp/levels/run.sh" --workload "$w" --dot --out "$LAB/dense-$w"
+  bash "$exp/verify.sh" --projections "$w" --dot --results "$LAB/dense-$w"
+done
+for w in W1 W4 W5
+do
+  for route in natural mixed
+  do
+    dest="$LAB/dot-$w-$route"
+    bash "$exp/single_row/run.sh" --workload "$w" --route "$route" --out "$dest"
+    bash "$exp/verify.sh" --single-row --results "$dest"
+  done
+done
+```
+
+The extra dense width ID 1 uses one live token in row8 storage.
+Each dense row remains a separate task in this diagnostic. FP32 FMA
+counts exclude the final shuffle tree and epilogue. The full call uses
+one row only for eligible blocks. Direct, descriptor replay and queue
+each withdraw both phases, isolate Up and Down, then combine both.
+Masks 0, 1, 2 and 3 are measured forward and reverse in one process,
+with a whole-arm retry on drift. Separate detailed runs observe tag 118
+and frame identity. Only normal Graph samples enter the mask comparison.
+The optional --pilot --arm jq-f1 run is for debugging and cannot pass
+the complete verifier. The ordinary execution uses a single kernel.
+A changed-input F0 replay first captures the matching alternate plan.

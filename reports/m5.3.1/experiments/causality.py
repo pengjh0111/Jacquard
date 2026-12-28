@@ -52,7 +52,7 @@ def analyze(counts, stamps, records, meta: dict, layer: int) -> dict:
     ctas = shards // warps
     at = {
         code: np.flatnonzero(codes == code)
-        for code in (*SINGLE, *LEASE, 1, 13, 16, 18, 19, 55, 56, 82, 84, 85, 86, 100)
+        for code in (*SINGLE, *LEASE, 1, 13, 16, 18, 19, 55, 56, 82, 84, 85, 86, 100, 118)
     }
     epochs = set(values[at[84]].tolist())
     for code in (1, 13, 16, 18, 19, 84, 85, 86):
@@ -71,6 +71,19 @@ def analyze(counts, stamps, records, meta: dict, layer: int) -> dict:
         return pairs
 
     events = {c: by_id(c) for c in SINGLE | LEASE}
+    mask = meta["stamp"].get("probe", 0)
+    require(
+        mask in range(4)
+        and all(
+            a["record"]["resources"][0].get("probe_single_row", 0) == mask
+            for a in meta["artifacts"]
+        ),
+        "projection dispatch mask",
+    )
+    dots = by_id(118)
+    hits = [0, 0]
+    single = [0, 0]
+    other = [0, 0]
     keys = events[95].keys()
     require(keys and all(keys == events[c].keys() for c in (53, 73, 79, 87)), "frame coverage")
     require(
@@ -190,6 +203,20 @@ def analyze(counts, stamps, records, meta: dict, layer: int) -> dict:
             shards[claim] == shards[i] and shards[events[73][key]] == shards[i], "chain executor"
         )
         full, first, drain = map(int, times[i + 17 : i + 20])
+        if expert < experts:
+            if count == 1:
+                single[phase] += 1
+            else:
+                other[phase] += 1
+        eligible = expert < experts and count == 1 and width == 8 and states == 1 and not token
+        require((key in dots) == bool(eligible and mask & (1 << phase)), "single-row coverage")
+        if key in dots:
+            hit = dots.pop(key)
+            require(
+                shards[hit] == shards[i] and times[claim] <= times[hit] <= full,
+                "single-row executor",
+            )
+            hits[phase] += 1
         issue = int(times[events[59][lk]])
         selected = int(times[claim])
         reserved = int(times[reserve])
@@ -276,6 +303,7 @@ def analyze(counts, stamps, records, meta: dict, layer: int) -> dict:
                 )
         if phase:
             readsets.append((expert, block, page * k, (page + pages) * k, ready[lk]))
+    require(not dots, "orphan single-row execution")
     require(seen == keys and winners.keys() == merges.keys(), "missing final writer")
     for (phase, expert, block), shape in blocks.items():
         require(lanes[phase, expert, block] == set(range(shape[-1])), "missing output row")
@@ -334,6 +362,7 @@ def analyze(counts, stamps, records, meta: dict, layer: int) -> dict:
         domain=hashlib.sha256(serial(sorted(domains))).hexdigest(),
         order=hashlib.sha256(serial(sorted(orders))).hexdigest(),
         chains=len(domains),
+        **(dict(dot=hits, single=single, other=other) if "probe" in meta["stamp"] else {}),
         leases=len(events[59]),
         first=first - origin,
         shared=min(shared) - origin if shared else None,

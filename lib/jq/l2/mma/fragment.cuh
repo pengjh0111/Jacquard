@@ -7,6 +7,7 @@
 #include "jq/l2/mem/tma_page.cuh"
 #include "jq/l2/mem/tma_rows.cuh"
 #include "jq/l2/mma/mma_step.cuh"
+#include "jq/l2/mma/warp_dot.cuh"
 
 namespace jq::l2::mma {
 
@@ -106,15 +107,18 @@ template <unsigned Depth> struct Pipe {
       l0::mbar_arrive_count<2 / Groups>(empty + slot(i));
   }
 
-  template <class Shape, unsigned Inflight, bool Delegated, bool Trace = false, class Supply>
+  template <class Shape, unsigned Inflight, bool Delegated, bool Trace = false, bool Dot = false,
+            class Supply>
   __device__ __forceinline__ void
   run(typename Shape::Math &math, const Supply &s, unsigned preissued, unsigned half = 0,
       const uint8_t *resident = nullptr, PageWait *wait = nullptr) const {
     static_assert(Depth > Inflight);
     const bool leader = !half && threadIdx.x % threadsPerGroup < warpSize;
     math.zero();
-    math.fence();
-    l0::wgmma_fence();
+    if constexpr (!Dot) {
+      math.fence();
+      l0::wgmma_fence();
+    }
     if constexpr (!Delegated)
       if (leader)
         prime(s, preissued, Depth);
@@ -141,9 +145,14 @@ template <unsigned Depth> struct Pipe {
       if (wait && !i)
         wait->firstMma = l0::globaltimer_ns();
 #endif
-      Shape::step(math, w, a, half);
-      l0::wgmma_wait<Inflight>();
-      math.fence();
+      if constexpr (Dot) {
+        static_assert(Shape::groups == 1 && Shape::rows == 64 && Shape::tokens == 8);
+        WarpDot::step<Shape::panels>(math.acc, w, a);
+      } else {
+        Shape::step(math, w, a, half);
+        l0::wgmma_wait<Inflight>();
+        math.fence();
+      }
       if (i >= Inflight) {
         retire<Shape::groups>(i - Inflight);
         if constexpr (!Delegated)
@@ -151,8 +160,12 @@ template <unsigned Depth> struct Pipe {
             refill(s, i - Inflight);
       }
     }
-    l0::wgmma_wait<0>();
-    math.fence();
+    if constexpr (Dot) {
+      WarpDot::drain(math.acc);
+    } else {
+      l0::wgmma_wait<0>();
+      math.fence();
+    }
 #ifdef JQ_KERNEL_TIMING
     if (wait)
       wait->lastMma = l0::globaltimer_ns();

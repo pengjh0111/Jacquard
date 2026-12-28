@@ -54,14 +54,18 @@ def main() -> None:
     mode.add_argument("--paired", choices=("smoke", "mechanisms"))
     parser.add_argument("--summary", type=Path)
     mode.add_argument("--timeline", type=Path)
+    mode.add_argument("--single-row", action="store_true")
     mode.add_argument("--clock-index", metavar="CODE_SHA")
     mode.add_argument("--qualification", metavar="METHOD")
     parser.add_argument("--workload")
+    parser.add_argument("--dot", action="store_true")
     mode.add_argument("--views", action="store_true")
     mode.add_argument("--protocols", metavar="CODE_SHA")
     mode.add_argument("--fixture", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--results", type=Path, default=HERE.parent / "results")
     args = parser.parse_args()
+    if args.dot and not args.projections:
+        parser.error("--dot requires --projections")
     if args.self_test:
         from selftest import self_test
 
@@ -77,7 +81,7 @@ def main() -> None:
     elif args.projections:
         from projection_check import verify
 
-        print(json.dumps(verify(args.results, args.projections), allow_nan=False))
+        print(json.dumps(verify(args.results, args.projections, dot=args.dot), allow_nan=False))
     elif args.paired:
         from attribution import verify
 
@@ -93,6 +97,10 @@ def main() -> None:
         from clock_index import verify
 
         print(json.dumps(verify(args.results, args.clock_index), allow_nan=False))
+    elif args.single_row:
+        from single_row.check import verify
+
+        print(json.dumps(verify(args.results), allow_nan=False))
     elif args.timeline:
         from causality import compare, fault_checks
 

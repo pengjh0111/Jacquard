@@ -90,6 +90,8 @@ def analyze(point: dict, workload: str, m: int, stamp: dict) -> dict:
         blocks=blocks,
         effective_flop=6 * m * h * i,
         physical_flop=6 * blocks * token * h * i,
+        matrix_flop=0 if width == 1 else 6 * blocks * token * h * i,
+        fp32_dot_fma=3 * m * h * i if width == 1 else 0,
         requested_weights=blocks * 6 * h * i,
         activation_bytes=2 * m * (h * tasks["up"] + i * tasks["down"]) // blocks,
         median={k: median(a + b) for k, (a, b) in trials.items()},
@@ -97,13 +99,15 @@ def analyze(point: dict, workload: str, m: int, stamp: dict) -> dict:
     )
 
 
-def verify(root: Path, workload: str, *, pilot: bool = False) -> list:
+def verify(root: Path, workload: str, *, pilot: bool = False, dot: bool = False) -> list:
+    widths = [128, 8, 16, 32] + ([1] if dot else [])
+    count = len(widths)
     result = []
     stamp = None
     if root.is_file():
         with lzma.open(root, "rb") as f:
             rows = [strict(line) for line in f]
-        require(len(rows) == 4 * len(ROWS), "projection row population")
+        require(len(rows) == count * len(ROWS), "projection row population")
     else:
         require(
             {p.name for p in root.glob("rows-*.jsonl.gz")} == {f"rows-{m}.jsonl.gz" for m in ROWS},
@@ -115,8 +119,8 @@ def verify(root: Path, workload: str, *, pilot: bool = False) -> list:
             with gzip.open(root / f"rows-{m}.jsonl.gz") as infile:
                 records = [strict(line) for line in infile]
         else:
-            records = rows[4 * index : 4 * index + 4]
-        require([r["width"] for r in records] == [128, 8, 16, 32], "projection width set")
+            records = rows[count * index : count * index + count]
+        require([r["width"] for r in records] == widths, "projection width set")
         require(
             all(r["identity"] == records[0]["identity"] for r in records),
             "mixed projection operands",
@@ -131,5 +135,22 @@ def verify(root: Path, workload: str, *, pilot: bool = False) -> list:
                 and all(digest(stamp["build"][k]) for k in ("source", "binary")),
                 "projection origin",
             )
+            if dot:
+                code = stamp["build"]["code"]
+                require(set(code) == set(map(str, widths)), "projection instruction set")
+                for width in widths:
+                    body = code[str(width)]
+                    require(digest(body["sha256"]) and body["symbol"], "projection assembly")
+                    ops = body["instructions"]
+                    matrix = sum(n for k, n in ops.items() if k.startswith("HGMMA"))
+                    if width == 1:
+                        require(
+                            not matrix
+                            and min(ops[k] for k in ("FFMA", "LDS.128", "SHFL.DOWN", "SHFL.IDX"))
+                            > 0,
+                            "missing vector reduction",
+                        )
+                    else:
+                        require(matrix > 0, "missing matrix math")
         result.extend(analyze(r, workload, m, stamp) for r in records)
     return result

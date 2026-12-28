@@ -141,6 +141,7 @@ struct Generator {
       if (direct != c.direct)
         return llvm::createStringError("execplan.kernel dispatch disagrees with compile.dispatch");
       constant("direct", direct);
+      constant("singleRowPhases", c.singleRowPhases);
       constant("hidden", dim(schema::H));
       constant("intermediate", dim(schema::I));
       constant("experts", dim(schema::E));
@@ -302,6 +303,8 @@ struct Generator {
                                       {"cluster", 1},
                                       {"nonportable", false},
                                       {"opcodes", json::Array(types)}});
+      if (c.singleRowPhases)
+        (*launches.back().getAsObject())["probe_single_row"] = int64_t(c.singleRowPhases);
     }
     json::Array inputs, outputs, params;
     for (auto buf : layer.getOps<heddle::tileview::Buffer>()) {

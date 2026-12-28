@@ -4,6 +4,7 @@
 #include "jq/l2/mem/tma_page.cuh"
 #include "jq/l2/mem/tma_rows.cuh"
 #include "jq/l2/mma/mma_step.cuh"
+#include "jq/l2/mma/warp_dot.cuh"
 #include "jq/l2/route/router_mma.cuh"
 #include "jq/l2/route/router_rows.cuh"
 #include "jq/l2/route/topk_select.cuh"
@@ -25,5 +26,5 @@ using Operations = OpList<
     l2::route::RouterMma<cutlass::bfloat16_t>, l2::route::RouterRows<cutlass::bfloat16_t>,
     l2::route::TopkSelect<16, 32>, l2::xform::EpiWeightedSlot<64, 1, 8>,
     l2::route::CombineUnit<cutlass::bfloat16_t>, l2::ctrl::ExpertBinding, l2::ctrl::FeedBinding,
-    l1::Counters>;
+    l1::Counters, l2::mma::WarpDot>;
 } // namespace jq::reg

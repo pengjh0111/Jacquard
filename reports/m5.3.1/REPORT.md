@@ -20,7 +20,7 @@ All historical measurements are controls only.
 | A08 | Coverage and publication | WP2 D1 | PARTIAL · 100 early issues over 5120 Down leases, lifecycle open |
 | A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and two provider interventions, reachability open |
 | A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
-| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 240 dense probes, GEMV integration open |
+| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · registered WarpDot probe through F0/F1/F2, clean paired trials open |
 | A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 service lookup and 24 paired keys, X1 and X2 open |
 | A13 | Split and placement | WP6 X3 | PARTIAL · A2 acceptance open |
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · A2 acceptance open |
@@ -107,9 +107,10 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D12 | WP5, shared opening | Bind replay addresses in build or at entry | Construct the suffix view before Expert::begin. Restore the ordinary descriptor after the changed-input graph check | W5 smoke failure at aea7816 and repeated two-layer development replay | Covers shared launches before routed placement. Restricted to the benchmark header | 91908a8 |
 | M5.3.1-D13 | WP5, phase and lifetime | Match timestamps across launches or emit a per-ticket identity on drain | Join allocation, claim, drain, publication and retirement on a physical CTA and ticket in one invocation. Check K endpoints, disjoint live pages and phase transitions | diagnostics/timeline.py and causality.py | Detailed builds avoid the light observer's forced first prime. Measured perturbation is separate from production timing | 91908a8 |
 | M5.3.1-D14 | WP5, projection controls | Compare unrelated primitives or use one kernel body at different grids | Use identical tile, page, and epilogue templates for L0 to L3. Bound the cross-projection grid by actual residency and reset the per-block count at last consumption | diagnostics/projections.cu and projection_check.py | A hot single-expert probe isolates grid and lookahead changes. No claim about the full routed distribution or a new production primitive | 91908a8 |
-| M5.3.1-D15 | WP5, ordinary graph nodes | Profile extra launches or query the live capture | Inspect the CUDA graph between calls in the separate copy-free admission capture. Record actual function names, grid, block and dynamic bytes | diagnostics/nodes.py and the W1 two-entry pilot | Detects added copies, memsets and wrong launches per call. Node enumeration does not imply temporal order. No observer in timed calls | WP5 qualification |
-| M5.3.1-D16 | WP5, external bridge | Recompute a router answer or preserve the first accepted output | Save the actual internal replay at layer zero after admission. Join its X, IDs, probabilities, state, device and seed to the independent single-layer external pair | measure.py capture_routing and archive.check_suite | 26 additional controls. No internal/external ratios or changes to the 71-key denominator | WP5 qualification |
-| M5.3.1-D17 | WP5, peer selection | Use the nearest key or search the installed grid | Add explicit shape search with raw event arrays and exclusions. Treat native graph errors as exclusions and check tuned entries against the grid | tune.py, peers/collect.py and qualification.py | Tuning and collection are separate. An absent or failed peer cannot win a point | WP5 qualification |
+| M5.3.1-D15 | WP5, ordinary graph nodes | Profile extra launches or query the live capture | Inspect the CUDA graph between calls in the separate copy-free admission capture. Record actual function names, grid, block and dynamic bytes | diagnostics/nodes.py and the W1 two-entry pilot | Detects added copies, memsets and wrong launches per call. Node enumeration does not imply temporal order. No observer in timed calls | b8cb45e |
+| M5.3.1-D16 | WP5, external bridge | Recompute a router answer or preserve the first accepted output | Save the actual internal replay at layer zero after admission. Join its X, IDs, probabilities, state, device and seed to the independent single-layer external pair | measure.py capture_routing and archive.check_suite | 26 additional controls. No internal/external ratios or changes to the 71-key denominator | b8cb45e |
+| M5.3.1-D17 | WP5, peer selection | Use the nearest key or search the installed grid | Add explicit shape search with raw event arrays and exclusions. Treat native graph errors as exclusions and check tuned entries against the grid | tune.py, peers/collect.py and qualification.py | Tuning and collection are separate. An absent or failed peer cannot win a point | b8cb45e |
+| M5.3.1-D18 | WP6, single-row projection | Direct global loads with 32 lanes per row or an octet on each swizzled panel | Use the latter in one WarpDot body for all four warps, with an FP32 sum across panels and the existing partial and epilogue ABI. Expose only a full-compile phase probe with frozen row8 prices | test_warp_dot, lit/warp/single_row, levels and single_row | Keeps asynchronous page retirement and F0/F1/F2 comparable. Changed lane mapping requires new measurements. No automatic eligibility or inherited A1 times | WP6 single row |
 
 
 ## Checks and deviations
@@ -708,3 +709,94 @@ pytest cases passed. The optional checkpoint case skipped. Pytest took
 the benchmark and report code. The separate optimized offline self-test,
 all five compressed projections, repeated shared-price checks, paired
 smoke comparison and the real clock-trace fault injections passed.
+
+## WP5 physical clocks and WP6 single-row implementation
+
+The complete seven-case index of 91908a8 is in
+[clocks](results/clocks-91908a8.json.xz). The retained logs include
+the two directions of each timing treatment, per-layer admission,
+physical resource queries, trace hashes and reductions. Rebuild with
+`clock_index.py` from the seven raw trace folders. The index allows
+the perturbation calculation and checks the links across arms.
+Only the retained [W1 trace](results/timeline-91908a8) permits local
+recomputation of the entire event sequence without a new capture.
+The index cannot replace a mandatory raw trace for a gate.
+
+F1 results in microseconds follow. Ordinary, light and detailed columns
+are the pooled Graph medians. First routed math and tail are medians
+over the separately traced single calls, with tail measured from the
+last recorded math drain. Early counts use individual Down units whose
+ready observation preceded the final band in their block.
+
+| Key | Layers | Ordinary | Light | Detailed | First routed math | Tail | Early / Down |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| W1 natural 1 | 3 | 131.86 | 131.71 | 147.64 | 54.75 | 24.67 | 0 / 768 |
+| W1 natural 16 | 2 | 518.44 | 519.09 | 575.64 | 61.30 | 21.78 | 0 / 2800 |
+| W1 natural 64 | 2 | 696.04 | 694.99 | 773.96 | 66.32 | 29.74 | 0 / 3984 |
+| W4 natural 1024 | 2 | 6367.88 | 6365.34 | 6449.22 | 77.62 | 60.59 | 35 / 4608 |
+| W4 hot:8 1024 | 2 | 5509.18 | 5507.29 | 5586.88 | 55.06 | 84.34 | 18 / 4608 |
+| W5 natural 1024 | 2 | 2492.28 | 2486.93 | 2579.19 | 549.10 | 136.27 | 0 / 6144 |
+| W3 hot:8 1024 | 2 | 1871.54 | 1872.56 | 1939.31 | 63.28 | 141.12 | 0 / 5504 |
+
+The W5 first routed observation includes concurrent shared work.
+Different calls and instrumentation levels preclude subtracting the
+columns to obtain an uninstrumented component time. In particular the
+W1 detailed observer adds roughly 12 percent at B=1. A shorter logical
+predecessor set does not guarantee an earlier observed issue.
+
+### A11 implementation and deviations
+
+The old independent full-global GEMV and the old in-page vector probe
+used different reduction orders. D18 introduces a new common body.
+Each group of eight lanes reads eight aligned 16-byte BF16 chunks
+of one 64-element panel. Each lane accumulates four output stripes.
+Every warp contributes 16 output coordinates across each panel.
+A three-step FP32 shuffle reduction per stripe and an exchange into
+the original accumulator coordinates precede the existing final store.
+The reduction tree differs from WGMMA. The tests compare the result
+against an independent reference and require deterministic replays
+within each method. The matrix and dot results need not be bit-identical.
+
+The capability probe binds `single_row_impl` on the row8 S1 chain.
+The verifier checks participation, handoff, geometry, symbol and phase
+set. The phase bits are consumed by the generated Expert specialization.
+Only a routed block with one live row, no pair and a bound projection
+takes this implementation. Every other block retains its declared math.
+The same Pipe supplies pages and retires them after the last shared
+memory read. A warp barrier precedes the elected arrival. All four warps
+participate. Dot execution has no outstanding WGMMA group. The ordinary
+default compiles with a zero phase mask. A probe has no calibrated
+service and must stay out of the automatic chooser and release ranking.
+
+The first W4 development override forced width 8 for every count and
+was rejected with a 32-bit phase price overflow at projection zero.
+The actual experiment uses a single-row interval and a distinct packed
+TokenM interval for larger counts, held constant across all masks.
+The original rejection was retained. There is no retry with a different
+policy in the driver. The first build also exposed an absent phase
+constant in Region. That independent calibration wrapper explicitly
+uses the original math. These corrections affect diagnostics only.
+
+Development exercised internal W1, external W4 and internal W5 Graph
+outputs and exact guard checks for single and double panels. The paired
+collector uses both natural B=1 and a constructed two-token external
+route with one repeated expert across tokens. Rotation is recomputed
+from the actual weight traffic. The latter case tests mixed execution
+in one kernel. The physical hit tag is correlated with the ticket,
+projection, executor and full-page observation. Each mask must produce
+the same work, placement, local issuance order, supply, device table
+and schedule within the arm. Resource use may change and is recorded.
+See [driver and verification](experiments/README.md). The tests and
+diagnostic path do not establish automatic selection, G0 or G1.
+
+The WP6 single-row code check ran `CUDA_VISIBLE_DEVICES=3 scripts/check.sh`
+in an isolated build. All 31 lit, 37 CUDA and 381 Python tests passed.
+The local checkpoint test skipped. Pytest took 1400.72 seconds. Lint
+and formatting passed. The separate optimized evidence self-test, clock
+index and W1 timeline fault checks passed. The developer ran
+`compute-sanitizer --error-exitcode=99 --tool TOOL build/tests/lib/test_warp_dot`
+with memcheck, racecheck, synccheck and initcheck. All returned zero.
+This scope covers the direct arithmetic fixture only. Removing the
+hit tag from an actual F1, F2 or F0 developer trace triggered the
+single-row coverage diagnostic. Replacing it with a duplicate claim
+triggered the repeated event diagnostic. Clean measurement is next.

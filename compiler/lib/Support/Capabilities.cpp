@@ -1,6 +1,8 @@
 #include "jq/Support/Capabilities.h"
 #include "jq/Dialect/Warp/Warp.h"
 #include "jq/Support/Derived.h"
+#include "jq/Support/OpRegistry.h"
+#include "jq/Support/TargetSpec.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include <bit>
@@ -197,6 +199,15 @@ llvm::Error Capabilities::bindWorkers(heddle::warp::Config config, bool finalize
   using namespace heddle::warp;
   auto layer = config->getParentOfType<heddle::tileview::Layer>();
   auto &body = config.getBody().front();
+  singleRowPhases = 0;
+  auto probe = config->getAttrOfType<mlir::IntegerAttr>("probe_single_row");
+  if (config->hasAttr("probe_single_row") && (!probe || probe.getInt() < 1 || probe.getInt() > 3))
+    return invalid("warp.config.probe_single_row", "expected a two-bit nonempty phase set");
+  if (probe) {
+    for (auto &e : entries)
+      if (!llvm::is_contained(e.widths, 8))
+        return invalid("warp.config.probe_single_row", "entry has no row8 template");
+  }
   auto &feeds = *document.getObject("runtime")->getObject("tables")->getArray("feed");
   auto &tiles = *document.getObject("compile")->getArray("variants");
   auto &eligible = *document.getObject("compile")->getArray("combine_groups");
@@ -216,6 +227,8 @@ llvm::Error Capabilities::bindWorkers(heddle::warp::Config config, bool finalize
       return invalid("warp.opcode", Twine("unknown or duplicate code ") + Twine(i));
     auto params = work.getParams();
     auto kind = work.getKind();
+    if (params.get("single_row_impl") && (!probe || kind != WorkKind::chain))
+      return invalid("warp.single_row_impl", "binding outside diagnostic chain");
     if (kind == WorkKind::chain || kind == WorkKind::combine) {
       auto type = params.getAs<mlir::StringAttr>("T");
       if (!type || type.getValue() != dtype)
@@ -235,12 +248,38 @@ llvm::Error Capabilities::bindWorkers(heddle::warp::Config config, bool finalize
         tiles[i].getAsObject()->getInteger("N") != width.getInt() ||
         tiles[i].getAsObject()->getInteger("S") != states.getInt())
       return invalid("warp.opcode", Twine("inconsistent chain binding at index ") + Twine(i));
+    if (probe && width.getInt() == 8 && states.getInt() == 1 &&
+        params.getAs<ChainShapeAttr>("shape").getValue() == ChainShape::row) {
+      auto module = layer->getParentOfType<mlir::ModuleOp>();
+      auto attr = module->getAttrOfType<mlir::DictionaryAttr>("jq.target");
+      auto target = TargetSpec::read(attr, "jq.target");
+      if (!target)
+        return target.takeError();
+      OpRegistry registry(module->getAttrOfType<mlir::ArrayAttr>("jq.ops"), attr, *target);
+      llvm::SmallVector<mlir::NamedAttribute> axes;
+      for (auto name : {"T", "M", "N", "S"}) {
+        if (!params.get(name))
+          return invalid("warp.single_row_impl", Twine("missing ") + name);
+        axes.emplace_back(mlir::StringAttr::get(module.getContext(), name), params.get(name));
+      }
+      auto impl = registry.select("warp.single_row", axes, {}, 0, 0);
+      if (!impl)
+        return impl.takeError();
+      auto ref = params.getAs<mlir::FlatSymbolRefAttr>("single_row_impl");
+      if (!ref || ref.getValue() != impl->getAs<mlir::StringAttr>("name").getValue() ||
+          singleRowPhases)
+        return invalid("warp.single_row_impl", "missing, conflicting or duplicate binding");
+      singleRowPhases = probe.getInt();
+    } else if (params.get("single_row_impl"))
+      return invalid("warp.single_row_impl", "requires row8 S1");
     if (finalize) {
       reprice |= feeds[i].getAsString() != supply;
       feeds[i] = supply.str();
     } else if (feeds[i].getAsString() != supply)
       return invalid("warp.supply", Twine("stale feed table at index ") + Twine(i));
   }
+  if (probe && !singleRowPhases)
+    return invalid("warp.single_row_impl", "probe has no executable candidate");
   for (auto work : body.getOps<WorkType>())
     if (!indices.contains(work.getCostIndex()))
       return invalid("warp.opcode", Twine("unbound ") + stringifyWorkKind(work.getKind()) +

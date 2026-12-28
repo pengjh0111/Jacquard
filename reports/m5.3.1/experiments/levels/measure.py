@@ -94,6 +94,7 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--workload", choices=tuple(WORKLOADS), required=True)
     parser.add_argument("--pilot", action="store_true")
+    parser.add_argument("--dot", action="store_true")
     args = parser.parse_args()
     env.require_idle(0)
     stamp = env.stamp() | dict(uuid=str(torch.cuda.get_device_properties(0).uuid), seed=919)
@@ -105,7 +106,8 @@ def main():
     torch.backends.cuda.matmul.allow_tf32 = False
     for m in ROWS:
         with gzip.open(out / f"rows-{m}.jsonl.gz", "xb") as stream:
-            for entry in trial(out, stamp, args.workload, m, (128, 8, 16, 32)):
+            widths = (128, 8, 16, 32, 1) if args.dot else (128, 8, 16, 32)
+            for entry in trial(out, stamp, args.workload, m, widths):
                 stream.write(serial(entry) + b"\n")
                 print(args.workload, m, entry["width"], entry["resources"])
 

@@ -11,7 +11,8 @@ namespace jq {
 #include "jq/Transforms/Passes.h.inc"
 namespace {
 using namespace heddle::warp;
-class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
+struct TileToWarp : impl::TileToWarpBase<TileToWarp> {
+  using Base::Base;
   void runOnOperation() override {
     if (auto err = lower()) {
       getOperation().emitError("jq-tile-to-warp: ") << llvm::toString(std::move(err));
@@ -46,6 +47,12 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
                                     num("register_pool", *limits->getInteger("registers")),
                                     num("smem_limit", *limits->getInteger("smem"))},
                                    {}, {}, true);
+    if (probeSingleRow > 3)
+      return llvm::createStringError("probe-single-row=%u exceeds the two projection bits",
+                                     unsigned(probeSingleRow));
+    if (probeSingleRow)
+      config->setAttr("probe_single_row", b.getI64IntegerAttr(probeSingleRow));
+    bool boundDot = false;
     b.setInsertionPointToEnd(&config.getBody().front());
     SmallVector<Attribute> simt, mma, pair;
     int64_t index = 0;
@@ -95,6 +102,16 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
         auto &feed = *c.document.getObject("runtime")->getObject("tables")->getArray("feed");
         attrs.set("supply", SupplyAttr::get(ctx, *symbolizeSupply(*feed[index].getAsString())));
         attrs.set("weight_impl", ref(string(*weight, "name")));
+        if (probeSingleRow && family == ChainShape::row && n == 8 &&
+            cast<IntegerAttr>(attrs.get("S")).getInt() == 1) {
+          auto single = registry.select("warp.single_row", params, {}, 0, 0);
+          if (!single) {
+            problem = llvm::toString(single.takeError());
+            return ref("unresolved");
+          }
+          attrs.set("single_row_impl", ref(string(*single, "name")));
+          boundDot = true;
+        }
       }
       createOp<WorkType>(b, loc,
                          {sym(name), named("kind", WorkKindAttr::get(ctx, kind)),
@@ -129,6 +146,9 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
                            ? target->mma.m
                            : n * (family == ChainShape::share_weight ? 2 : 1));
     }
+    if (probeSingleRow && !boundDot)
+      return llvm::createStringError("probe-single-row=%u needs a registered row8 S1 candidate: %s",
+                                     unsigned(probeSingleRow), problem.c_str());
     auto suppliers = consumers;
     suppliers.push_back(add(WorkKind::feed, Executor::warp, "warp.feed"));
     auto combine = add(WorkKind::combine, Executor::warp, "warp.reduce.combine", {dtype});

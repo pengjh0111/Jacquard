@@ -21,15 +21,16 @@ struct Storage {
 };
 template <unsigned N> using Shape = mma::Tile<T, N, 1, 64, N == 128>;
 
-template <unsigned N, bool Up> struct Projection {
+template <unsigned N, bool Up, bool Dot> struct Projection {
   using Tile = Shape<N>;
+  static constexpr unsigned live = Dot ? 1 : Tile::tokens;
   Problem d;
   unsigned tiles, tasks, k;
   __device__ Projection(Problem d)
-      : d(d), tiles((Up ? 2 * d.i : d.h) / Tile::rows),
-        tasks(tiles * ((d.m + Tile::tokens - 1) / Tile::tokens)), k(Up ? d.h : d.i) {}
+      : d(d), tiles((Up ? 2 * d.i : d.h) / Tile::rows), tasks(tiles * ((d.m + live - 1) / live)),
+        k(Up ? d.h : d.i) {}
   __device__ auto source(unsigned task) const {
-    unsigned first = task / tiles * Tile::tokens, len = min(Tile::tokens, d.m - first);
+    unsigned first = task / tiles * live, len = min(live, d.m - first);
     return typename Tile::template Supply<mma::Input::dense, jq::Dense>{
         d.maps + unsigned(!Up),
         nullptr,
@@ -41,7 +42,7 @@ template <unsigned N, bool Up> struct Projection {
         k};
   }
   __device__ __forceinline__ void finish(typename Tile::Math &math, unsigned task) const {
-    unsigned first = task / tiles * Tile::tokens, len = min(Tile::tokens, d.m - first);
+    unsigned first = task / tiles * live, len = min(live, d.m - first);
     jq::Dense rows{int(first)};
     if constexpr (N == 128) {
       if constexpr (Up)
@@ -58,10 +59,10 @@ template <unsigned N, bool Up> struct Projection {
   }
 };
 
-template <unsigned N, bool Up>
+template <unsigned N, bool Up, bool Dot>
 __device__ __forceinline__ void execute(Problem d, Storage &state, uint8_t *pages) {
   using Tile = Shape<N>;
-  Projection<N, Up> p(d);
+  Projection<N, Up, Dot> p(d);
   bool connected = d.operation == 2;
   unsigned it = 0;
   bool pending = false;
@@ -101,7 +102,7 @@ __device__ __forceinline__ void execute(Problem d, Storage &state, uint8_t *page
         pipe(next).prime(p.source(task + gridDim.x), 0, 1);
     }
     typename Tile::Math math;
-    pipe(slot).template run<Tile, 1, false>(math, p.source(task), unsigned(pending));
+    pipe(slot).template run<Tile, 1, false, false, Dot>(math, p.source(task), unsigned(pending));
     p.finish(math, task);
     if constexpr (Up) {
       if (connected)
@@ -127,21 +128,22 @@ __device__ __forceinline__ void execute(Problem d, Storage &state, uint8_t *page
   }
 }
 
-template <unsigned N> __global__ void project(Problem d) {
+template <unsigned N, bool Dot> __global__ void project(Problem d) {
   __shared__ Storage state;
   extern __shared__ __align__(1024) uint8_t pages[];
   state.pool.init();
   __syncthreads();
   if (d.operation == 0 || d.operation == 2 || d.operation == 3)
-    execute<N, true>(d, state, pages);
+    execute<N, true, Dot>(d, state, pages);
   if (d.operation == 1 || d.operation == 2 || d.operation == 4)
-    execute<N, false>(d, state, pages);
+    execute<N, false, Dot>(d, state, pages);
 }
 
-template <unsigned N> int configure(Problem &d, unsigned grid, int *info, cudaStream_t stream) {
+template <unsigned N, bool Dot = false>
+int configure(Problem &d, unsigned grid, int *info, cudaStream_t stream) {
   using Tile = Shape<N>;
   unsigned bytes = frames * depth * Tile::pageBytes;
-  auto func = project<N>;
+  auto func = project<N, Dot>;
   if (info) {
     int active;
     auto status = cudaFuncSetAttribute(func, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes);
@@ -169,7 +171,7 @@ template <unsigned N> int configure(Problem &d, unsigned grid, int *info, cudaSt
     return cudaLaunchCooperativeKernel((void *)func, grid, jq::threadsPerGroup, args, bytes,
                                        stream);
   }
-  project<N><<<grid, jq::threadsPerGroup, bytes, stream>>>(d);
+  project<N, Dot><<<grid, jq::threadsPerGroup, bytes, stream>>>(d);
   return cudaGetLastError();
 }
 } // namespace
@@ -195,6 +197,8 @@ extern "C" int launch(const CUtensorMap *maps, T *hidden, T *slots, const float 
     return -1;
   Problem d{maps, hidden, slots, scores, completion, m, h, i, op};
   switch (width) {
+  case 1:
+    return configure<8, true>(d, grid, info, stream);
   case 8:
     return configure<8>(d, grid, info, stream);
   case 16:

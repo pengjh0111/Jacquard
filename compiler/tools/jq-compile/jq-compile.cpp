@@ -29,6 +29,8 @@ cl::opt<bool> runtimeOnly("runtime-only",
                           cl::desc("Update runtime fields of an existing artifact"));
 cl::opt<bool> sampleOpening("sample-opening",
                             cl::desc("Build a fixed jq-calibrate opening measurement"));
+cl::opt<unsigned> probeSingleRow("probe-single-row", cl::init(0),
+                                 cl::desc("Diagnostic frozen-plan single-row phase mask"));
 cl::opt<bool> trace("trace", cl::desc("Allocate and emit trace records"));
 cl::opt<std::string> schedule("schedule", cl::desc("Schedule overrides"));
 cl::opt<bool> dumpIr("dump-ir", cl::desc("Write the IR after each pass"));
@@ -54,6 +56,11 @@ int main(int argc, char **argv) {
   cl::getRegisteredOptions().erase("debug");
   cl::opt<bool> debug("debug", cl::desc("Emit the debug configuration"));
   cl::ParseCommandLineOptions(argc, argv, "Jacquard MoE compiler\n");
+  if (runtimeOnly && probeSingleRow) {
+    llvm::errs() << "jq-compile: --probe-single-row=" << probeSingleRow
+                 << " requires full compilation\n";
+    return 1;
+  }
   if (runtimeOnly) {
     if (auto err = jq::updateRuntime(output, schedule)) {
       llvm::errs() << "jq-compile: " << llvm::toString(std::move(err)) << "\n";
@@ -90,7 +97,9 @@ int main(int argc, char **argv) {
   passes.push_back(jq::createTileEvents());
   passes.push_back(jq::createTileDecompose());
   passes.push_back(jq::createChooseCapabilities());
-  passes.push_back(jq::createTileToWarp());
+  jq::TileToWarpOptions lowering;
+  lowering.probeSingleRow = probeSingleRow;
+  passes.push_back(jq::createTileToWarp(lowering));
   passes.push_back(jq::createWarpWorkers());
   jq::WarpToSchedOptions scheduling;
   scheduling.trace = trace;
