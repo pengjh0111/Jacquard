@@ -49,6 +49,7 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--pairing", metavar="CODE_SHA")
     mode.add_argument("--sources", metavar="CODE_SHA")
     mode.add_argument("--default-cuts", metavar="CODE_SHA")
     mode.add_argument("--placement", metavar="CODE_SHA")
@@ -89,6 +90,7 @@ def main() -> None:
     if args.interventions and not args.native_repeat:
         parser.error("--interventions requires --native-repeat")
     if args.self_test:
+        from columns import faults as column_faults
         from inventory import faults as inventory_faults
         from loans import faults as loan_faults
         from regressions import faults as repeat_faults
@@ -96,6 +98,7 @@ def main() -> None:
         from selftest import self_test
         from service.check import faults as service_faults
 
+        column_faults()
         inventory_faults()
         repeat_faults()
         service_faults()
@@ -103,6 +106,10 @@ def main() -> None:
         faults()
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.pairing:
+        from pairing.pack import verify
+
+        print(json.dumps(verify(args.results.read_bytes(), args.pairing), allow_nan=False))
     elif args.sources:
         from sources.pack import verify
 

@@ -21,8 +21,8 @@ All historical measurements are controls only.
 | A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and 13 late rejections at f429b6a, reachability open |
 | A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
 | A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 26b0052 on 18 F0/F1/F2 comparisons, automatic service and L5 open |
-| A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 service lookup and 24 paired keys, X1 and X2 open |
-| A13 | Split and placement | WP6 X3 | PARTIAL · six clean matched controls at 717f46f, automatic edges open |
+| A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 and repeated controls, 12 X1 keys, full X2 open |
+| A13 | Split and placement | WP6 X3 | PARTIAL · six controls and five default endpoints, wider scope open |
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · A2 acceptance open |
 | A15 | Reachable resource budget | WP6 X5 | PARTIAL · A2 acceptance open |
 | A16 | First issue and exit | WP7 | PARTIAL · A2 acceptance open |
@@ -124,7 +124,9 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D29 | WP7, native histories and action evidence | Merge independent sessions or classify repeated pairs | Require two different captures with identical input, UUID and source. Preserve any residual drift and classify resource and work changes separately. Store each loan transaction once with an exact inverse | regressions.py, compact.py and the seed 919 20-key action matrix | Keeps action costs separate from executable policy. Unresolved repeat or release requirements stay open | 30ca2ed |
 | M5.3.1-D30 | WP6 X3, diagnostic Direct ranges | Compile three kernels or share the ordinary and instrumented images across arms | Keep both images fixed. Vary one partition word and a private permutation word in separate comparisons. Rotate only ordinal ownership of the second part within its projection | placement/check.py, cyclic.cuh and the 60-key R52 census | Distinguishes physical overlap from locality and equalizes page load by worker. No production schedule override or automatic policy change | 717f46f |
 | M5.3.1-D31 | WP6 X1, activation supply and WGMMA | Infer data traffic from a strategy tag or observe actual calls | Observe each supply page, compact destination and resident claim in a diagnostic build. Require inlining on the collective visitor to keep WGMMA inside its caller | sources/check.py and W5 diagnostic C7510 during development | Ordinary execution has no observation branch. Schedule prices and initial owners may vary. Report those differences. Keep assembler rejection active | 1b87572 |
-| M5.3.1-D32 | WP4, service changes with explicit runtime controls | Infer intent by a value difference or use the request's field set | Preserve each explicitly supplied control for this update. Validate every declared price against the new grid. Derive omitted controls on a grid change | test_service_transaction, test_pairs and the rejected X2 development comparison | Same schedule schema and device layout. A stale price equal to the active table now fails on an incompatible grid. No persistent override state | WP4 controls |
+| M5.3.1-D32 | WP4, service changes with explicit runtime controls | Infer intent by a value difference or use the request's field set | Preserve each explicitly supplied control for this update. Validate every declared price against the new grid. Derive omitted controls on a grid change | test_service_transaction, test_pairs and the rejected X2 development comparison | Same schedule schema and device layout. A stale price equal to the active table now fails on an incompatible grid. No persistent override state | 6bd55b9 |
+| M5.3.1-D33 | WP6 X2, coupled fragments | Select independent prices by copying the pair or use real prices for each legal family | Hold self supply, one frame and unit target in the first comparison. Keep compiled supply and the resolved split rules in the second. Compare the paired Up and the independent Down separately | pairing/check.py, test_pairs and test_service_transaction | Keeps prices, placement and actual participation visible. Does not authorize automatic coupling | WP6 pairing |
+| M5.3.1-D34 | WP1 and WP6, archive capacity | Truncate records, split the archive externally or losslessly transpose integer columns | Preserve raw samples and integer histories. Encode reversible differences in each column and check the exact member digest after reconstruction | columns.py, bundle.py and pairing/pack.py | Leaves the per-file and total size limits intact. Wider records use a variable suffix without losing their original field order | WP6 pairing |
 
 
 ## Checks and deviations
@@ -1802,3 +1804,88 @@ rerun of experiments/contracts/run.sh completed ten defaults,
 43 probes and 13 layout mutations. The initial owner differences
 in C1, C2 and C3 were 3, 0 and 358 respectively. These match the
 previous measured direction. A clean revision repeat is pending.
+
+## WP6 • Default cut transitions and measured source changes at 1b87572
+
+The [edge study](results/edges-1b87572.json.xz) ran 85 W1 batches
+on one idle GPU. Two common layers lost Down splits at 8 to 9.
+The first layer lost Up splits at 13 to 14 and the second at 14 to 15.
+We recompiled the three matched Direct controls on the five distinct
+endpoint batches. The geometric means were 0.68726 for unsplit over
+two local parts and 0.98938 for two local over two remote parts.
+All five unsplit controls were faster, with no final drift flag in
+either comparison. These are forced plans under cyclic placement.
+The actual default transitions come from the independent plan census.
+
+The [activation study](results/sources-1b87572.json.xz) compares
+three ordinary images with equal SASS at each point. Provider
+assignments matched in all cases. The default and source runs used
+the clean native package, seed 919 and the commands in the experiment
+README. No explicit price or repeated control was supplied. These
+measurements precede the subsequent resolver repair.
+
+| W | B | Stream µs | Packed µs | Resident µs | Eligible rotated rows | Initial owners equal |
+|---|---:|---:|---:|---:|---:|---|
+| W1 | 1 | 116.811 | 118.397 | 146.613 | 24 | Yes |
+| W1 | 4 | 283.052 | 285.916 | 283.516 | 64 | Yes |
+| W1 | 16 | 618.452 | 625.152 | 605.656 | 256 | Yes |
+| W1 | 64 | 864.600 | 863.464 | 936.840 | 955 | No |
+| W4 | 1 | 583.180 | 566.716 | 592.172 | 4 | Yes |
+| W4 | 4 | 1423.368 | 1365.488 | 1383.300 | 16 | Yes |
+| W4 | 16 | 2131.172 | 1982.196 | 1995.632 | 64 | Yes |
+| W4 | 64 | 1307.428 | 1312.972 | 1309.612 | 0 | Yes |
+| W5 | 1 | 174.336 | 176.604 | 193.228 | 12 | No |
+| W5 | 4 | 326.580 | 327.392 | 330.712 | 48 | No |
+| W5 | 16 | 626.120 | 619.036 | 627.656 | 192 | No |
+| W5 | 64 | 747.200 | 742.232 | 887.628 | 641 | No |
+
+None of the twelve keys had a final drift flag. W4 at 64 never
+entered a source-specific range. Among the other eleven, stream
+over packed was 1.01026 and stream over resident was 0.95562.
+The six keys with equal initial owners gave 1.01821 and 0.97873.
+W1 at 1 requested 2,359,296 gather bytes or the same payload in
+18,432 TMA boxes plus 98,304 bytes of compact writes. The resident
+case made 399 staging claims and requested 1,634,304 gather bytes,
+yet took longer. The byte counts refer to requests. Neither DRAM
+traffic nor a causal time saving follows from their difference.
+No default rule changed. Independent orientation and segmentation
+remain open.
+
+## WP6 • Coupled execution and evidence representation
+
+The new X2 driver compares row16 to two row8 groups sharing
+weights and a two-state Up to two groups sharing an activation.
+In the latter comparison the Down participant set stays independent.
+Each frame budget has one ordinary and one traced executable.
+The compiler resolves all prices. A single frame uses self supply
+and an explicit unit target to isolate coupling without splitting.
+Two frames use the deployed service menu and automatic cut defaults.
+Each artifact and every updated device table is checked before
+the ordinary Graph measurement. The reader reconstructs the K range,
+provider, fixed and merge cost, actual warp count, placement and
+output for every layer. It reports any changed decomposition.
+All eight development cases at B=7 and 65 passed with the repaired
+resolver. Six content mutations were rejected. The original pilot
+before the repair remains excluded. The full clean comparison is
+still required.
+
+The first attempt to compact diagnostic matrices assumed uniform
+fields, but only Down leases carry some readiness observations. A
+second attempt tried to read generated CUDA as JSON. The final
+encoder handles the common integer prefix, retains arbitrary row
+suffixes and preserves non-JSON records verbatim. All 16 worker
+and 180 typed members across five bundles were restored byte for
+byte with their original hashes. Only the containers and associated
+inventory hashes changed. The earlier and padded view audits,
+contracts, worker audit and inventory passed again under python -O.
+
+The archive and pair change passed scripts/check.sh in a separate
+build with the compiler and test sources of 6bd55b9. Lit passed 32,
+CUDA passed 37, pytest passed 381 with one optional skip in 1249.87 s,
+and lint and formatting passed. The optimized self-test, including
+column length corruption, passed. Recompiling the original default
+entry, both cut overrides and all nine source inputs on clean 6bd55b9
+matched their original schedule.json, runtime.bin, compile_report.json
+and kernel.cu byte for byte. This checks the specific controls in this
+study. It says nothing about an unexamined caller that requested
+repeated overrides.
