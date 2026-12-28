@@ -183,7 +183,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   Bootstrap boot(sm.phases,{reinterpret_cast<const Variant*>(rt+C::variants),rt+C::loads,
     {{C::upRows,C::downRows},{C::hidden/C::pageK,C::intermediate/C::downK}},
     C::experts,C::workers,rt[C::leaseTarget+valid],rt[C::minimum],C::maxParts,rt[C::sigma],rt[C::phi],
-    2*C::sharedIntermediate/64,C::sharedIntermediate/C::downK,C::sharedWidth,unsigned(valid),gridDim.x});
+    2*C::sharedIntermediate/64,C::sharedIntermediate/C::downK,C::sharedWidth,unsigned(valid),gridDim.x,C::readParts});
   context=DispatchContext{boot,table,progress+blockIdx.x,events,C::globalDone,blockIdx.x,{rt+C::modeTable}};
   if constexpr(C::controllers)if(blockIdx.x<C::workers)for(unsigned i=0;i<2;++i)context.inbox[i]=mail.at(blockIdx.x,i);
   context.hBase=C::hDone;

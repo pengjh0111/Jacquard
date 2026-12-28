@@ -72,3 +72,22 @@ closed. Do not run holdout until the selection and freeze are complete.
 For the R53 historical slot probe, run the baseline driver by absolute path
 from a clean R53 checkout and its native interpreter with OUT set to a fresh
 directory. It records snapshots and slot observations for W1 and W5.
+
+## Typed access
+
+On an idle GPU with a fresh native build, use the following command.
+The driver builds four defaults and three complete suffixes per entry.
+Its output needs about 60 MiB plus compiler caches. The snapshots, compiled
+kernels, manifests, hashes and per-call compressed evidence stay under OUT.
+
+```sh
+OUT="$LAB/views" bash reports/m5.3.1/experiments/typed/run.sh
+```
+
+cut1 reads the entire routed K domain. cut2 divides it into two equal
+page intervals. shifted moves the routed hidden activation by 64 elements
+at both ends of the same cut2 relation. The external replay uses the actual
+IDs and probabilities observed at the internal entry. The duplicates cases
+exercise nonuniform weights and a hole. The test reads a diagnostic invocation's
+workspace after synchronization and checks the grouped record, full BF16 H row,
+prefix and suffix guards, descriptor offset, consumer intervals and complete output.

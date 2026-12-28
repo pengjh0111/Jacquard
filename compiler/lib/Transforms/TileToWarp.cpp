@@ -172,22 +172,56 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     if (!llvm::hasSingleElement(records) ||
         (*records.begin()).getRecordStride() != uint64_t(c.recordStride))
       return llvm::createStringError("inconsistent tileview record stride");
-    int64_t bands = -1;
+    using heddle::tileview::Contract;
+    using heddle::tileview::Experts;
+    using heddle::tileview::Finish;
+    using heddle::tileview::Goal;
+    Contract sources[2], readers[2];
+    DenseI64ArrayAttr reads;
+    int64_t bands = 0;
     for (auto dep : layer.getOps<heddle::tileview::Dep>()) {
-      if (dep.getGoal() != heddle::tileview::Goal::expert_rows)
+      if (dep.getGoal() != Goal::expert_rows && dep.getGoal() != Goal::shared_rows)
         continue;
-      auto producer = layer.lookupSymbol<heddle::tileview::Contract>(dep.getSource());
-      auto reader = layer.lookupSymbol<heddle::tileview::Contract>(dep.getSink());
-      if (bands >= 0 || !producer || !reader || producer.getRecords() != reader.getRecords() ||
-          producer.getDest() != dep.getBuffer() || reader.getActs() != dep.getBuffer() ||
-          !dep.getBandChannels() || *dep.getBandChannels() != target->mma.m / 2 ||
+      bool shared = dep.getGoal() == Goal::shared_rows;
+      auto producer = layer.lookupSymbol<Contract>(dep.getSource());
+      auto reader = layer.lookupSymbol<Contract>(dep.getSink());
+      if (sources[shared] || !producer || !reader || producer.getRecords() != reader.getRecords() ||
+          producer.getEpilogue() != Finish::swiglu ||
+          reader.getEpilogue() != (shared ? Finish::shared_slot : Finish::weighted_slot) ||
+          producer.getExperts() != reader.getExperts() ||
+          (producer.getExperts() == Experts::routed) == shared ||
           producer.getRows() != reader.getDepth() * 2)
-        return llvm::createStringError("tileview.dep: invalid or duplicate hidden band coverage");
-      bands = c.sliced ? reader.getInputView().getStride() / int64_t(*dep.getBandChannels()) : 0;
+        return llvm::createStringError("tileview.dep: inconsistent projection pair for %s",
+                                       dep.getBuffer().str().c_str());
+      auto weight = layer.lookupSymbol<heddle::tileview::Buffer>(producer.getWeights());
+      if (weight.getLayout()->getGroup() != target->mma.accRowPairStride)
+        return llvm::createStringError(
+            "tileview.buffer: gate/up interleave group does not match target stride %lld",
+            (long long)target->mma.accRowPairStride);
+      if (!shared) {
+        if (!dep.getBandChannels() || *dep.getBandChannels() != target->mma.m / 2 ||
+            reader.getDepth() % *dep.getBandChannels())
+          return llvm::createStringError("tileview.dep: invalid or duplicate hidden band coverage");
+        reads = dep.getReadRangesAttr();
+        if (reads) {
+          auto parts = reads.size() / 2;
+          auto pages = reader.getDepthAttr().getInt() / c.downK;
+          if (parts > c.maxParts || parts > pages)
+            return llvm::createStringError(
+                "tileview.dep read_ranges exceeds max_parts or page capacity");
+          for (int64_t j = 1; j <= parts; ++j)
+            if (reads[2 * j - 1] != (j * pages / parts) * c.downK)
+              return llvm::createStringError(
+                  "tileview.dep read_ranges does not match equal page cuts");
+        }
+        bands = c.sliced ? reader.getDepth() / int64_t(*dep.getBandChannels()) : 0;
+      }
+      sources[shared] = producer;
+      readers[shared] = reader;
     }
-    if (bands < 0)
-      return llvm::createStringError("tileview.dep: missing hidden producer for routed Down");
-    FlatSymbolRefAttr up[2];
+    if (!sources[0] || bool(sources[1]) != bool(layer.getDims().get(schema::Is)))
+      return llvm::createStringError("tileview.dep: missing projection pair");
+    llvm::DenseMap<Operation *, FlatSymbolRefAttr> lines;
     auto place = [&](FlatSymbolRefAttr source) {
       createOp<StaticLease>(b, loc,
                             {named("source", source),
@@ -195,28 +229,30 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     };
     for (auto projection : {Projection::w13, Projection::w2}) {
       for (bool shared : {true, false}) {
-        if (shared && !layer.getDims().get(schema::Is))
+        if (!sources[shared])
           continue;
         auto name = (shared ? "static_" : "routed_") + stringifyProjection(projection).str();
         SmallVector<Attribute> deps;
         if (projection == Projection::w2)
-          deps.push_back(up[shared]);
+          deps.push_back(lines.lookup(sources[shared]));
         NamedAttrList attrs({sym(name), named("projection", ProjectionAttr::get(ctx, projection)),
                              named("after", b.getArrayAttr(deps)),
                              num("split_index", c.targetOffset()),
                              num("snap_index", Capabilities::Sigma)});
         if (!shared) {
           attrs.append(num("record_stride", c.recordStride));
-          if (projection == Projection::w2)
+          if (projection == Projection::w2) {
             attrs.append(num("bands", bands));
+            if (reads)
+              attrs.append("read_ranges", reads);
+          }
         }
         if (shared)
           attrs.append("is_static", b.getUnitAttr());
         createOp<LeaseLine>(b, loc, attrs.getAttrs());
         if (shared)
           place(ref(name));
-        if (projection == Projection::w13)
-          up[shared] = ref(name);
+        lines[projection == Projection::w13 ? sources[shared] : readers[shared]] = ref(name);
       }
     }
     createOp<Controller>(b, loc,

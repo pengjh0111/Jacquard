@@ -15,4 +15,10 @@
 #define GET_OP_CLASSES
 #include "jq/Dialect/Tile/TileOps.h.inc"
 
+namespace heddle::tileview {
+int64_t routedHiddenOffsetBytes(Layer layer);
+using DependencyVisitor = llvm::function_ref<void(mlir::Operation *, mlir::Operation *,
+                                                  mlir::FlatSymbolRefAttr, Granularity, Goal)>;
+mlir::LogicalResult visitDependencies(Layer layer, DependencyVisitor edge);
+} // namespace heddle::tileview
 #endif

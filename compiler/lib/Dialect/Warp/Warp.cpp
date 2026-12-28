@@ -1,4 +1,5 @@
 #include "jq/Dialect/Warp/Warp.h"
+#include "jq/Dialect/Tile/Tile.h"
 #include "jq/Support/Derived.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
@@ -109,6 +110,14 @@ LogicalResult LeaseLine::verify() {
   if (getSplitIndexAttr().getInt() < 0 || getSnapIndexAttr().getInt() < 0)
     return emitOpError("invalid split or snap table index: ")
            << getSplitIndex() << ", " << getSnapIndex();
+  DenseI64ArrayAttr reads;
+  auto layer = (*this)->getParentOfType<tileview::Layer>();
+  if (layer && !getIsStatic() && getProjection() == Projection::w2)
+    for (auto dep : layer.getOps<tileview::Dep>())
+      if (dep.getGoal() == tileview::Goal::expert_rows)
+        reads = dep.getReadRangesAttr();
+  if (getReadRangesAttr() != reads)
+    return emitOpError("read_ranges does not match routed hidden dependency");
   // Stage and projection strictly order all cross-line edges. Coordinates
   // within the two lines refer to the same expert and token block.
   auto rank = [](LeaseLine line) { return std::pair(line.getProjection(), !line.getIsStatic()); };

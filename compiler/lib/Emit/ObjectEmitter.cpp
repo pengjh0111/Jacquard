@@ -69,6 +69,24 @@ struct Generator {
     workspace = layout.getRanges();
     bytes = layout->getAttrOfType<IntegerAttr>("bytes").getInt();
     auto events = (*first.getOps<heddle::execplan::Events>().begin()).getRanges();
+    auto hidden = workspace.getAs<DenseI64ArrayAttr>("hidden");
+    auto prefix = heddle::tileview::routedHiddenOffsetBytes(layer);
+    auto size = dim(schema::Bmax) * dim(schema::K) * dim(schema::I) *
+                (layer.getDtype().getIntOrFloatBitWidth() / 8);
+    if (!hidden || hidden[0] % 128 || hidden[1] != prefix + size)
+      return llvm::createStringError(
+          "jq-emit: hidden view does not fit aligned storage, prefix %lld bytes",
+          (long long)prefix);
+    int64_t hiddenAddress = hidden[0] + prefix;
+    for (auto kernel : kernels) {
+      auto entry = *kernel.getOps<heddle::execplan::Workspace>().begin();
+      auto signals = *kernel.getOps<heddle::execplan::Events>().begin();
+      if (entry.getRanges() != workspace || entry->getAttr("bytes") != layout->getAttr("bytes") ||
+          signals.getRanges() != events || kernel.getConfig() != first.getConfig() ||
+          kernel.getBands() != first.getBands())
+        return llvm::createStringError(
+            "jq-emit: entries must share one compatible workspace, event and worker layout");
+    }
     std::string executor;
     SmallVector<std::pair<int64_t, int64_t>> widths;
     json::Array types;
@@ -172,6 +190,7 @@ struct Generator {
       constant("bandWords", (bands + 31) / 32);
       constant("logStride", logStride);
       constant("markCount", marks);
+      constant("readParts", kernel.getReadParts());
       constant("maxTokens", c.maxTokens);
       constant("maxParts", c.maxParts);
       constant("maxWidth", c.maxWidth);
@@ -248,7 +267,7 @@ struct Generator {
       constant("packed", offset(workspace, "packed"));
       constant("packDone", offset(events, "pack_done"));
       constant("residentBytes", c.residentBytes);
-      constant("h", offset(workspace, "hidden"));
+      constant("h", hiddenAddress);
       constant("slotsBase", offset(workspace, "slots"));
       out << "template<class F> __device__ __forceinline__ static void visit(unsigned code,F "
              "fn){switch(code){\n";
@@ -344,8 +363,8 @@ struct Generator {
           if (contract.getEpilogue() == heddle::tileview::Finish::swiglu &&
               contract.getExperts() == experts)
             activationMaps.push_back(
-                array({offset(workspace,
-                              experts == heddle::tileview::Experts::routed ? "hidden" : "shared_h"),
+                array({experts == heddle::tileview::Experts::routed ? hiddenAddress
+                                                                    : offset(workspace, "shared_h"),
                        dim(schema::Bmax) *
                            (experts == heddle::tileview::Experts::routed ? dim(schema::K) : 1),
                        int64_t(contract.getRows() / 2), 64, c.maxWidth}));

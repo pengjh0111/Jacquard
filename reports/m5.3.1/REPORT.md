@@ -94,7 +94,9 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | ID | Where | Options | Choice | Evidence | Impact | Commit |
 |---|---|---|---|---|---|---|
 | M5.3.1-D01 | WP1, LeaseLog and plancheck | Infer a possible publisher from maxima or record the merged unit | Keep a pre-release timestamp and an epoch-tagged winning lease for each band. Mark duplicate writers explicitly | P01–03, the real W1 dump and split/whole graph checks | Two diagnostic words per potential band. No extra launch or change to the readiness protocol. An observed mark alone cannot prove visibility | e106523 |
-| M5.3.1-D02 | WP1, graph evidence | Round summaries alone or raw event records joined to admission | Save both chronological CUDA event arrays, call denominators, capture IDs and independent per-layer replay witnesses | E01–08 and the three-interpreter W1 pilot | Larger archives. The diagnostic copies never enter timing. Consistency checks cannot authenticate a coordinated rewrite | WP1 evidence change |
+| M5.3.1-D02 | WP1, graph evidence | Round summaries alone or raw event records joined to admission | Save both chronological CUDA event arrays, call denominators, capture IDs and independent per-layer replay witnesses | E01–08 and the three-interpreter W1 pilot | Larger archives. The diagnostic copies never enter timing. Consistency checks cannot authenticate a coordinated rewrite | ff35707 |
+| M5.3.1-D03 | WP2, TileEvents and Layer | Recreate missing edges downstream or validate the access relation at dialect boundaries | One typed traversal both materializes and checks the exact edge and event sets. Ordered projection pairs determine lease predecessors | Deletion, duplicate, alias, shape, layout and rename lit tests | Independent cost-model passes may inspect pre-event IR. A layer with worker bindings requires all dependencies | WP2 access change |
+| M5.3.1-D04 | WP2, routed H | Generalize the full input ABI or expose aligned workspace subranges | Bind equal-page contiguous channel intervals on the routed read edge. Reserve its matching producer/consumer prefix and derive both the CUDA address and the TMA base from the view | W1 and W5 internal, captured external and repeated-slot probes in typed/run.sh | The user ABI and price table remain unchanged. General pitched input, unequal cuts and changes to supply are outside this intervention | WP2 access change |
 
 
 ## Checks and deviations
@@ -189,3 +191,54 @@ The WP1 evidence collector passed `scripts/check.sh` with 30 lit checks,
 Python drivers and changed bench modules also passed ruff. Both formal commands
 returned exit code 2 with the missing suite names on the current history-only
 archive, as required. The negative gate checks convey no performance result.
+
+## WP2 • From record to lease
+
+TileEvents::connect and Layer::verifyRegions share visitDependencies. The verifier
+consumes each expected (source, sink, buffer, granularity, goal) once and checks
+both directions of the event grouping. The two last-arrival sources must reference
+one combine event. Plan lines have to cover every routed contract. The activation
+ABI, symbolic axes, operand types, selector k and mandatory shared contribution
+are checked independently of their names. TileToWarp consumes the two actual
+projection endpoints and checks the target's interleave group. The first seven
+lit failures exposed cost-model tests that intentionally omit event construction.
+Standalone pre-event modules can still be priced. The synthetic warp fixture
+now creates the required edges before appending workers.
+
+D1 read_ranges is an optional list of half-open channel interval pairs on the
+routed hidden edge. It must partition K and match UnitCuts::point at the actual
+page size. The selected ranges reach the routed lease, kernel read_parts and
+Bootstrap::cuts. An omitted range leaves the ordinary adaptive cut formula
+intact. D2 binds grouped version 1 to an aligned internal subrange. Both ends
+must agree. The root storage size, TMA descriptor and CUDA pointer change
+together. ObjectEmitter also checks shared layout compatibility across entries.
+Weight, X and arbitrary alias changes outside the supported relation are rejected.
+
+The exploratory `typed/lower.py` and `tests/e2e/typed_access.py` run on GPU 3
+compiled four independent defaults and twelve variants. All eighteen output
+cases passed, including duplicate IDs and a missing slot, actual H row reads,
+prefix and suffix guards, and the internal-to-external bridge. An offset-only
+change preserved all output bits, schedule and runtime words. Independent
+channel enumeration yields six bands per half for W1 and eleven for W5.
+The readiness timestamp is the last prepublication mark in the intersecting
+set. A Down issue before the last mark of another band establishes early issue,
+without quantifying latency saved. The clean rerun and archives follow the
+source commit. See [driver](experiments/typed/run.sh).
+
+`bash reports/m5.3.1/experiments/coverage/run.sh` checks the native R52
+logical archive without relying on the A1 reducer. It counts used split
+parts and merged band intersections separately. It cannot determine early
+release, actual notification cost or producer visibility on the old device.
+The only supported address variation here is an aligned subrange of H with
+unchanged pitch. General non-contiguous user inputs are outside the ABI.
+Remaining A06–08 evidence includes arbitrary segment and release tests,
+in-flight progress, and measurement of readiness at individual units rather
+than the conservative union across a lease. WP3 covers worker binding.
+
+The WP2 gate ran in a separate build tree on CUDA_VISIBLE_DEVICES=2. Source
+and test files were compared byte for byte before commit. `scripts/check.sh`
+passed with 30 lit files including the suffix mutations, 36 CUDA tests,
+380 pytest passes, one optional checkpoint skip and clean lint and format.
+The initial standalone IR test failures and the change to the warp fixture
+are recorded above. D1 and D2 have measured positive controls, with formal
+physical timeline and release evidence still open.

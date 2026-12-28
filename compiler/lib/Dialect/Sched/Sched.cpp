@@ -55,6 +55,12 @@ LogicalResult Kernel::verify() {
       getInterval().back() < getInterval().front() ||
       getInterval().back() > jq::integer(layer.getDims(), jq::schema::Bmax))
     return emitOpError("invalid launch configuration");
+  uint64_t parts = 0;
+  for (auto line : cfg.getBody().front().getOps<heddle::warp::LeaseLine>())
+    if (auto ranges = line.getReadRanges())
+      parts = ranges->size() / 2;
+  if (getReadParts() != parts)
+    return emitOpError("read_parts disagrees with lease read_ranges");
   Block &body = getBody().front();
   if (!llvm::hasSingleElement(body.getOps<Events>()) ||
       !llvm::hasSingleElement(body.getOps<Workspace>()) ||

@@ -49,6 +49,7 @@ struct PhaseConfig {
   unsigned experts, workers, target, minimum, maxParts, sigma, phi;
   unsigned sharedRows, sharedPages, sharedWidth, valid;
   unsigned partitions = 0;
+  unsigned readParts = 0;
 };
 
 struct UnitCuts {
@@ -125,6 +126,15 @@ struct Bootstrap {
     unsigned pages = c.shape.pages[p], blocks = ceilDiv(count, v.width);
     unsigned units = (c.shape.rows[p] / v.span(p)) * blocks;
     unsigned unit = pages * v.pageCost[p] + v.fixed[p];
+    // A bound read domain fixes the Down partition. Shared rows do not use cuts().
+    if (p && c.readParts)
+      return {pages,
+              blocks,
+              units,
+              v.pageCost[p],
+              unit,
+              c.readParts,
+              c.readParts == 1 ? max(1u, target / unit) : 1u};
     unsigned parts = min(min(c.maxParts, pages), ceilDiv(unit, target));
     unsigned exclude = q16(unit, c.sigma) + unsigned((unit * c.sigma & 0xffffu) != 0);
     // Equal page cuts are identical for every row and token block. Snap

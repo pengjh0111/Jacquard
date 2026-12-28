@@ -16,7 +16,7 @@
 // RUN: sed 's/1024, 16>/1024, 4>/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=ALIGN
 // ALIGN: vector alignment 4
 // RUN: sed '/tileview.dep @up -> @down/d' %t | not jq-opt --jq-choose-capabilities --jq-tile-to-warp 2>&1 | FileCheck %s --check-prefix=MISSING
-// MISSING: missing hidden producer for routed Down
+// MISSING: missing dependency expert_rows via @hidden
 // RUN: sed 's/band_channels = 32/band_channels = 64/' %t | not jq-opt --jq-choose-capabilities --jq-tile-to-warp 2>&1 | FileCheck %s --check-prefix=BAND
 // BAND: invalid or duplicate hidden band coverage
 // RUN: echo '{"compile":{"hidden":"full"}}' >%t.json
@@ -25,3 +25,48 @@
 // RUN: grep 'int bandWords=0;' %t.full/kernel.cu
 // RUN: grep 'int bandWords=1;' %t.slice/kernel.cu
 // RUN: cmp %t.full/runtime.bin %t.slice/runtime.bin
+// RUN: sed '/goal valid_pairs$/d' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=SLOTS
+// SLOTS: missing dependency valid_pairs
+// RUN: sed '/@plan -> @down/d' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=LOCAL
+// LOCAL: missing dependency local
+// RUN: sed '/goal shared_rows$/d' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=SHARED
+// SHARED: missing dependency shared_rows
+// RUN: sed '/goal valid_tokens$/d' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=TOKENS
+// TOKENS: missing dependency valid_tokens
+// RUN: sed '/goal valid_tokens$/p' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=DUP
+// DUP: unexpected or duplicate dependency valid_tokens
+// RUN: sed 's/shared @shared_out ->/->/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=MERGE
+// MERGE: shared reduction input disagrees with layer
+// RUN: sed 's/lines \[@up, @down\]/lines [@up]/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=LINES
+// LINES: missing routed line
+// RUN: sed 's/@up @w13, @x ->/@up @w13, @out ->/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=INPUT
+// INPUT: wrong activation source
+// RUN: sed 's/@slots slots \[pairs,/@slots slots [tokens,/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=AXIS
+// AXIS: incorrect token/slot domain
+// RUN: sed '/@x input abi(x)/s/bf16/f16/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=TYPE
+// RUN: sed '/@hidden h /s/bf16/f16/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=TYPE
+// TYPE: operand dtype disagrees with layer
+// RUN: sed '/@w13 weight/s/gate_up_interleave, 8/gate_up_interleave, 4/' %t | not jq-opt --jq-choose-capabilities --jq-tile-to-warp 2>&1 | FileCheck %s --check-prefix=GROUP
+// GROUP: interleave group does not match target stride
+// RUN: jq-opt %inputs/internal.mlir %program --jq-tile-events >%t.internal
+// RUN: sed '/goal router_units$/d' %t.internal | not jq-opt 2>&1 | FileCheck %s --check-prefix=LOGITS
+// LOGITS: missing dependency router_units
+// RUN: sed '/tileview.select/s/ k [0-9]* score/ k 1 score/' %t.internal | not jq-opt 2>&1 | FileCheck %s --check-prefix=SELECT
+// SELECT: selector route bindings or top-k disagree with layer
+// RUN: sed 's/grouped, read, 1, 0, 256/grouped, read, 1, 64, 256/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=ONE
+// ONE: producer and consumer disagree on activation subrange
+// RUN: sed 's/grouped, read, 1, 0, 256/grouped, read, 1, 1, 256/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=ALIAS
+// RUN: sed -E 's/(grouped, (read|exclusive), 1, )0, 256/\164, 256/g' %t | jq-opt --jq-choose-capabilities --jq-tile-to-warp --jq-warp-workers --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.offset" -o /dev/null
+// RUN: cmp %t.offset/runtime.bin %t.slice/runtime.bin
+// RUN: python -c 'import json,sys; a,b=[json.load(open(p))["activation_maps"][0] for p in sys.argv[1:]]; sys.exit(not (b[0]-a[0]==128 and a[1:]==b[1:]))' %t.slice/manifest.json %t.offset/manifest.json
+// RUN: sed 's/band_channels = 32 : i64/band_channels = 32 : i64, read_ranges = array<i64: 0, 128, 128, 256>/' %t >%t.halves
+// RUN: jq-opt %t.halves --jq-choose-capabilities --jq-tile-to-warp --jq-warp-workers --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.cut" -o %t.plan
+// RUN: grep 'int readParts=2;' %t.cut/kernel.cu
+// RUN: cmp %t.slice/runtime.bin %t.cut/runtime.bin
+// RUN: sed 's/128, 128, 256/128, 129, 256/' %t.halves | not jq-opt 2>&1 | FileCheck %s --check-prefix=HOLE
+// RUN: sed 's/128, 128, 256/128, 127, 256/' %t.halves | not jq-opt 2>&1 | FileCheck %s --check-prefix=HOLE
+// HOLE: read_ranges gap, overlap or bounds at channel 128
+// RUN: sed 's/128, 128, 256/64, 64, 256/' %t.halves | not jq-opt --jq-choose-capabilities --jq-tile-to-warp 2>&1 | FileCheck %s --check-prefix=CUT
+// CUT: read_ranges does not match equal page cuts
+// RUN: sed 's/read_parts = 2/read_parts = 1/' %t.plan | not jq-opt 2>&1 | FileCheck %s --check-prefix=LINK
+// LINK: read_parts disagrees with lease read_ranges

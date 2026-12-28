@@ -1,4 +1,4 @@
-// RUN: jq-opt %inputs/internal.mlir %program | sed '/tileview.combine/r %inputs/capabilities.inc' > %t
+// RUN: jq-opt %inputs/internal.mlir %program --jq-tile-events | sed '/tileview.combine/r %inputs/capabilities.inc' > %t
 // RUN: jq-opt %t > %t.a
 // RUN: jq-opt %t.a > %t.b
 // RUN: diff %t.a %t.b

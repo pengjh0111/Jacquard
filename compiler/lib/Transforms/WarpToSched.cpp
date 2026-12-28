@@ -94,7 +94,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         return signalPassFailure();
       }
       module->setAttr("jq.capabilities", StringAttr::get(&getContext(), validated->dump()));
-      int64_t bands = -1, stride = -1;
+      int64_t bands = -1, stride = -1, readParts = 0;
       for (auto line : config.getBody().front().getOps<heddle::warp::LeaseLine>()) {
         if (line.getIsStatic())
           continue;
@@ -105,6 +105,8 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         stride = *line.getRecordStride();
         if (line.getProjection() == heddle::warp::Projection::w2 && line.getBands())
           bands = *line.getBands();
+        if (auto ranges = line.getReadRanges())
+          readParts = ranges->size() / 2;
       }
       if (bands != (c.sliced ? 2 * integer(layer.getDims(), schema::I) / target->mma.m : 0)) {
         config.emitOpError("missing or inconsistent routed band count");
@@ -122,7 +124,8 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         auto kernel = createOp<heddle::execplan::Kernel>(
             b, loc,
             {text("sym_name", name), n("feed_offset", c.feedOffset()), n("record_stride", stride),
-             n("bands", bands), attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())),
+             n("bands", bands), n("read_parts", readParts),
+             attr("config", FlatSymbolRefAttr::get(config.getSymNameAttr())),
              n("grid", c.workers + c.controllers), n("threads", c.threads), n("smem_bytes", c.smem),
              attr("interval", b.getDenseI64ArrayAttr({entry.first, entry.last})),
              attr("dispatch", heddle::execplan::DispatchAttr::get(
@@ -175,7 +178,8 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         if (layer.getMode() == heddle::dynamic_graph::Mode::internal)
           workspace.add("logits", 4 * batch * e * c.splits, 16);
         workspace.add("packed", 2 * pairs * h, 128);
-        workspace.add("hidden", 2 * pairs * i, 128);
+        workspace.add("hidden", 2 * pairs * i + heddle::tileview::routedHiddenOffsetBytes(layer),
+                      128);
         if (dim(schema::Is)) {
           workspace.add("shared_h", 2 * batch * dim(schema::Is), 128);
           workspace.add("shared_out", 2 * batch * h, 128);

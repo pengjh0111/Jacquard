@@ -130,15 +130,20 @@ namespace heddle::tileview {
 static Buffer bufferAt(Operation *op, StringRef name) {
   return dyn_cast_or_null<Buffer>(SymbolTable::lookupSymbolIn(op->getParentOp(), name));
 }
-LogicalResult ViewAttr::verify(Diagnostic emit, RowMap, Effect, int64_t version, int64_t offset,
+LogicalResult ViewAttr::verify(Diagnostic emit, RowMap map, Effect, int64_t version, int64_t offset,
                                int64_t stride, int64_t alignment) {
-  if (version < 0 || version > 1 || offset != 0 || alignment != 16 || stride < 1)
+  if (version < 0 || version > 1 || offset < 0 || offset > INT32_MAX ||
+      (offset && (map != RowMap::grouped || version != 1)) || alignment != 16 || stride < 1)
     return emit() << "unsupported global view version " << version << ", element offset " << offset
                   << ", stride " << stride << ", vector alignment " << alignment;
   return success();
 }
 static bool matches(ViewAttr view, Buffer storage, RowMap map, Effect effect, int64_t version) {
   if (!storage || storage.getDims().empty())
+    return false;
+  if (view.getOffset() &&
+      (storage.getKind() != BufferKind::h ||
+       view.getOffset() * storage.getDtype().getIntOrFloatBitWidth() % (128 * 8)))
     return false;
   auto pitch = dyn_cast<IntegerAttr>(storage.getDims().getValue().back());
   return pitch && view.getStride() == pitch.getInt() && view.getMap() == map &&
@@ -172,6 +177,19 @@ LogicalResult Contract::verify() {
       (getEpilogue() == Finish::shared_slot && (routed || kind != BufferKind::shared_out)))
     return emitOpError("incompatible epilogue and destination");
   auto layer = (*this)->getParentOfType<Layer>();
+  bool hiddenRead = getEpilogue() == Finish::weighted_slot || getEpilogue() == Finish::shared_slot;
+  if (hiddenRead ? a.getKind() != BufferKind::h : a.getAbi() != Abi::x)
+    return emitOpError("wrong activation source for ") << stringifyFinish(getEpilogue());
+  if (w.getDtype() != layer.getDtype() || a.getDtype() != layer.getDtype() ||
+      (dest.getKind() == BufferKind::h && dest.getDtype() != layer.getDtype()))
+    return emitOpError("operand dtype disagrees with layer ") << layer.getDtype();
+  auto axis = [&](Buffer buffer, bool grouped) {
+    auto dims = buffer.getDims();
+    return dims.size() == 2 &&
+           dims[0] == SymDimAttr::get(getContext(), grouped ? SymDim::pairs : SymDim::tokens);
+  };
+  if (!axis(a, routed && hiddenRead) || !axis(dest, routed))
+    return emitOpError("activation or destination has incorrect token/slot domain");
   auto elements = dest.getDims();
   auto outputRows = getEpilogue() == Finish::swiglu ? getRows() / 2 : getRows();
   if (!layer || elements.size() != 2 ||
@@ -201,6 +219,12 @@ LogicalResult Select::verify() {
   if (!logits || logits.getKind() != BufferKind::logits || !bufferAt(*this, getIds()) ||
       !bufferAt(*this, getWeights()) || getKAttr().getInt() < 1)
     return emitOpError("expected logits, output buffers and positive top-k");
+  auto layer = (*this)->getParentOfType<Layer>();
+  auto ids = bufferAt(*this, getIds()), weights = bufferAt(*this, getWeights());
+  if (getKAttr() != layer.getDims().get(jq::schema::K) || ids.getAbi() != Abi::topk_ids ||
+      weights.getAbi() != Abi::topk_weights || ids.getKind() != BufferKind::output ||
+      weights.getKind() != BufferKind::output)
+    return emitOpError("selector route bindings or top-k disagree with layer");
   return success();
 }
 LogicalResult Plan::verify() {
@@ -219,6 +243,12 @@ LogicalResult Plan::verify() {
       getRecordStrideAttr().getInt() !=
           capacity * (layer.getMode() == dynamic_graph::Mode::internal ? 1 : k))
     return emitOpError("incompatible record columns, grouped stride or packed view");
+  auto axis = SymDimAttr::get(getContext(), SymDim::tokens);
+  if (ids.getDims().size() != 2 || ids.getDims()[0] != axis ||
+      ids.getDims()[1] != layer.getDims().get(jq::schema::K) || packed.getDims().size() != 2 ||
+      packed.getDims()[0] != SymDimAttr::get(getContext(), SymDim::pairs) ||
+      packed.getDims()[1] != layer.getDims().get(jq::schema::H))
+    return emitOpError("route or packed dimensions disagree with layer");
   llvm::SmallDenseSet<Attribute> seen;
   for (auto value : getLines()) {
     auto line = dyn_cast_or_null<Contract>(
@@ -227,6 +257,10 @@ LogicalResult Plan::verify() {
         !seen.insert(value).second)
       return emitOpError("expected routed contract ") << value;
   }
+  for (auto line : layer.getOps<Contract>())
+    if (line.getExperts() == Experts::routed &&
+        !seen.contains(FlatSymbolRefAttr::get(line.getSymNameAttr())))
+      return emitOpError("missing routed line ") << line.getSymNameAttr();
   return success();
 }
 LogicalResult Combine::verify() {
@@ -240,6 +274,14 @@ LogicalResult Combine::verify() {
       (getSharedOut() && bufferAt(*this, *getSharedOut()).getDtype() != dtype))
     return emitOpError("expected slots with output dtype ") << dtype;
   auto layer = (*this)->getParentOfType<Layer>();
+  auto result = bufferAt(*this, getOut());
+  if (bool(getSharedOut()) != bool(layer.getDims().get(jq::schema::Is)) ||
+      (getSharedOut() && bufferAt(*this, *getSharedOut()).getKind() != BufferKind::shared_out))
+    return emitOpError("shared reduction input disagrees with layer");
+  if (result.getAbi() != Abi::out || dtype != layer.getDtype() || result.getDims().size() != 2 ||
+      result.getDims()[0] != SymDimAttr::get(getContext(), SymDim::tokens) ||
+      result.getDims()[1] != layer.getDims().get(jq::schema::H))
+    return emitOpError("invalid combine output domain");
   auto plan = layer.lookupSymbol<Plan>(getRecords());
   if (!plan || plan.getIds() != getIds() ||
       getKAttr().getInt() != jq::integer(layer.getDims(), jq::schema::K) ||
@@ -250,12 +292,137 @@ LogicalResult Combine::verify() {
 } // namespace heddle::tileview
 
 namespace heddle::tileview {
+LogicalResult visitDependencies(Layer layer, DependencyVisitor edge) {
+  auto &body = layer.getBody().front();
+  llvm::DenseMap<Attribute, Operation *> writers;
+  for (auto &op : body) {
+    if (auto c = dyn_cast<Contract>(op))
+      if (!writers.try_emplace(c.getDestAttr(), &op).second)
+        return c.emitOpError("conflicting exclusive writes to ") << c.getDestAttr();
+    if (auto s = dyn_cast<heddle::tileview::Select>(op)) {
+      writers[s.getIdsAttr()] = &op;
+      writers[s.getWeightsAttr()] = &op;
+    }
+  }
+  for (auto &op : body) {
+    if (auto select = dyn_cast<heddle::tileview::Select>(op)) {
+      auto *source = writers.lookup(select.getLogitsAttr());
+      if (!source)
+        return op.emitOpError("missing logits producer");
+      edge(source, &op, select.getLogitsAttr(), Granularity::global, Goal::router_units);
+    } else if (auto plan = dyn_cast<Plan>(op)) {
+      // The selector's global edges are elided for each replicated configuration.
+      for (auto buffer : {plan.getIdsAttr(), plan.getWeightsAttr()})
+        if (auto *source = writers.lookup(buffer))
+          edge(source, &op, buffer, Granularity::global, Goal::valid_tasks);
+      for (auto ref : plan.getLines())
+        edge(&op, SymbolTable::lookupSymbolIn(layer, cast<FlatSymbolRefAttr>(ref)),
+             plan.getIdsAttr(), Granularity::local, Goal::local);
+    } else if (auto c = dyn_cast<Contract>(op)) {
+      if (auto *source = writers.lookup(c.getActsAttr())) {
+        bool pairs = c.getActsIndex() == ActsIndex::pair;
+        edge(source, &op, c.getActsAttr(), pairs ? Granularity::expert : Granularity::global,
+             pairs ? Goal::expert_rows : Goal::shared_rows);
+      } else if (c.getInputView().getVersion()) {
+        return c.emitOpError("missing activation writer ") << c.getActsAttr();
+      }
+    } else if (auto join = dyn_cast<Combine>(op)) {
+      for (auto buffer : {join.getSlotsAttr(), join.getSharedOutAttr()}) {
+        if (!buffer)
+          continue;
+        auto *source = writers.lookup(buffer);
+        if (!source)
+          return op.emitOpError("missing combine producer ") << buffer;
+        edge(source, &op, buffer, Granularity::token_row,
+             buffer == join.getSlotsAttr() ? Goal::valid_pairs : Goal::valid_tokens);
+      }
+    }
+  }
+  return success();
+}
+
+int64_t routedHiddenOffsetBytes(Layer layer) {
+  for (auto dep : layer.getOps<Dep>())
+    if (dep.getGoal() == Goal::expert_rows) {
+      auto view = layer.lookupSymbol<Contract>(dep.getSink()).getInputView();
+      return view.getOffset() * (layer.getDtype().getIntOrFloatBitWidth() / 8);
+    }
+  llvm_unreachable("verified projection pair required");
+}
+LogicalResult Layer::verifyRegions() {
+  // Isolated decomposition and cost-model tests may run before materialization.
+  if (getOps<Dep>().empty() && getOps<Event>().empty() &&
+      llvm::all_of(getBody().front(),
+                   [&](Operation &op) { return op.getDialect() == (*this)->getDialect(); }))
+    return success();
+  if (!llvm::hasSingleElement(getOps<Plan>()) || !llvm::hasSingleElement(getOps<Combine>()) ||
+      (getMode() == dynamic_graph::Mode::internal ? !llvm::hasSingleElement(getOps<Select>())
+                                                  : !getOps<Select>().empty()))
+    return emitOpError("expected one routing plan, one combine and the declared selector");
+  SmallVector<Dep> remaining(getOps<Dep>());
+  llvm::DenseMap<Operation *, Attribute> signals;
+  llvm::SmallDenseSet<Attribute> allocated;
+  LogicalResult status = success();
+  auto verify = [&](Operation *from, Operation *to, FlatSymbolRefAttr buffer, Granularity scope,
+                    Goal goal) {
+    if (failed(status))
+      return;
+    auto match = llvm::find_if(remaining, [&](Dep dep) {
+      return dep.getSource() == mlir::SymbolTable::getSymbolName(from).getValue() &&
+             dep.getSink() == mlir::SymbolTable::getSymbolName(to).getValue() &&
+             dep.getBufferAttr() == buffer && dep.getGoal() == goal &&
+             dep.getGranularity() == scope;
+    });
+    if (match == remaining.end()) {
+      status = to->emitOpError("missing dependency ") << stringifyGoal(goal) << " via " << buffer;
+      return;
+    }
+    if (scope != Granularity::local) {
+      Operation *key = isa<Combine>(to) ? to : from;
+      Attribute event = match->getEventAttr();
+      auto [pos, fresh] = signals.try_emplace(key, event);
+      if (pos->second != event || (fresh && !allocated.insert(event).second))
+        status = match->emitOpError("conflicting ready event ") << event;
+    }
+    remaining.erase(match);
+  };
+  if (failed(visitDependencies(*this, verify)) || failed(status))
+    return failure();
+  if (!remaining.empty())
+    return remaining.front().emitOpError("unexpected or duplicate dependency ")
+           << stringifyGoal(remaining.front().getGoal());
+  if (std::distance(getOps<Event>().begin(), getOps<Event>().end()) != int64_t(allocated.size()))
+    return emitOpError("unbound ready event");
+  return success();
+}
+
 LogicalResult Dep::verify() {
   auto *parent = (*this)->getParentOp();
   if (!SymbolTable::lookupSymbolIn(parent, getSource()) ||
       !SymbolTable::lookupSymbolIn(parent, getSink()) || !bufferAt(*this, getBuffer()) ||
       getSource() == getSink())
     return emitOpError("invalid dependency bindings");
+  if (getGoal() == Goal::expert_rows || getGoal() == Goal::shared_rows) {
+    auto source = dyn_cast_or_null<Contract>(SymbolTable::lookupSymbolIn(parent, getSource()));
+    auto sink = dyn_cast_or_null<Contract>(SymbolTable::lookupSymbolIn(parent, getSink()));
+    if (!source || !sink || source.getOutputView().getOffset() != sink.getInputView().getOffset() ||
+        source.getOutputView().getStride() != sink.getInputView().getStride())
+      return emitOpError("producer and consumer disagree on activation subrange");
+  }
+  if (auto ranges = getReadRanges()) {
+    if (getGoal() != Goal::expert_rows || ranges->empty() || ranges->size() % 2)
+      return emitOpError("read_ranges requires routed hidden interval pairs");
+    auto depth =
+        cast<Contract>(SymbolTable::lookupSymbolIn(parent, getSink())).getDepthAttr().getInt();
+    int64_t cursor = 0;
+    for (unsigned i = 0; i < ranges->size(); i += 2) {
+      if ((*ranges)[i] != cursor || (*ranges)[i + 1] <= cursor || (*ranges)[i + 1] > depth)
+        return emitOpError("read_ranges gap, overlap or bounds at channel ") << cursor;
+      cursor = (*ranges)[i + 1];
+    }
+    if (cursor != depth)
+      return emitOpError("read_ranges incomplete coverage through ") << depth;
+  }
   auto expected = Granularity::global;
   switch (getGoal()) {
   case Goal::local:

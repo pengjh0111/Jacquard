@@ -13,6 +13,7 @@ def Tile_Layer : TileOp<"layer", [Symbol, SymbolTable, SingleBlock, NoTerminator
   let regions = (region AnyRegion:$body);
   let assemblyFormat = "$sym_name attr-dict-with-keyword $body";
   let hasVerifier = 1;
+  let hasRegionVerifier = 1;
 }
 
 def Tile_Buffer : TileOp<"buffer", [Symbol]> {
@@ -69,7 +70,8 @@ def Tile_Combine : TileOp<"combine", [Symbol]> {
 def Tile_Dep : TileOp<"dep"> {
   let arguments = (ins FlatSymbolRefAttr:$source, FlatSymbolRefAttr:$sink,
     FlatSymbolRefAttr:$buffer, OptionalAttr<FlatSymbolRefAttr>:$event,
-    Tile_GranularityAttr:$granularity, Tile_GoalAttr:$goal, OptionalAttr<I64Attr>:$band_channels);
+    Tile_GranularityAttr:$granularity, Tile_GoalAttr:$goal, OptionalAttr<I64Attr>:$band_channels,
+    OptionalAttr<DenseI64ArrayAttr>:$read_ranges);
   let assemblyFormat = "$source `->` $sink `via` $buffer (`event` $event^)? `scope` $granularity `goal` $goal attr-dict";
   let hasVerifier = 1;
 }
