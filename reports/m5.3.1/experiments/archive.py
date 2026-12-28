@@ -257,10 +257,26 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--lab", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--views-only", metavar="REVISION")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--views-only", metavar="REVISION")
+    mode.add_argument("--study", choices=("history", "priority", "actions", "tails"))
+    parser.add_argument("--seed", type=int, default=7301)
     args = parser.parse_args()
     try:
-        if args.views_only:
+        if args.study:
+            from tail_check import read
+
+            require(
+                args.lab.is_absolute() and args.lab.is_dir() and not args.out.exists(),
+                "study needs an absolute source and a new output",
+            )
+            with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
+                work = Path(tmp) / args.study
+                pack_suite(args.lab, work, args.study, args.seed)
+                result = read(work, args.study, args.seed)
+                work.rename(args.out)
+                print(result["revision"], len(result["rows"]), args.study)
+        elif args.views_only:
             pack_views(args.lab / "views", args.out, args.views_only)
         else:
             archive(args.lab, args.out)

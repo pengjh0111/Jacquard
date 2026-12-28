@@ -120,7 +120,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D25 | WP7, evidence capacity | Drop rotations or share identical records | Use a per-point dictionary and losslessly restore raw binary32 events, denominators, plans and all loan decisions. Keep standalone dispatches outside loans by count and digest. Validate the full protocol before extraction and again on read | compact.py, loans.py, bundle.py and selftest.py | Complete clock samples stay available. Standalone dispatch order requires regenerating the diagnostic run | f75f086 |
 | M5.3.1-D26 | WP7, frame order | Treat the epilogue as completion or measure marker skew separately | Compare adjacent physical ticket lifetimes, check ordered retirement in CUDA and report only instrumented skew | rotation/read.py, test_dispatch.cu and rotation-5840d71 | Avoids charging concurrent execution to the critical path. Completion store times remain unobserved | f75f086 |
 | M5.3.1-D27 | WP2, routed hidden matrix | Extend the external tensor ABI or pad a real internal matrix | Use the common typed row stride as the physical descriptor width and the store leading dimension. Retain logical K for arithmetic and dependency cuts | views.mlir, typed_access.py and relations.py compare shifted and padded layouts | Adds only the declared internal storage. No policy change, schedule change or new user layout | a59edf2 |
-| M5.3.1-D28 | WP3, execplan and warp line closure | Trust disjoint intervals or verify the entire launch and storage contract | Derive the required storage and projection bindings once for both lowering and verification. Bind trace presence, target, scheduling fields and launch range at each kernel | storage.mlir and 13 extra stage-10 interventions in contracts/suffix.py | Reject stale and unsupported placement, waits, counts and pitches before emission. New execplan snapshots require an explicit trace bit. Runtime ABI stays at v9 | WP3 layout |
+| M5.3.1-D28 | WP3, execplan and warp line closure | Trust disjoint intervals or verify the entire launch and storage contract | Derive the required storage and projection bindings once for both lowering and verification. Bind trace presence, target, scheduling fields and launch range at each kernel | storage.mlir and 13 extra stage-10 interventions in contracts/suffix.py | Reject stale and unsupported placement, waits, counts and pitches before emission. New execplan snapshots require an explicit trace bit. Runtime ABI stays at v9 | f429b6a |
+| M5.3.1-D29 | WP7, native histories and action evidence | Merge independent sessions or classify repeated pairs | Require two different captures with identical input, UUID and source. Preserve any residual drift and classify resource and work changes separately. Store each loan transaction once with an exact inverse | regressions.py, compact.py and the seed 919 20-key action matrix | Keeps action costs separate from executable policy. Unresolved repeat or release requirements stay open | WP7 repeat |
 
 
 ## Checks and deviations
@@ -1478,3 +1479,74 @@ took 1349.23 s with 381 passes and one optional local checkpoint skip.
 Lint, formatting, optimized self-test and staged diff checks passed.
 Final progress stress, clean graph admission and all performance gates
 remain open.
+
+## WP7 • Independent action measurements, seed 919
+
+The [20-key archive](results/actions-919-8bd2a8d) uses the clean
+8bd2a8d installation with one UUID per model. Each key is B=1024.
+The workload order on devices 0 through 3 was W3, W1, W5 and W2/W4.
+The driver ran `bash reports/m5.3.1/experiments/run.sh --suite actions --seed 919 --workload "$W" --out "$LAB/actions-919/shard-$W"`.
+The [reader commands](experiments/README.md#repeated-native-comparisons-and-isolated-interventions)
+recompute paired summaries. Ratios above one favor the second method.
+Intervals resample keys within workload, retaining each pair. They
+describe this key set, which contains repeated W4 input content.
+The 50 observations in a direction are timed graph replays.
+
+| First / second | Geometric mean | Paired 95% interval | Clean pairs | Second faster / slower beyond 3% |
+|---|---:|---|---:|---:|
+| Direct / Queue | 0.9783 | 0.9728–0.9833 | 20 | 0 / 9 |
+| Queue / migration | 1.0736 | 1.0572–1.0901 | 20 | 14 / 0 |
+| Queue / borrow | 1.0022 | 0.9945–1.0103 | 20 | 2 / 1 |
+| Queue / scan two | 1.0017 | 0.9962–1.0087 | 20 | 2 / 0 |
+| Queue / auto modes | 1.0000 | 0.9986–1.0013 | 19 | 0 / 0 |
+| Protected / rotation, Direct | 0.9752 | 0.9638–0.9865 | 20 | 5 / 13 |
+| Protected / rotation, Queue | 0.9758 | 0.9591–0.9922 | 20 | 5 / 11 |
+| Direct / joint | 1.0526 | 1.0361–1.0694 | 19 | 14 / 3 |
+
+The table uses the last attempt even when drift remains. With drift
+excluded the mode and joint ratios are 0.9995 and 1.0599. Mode
+diagnostics observed zero switches. The table therefore cannot
+measure the benefit or cost of a register transition.
+
+| Model | Queue / migration | Changed executor | Queue / borrow | Loan claims | Protected / rotation, Direct |
+|---|---:|---:|---:|---:|---:|
+| W1 | 1.1381 | 438 | 0.9992 | 16332 | 0.9266 |
+| W2 | 1.0999 | 964 | 1.0071 | 60479 | 0.9962 |
+| W3 | 1.1344 | 477 | 1.0143 | 12162 | 0.9224 |
+| W4 | 0.9823 | 1010 | 1.0034 | 91058 | 1.0910 |
+| W5 | 1.0224 | 135 | 0.9873 | 17246 | 0.9495 |
+
+Migration changed 3024 lease executors across all 20 keys.
+W4 exhibits the opposite timing direction despite its 1010
+transfers. Of 5509599 eligible offers under borrowing, 197277
+short claims completed, comprising 192380 control and 4897 combine
+items. All offers rejoined. Disabled borrowing made no claims.
+The measured ratio for borrowing is close to one. Neither these
+counts nor the joint contrast identify the time of an individual
+action. No automatic policy changes follow from this study.
+
+The first ad hoc postprocessing command misplaced its here-document
+terminator after completing archive construction and verification.
+The new CLI packages and rereads the immutable rows without that
+shell step. Transaction coding reduced this archive from 2028841
+bytes to approximately one MB. Full selected packets round-tripped
+exactly, and the independently verified JSON summaries were byte
+identical. The first action-summary CLI shadowed shared_check.describe
+and failed the optimized self-test. Distinct import names fixed it.
+On the second seed the idle check refused a W2 start at 6% and a
+W4 start at 13%. Neither invocation created a point. Both were
+restarted only after the idle check succeeded. This first-seed
+table does not incorporate those runs.
+
+The repeat classifier separates session drift, changes in the
+actual binary instructions or allocation, and changes of work
+from repeatable threshold crossings. It does not infer a cause
+from the sign of a pair. The final release, full intervention
+population, holdout and treatment of newly observed losses are open.
+
+The WP7 repeat and inventory commit passed `CUDA_VISIBLE_DEVICES=1 scripts/check.sh`
+in an isolated build. The compiler, runtime, library, Python package, tests and
+scripts matched the submission. All 32 lit and 37 CUDA cases passed. Pytest
+completed in 1386.22 s with 381 passes and one optional checkpoint skip.
+Lint, formatting, `ruff check reports/m5.3.1/experiments bench/compare`,
+optimized evidence self-tests and the staged diff check passed.

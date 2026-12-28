@@ -7,35 +7,55 @@ from archive import serial
 from evidence import require
 
 FIELDS = ("artifact", "physical", "identity", "errors", "plans")
-TAGS = (96, 97, 120, 121, 122, 123)
 
 
-def codes(packets: str) -> dict:
-    warp, tag, value = np.frombuffer(bytes.fromhex(packets), "<u4").reshape(-1, 3).T
+def codes(stream: str) -> dict:
+    """Encode complete checked transactions. Require a byte-identical inverse."""
+    warp, tag, value = np.frombuffer(bytes.fromhex(stream), "<u4").reshape(-1, 3).T
     require(len(warp) and warp.max() < 65536 and np.all(warp[1:] >= warp[:-1]), "loan warp order")
-    require(np.isin(tag, TAGS).all(), "loan column tag")
-    return dict(
-        counts=np.bincount(warp).astype("<u4").tobytes().hex(),
-        tags=tag.astype("u1").tobytes().hex(),
-        values=[value[tag == k].tobytes().hex() for k in TAGS],
+    offer = value[tag == 120]
+    result = value[tag == 121]
+    require(len(offer) == len(result) > 0, "loan decision count")
+    tokens = ((offer >> 16) << 5) | (((offer & 65535) >> 6) << 3) | result
+    out = dict(
+        counts=np.bincount(warp[tag == 120]).astype("<u4").tobytes().hex(),
+        decisions=tokens.astype("u1").tobytes().hex(),
+        tickets=value[tag == 122].tobytes().hex(),
     )
+    require(packets(out) == stream, "lossy loan transaction")
+    return out
 
 
 def packets(columns: dict) -> str:
     counts = np.frombuffer(bytes.fromhex(columns["counts"]), "<u4")
-    tags = np.frombuffer(bytes.fromhex(columns["tags"]), "u1")
+    tokens = np.frombuffer(bytes.fromhex(columns["decisions"]), "u1").astype("<u4")
+    require(0 < len(counts) <= 65536 and int(counts.sum()) == len(tokens) > 0, "loan column extent")
+    ticket = np.frombuffer(bytes.fromhex(columns["tickets"]), "<u4")
+    result = tokens & 7
+    origin = tokens >> 5
     require(
-        len(counts) <= 65536 and int(counts.sum()) == len(tags) and np.isin(tags, TAGS).all(),
-        "loan column extent",
+        np.isin(result, [0, 6, 7]).all() and np.isin(origin, [4, 6, 7]).all(), "loan column tag"
     )
-    raw = np.empty((len(tags), 3), dtype="<u4")
-    raw[:, 0] = np.repeat(np.arange(len(counts)), counts)
-    raw[:, 1] = tags
-    for k, values in zip(TAGS, columns["values"], strict=True):
-        data = np.frombuffer(bytes.fromhex(values), "<u4")
-        take = tags == k
-        require(len(data) == int(take.sum()), "loan column count")
-        raw[take, 2] = data
+    claimed = result != 0
+    require(len(ticket) == int(claimed.sum()), "loan column count")
+    # Every opening is followed by one decision and one return. Only a
+    # successful claim has a dispatch and matching completion in between.
+    length = 3 + 2 * claimed
+    start = np.cumsum(length) - length
+    finish = start + length - 1
+    selected = start[claimed]
+    raw = np.empty((int(length.sum()), 3), dtype="<u4")
+    raw[:, 0] = np.repeat(np.repeat(np.arange(len(counts)), counts), length)
+    raw[start, 1] = 120
+    raw[start, 2] = (origin << 16) | (((tokens >> 3) & 3) << 6)
+    raw[start + 1, 1] = 121
+    raw[start + 1, 2] = result
+    raw[selected + 2, 1] = 90 + result[claimed]
+    raw[selected + 2, 2] = ticket
+    raw[selected + 3, 1] = 122
+    raw[selected + 3, 2] = ticket
+    raw[finish, 1] = 123
+    raw[finish, 2] = result
     return raw.tobytes().hex()
 
 
@@ -131,7 +151,19 @@ def faults() -> None:
     from archive import strict
     from evidence import Reject
 
-    items = np.array([[2, 120, 7 << 16], [2, 121, 0], [2, 123, 0], [17, 96, 8]], dtype="<u4")
+    items = np.array(
+        [
+            [2, 120, 7 << 16],
+            [2, 121, 0],
+            [2, 123, 0],
+            [17, 120, (4 << 16) | 64],
+            [17, 121, 6],
+            [17, 96, 8],
+            [17, 122, 8],
+            [17, 123, 6],
+        ],
+        dtype="<u4",
+    )
     raw = items.tobytes().hex()
     require(packets(codes(raw)) == raw, "loan round trip")
     run = dict(identity=dict(uuid="unit"), loans=dict(layers=[dict(packets=raw)]))
@@ -149,8 +181,15 @@ def faults() -> None:
                 raise
         else:
             raise Reject("accepted rounded event or stale sample")
+    items[-2, 2] = 9
+    try:
+        codes(items.tobytes().hex())
+    except Reject as exc:
+        require(str(exc) == "lossy loan transaction", "wrong loan identity diagnostic")
+    else:
+        raise Reject("accepted different completion key")
     malformed = codes(raw)
-    malformed["values"][0] = ""
+    malformed["tickets"] = ""
     try:
         packets(malformed)
     except Reject as exc:

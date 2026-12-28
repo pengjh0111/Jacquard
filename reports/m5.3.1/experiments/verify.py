@@ -49,6 +49,10 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--inventory", action="store_true")
+    mode.add_argument("--native-repeat", action="store_true")
+    parser.add_argument("--interventions", action="store_true")
+    mode.add_argument("--action-summary", action="store_true")
     mode.add_argument("--rotation", metavar="CODE_SHA")
     parser.add_argument("--clocks", type=Path)
     mode.add_argument("--service", metavar="CODE_SHA")
@@ -78,17 +82,36 @@ def main() -> None:
         parser.error("--padded requires --views")
     if args.dot and not args.projections:
         parser.error("--dot requires --projections")
+    if args.interventions and not args.native_repeat:
+        parser.error("--interventions requires --native-repeat")
     if args.self_test:
+        from inventory import faults as inventory_faults
         from loans import faults as loan_faults
+        from regressions import faults as repeat_faults
         from retries.check import faults
         from selftest import self_test
         from service.check import faults as service_faults
 
+        inventory_faults()
+        repeat_faults()
         service_faults()
         loan_faults()
         faults()
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.inventory:
+        from inventory import check
+
+        print(json.dumps(check(args.results)))
+    elif args.native_repeat:
+        from regressions import join
+
+        print(json.dumps(join(args.results, interventions=args.interventions), allow_nan=False))
+    elif args.action_summary:
+        from regressions import describe as action_summary
+        from tail_check import read
+
+        print(json.dumps(action_summary(read(args.results, "actions", args.seed)), allow_nan=False))
     elif args.rotation:
         from rotation.read import verify
 

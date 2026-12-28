@@ -633,3 +633,74 @@ stage-10 SHA for that entry. Both normal and traced layouts are
 covered in tests/lit/sched/storage.mlir. The older contracts command
 still reopens the historical measurements. The new archive and both
 release gates require the additional mapping.
+
+### Repeated native comparisons and isolated interventions
+
+Use one constant GPU UUID per key for both independent history runs
+and the five-factor tails run. Follow the interpreter setup for the
+priority suite. Each invocation writes to a new absolute path. Run
+the two seeds independently. The optional workload shards must be
+named shard-W1 through shard-W5 within each source directory. The
+archive command validates all shards and refuses to overwrite.
+
+```sh
+exp=reports/m5.3.1/experiments
+mkdir "$LAB/index"
+for name in history-a history-b tails actions-919 actions-7301
+do
+    suite=${name%%-*}
+    seed=7301
+    if [ "$name" = actions-919 ]; then seed=919; fi
+    bash "$exp/run.sh" --suite "$suite" --seed "$seed" --out "$LAB/$name"
+    python -O "$exp/archive.py" --study "$suite" --seed "$seed" --lab "$LAB/$name" --out "$LAB/index/$name"
+done
+bash "$exp/verify.sh" --native-repeat --interventions --results "$LAB/index"
+bash "$exp/verify.sh" --action-summary --seed 919 --results "$exp/../results/actions-919-8bd2a8d"
+```
+
+For exact experimental provenance use the 8bd2a8d clean worktree
+for collection and the new offline reader for packaging. The first
+two history sessions cover the historical 52 plus the 80-key tail
+with 40 shared keys. The repeat reader checks capture uniqueness,
+inputs, rotations, UUID and commit across sessions. It reports
+separate comparisons for R52 to R53, R53 to N and R52 to N.
+Each includes both directions of evidence, actual allocations, last
+observed lease timestamps, split and executor counts and layer
+differences. A changed implementation, changed per-method work,
+changed output, or remaining pair drift prevents a stable finding.
+The additional switch requires the independent intervention suite.
+The clocks are not aligned across diagnostic calls.
+
+The action reader uses all keys and separately drops pairs with
+remaining drift, with 10,000 key resamples stratified by workload.
+Each resampled observation is a paired ratio of pooled last-attempt
+medians. The result is descriptive for the four sampled routes, with
+no adjustment for repeated tensor content. Hardware observations come
+from plan and loan diagnostics outside timed graphs.
+
+Loan compression stores a warp count, one byte per checked decision
+and the dispatched ticket for each successful loan. Re-expansion
+must reproduce the original selected packet stream byte for byte.
+The archive retains the original full-stream digest and omitted
+standalone count. Event durations, retries and denominators are
+never pruned.
+
+### Task and evidence index
+
+From a clean checkout containing the indexed studies, run
+
+```sh
+exp=reports/m5.3.1/experiments
+python -O "$exp/inventory.py" --results "$exp/../results" --out "$LAB/ledger"
+bash "$exp/verify.sh" --inventory --results "$LAB/ledger"
+```
+
+This CPU-only command runs the optimized fault tests and copies the
+inputs to a fresh output directory before adding ledger.json and
+self-test.log. The four domains are frozen independently in inventory.py.
+The human-maintained ledger.psv maps still-open work to observed
+subsets. The checker joins E/P diagnostics and compiler outcomes to
+the named records, validates source hashes and follows study member
+inventories. This index covers multiple revisions for progress
+tracking. Neither completeness of the index nor a status string
+can satisfy a release gate.
