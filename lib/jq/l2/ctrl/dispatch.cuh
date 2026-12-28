@@ -342,7 +342,12 @@ struct Dispatch {
   }
   template <class Log>
   __device__ bool expand(const DispatchContext &c, Log &log, bool opening = false) {
-    if (tail - head == Capacity || tail - retired == tickets ||
+#ifdef JQ_DIAG_TIGHT_TICKETS
+    constexpr unsigned limit = Capacity;
+#else
+    constexpr unsigned limit = tickets;
+#endif
+    if (tail - head == Capacity || tail - retired == limit ||
         (cursor == current.end && !start(c, log)))
       return false;
     if (opening && !tail)
@@ -383,6 +388,9 @@ struct Dispatch {
     timing::mark(88, w.base);
     timing::mark(89, w.stride);
     timing::mark(90, w.phases);
+#ifdef JQ_DIAG_RELEASE
+    timing::mark(134, tail - retired);
+#endif
 #endif
 
     return true;

@@ -49,6 +49,7 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--ack", metavar="CODE_SHA")
     mode.add_argument("--pairing", metavar="CODE_SHA")
     mode.add_argument("--sources", metavar="CODE_SHA")
     mode.add_argument("--default-cuts", metavar="CODE_SHA")
@@ -106,6 +107,15 @@ def main() -> None:
         faults()
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.ack:
+        from ack.pack import verify
+
+        print(
+            json.dumps(
+                verify(strict(lzma.decompress(args.results.read_bytes())), args.ack),
+                allow_nan=False,
+            )
+        )
     elif args.pairing:
         from pairing.pack import verify
 

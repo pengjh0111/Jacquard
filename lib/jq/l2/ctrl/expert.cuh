@@ -608,7 +608,9 @@ template <class C> struct Expert {
         timing::mark(72, item.key);
 #endif
         sm.dispatch.enqueue(item);
+#ifndef JQ_DIAG_JOINED
         fragment.finish();
+#endif
       } else {
 #ifdef JQ_KERNEL_TIMING
         timing::mark(79, item.key);
@@ -626,6 +628,17 @@ template <class C> struct Expert {
     timing::mark(81, count);
     unsigned sums = 0;
 #endif
+#ifdef JQ_DIAG_WIDE_ACK
+    auto acknowledge = [&](auto rows) {
+      return data.combine.arriveWide(rows, count, item.row * panels, panels);
+    };
+#ifdef JQ_KERNEL_TIMING
+    sums =
+#endif
+        C::sharedIntermediate && item.expert == context.bootstrap.params.experts
+            ? acknowledge(Dense{int(item.event)})
+            : acknowledge(CsrTokens{{int(item.event), data.pairs, C::topK}});
+#else
     if (C::sharedIntermediate && item.expert == context.bootstrap.params.experts) {
 #ifdef JQ_KERNEL_TIMING
       sums +=
@@ -640,8 +653,13 @@ template <class C> struct Expert {
                                 item.row * panels + i);
       }
     }
+#endif
 #ifdef JQ_KERNEL_TIMING
     timing::mark(82, sums);
+#ifdef JQ_DIAG_RELEASE
+    timing::mark(135, panels);
+    timing::mark(136, item.row);
+#endif
 #endif
     __syncwarp();
     if (!(threadIdx.x % warpSize)) {
@@ -650,7 +668,12 @@ template <class C> struct Expert {
 #ifdef JQ_KERNEL_TIMING
       timing::mark(79, item.key);
 #endif
+#ifdef JQ_DIAG_JOINED
+      // The diagnostic keeps the frame until its independent sum returns.
+      sm.dispatch.finish(item.key);
+#else
       sm.dispatch.finishSum(item.key);
+#endif
     }
   }
 

@@ -851,3 +851,42 @@ CUDA and MLIR text retain their original representation. The bundle
 reader checks every restored SHA. Packing compares every raw member
 byte for byte. Do not substitute a successful outer checksum for
 these comparisons.
+
+## X4 • Sum granularity and ticket retirement
+
+Use a clean native build with one idle SM90 GPU. Allow 10 GiB of
+scratch space per workload and two hours per workload. The new
+directory must not overlap a running comparison. No diagnostics or
+extra copies run inside the ordinary timing graph.
+
+```sh
+exp=reports/m5.3.1/experiments
+rev=$(git rev-parse HEAD)
+export CUDA_VISIBLE_DEVICES=2
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+mkdir "$LAB/ack"
+for w in W1 W5
+do
+  bash "$exp/ack/run.sh" --workload "$w" --out "$LAB/ack/$w"
+done
+python -O "$exp/ack/pack.py" --lab "$LAB/ack" --revision "$rev" --out "$LAB/ack.json.xz"
+bash "$exp/verify.sh" --ack "$rev" --results "$LAB/ack.json.xz"
+```
+
+Normal uses one acknowledgement per 64 columns. Wide counts the
+same 64-column contributions in 128-column events, including the
+single-panel shared producers. Tight holds the total in-flight
+ticket count to the frame capacity and preserves physical queue
+storage. Joined delays frame return until the independent combine
+warp has finished. Each intervention has a separate ABBA comparison
+against normal. All use seed 919 and the same Direct rule. The full
+trace reader reconstructs scope, split winners, ticket occupancy and
+the completion order from the physical invocation. The archived
+summary retains the terminal ticket, a digest of all ticket tuples,
+the full trace digest and the command to regenerate the trace.
+The last ticket tuple consists of CTA, ticket number, expert, part,
+part count, active rows, panel count, panel row, reductions won,
+enqueue, combine start, last sum marker, completion marker and
+frame release marker. Marker times bound the corresponding device
+operations. Counters inferred from geometry do not measure cache
+traffic. The 96-column case runs in test_combine_unit.

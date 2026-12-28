@@ -62,10 +62,11 @@ def capture(path, ds, job, method, mode, base, stamp):
                     timeline=trace,
                     retain=retain,
                     cyclic=cyclic,
+                    release=stamp.get("release"),
                     source_log=trace and "activation" in stamp,
                     common=path.parent.parent / "cuts-0" if cyclic else None,
                 )
-                if retain or trace or cyclic
+                if retain or trace or cyclic or "release" in stamp
                 else base
             )
             engine = jq.Engine(artifact, num_layers=n)
@@ -98,7 +99,7 @@ def capture(path, ds, job, method, mode, base, stamp):
         ]
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         output = Path(tmp) / "graph.pt"
-        nodes = [] if "probe" in stamp or "retain" in stamp else None
+        nodes = [] if {"probe", "retain", "release"} & stamp.keys() else None
         obs.graph_outputs(normal, data, str(output), change, node_log=nodes)
         if nodes is not None:
             meta["nodes"] = nodes

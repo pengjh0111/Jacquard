@@ -28,12 +28,15 @@ def specialize(
     protect: bool = False,
     loans: bool = False,
     source_log: bool = False,
+    release: str | None = None,
     cyclic: int = 0,
     common: Path | None = None,
 ) -> driver.Artifact:
     # Normalize omitted and explicit defaults before consulting the cache.
     # Every matched control must reference the exact same assembled parent.
-    return _image(base, read, ceiling, timeline, retain, protect, loans, source_log, cyclic, common)
+    return _image(
+        base, read, ceiling, timeline, retain, protect, loans, source_log, release, cyclic, common
+    )
 
 
 @lru_cache(maxsize=16)
@@ -46,6 +49,7 @@ def _image(
     protect: bool,
     loans: bool,
     source_log: bool,
+    release: str | None,
     cyclic: int,
     common: Path | None,
 ) -> driver.Artifact:
@@ -65,7 +69,7 @@ def _image(
     ):
         shutil.copyfile(base / file, directory / file)
     options = [] if read is None else ["-include", str(INCLUDE)]
-    if sum((retain, protect, loans, source_log, bool(cyclic))) > 1:
+    if sum((retain, protect, loans, source_log, release is not None, bool(cyclic))) > 1:
         raise ValueError("diagnostic interventions must be isolated")
     if (common is None) != (not cyclic):
         raise ValueError("cyclic image needs a shared compilation base")
@@ -106,6 +110,17 @@ def _image(
         with (directory / "runtime.bin").open("ab") as stream:
             stream.write(bytes(4))
         manifest["runtime_bytes"] += 4
+    if release is not None:
+        if read is not None or release not in ("normal", "wide", "tight", "joined"):
+            raise ValueError("release diagnostic needs a native image and one valid treatment")
+        if timeline:
+            options.append("-DJQ_DIAG_RELEASE")
+        if release == "wide":
+            options.append("-DJQ_DIAG_WIDE_ACK")
+        if release == "joined":
+            options.append("-DJQ_DIAG_JOINED")
+        if release == "tight":
+            options.append("-DJQ_DIAG_TIGHT_TICKETS")
     if source_log:
         if not timeline or read is not None:
             raise ValueError("source trace requires an ordinary timing image")

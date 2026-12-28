@@ -13,7 +13,7 @@ struct Data {
   int owners;
   alignas(16) T output[b * h];
 };
-template <int Width> __global__ void combine(Data *d) {
+template <int Width, bool Mixed = false> __global__ void combine(Data *d) {
   int j = blockIdx.x;
   __nanosleep((clock64() ^ (j * 733u)) % 1000);
   __shared__ uint32_t pairs[b], targets[2];
@@ -45,11 +45,19 @@ template <int Width> __global__ void combine(Data *d) {
   if (threadIdx.x >= jq::warpSize)
     return;
   owners = 0;
-  for (int p = 0; p < (h + Width - 1) / Width; ++p) {
-    int tile = j % 2 ? p : (h + Width - 1) / Width - 1 - p;
-    owners += j < k ? unit.arrive(jq::CsrTokens{{0, pairs, k}}, valid - (j == 1), tile)
-                    : unit.arrive(jq::Dense{0}, valid, tile);
-  }
+  if constexpr (Mixed) {
+    if (j < k) {
+      owners += unit.arriveWide(jq::CsrTokens{{0, pairs, k}}, valid - (j == 1), 0, 2);
+    } else {
+      owners += unit.arriveWide(jq::Dense{0}, valid, 1, 1);
+      owners += unit.arriveWide(jq::Dense{0}, valid, 0, 1);
+    }
+  } else
+    for (int p = 0; p < (h + Width - 1) / Width; ++p) {
+      int tile = j % 2 ? p : (h + Width - 1) / Width - 1 - p;
+      owners += j < k ? unit.arrive(jq::CsrTokens{{0, pairs, k}}, valid - (j == 1), tile)
+                      : unit.arrive(jq::Dense{0}, valid, tile);
+    }
   if (threadIdx.x % 32 == 0)
     atomicAdd(&d->owners, owners);
 }
@@ -62,18 +70,20 @@ int main() {
     d->weights[i] = float(i + 1) / 19;
   }
   float peak = 0, slotError = 0, outputError = 0;
-  for (int r = 0; r < 6; ++r) {
+  for (int r = 0; r < 9; ++r) {
     for (auto &event : d->events)
       event = 0;
     d->owners = 0;
     for (auto &v : d->output)
       v = T(-999.f);
-    if (r % 2)
+    if (r % 3 == 2)
+      combine<64, true><<<k + 1, 128>>>(d);
+    else if (r % 3 == 1)
       combine<64><<<k + 1, 128>>>(d);
     else
       combine<128><<<k + 1, 128>>>(d);
     check(cudaDeviceSynchronize());
-    if (d->owners != (r % 2 ? 4 : 2))
+    if (d->owners != (r % 3 == 1 ? 4 : 2))
       return EXIT_FAILURE;
     for (int t = 0; t < b; t++)
       for (int m = 0; m < h; m++) {

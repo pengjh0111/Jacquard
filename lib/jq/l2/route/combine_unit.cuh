@@ -60,7 +60,9 @@ template <class T> struct CombineUnit {
     }
   }
 
-  template <class Rows> __device__ __forceinline__ int arrive(Rows rows, int len, int tile) const {
+  template <class Rows>
+  __device__ __forceinline__ int arrive(Rows rows, int len, int tile, unsigned credit = 1,
+                                        unsigned goal = 1) const {
     int lane = threadIdx.x % warpSize;
     int completed = 0;
     int columns = min(int(warpSize), width / lengthV);
@@ -71,7 +73,7 @@ template <class T> struct CombineUnit {
       if (first + lane < len) {
         block = rows.row(first + lane) / tokens;
         int index = base + block * ((hidden + width - 1) / width) + tile;
-        owner = counters.arrive_last(index, 1, targets[block]);
+        owner = counters.arrive_last(index, credit, targets[block] * goal);
       }
       unsigned winners = __ballot_sync(fullWarpMask, owner);
       completed += __popc(winners);
@@ -89,6 +91,24 @@ template <class T> struct CombineUnit {
         if (source >= 0)
           sum(selected, tile, lane % columns);
       }
+    }
+    return completed;
+  }
+
+  // Count all producer panels intersecting a wider acknowledgement.
+  // One contiguous store can discharge both credits. A short terminal
+  // interval needs only the credits for its actual producer panels.
+  template <class Rows>
+  __device__ __forceinline__ int arriveWide(Rows rows, int len, int first, int panels) const {
+    CombineUnit wide = *this;
+    wide.width *= 2;
+    int completed = 0;
+    int total = (hidden + width - 1) / width;
+    for (int end = first + panels; first < end;) {
+      int tile = first / 2;
+      int stop = min(end, (tile + 1) * 2);
+      completed += wide.arrive(rows, len, tile, stop - first, min(2, total - tile * 2));
+      first = stop;
     }
     return completed;
   }

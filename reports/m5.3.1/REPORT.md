@@ -125,8 +125,9 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D30 | WP6 X3, diagnostic Direct ranges | Compile three kernels or share the ordinary and instrumented images across arms | Keep both images fixed. Vary one partition word and a private permutation word in separate comparisons. Rotate only ordinal ownership of the second part within its projection | placement/check.py, cyclic.cuh and the 60-key R52 census | Distinguishes physical overlap from locality and equalizes page load by worker. No production schedule override or automatic policy change | 717f46f |
 | M5.3.1-D31 | WP6 X1, activation supply and WGMMA | Infer data traffic from a strategy tag or observe actual calls | Observe each supply page, compact destination and resident claim in a diagnostic build. Require inlining on the collective visitor to keep WGMMA inside its caller | sources/check.py and W5 diagnostic C7510 during development | Ordinary execution has no observation branch. Schedule prices and initial owners may vary. Report those differences. Keep assembler rejection active | 1b87572 |
 | M5.3.1-D32 | WP4, service changes with explicit runtime controls | Infer intent by a value difference or use the request's field set | Preserve each explicitly supplied control for this update. Validate every declared price against the new grid. Derive omitted controls on a grid change | test_service_transaction, test_pairs and the rejected X2 development comparison | Same schedule schema and device layout. A stale price equal to the active table now fails on an incompatible grid. No persistent override state | 6bd55b9 |
-| M5.3.1-D33 | WP6 X2, coupled fragments | Select independent prices by copying the pair or use real prices for each legal family | Hold self supply, one frame and unit target in the first comparison. Keep compiled supply and the resolved split rules in the second. Compare the paired Up and the independent Down separately | pairing/check.py, test_pairs and test_service_transaction | Keeps prices, placement and actual participation visible. Does not authorize automatic coupling | WP6 pairing |
-| M5.3.1-D34 | WP1 and WP6, archive capacity | Truncate records, split the archive externally or losslessly transpose integer columns | Preserve raw samples and integer histories. Encode reversible differences in each column and check the exact member digest after reconstruction | columns.py, bundle.py and pairing/pack.py | Leaves the per-file and total size limits intact. Wider records use a variable suffix without losing their original field order | WP6 pairing |
+| M5.3.1-D33 | WP6 X2, coupled fragments | Select independent prices by copying the pair or use real prices for each legal family | Hold self supply, one frame and unit target in the first comparison. Keep compiled supply and the resolved split rules in the second. Compare the paired Up and the independent Down separately | pairing/check.py, test_pairs and test_service_transaction | Keeps prices, placement and actual participation visible. Does not authorize automatic coupling | 21f6aaa |
+| M5.3.1-D34 | WP1 and WP6, archive capacity | Truncate records, split the archive externally or losslessly transpose integer columns | Preserve raw samples and integer histories. Encode reversible differences in each column and check the exact member digest after reconstruction | columns.py, bundle.py and pairing/pack.py | Leaves the per-file and total size limits intact. Wider records use a variable suffix without losing their original field order | 21f6aaa |
+| M5.3.1-D35 | WP6 X4, mixed-width Down publication and retirement | Couple all changes or withdraw each independently | Keep the production queue. Compare per-panel arrival with fused credits, limit outstanding tickets separately and delay release in a third control | CombineUnit::arriveWide, test_combine_unit and ack/check.py | No mode switch or production default change. Wide counters count producer panels including shared. Queue depth, ticket use and the lifetime of each frame are distinct | WP6 acknowledgement |
 
 
 ## Checks and deviations
@@ -1889,3 +1890,56 @@ matched their original schedule.json, runtime.bin, compile_report.json
 and kernel.cu byte for byte. This checks the specific controls in this
 study. It says nothing about an unexamined caller that requested
 repeated overrides.
+
+## WP6 • X4 acknowledgement and frame retirement
+
+D35 adds three separate full-layer diagnostic treatments alongside
+the existing 64-column protocol. A 128-column counter accepts one
+credit per 64-column contribution, up to two from the same finished
+producer. Its target is the number of expected slot and shared
+contributions times the number of real panels in the interval.
+A mixed producer cannot signal a neighboring panel it has not
+written. All vector stores precede the existing participant barrier.
+The publishing lane transfers the item through the block queue.
+The final device-scope acquire/release arrival obtains the other
+slot writes before the warp sums contributions in slot order.
+A 96-column CUDA fixture checks reversed shared arrivals against a
+two-panel routed arrival. It verifies every rounded output and
+winner count at 64, 128 and mixed widths.
+
+A second treatment preserves the exact ticket array but denies
+one outstanding ticket. Compare measured uses of the last credit
+before attributing a timing difference to this limit. A third
+treatment keeps the frame until its sum returns. The winner still
+publishes the full row coordinates. The independent sum stores
+numerical completion and releases the frame. Each live unit holds
+at most one combine entry. Its sum needs the persistent token list
+and output slots, with no dependency on a future frame or grant.
+The worker can select that entry while expansion is blocked.
+Neither treatment relaxes ordered retirement or the asynchronous
+feed completion condition. The full dispatch racecheck remains open.
+
+The W1 and W5 pilots exercised normal, wide and tight. W5 also ran
+the joined treatment after independent inspection showed how often
+release preceded the sum. The 96-column CUDA test and dispatch test
+passed. Performance and the full ten-key comparison remain pending.
+See the experiment README for commands, marker definitions and
+the limits of the compact evidence.
+
+The clean service repeat at 6bd55b9 returned the same C1–C3 owner
+counts. All ten defaults, 43 archived cases and 13 layout cases ran.
+Both typed supply choices and disjoint combine masks executed again.
+The first protocols invocation omitted the original worker runtime
+files, which the isolated fixed-price experiment leaves in the claims
+directory. Verification failed on the missing W1 image. Compressing
+the four corresponding unmodified runtime.bin files into the fixed
+directory completed the join. The full --protocols reader then passed.
+The existing f429b6a records remain the archived measurements pending
+a final code repeat.
+
+The acknowledgement diagnostic passed scripts/check.sh with
+32 lit, 37 CUDA, 381 pytest passes and one optional skip in
+1218.70 s of pytest. Lint, format and the optimized evidence self-test
+passed. The independent build used the compiler, library and tests
+corresponding to 21f6aaa plus this patch. The difference from the
+preceding gate includes the mixed-width CUDA assertion.
