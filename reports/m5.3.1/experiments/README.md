@@ -554,3 +554,55 @@ Read the four mode and step summaries in native, plugin order.
 The archive retains all gate logits, IDs, probabilities, sampled vocabulary
 scores, layer fingerprints, error witnesses and kernel events. Recreate
 the large diagnostic tensors, local wheel and SQLite files with run.sh.
+
+## Frame order and compact controls
+
+Reopen the same physical captures used by the clock index. Use a new
+output. The reader compares the trace digest, checks all ticket
+lifetimes and reconstructs the largest marker reversal in each layer.
+The committed compact record includes one low-window example and the
+largest reversal where each exists. The full per-layer reduction
+requires the original or regenerated captures and their matching clock
+index. Times are ns on the recorded invocation.
+
+```sh
+exp=reports/m5.3.1/experiments
+rev=$(git rev-parse 5840d71)
+clocks="$exp/../results/clocks-5840d71.json.xz"
+bash "$exp/rotation/run.sh" --lab "$LAB" --clocks "$clocks" --revision "$rev" --out "$LAB/rotation.json.xz"
+bash "$exp/verify.sh" --rotation "$rev" --clocks "$clocks" --results "$exp/../results/rotation-5840d71.json.xz"
+ctest --test-dir build/tests/lib --output-on-failure -R '^test_(dispatch|page_pool)$'
+for mode in memcheck synccheck initcheck racecheck
+do
+  timeout 120 compute-sanitizer --tool "$mode" --kernel-name kns=retirement --error-exitcode 1 build/tests/lib/test_dispatch
+done
+```
+
+For historical controls, archive.pack_suite stores all matched
+subtrees once per key. Each direction contains the original CUDA
+event durations in little-endian binary32 and its integer denominator.
+The reader reconstructs the exact original floating point numbers
+and normalized samples. A digest covers the canonical uncompressed
+point, including every retry and the original reported quantiles.
+For the oversized borrowing trace the packer first validates each
+complete warp stream and checks the same counts after excluding
+dispatches outside any loan. It preserves every offer, permission,
+decision, claimed ticket, completion and return in physical warp order.
+The standalone dispatch count and full packet digest bind this subset
+to the original diagnostic run. The separate NPZ digest covers all
+recorder events. Regenerate the raw diagnostic run to inspect the
+standalone dispatch order. No raw timing observations are excluded.
+
+Related UTF-8 records under typed, typed-dfc6965, workers, shared,
+shared-repeat and shared-monitor share one XZ dictionary per directory.
+Each entry carries the original member path, the complete uncompressed
+payload and its SHA-256. The optional device monitor stays separate.
+The verifier accepts either the loose generation directory or the
+packed directory and rejects a mixture. Repacking checks equality of
+all decompressed payloads. A regenerated gzip wrapper may differ.
+
+```sh
+python "$exp/bundle.py" unpack "$exp/../results/typed" "$LAB/loose"
+python "$exp/bundle.py" pack "$LAB/loose" "$LAB/repacked"
+cmp "$exp/../results/typed/records.json.xz" "$LAB/repacked/records.json.xz"
+```

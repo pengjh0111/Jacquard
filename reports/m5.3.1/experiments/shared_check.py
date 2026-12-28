@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import geometric_mean, median
 
 import numpy as np
+from bundle import read
 from evidence import check_error, digest, numeric, require
 from matrix import ROUTES
 from protocols import get
@@ -134,7 +135,8 @@ def pair(data: dict, *, seed: int = 7301) -> dict:
 
 
 def shared(path: Path, revision: str) -> list:
-    records = [get(f, revision) for f in sorted(path.glob("*.json.gz"))]
+    files = read(path)
+    records = [get(f, revision, files) for f in sorted(files) if f.name.endswith(".json.gz")]
     keys = set(itertools.product(ROUTES, (1, 4, 16, 64, 256, 1024)))
     require(
         len(records) == len(keys) and {(r["route"], r["b"]) for r in records} == keys,
@@ -145,7 +147,8 @@ def shared(path: Path, revision: str) -> list:
 
 
 def repeated(path: Path, revision: str) -> list:
-    records = [get(f, revision) for f in sorted(path.glob("*.json.gz"))]
+    files = read(path)
+    records = [get(f, revision, files) for f in sorted(files) if f.name.endswith(".json.gz")]
     require(
         len(records) == len(ROUTES)
         and all(r["b"] == 1024 for r in records)

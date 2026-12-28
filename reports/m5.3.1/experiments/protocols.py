@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 from archive import strict
+from bundle import read
 from evidence import require
 
 CONTRACTS = frozenset(
@@ -23,9 +24,14 @@ drop_valid_tokens drop_router_units select_k omit_shared
 )
 
 
-def get(path: Path, revision: str) -> dict:
-    require(path.is_file(), "missing protocol " + str(path))
-    result = strict(gzip.decompress(path.read_bytes()))
+def get(path: Path, revision: str, files: dict | None = None) -> dict:
+    if files is None:
+        require(path.is_file(), "missing protocol " + str(path))
+        raw = gzip.decompress(path.read_bytes())
+    else:
+        require(path in files, "missing protocol " + str(path))
+        raw = files[path]
+    result = strict(raw)
     stamp = result["stamp"]
     require(not stamp["dirty"] and stamp["commit"] == revision, "stale protocol " + str(path))
     return result
@@ -140,11 +146,12 @@ def contracts(path: Path, revision: str) -> None:
 
 
 def workers(path: Path, revision: str) -> None:
+    files = read(path)
     for w in ("W1", "W5"):
         groups = []
         baseline = None
         for arm in ("self", "delegate", "group0", "group1"):
-            data = get(path / w / (arm + ".json.gz"), revision)
+            data = get(path / w / (arm + ".json.gz"), revision, files)
             require(
                 data["w"] == w
                 and data["arm"] == arm
@@ -208,10 +215,12 @@ def fixed(path: Path, revision: str) -> None:
     """Join both typed service tables to the one common frozen-price cubin."""
     import hashlib
 
+    files = read(path / "workers")
     for w in ("W1", "W5"):
         record = get(path / "fixed" / (w + ".json.gz"), revision)
         artifacts = [
-            get(path / "workers" / w / (m + ".json.gz"), revision) for m in ("self", "delegate")
+            get(path / "workers" / w / (m + ".json.gz"), revision, files)
+            for m in ("self", "delegate")
         ]
         tables = [
             gzip.decompress((path / "fixed" / (w + "-" + m + ".bin.gz")).read_bytes())

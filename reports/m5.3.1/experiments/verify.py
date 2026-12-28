@@ -49,6 +49,8 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--rotation", metavar="CODE_SHA")
+    parser.add_argument("--clocks", type=Path)
     mode.add_argument("--service", metavar="CODE_SHA")
     mode.add_argument("--study", choices=("history", "priority", "actions", "tails"))
     parser.add_argument("--seed", type=int, default=7301)
@@ -84,6 +86,12 @@ def main() -> None:
         faults()
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.rotation:
+        from rotation.read import verify
+
+        if not args.clocks:
+            parser.error("--rotation needs --clocks")
+        print(json.dumps(verify(args.results, args.clocks, args.rotation), allow_nan=False))
     elif args.service:
         from service.check import verify
 

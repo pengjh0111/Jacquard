@@ -78,6 +78,78 @@ __global__ void retry(State *s) {
     __trap();
 }
 
+// Exercise the control cursor and the numerical ticket independently.
+// Non-final units have no lease publication. The pool barrier protocol
+// itself is covered in test_page_pool, so these frames own unused pages.
+template <unsigned D, bool Direct> __global__ void retirement() {
+  using Control = Dispatch<2, D, 48, 1024, 64, 64, Direct>;
+  __shared__ Control d;
+  __shared__ PhaseStorage<1, 1, 32> storage;
+  d.pool.init();
+  __syncthreads();
+  if (threadIdx.x)
+    return;
+  DispatchContext c{Bootstrap(storage, {})};
+  Log log{nullptr};
+  constexpr unsigned span = Control::reserveUnits;
+  constexpr unsigned stride = span / D;
+  static_assert(D * stride == span);
+  d.head = d.tail = d.retired = 0;
+  auto begin = [&](unsigned width, unsigned base) {
+    auto grant = d.pool.template acquire<D>(width, span, d.firstRequest());
+    if (!grant || grant.base != base)
+      __trap();
+    d.windows[d.tail % 2] = grant;
+    d.frames[d.tail % 2] = {};
+    d.records[d.tail % Control::tickets] = {};
+    ++d.tail;
+  };
+  begin(stride, 0);
+  begin(stride, span);
+  if (blockIdx.x) {
+    // B is finished. A still has an outstanding producer even after
+    // the chain releases it. B cannot release or advance past A.
+    d.finish(1);
+    d.retire(c, log);
+    if (d.head || d.retired || d.pool.freeUnits || d.firstRequest())
+      __trap();
+    Fragment::Ref(d.frames[0].started).store(1, cuda::memory_order_release);
+    d.finish(0);
+    d.retire(c, log);
+    if (d.head || d.retired || d.pool.freeUnits)
+      __trap();
+    Fragment::Ref(d.frames[0].started).store(2, cuda::memory_order_release);
+    d.retire(c, log);
+    if (d.head != 2 || d.retired != 2 || d.pool.freeUnits != d.pool.mask(48))
+      __trap();
+    return;
+  }
+  // A releases its frame while the sum is pending. C may reuse the
+  // low run, but neither the outstanding ticket nor B's window.
+  d.frames[0].finish();
+  d.retire(c, log);
+  if (d.head != 1 || d.retired || !d.firstRequest() || d.pool.freeUnits != d.pool.mask(span))
+    __trap();
+  auto cancelled = d.pool.template acquire<D>(stride - 1, span, d.firstRequest());
+  if (!cancelled || cancelled.base)
+    __trap();
+  d.pool.template release<D>(cancelled, 0);
+  begin(stride, 0);
+  d.finish(1);
+  d.retire(c, log);
+  if (d.head != 2 || d.retired || d.firstRequest() ||
+      d.pool.freeUnits != (d.pool.mask(span) << span))
+    __trap();
+  d.finishSum(0);
+  d.retire(c, log);
+  if (d.retired != 2)
+    __trap();
+  d.finish(2);
+  d.retire(c, log);
+  if (d.head != 3 || d.retired != 3 || d.pool.freeUnits != d.pool.mask(48))
+    __trap();
+}
+
 template <bool Direct> __global__ void run(State *s, unsigned target) {
   __shared__ Dispatch<capacity, depth, capacity * depth, (64 + 8) * 64 * 2, 64, 64, Direct>
       dispatch;
@@ -161,6 +233,12 @@ template <bool Direct> __global__ void run(State *s, unsigned target) {
 } // namespace
 int main() {
   selectDevice();
+  retirement<2, true><<<2, 32>>>();
+  retirement<2, false><<<2, 32>>>();
+  retirement<3, true><<<2, 32>>>();
+  retirement<3, false><<<2, 32>>>();
+  check(cudaGetLastError());
+  check(cudaDeviceSynchronize());
   State *device;
   check(cudaMalloc(&device, sizeof(State)));
   for (bool direct : {true, false})

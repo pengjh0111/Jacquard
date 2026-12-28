@@ -17,8 +17,11 @@ import zlib
 from pathlib import Path
 
 from archive import FIELDS, pack, serial, strict
+from bundle import unpack
+from compact import faults as column_faults
 from evidence import Reject, check_error
 from matrix import GROUPS, R53, SMOKE, patch
+from rotation.read import faults as frame_faults
 
 HERE = Path(__file__).resolve().parent
 KEYS = SMOKE[:2]
@@ -191,7 +194,9 @@ def protocol_faults() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        for name in ("typed", "contracts", "workers", "shared", "fixed"):
+        for name in ("typed", "workers", "shared"):
+            unpack(root / name, folder / name)
+        for name in ("contracts", "fixed"):
             shutil.copytree(root / name, folder / name)
         for option in (["--views"], ["--protocols", sha], ["--shared", sha]):
             invoke(folder, option)
@@ -218,6 +223,8 @@ def protocol_faults() -> None:
 
 
 def self_test() -> None:
+    frame_faults()
+    column_faults()
     protocol_faults()
     subprocess.run(
         [sys.executable, "-O", str(HERE.parents[2] / "tests/python/test_plancheck.py")], check=True

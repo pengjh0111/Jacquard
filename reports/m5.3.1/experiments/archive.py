@@ -70,6 +70,15 @@ def pack(out: Path, documents, summary: bytes) -> None:
     require(sum(f.stat().st_size for f in out.iterdir()) <= 20_000_000, "archive size")
 
 
+def point_record(line: bytes) -> dict:
+    row = strict(line)
+    if "dictionary" in row:
+        from compact import decode
+
+        return decode(row)
+    return row
+
+
 def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | None = None) -> set:
     require(path.is_dir() and not path.is_symlink(), "missing suite " + suite)
     require((path / "sha256.json").is_file(), "missing inventory")
@@ -96,7 +105,7 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
             raise Reject("compressed shard") from exc
         require(records, "empty shard")
         for line in records:
-            point = strict(line)
+            point = point_record(line)
             key = tuple(point["key"])
             require(key in expected and key not in seen, "point domain")
             seen.add(key)
@@ -154,7 +163,12 @@ def pack_suite(source: Path, target: Path, name: str, seed: int) -> set:
         if not i:
             summary.extend(header + b"\n")
         summary.extend(rest)
-    pack(target, (strict(p.read_bytes()) for p in paths), bytes(summary))
+    documents = (strict(p.read_bytes()) for p in paths)
+    if name not in SUITES:
+        from compact import encode, loans_only
+
+        documents = (encode(loans_only(doc)) for doc in documents)
+    pack(target, documents, bytes(summary))
     if name in SUITES:
         domain = SUITES[name]
     else:

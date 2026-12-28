@@ -1,12 +1,12 @@
 """Check causal witnesses against the exact lowering and generated address."""
 
-import gzip
 import hashlib
 import importlib.util
 import re
 from pathlib import Path
 
 from archive import strict
+from bundle import read
 from evidence import require
 from matrix import WORKLOADS
 
@@ -19,6 +19,7 @@ def verify_views(path: Path) -> tuple:
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    files = read(path)
     commits = set()
     count = early = down = 0
     outputs = {}
@@ -34,8 +35,8 @@ def verify_views(path: Path) -> tuple:
                 directory = path / f"{w}-{mode}" / name
                 record = directory / (case + ".json.gz")
                 expected.add(record)
-                require(record.is_file(), "missing typed trace " + str(record))
-                data = strict(gzip.decompress(record.read_bytes()))
+                require(record in files, "missing typed trace " + str(record))
+                data = strict(files[record])
                 stamp = data["stamp"]
                 commits.add(stamp["commit"])
                 require(
@@ -47,7 +48,7 @@ def verify_views(path: Path) -> tuple:
                 )
 
                 def load(file, directory=directory, data=data):
-                    raw = gzip.decompress((directory / (file + ".gz")).read_bytes())
+                    raw = files[directory / (file + ".gz")]
                     require(
                         hashlib.sha256(raw).hexdigest() == data["artifacts"][file],
                         "typed file " + file,
@@ -151,7 +152,9 @@ def verify_views(path: Path) -> tuple:
                 )
                 count += 1
     require(
-        expected == set(path.glob("*/*/*.json.gz")) and len(commits) == 1 and down > 0,
+        expected == {p for p in files if p.name.endswith(".json.gz")}
+        and len(commits) == 1
+        and down > 0,
         "typed trace set",
     )
     return count, early, down, next(iter(commits))

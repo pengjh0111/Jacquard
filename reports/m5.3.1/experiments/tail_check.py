@@ -7,7 +7,7 @@ import zlib
 from pathlib import Path
 
 import numpy as np
-from archive import check_suite, strict
+from archive import check_suite, point_record
 from evidence import digest, require
 from loans import check as check_loans
 from matrix import EXPERIMENTS
@@ -126,7 +126,7 @@ def read(root: Path, suite: str, seed: int) -> dict:
     rows = {}
     for path in sorted(root.glob("points-*.jsonl.xz")):
         for raw in lzma.decompress(path.read_bytes()).splitlines():
-            p = strict(raw)
+            p = point_record(raw)
             key = tuple(p["key"])
             groups = {}
             for group, s in p["groups"].items():

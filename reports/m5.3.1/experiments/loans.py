@@ -96,6 +96,17 @@ def check(item: dict, n: int) -> list:
             and (obs["ids"], obs["output"]) == (plan["ids"], plan["output"]),
             "loan observation",
         )
+        if "standalone" in obs or "full_packets" in obs:
+            records = np.frombuffer(bytes.fromhex(obs["packets"]), dtype="<u4").reshape(-1, 3)
+            tags = records[:, 1]
+            require(
+                digest(obs["full_packets"])
+                and 0 <= obs["standalone"] <= obs["events"] - len(tags)
+                and len(tags) > 0
+                and tags[0] == 120
+                and np.all((tags[1:] >= 120) | (tags[:-1] == 121)),
+                "loan dispatch extent",
+            )
         result.append(
             count(
                 obs["packets"],
