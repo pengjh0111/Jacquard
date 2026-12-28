@@ -1,0 +1,157 @@
+"""Check causal witnesses against the exact lowering and generated address."""
+
+import gzip
+import hashlib
+import importlib.util
+import re
+from pathlib import Path
+
+from archive import strict
+from evidence import require
+from matrix import WORKLOADS
+
+HERE = Path(__file__).resolve().parent
+
+
+def verify_views(path: Path) -> tuple:
+    spec = importlib.util.spec_from_file_location(
+        "checker", HERE.parents[2] / "python/jacquard/tools/plancheck.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    commits = set()
+    count = early = down = 0
+    outputs = {}
+    expected = set()
+    for w in ("W1", "W5"):
+        _, inner, experts, k, shared = WORKLOADS[w]
+        for mode, case in (
+            ("internal", "native"),
+            ("external", "replay"),
+            ("external", "duplicates"),
+        ):
+            for name, parts, shift in (("cut1", 1, 0), ("cut2", 2, 0), ("shifted", 2, 64)):
+                directory = path / f"{w}-{mode}" / name
+                record = directory / (case + ".json.gz")
+                expected.add(record)
+                require(record.is_file(), "missing typed trace " + str(record))
+                data = strict(gzip.decompress(record.read_bytes()))
+                stamp = data["stamp"]
+                commits.add(stamp["commit"])
+                require(
+                    not stamp["dirty"]
+                    and stamp["uuid"]
+                    and (w, mode, case, parts, shift)
+                    == tuple(data[f] for f in ("w", "mode", "case", "parts", "offset")),
+                    "typed trace identity",
+                )
+
+                def load(file, directory=directory, data=data):
+                    raw = gzip.decompress((directory / (file + ".gz")).read_bytes())
+                    require(
+                        hashlib.sha256(raw).hexdigest() == data["artifacts"][file],
+                        "typed file " + file,
+                    )
+                    return raw.decode()
+
+                tiles = load("input.mlir")
+                final = load("plan.mlir")
+                source = load("kernel.cu")
+                bounds = ", ".join(
+                    str(i * inner // parts) for j in range(parts) for i in (j, j + 1)
+                )
+                ranges = f"read_ranges = array<i64: {bounds}>"
+                require(
+                    tiles.count(ranges) == 1
+                    and final.count(ranges) == 2
+                    and f"read_parts = {parts}" in final
+                    and f"int readParts={parts};" in source,
+                    "D1 range lowering",
+                )
+                require(
+                    all(
+                        f"grouped, {effect}, 1, {shift}, {inner}, 16>" in tiles
+                        for effect in ("exclusive", "read")
+                    ),
+                    "D2 views",
+                )
+                address = data["layout"][0][0]
+                require(
+                    f"int h={address};" in source and re.search(r"int h=\d+;", source),
+                    "D2 descriptor base",
+                )
+                plan = data["plan"]
+                size = plan["plan_tokens"] * (k + int(bool(shared))) * plan["hidden_stride"]
+                marks = [0] * size
+                for idx, t in plan["hidden_ns"].items():
+                    require(0 <= int(idx) < size, "hidden log capacity")
+                    marks[int(idx)] = t
+                plan["hidden_ns"] = marks
+                plan["publications"] = {int(idx): v for idx, v in plan["publications"].items()}
+                module.check(plan)
+                records = data["records"]
+                ids = plan["ids"]
+                slots = {
+                    (t, j, e) for t, row in enumerate(ids) for j, e in enumerate(row) if e >= 0
+                }
+                require(
+                    len(records) == len(slots) > 0
+                    and {(t, j, e) for e, q, t, j, *_ in records} == slots,
+                    "D2 association",
+                )
+                base = {}
+                for i, (e, q, _t, _j, _weight, location, content) in enumerate(records):
+                    first = base.setdefault(e, i)
+                    require(
+                        i - first == q
+                        and location == address + 2 * i * inner
+                        and len(content) == 64,
+                        "D2 grouped position",
+                    )
+                for r in plan["leases"]:
+                    e = r["expert"]
+                    if not r["projection"] or e == experts:
+                        continue
+                    a, b = (r[key] * plan["page_k"][1] for key in ("page", "stop"))
+                    require(
+                        (a, b) == (r["part"] * inner // parts, (r["part"] + 1) * inner // parts)
+                        and r["first_parts"] == parts,
+                        "D1 K interval",
+                    )
+                    bands = sorted({i // 64 for i in range(a, b)})
+                    start = base[e] * plan["hidden_stride"]
+                    times = marks[start : start + inner // 64]
+                    require(
+                        bands == r["expected_bands"]
+                        and min(times) > 0
+                        and max(times[i] for i in bands) == r["ready_ns"] <= r["issue_ns"],
+                        "D1 dependency",
+                    )
+                    require(r["earlier_than_full"] == (r["issue_ns"] < max(times)), "D1 order")
+                    early += int(r["earlier_than_full"])
+                    down += 1
+                if case == "replay":
+                    require(
+                        outputs[w, "native", name][:2] == (data["output"], data["x"]),
+                        "internal bridge",
+                    )
+                if shift:
+                    y, x, origin, table = outputs[w, case, "cut2"]
+                    require(
+                        address == origin + 2 * shift
+                        and (data["output"], data["x"], data["artifacts"]["runtime.bin"])
+                        == (y, x, table),
+                        "D2 isolation",
+                    )
+                outputs[w, case, name] = (
+                    data["output"],
+                    data["x"],
+                    address,
+                    data["artifacts"]["runtime.bin"],
+                )
+                count += 1
+    require(
+        expected == set(path.glob("*/*/*.json.gz")) and len(commits) == 1 and down > 0,
+        "typed trace set",
+    )
+    return count, early, down, next(iter(commits))

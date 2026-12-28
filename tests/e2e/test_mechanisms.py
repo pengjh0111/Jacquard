@@ -168,8 +168,16 @@ def test_item_trace(build_engine, device, tmp_path):
     check(solo)
     assert torch.equal(solo["output"], plan["output"])
     records = engine.read_trace()
-    for kind in (4, 6, 7):
-        assert not (records["warp"][records["kind"] == kind] % 4).any()
+    # A short task can be owned by any member of its claim group.
+    # Without loans, every combine must have a collective election.
+    stages = [records[records["kind"] == kind] for kind in (18, 6, 19)]
+    assert len(stages[0]) == len(stages[1]) == len(stages[2]) > 0
+    claim, done, joined = stages
+    for name in ("sm", "warp", "lease", "block", "row"):
+        assert (claim[name] == done[name]).all() and (done[name] == joined[name]).all()
+    assert (claim["executors"] == 4).all() and (claim["variant"] & (1 << 6)).all()
+    assert (claim["t_end"] <= done["t_end"]).all()
+    assert (done["t_end"] <= joined["t_begin"]).all()
 
 
 @pytest.mark.parametrize("preissue", [0, 1])

@@ -8,6 +8,7 @@ std::string scheduleSchema() {
   llvm::json::Array fields;
   for (auto key : {"compile.trace_records",
                    "compile.kernel.warpgroups",
+                   "compile.combine_groups",
                    "compile.kernel.threads",
                    "compile.pool.page_k",
                    "compile.kernel.max_parts",
@@ -67,7 +68,7 @@ std::string scheduleSchema() {
                    "runtime.ablation.capability_masks"})
     fields.push_back(key);
   return llvm::formatv("{0:2}\n", llvm::json::Value(llvm::json::Object{
-                                      {"schema", 7}, {"fields", std::move(fields)}}))
+                                      {"schema", 8}, {"fields", std::move(fields)}}))
       .str();
 }
 llvm::Error updateRuntime(llvm::StringRef directory, llvm::StringRef overrides) {

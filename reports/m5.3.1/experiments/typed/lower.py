@@ -15,7 +15,7 @@ from jqbench.engines import routed
 pkg = driver.package_dir()
 
 
-def lower(path: Path, text: str) -> None:
+def lower(path: Path, text: str, *, workers: bool = False) -> None:
     path.mkdir()
     source = path / "input.mlir"
     source.write_text(text)
@@ -23,16 +23,18 @@ def lower(path: Path, text: str) -> None:
         [
             str(pkg / "bin/jq-opt"),
             str(source),
-            "--jq-tile-to-warp",
+            *([] if workers else ["--jq-tile-to-warp"]),
             "--jq-warp-workers",
-            "--jq-warp-to-sched",
+            "--jq-warp-to-sched=trace=true" if workers else "--jq-warp-to-sched",
             f"--jq-emit-cuda=out-dir={path}",
             "-o",
             str(path / "plan.mlir"),
         ]
     )
     manifest = json.loads((path / "manifest.json").read_text())
-    log = driver._assemble(path, manifest["target"]["nvcc_arch"], [])
+    log = driver._assemble(
+        path, manifest["target"]["nvcc_arch"], ["-DJQ_KERNEL_TRACE"] if workers else []
+    )
     if re.search(r"\bC75(?:07|08|09|10)\b", log):
         raise driver.CompileError(log)
     driver._resources(manifest, log)
@@ -40,11 +42,12 @@ def lower(path: Path, text: str) -> None:
     (path / "ptxas.log").write_text(log)
 
 
-def compile_case(path: Path, w: str, mode: str) -> None:
+def snapshot(path: Path, w: str, mode: str, *, workers: bool = False) -> Path:
     spec = jq.MoESpec.from_json(SPECS[w])
     normal = path / "normal"
     path.mkdir()
-    jq.compile(routed(spec, mode), out_dir=str(normal))
+    schedule = dict(compile=dict(kernel=dict(warpgroups=3))) if workers else None
+    jq.compile(routed(spec, mode), out_dir=str(normal), schedule=schedule, trace=workers)
     key = driver.calibration_key(json.loads((normal / "device.json").read_text()))
     base = path / "snapshots"
     base.mkdir()
@@ -67,6 +70,7 @@ def compile_case(path: Path, w: str, mode: str) -> None:
                     pkg / "data/calibration" / (key + ".json"),
                     "--probes",
                     normal / "probes.json",
+                    *(["--trace", "--schedule", normal / "overrides.json"] if workers else []),
                     "--dump-ir",
                     "--out-dir",
                     base,
@@ -77,6 +81,13 @@ def compile_case(path: Path, w: str, mode: str) -> None:
     for name in ("schedule.json", "kernel.cu", "runtime.bin"):
         if (normal / name).read_bytes() != (base / name).read_bytes():
             raise ValueError(f"snapshot replay changed {name}")
+    return base
+
+
+def compile_case(path: Path, w: str, mode: str) -> None:
+    normal = path / "normal"
+    spec = jq.MoESpec.from_json(SPECS[w])
+    base = snapshot(path, w, mode)
     src = next((base / "ir").glob("07-*.mlir")).read_text()
     i = spec.intermediate
     variants = {}

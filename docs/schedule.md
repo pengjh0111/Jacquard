@@ -1,4 +1,4 @@
-# Schedule v7
+# Schedule v8
 
 A schedule describes the capabilities of a single BF16 layer. The
 compiler chooses the available kernels. The device assigns the work
@@ -16,13 +16,13 @@ engine.set_runtime_schedule(edited["runtime"])
 Pass a dictionary or a JSON path. Objects merge recursively and arrays
 replace the whole array. Use `jq-compile --schedule FILE` to apply the
 same patch at the command line. The resolved `schedule.json` includes
-`schema` (7), `device` and `limits`. These identify the target, available
+`schema` (8), `device` and `limits`. These identify the target, available
 resources and layer dimensions. They must match on import. Inputs from older versions are rejected with the first unknown field. The compiler also writes `compile_report.json`
 with the entry size estimates, entry time, modes and tables.
 
 ### Fixed dispatch
 
-Version 7 binds lease dispatch, the hidden read scope and maximum
+Version 8 binds lease dispatch, the hidden read scope and maximum
 records per expert along with source-specific Up prices. Regenerate earlier schedules from the layer.
 External rows retain the source slot even when a token occurs more than
 once in the same expert. The final strategy interval extends through
@@ -49,6 +49,7 @@ events. The engine owns one workspace.
 
 | Path | Type and domain | Reader | Default source |
 |---|---|---|---|
+| `compile.combine_groups` | one 0 or 1 per worker group | independent combine eligibility | intersect each group with its runtime mask before testing progress |
 | `compile.kernel.warpgroups` | integer ≥2 within CTA limit | worker layout | legal launch caps and weighted layout search |
 | `compile.kernel.threads` | integer, 128 per group | launch | group count |
 | `compile.pool.page_k` | pair of 64, 128 or 256 BF16 elements, ordered w13 and w2 | tile visitor and lease decoder | legal panel geometry and stream calibration |
@@ -174,7 +175,7 @@ cannot enable missing handlers.
 
 ## Where the v2 fields went
 
-| Former setting | v7 destination |
+| Former setting | v8 destination |
 |---|---|
 | kernel.page_k | pool.page_k, ordered by projection |
 | pool.depth and operand tickets | pool.window and pool.unit_bytes, cyclic for one fragment |

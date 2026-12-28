@@ -57,35 +57,8 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         return signalPassFailure();
       }
       auto config = *configs.begin();
-      if (config.getBody().front().getOps<heddle::warp::Opcode>().empty()) {
-        config.emitError("missing jq-warp-workers dispatch table");
-        return signalPassFailure();
-      }
-      // Opcode IDs are stable under renaming and declaration reordering.
-      // Bind the requested providers, then validate every reachable mode.
-      using namespace heddle::warp;
-      auto &feeds = *c.document.getObject("runtime")->getObject("tables")->getArray("feed");
-      auto &tiles = *c.document.getObject("compile")->getArray("variants");
-      SmallVector<bool> bound(feeds.size(), false);
-      for (auto code : config.getBody().front().getOps<Opcode>()) {
-        auto work = config.lookupSymbol<WorkType>(code.getWorktype());
-        if (work.getKind() != WorkKind::chain)
-          continue;
-        auto i = code.getCode();
-        auto params = work.getParams();
-        if (i >= feeds.size() || bound[i] ||
-            tiles[i].getAsObject()->getString("family") !=
-                stringifyChainShape(params.getAs<ChainShapeAttr>("shape").getValue()) ||
-            tiles[i].getAsObject()->getInteger("N") != integer(params, "N") ||
-            tiles[i].getAsObject()->getInteger("S") != integer(params, "S")) {
-          code.emitOpError("duplicate or inconsistent chain binding at index ") << i;
-          return signalPassFailure();
-        }
-        bound[i] = true;
-        feeds[i] = stringifySupply(params.getAs<SupplyAttr>("supply").getValue()).str();
-      }
-      if (!llvm::all_of(bound, [](bool v) { return v; })) {
-        config.emitOpError("unbound chain supply");
+      if (auto error = c.bindWorkers(config, true)) {
+        config.emitOpError() << llvm::toString(std::move(error));
         return signalPassFailure();
       }
       auto validated = Capabilities::read(c.dump());

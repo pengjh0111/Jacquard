@@ -55,7 +55,7 @@ def fixture(key: tuple) -> tuple:
             configuration = patch(method)
             run.update(patch=configuration, source="manual" if configuration else "default")
             resolved = copy.deepcopy(configuration or patch("jq-f1"))
-            resolved.update(schema=7, limits=dict(max_tokens=16))
+            resolved.update(schema=7 if method == "jq-r53" else 8, limits=dict(max_tokens=16))
             resolved["runtime"]["pool"] = dict(preissue=dict(depth=1))
             words = [0] * 64
             words[1] = words[9] = 1

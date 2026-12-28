@@ -2,6 +2,24 @@
 #include "jq/l2/ctrl/worker.cuh"
 namespace {
 using namespace jq::l2::ctrl;
+__global__ void claims() {
+  __shared__ Selection mail;
+  for (unsigned key = 0; key < 4; ++key) {
+    auto claim = broadcast<128>(mail, 1, [&]() {
+      Selection s{};
+      s.item.key = key;
+      s.item.kind = WorkKind::control;
+      s.found = true;
+      return s;
+    });
+    if (claim.owns(threadIdx.x / warpSize) != (threadIdx.x / warpSize == key) ||
+        claim.loanMask(~0u) != capability(WorkKind::combine) || claim.loanMask(0))
+      __trap();
+    claim.item.kind = WorkKind::feed;
+    if (claim.loanMask(~0u) != (capability(WorkKind::combine) | capability(WorkKind::control)))
+      __trap();
+  }
+}
 __global__ void priority() {
   __shared__ WorkQueues<4> queues;
   queues.init();
@@ -52,6 +70,7 @@ __global__ void priority() {
 } // namespace
 int main() {
   selectDevice();
+  claims<<<1, 128>>>();
   priority<<<1, 1>>>();
   check(cudaDeviceSynchronize());
 }

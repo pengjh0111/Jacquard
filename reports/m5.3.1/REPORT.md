@@ -95,8 +95,10 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 |---|---|---|---|---|---|---|
 | M5.3.1-D01 | WP1, LeaseLog and plancheck | Infer a possible publisher from maxima or record the merged unit | Keep a pre-release timestamp and an epoch-tagged winning lease for each band. Mark duplicate writers explicitly | P01–03, the real W1 dump and split/whole graph checks | Two diagnostic words per potential band. No extra launch or change to the readiness protocol. An observed mark alone cannot prove visibility | e106523 |
 | M5.3.1-D02 | WP1, graph evidence | Round summaries alone or raw event records joined to admission | Save both chronological CUDA event arrays, call denominators, capture IDs and independent per-layer replay witnesses | E01–08 and the three-interpreter W1 pilot | Larger archives. The diagnostic copies never enter timing. Consistency checks cannot authenticate a coordinated rewrite | ff35707 |
-| M5.3.1-D03 | WP2, TileEvents and Layer | Recreate missing edges downstream or validate the access relation at dialect boundaries | One typed traversal both materializes and checks the exact edge and event sets. Ordered projection pairs determine lease predecessors | Deletion, duplicate, alias, shape, layout and rename lit tests | Independent cost-model passes may inspect pre-event IR. A layer with worker bindings requires all dependencies | WP2 access change |
-| M5.3.1-D04 | WP2, routed H | Generalize the full input ABI or expose aligned workspace subranges | Bind equal-page contiguous channel intervals on the routed read edge. Reserve its matching producer/consumer prefix and derive both the CUDA address and the TMA base from the view | W1 and W5 internal, captured external and repeated-slot probes in typed/run.sh | The user ABI and price table remain unchanged. General pitched input, unequal cuts and changes to supply are outside this intervention | WP2 access change |
+| M5.3.1-D03 | WP2, TileEvents and Layer | Recreate missing edges downstream or validate the access relation at dialect boundaries | One typed traversal both materializes and checks the exact edge and event sets. Ordered projection pairs determine lease predecessors | Deletion, duplicate, alias, shape, layout and rename lit tests | Independent cost-model passes may inspect pre-event IR. A layer with worker bindings requires all dependencies | dfc6965 |
+| M5.3.1-D04 | WP2, routed H | Generalize the full input ABI or expose aligned workspace subranges | Bind equal-page contiguous channel intervals on the routed read edge. Reserve its matching producer/consumer prefix and derive both the CUDA address and the TMA base from the view | W1 and W5 internal, captured external and repeated-slot probes in typed/run.sh | The user ABI and price table remain unchanged. General pitched input, unequal cuts and changes to supply are outside this intervention | dfc6965 |
+| M5.3.1-D05 | WP3, final worker binding | Keep an advisory mode list or lower its group permissions | Require all four kinds of opcode. Bind one combine permission per group in schedule v8 and intersect each runtime warp mask before checking progress | supply.mlir, capability mask and missing opcode negatives | Requires new artifacts. An empty combine domain is illegal. Other per-mode changes outside the supported register mappings are rejected | WP3 worker change |
+| M5.3.1-D06 | WP3, short work | Permanent lane group or election for each claim | Derive an owner from the current ticket among all capable participants. Allow one spare claim with bounded work and reunite before reuse | test_worker, test_item_trace and combine claim, completion and rejoin records | A short job can change physical warp without borrowing. Noncollective trace records distinguish a loan from an ordinary owner | WP3 worker change |
 
 
 ## Checks and deviations
@@ -242,3 +244,69 @@ passed with 30 lit files including the suffix mutations, 36 CUDA tests,
 The initial standalone IR test failures and the change to the warp fixture
 are recorded above. D1 and D2 have measured positive controls, with formal
 physical timeline and release evidence still open.
+
+### Clean WP2 replay
+
+The independent build of dfc6965 used CUDA_VISIBLE_DEVICES=1 with
+`OUT=/tmp/jqa2/views-data bash reports/m5.3.1/experiments/typed/run.sh`.
+The [full evidence](results/typed) contains the input and final IR, kernel
+source and 18 plan records from one clean checkout. Each record carries
+the experiment command, UUID, file hashes and build revision. Run
+`bash reports/m5.3.1/experiments/verify.sh --views` to check the exact file
+links, publication witnesses, independently enumerated waits, addresses,
+record identities and output correspondences. The maximum absolute
+deviation was 0.00390625 on W1 and 0.015625 on W5. Each case passed its
+own BF16 reference test on the device. The compressed logs allow comparison
+of output digests, without a second copy of the output tensors.
+
+| Entry family | Full K early / Down leases | Two parts | Same two parts at +64 elements |
+|---|---:|---:|---:|
+| W1 | 0 / 608 | 26 / 1216 | 37 / 1216 |
+| W5 | 0 / 416 | 16 / 832 | 13 / 832 |
+
+Early means that a required subset's issue preceded a mark outside that
+subset. This includes the three input cases per family. The additional
+split work and different legal interleavings prevent interpreting these
+counts as a latency difference. The [CPU replay](results/coverage.json)
+ran on the same revision over 300 archived plans. It found 119744 shorter
+dependencies among 309464 routed Down leases, 9513880 merged intersections
+after lease unions, 11871744 per-unit notifications, 14955392 source
+contributions and 47520 shared leases. Missing, extra and duplicate counts
+were each zero. The old data cannot resolve early release.
+
+## WP3 • Worker binding and group permissions
+
+Capabilities::bindWorkers now verifies the opcode domain for chain, feed,
+combine and control, chain dimensions, operand type, split and controller
+indices, register caps and allowed work. WarpToSched commits the feed vector
+and allowed combine groups. ObjectEmitter checks that materialized bindings
+still agree. The full or reduced participant set is checked before launching.
+One ticket elects one short-work owner. Spares may borrow once, cannot service
+a second feed and must rejoin the collective before reusing the mailbox.
+The claim record uses the variant byte for its effective mask and executors
+for its election width. A completion and a separate post-barrier record
+identify the same physical warp. This observation is diagnostic-only.
+
+The first build found a missing device annotation on capability(). The
+next gate caught the old test_item_trace assumption that disabling loans
+requires a fixed warp ordinal. The failing invocation produced 379 passes
+and one optional skip. The new test requires matched election, completion
+and rejoin with borrowing off, without assuming an ordinal. The first
+attempt to read a development build raced its final assembly. No incomplete
+results were merged. Running tests/e2e/worker_claims.py after the build
+completed exercised both providers and disjoint combine permissions on
+W1 external and W5 internal. All eight development cases passed. Counts
+are excluded from comparison pending the WP4 resolver. The 29 typed
+negative tests and ten default suffixes in experiments/contracts/suffix.py
+were exercised on the in-progress pricing tree. Their original feed
+offset calculation counted the controller and failed to inject. The
+corrected formula includes only worker load slots. Schedule probes,
+clean measurements after repricing, exhaustive lifetime checks and
+physical resource isolation remain open. The next work package is WP4.
+
+The replacement WP3 gate ran in the isolated bind worktree on GPU 2.
+The source and tests were compared with the primary tree. The command
+`scripts/check.sh` passed 30 lit files, 36 CUDA tests and 380 Python tests,
+with one optional checkpoint skip. Lint and both formatting checks passed.
+The optimized Python 8-case archive self-test and the offline view replay
+also passed. This gate tests worker semantics before the price update.

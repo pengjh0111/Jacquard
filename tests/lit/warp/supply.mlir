@@ -10,3 +10,20 @@
 // GROUP: registry participant_warps or handoff mismatch
 // RUN: sed 's/#warp<shape row>/#warp<shape share_weight>/' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=PAIR
 // PAIR: shape requires matching collective and pair self supply
+// RUN: sed -E 's/split [0-9]+ snap/split 0 snap/' %t | not jq-opt --jq-warp-workers --jq-warp-to-sched 2>&1 | FileCheck %s --check-prefix=PTR
+// PTR: split or snap pointer disagrees with schedule
+// RUN: sed '/warp.worktype .* chain /s/T = "bf16"/T = "f16"/' %t | not jq-opt --jq-warp-workers --jq-warp-to-sched 2>&1 | FileCheck %s --check-prefix=TYPE
+// TYPE: warp.worktype.T
+// RUN: jq-opt %t --jq-warp-workers > %t.ops
+// RUN: sed '/warp.opcode .*worktype @feed/d' %t.ops | not jq-opt --jq-warp-to-sched 2>&1 | FileCheck %s --check-prefix=FEED
+// FEED: unbound feed worktype
+// RUN: sed '/warp.opcode .*worktype @combine/d' %t.ops | not jq-opt --jq-warp-to-sched 2>&1 | FileCheck %s --check-prefix=COMBINE
+// COMBINE: unbound combine worktype
+// RUN: sed '/warp.opcode .*worktype @control/d' %t.ops | not jq-opt --jq-warp-to-sched 2>&1 | FileCheck %s --check-prefix=CONTROL
+// CONTROL: unbound control worktype
+// RUN: sed -E '/warp.mode /s/@chain0, //' %t | not jq-opt --jq-warp-workers --jq-warp-to-sched 2>&1 | FileCheck %s --check-prefix=ELIGIBLE
+// ELIGIBLE: inconsistent eligibility
+// RUN: sed -E '/warp.mode /s/@combine[0-9]+, //g' %t | not jq-opt --jq-warp-workers --jq-warp-to-sched 2>&1 | FileCheck %s --check-prefix=NONE
+// NONE: no capable executor
+// RUN: sed -E '/warp.mode /s/@combine[0-9]+, //' %t | jq-opt --jq-warp-workers --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.masked" -o /dev/null
+// RUN: %python -c 'import struct,sys; d=open(sys.argv[1],"rb").read(); sys.exit(struct.unpack_from("<4I",d,48)!=(191,)*4)' %t.masked/runtime.bin

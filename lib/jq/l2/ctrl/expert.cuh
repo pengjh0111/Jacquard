@@ -635,11 +635,17 @@ template <class C> struct Expert {
       // whole group. Otherwise each spare warp can take one bounded job.
       // Never lend a second warp to a feed waiting on a consumer.
       bool collective = job.item.kind == WorkKind::chain;
+#ifdef JQ_KERNEL_TRACE
+      unsigned permission = mask;
+      bool lent = false;
+#endif
       if constexpr (Threads > warpSize) {
-        if (!collective && threadIdx.x % Threads >= warpSize) {
-          auto eligible =
-              borrow & (capability(WorkKind::combine) |
-                        (job.item.kind == WorkKind::control ? 0u : capability(WorkKind::control)));
+        if (!collective && !job.owns(threadIdx.x / warpSize)) {
+          auto eligible = job.loanMask(borrow);
+#ifdef JQ_KERNEL_TRACE
+          permission = eligible;
+          lent = true;
+#endif
           job = eligible ? broadcast<warpSize>(sm.mail[threadIdx.x / warpSize], barrier,
                                                [&] { return select(eligible); })
                          : Selection{};
@@ -658,6 +664,11 @@ template <class C> struct Expert {
 #ifdef JQ_KERNEL_TRACE
         trace->dispatch = clock64() - trace->cycle;
         bool useful = true;
+        if (job.item.kind == WorkKind::combine && !(threadIdx.x % warpSize)) {
+          auto claim = job.item;
+          claim.variant = permission;
+          trace->emit(18, claim, lent ? 1 : Threads / warpSize);
+        }
 #endif
 #ifdef JQ_KERNEL_TIMING
         if (!(threadIdx.x % (collective ? Threads : warpSize)))
@@ -709,6 +720,12 @@ template <class C> struct Expert {
       if constexpr (Threads > warpSize)
         if (!collective)
           l0::named_bar_sync(barrier, Threads);
+#ifdef JQ_KERNEL_TRACE
+      if (job.found && job.item.kind == WorkKind::combine && !(threadIdx.x % warpSize)) {
+        trace->start();
+        trace->emit(19, job.item, Threads / warpSize);
+      }
+#endif
     }
   }
 

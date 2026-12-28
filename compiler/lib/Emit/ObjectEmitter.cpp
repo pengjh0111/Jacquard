@@ -64,6 +64,8 @@ struct Generator {
 
     auto first = *kernels.begin();
     auto config = layer.lookupSymbol<Config>(first.getConfig());
+    if (auto err = c.bindWorkers(config, false))
+      return std::move(err);
     auto pool = *config.getBody().front().getOps<Pool>().begin();
     auto layout = *first.getOps<heddle::execplan::Workspace>().begin();
     workspace = layout.getRanges();

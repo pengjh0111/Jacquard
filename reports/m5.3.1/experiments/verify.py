@@ -9,6 +9,7 @@ from pathlib import Path
 from archive import check_suite, strict
 from evidence import Reject, require
 from matrix import GROUPS, SUITES
+from relations import verify_views
 
 HERE = Path(__file__).resolve().parent
 
@@ -30,9 +31,9 @@ def gate(root: Path, name: str) -> None:
             )
         commits.update(check_suite(root / suite, suite, SUITES[suite], seed))
     require(len(commits) == 1, "mixed source revisions")
-    raise Reject(
-        "unverified gate obligations: typed traces, service tables, L0-L5, resource isolation"
-    )
+    _, _, _, revision = verify_views(root / "typed")
+    require(revision in commits, "stale typed traces")
+    raise Reject("unverified gate obligations: service tables, L0-L5, resource isolation")
 
 
 def main() -> None:
@@ -40,6 +41,7 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--views", action="store_true")
     mode.add_argument("--fixture", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--results", type=Path, default=HERE.parent / "results")
     args = parser.parse_args()
@@ -48,6 +50,9 @@ def main() -> None:
 
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.views:
+        n, early, total, revision = verify_views(args.results / "typed")
+        print(f"D1 and D2: {n} traces, {early}/{total} early issues, {revision}")
     elif args.fixture:
         from selftest import KEYS
 

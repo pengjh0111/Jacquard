@@ -10,11 +10,23 @@
 namespace jq::l2::ctrl {
 using l1::Item;
 using l1::WorkKind;
-constexpr unsigned capability(WorkKind kind) { return 1u << unsigned(kind); }
+__host__ __device__ constexpr unsigned capability(WorkKind kind) { return 1u << unsigned(kind); }
 
 struct Selection {
   Item item;
   bool found, stop;
+  // The owner of a short item is elected from the participants of
+  // this claim. All members have passed the collective mask test.
+  unsigned owner;
+  __device__ bool owns(unsigned warp) const { return warp == owner; }
+  __device__ unsigned loanMask(unsigned allowed) const {
+    // A borrowed warp has a single nonblocking issue opportunity. A feed
+    // waiting for a consumer must never occupy that credit.
+    unsigned independent = capability(WorkKind::combine);
+    if (item.kind != WorkKind::control)
+      independent |= capability(WorkKind::control);
+    return allowed & independent;
+  }
 };
 
 // One elected thread chooses for an executor. The broadcast is also a
@@ -27,8 +39,12 @@ __device__ __forceinline__ Selection broadcast(Selection &mail, unsigned barrier
     else
       l0::named_bar_sync(barrier, Threads);
   };
-  if (threadIdx.x % Threads == 0)
-    mail = choose();
+  if (threadIdx.x % Threads == 0) {
+    auto selection = choose();
+    constexpr unsigned members = Threads / warpSize;
+    selection.owner = threadIdx.x / warpSize + unsigned(selection.item.key % members);
+    mail = selection;
+  }
   meet();
   auto result = mail;
   meet();

@@ -91,3 +91,20 @@ IDs and probabilities observed at the internal entry. The duplicates cases
 exercise nonuniform weights and a hole. The test reads a diagnostic invocation's
 workspace after synchronization and checks the grouped record, full BF16 H row,
 prefix and suffix guards, descriptor offset, consumer intervals and complete output.
+
+## Worker claims and views
+
+`bash reports/m5.3.1/experiments/verify.sh --views` reopens the 18 archived
+device logs, validates publication identity, checks the archived IR, the
+emitted configuration and the actual grouped row addresses. This command
+uses Python and NumPy only. It grants no gate by itself.
+
+`OUT="$LAB/claims" bash reports/m5.3.1/experiments/workers/run.sh`
+requires the installed native package on one idle SM90 GPU. Allow about
+100 MiB for the two three-group defaults, ten traced suffixes, logs and
+one failing permission edit per entry. The driver compiles before the
+six-minute execution watchdog. In each record, trace fields are listed
+in order. Kinds 18, 6 and 19 join claim, complete and rejoin by CTA, warp
+and per-shard order. The first record contains the effective permission
+bits in the variant column. A loan has one elector. Check the schedule,
+actual group bits and these events together.

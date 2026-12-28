@@ -10,7 +10,7 @@ namespace {
 using namespace llvm;
 namespace j = llvm::json;
 Error invalid(const Twine &field, const Twine &why) {
-  return createStringError("schedule v7 %s: %s", field.str().c_str(), why.str().c_str());
+  return createStringError("schedule v8 %s: %s", field.str().c_str(), why.str().c_str());
 }
 Error merge(j::Object &base, const j::Object &patch, StringRef prefix) {
   for (auto &[name, value] : patch) {
@@ -109,7 +109,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
   auto *patch = parsed->getAsObject();
   if (!patch)
     return invalid(file, "expected an object");
-  if (patch->get("schema") && patch->getInteger("schema") != 7) {
+  if (patch->get("schema") && patch->getInteger("schema") != 8) {
     StringRef first = "schema";
     size_t pos = StringRef::npos;
     std::string field;
@@ -134,7 +134,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
     if (!field.empty())
       first = field;
     return invalid("schema",
-                   "unknown schema value, expected version 7, first unknown field " + first);
+                   "unknown schema value, expected version 8, first unknown field " + first);
   }
   for (auto &[name, v] : *patch) {
     StringRef key = name;
@@ -175,10 +175,113 @@ int64_t Capabilities::metadataBytes(int64_t experts, int64_t workers, int64_t th
                            active * (512 + 8 * depth) + 32 * (slots + actSlots) + 20 * units + 4096,
                        1024);
 }
+llvm::Error Capabilities::bindWorkers(heddle::warp::Config config, bool finalize) {
+  using namespace heddle::warp;
+  auto layer = config->getParentOfType<heddle::tileview::Layer>();
+  auto &body = config.getBody().front();
+  auto &feeds = *document.getObject("runtime")->getObject("tables")->getArray("feed");
+  auto &tiles = *document.getObject("compile")->getArray("variants");
+  auto &eligible = *document.getObject("compile")->getArray("combine_groups");
+  auto &modes = *document.getObject("compile")->getArray("modes");
+  auto count = std::distance(body.getOps<WorkType>().begin(), body.getOps<WorkType>().end());
+  if (count != int64_t(tiles.size() + 3))
+    return invalid("warp.worktype", "expected a chain per variant and feed, combine, control");
+  llvm::SmallDenseSet<uint64_t> indices;
+  llvm::SmallDenseSet<WorkKind> independent;
+  std::string dtype;
+  llvm::raw_string_ostream os(dtype);
+  layer.getDtype().print(os);
+  for (auto code : body.getOps<Opcode>()) {
+    auto i = code.getCode();
+    auto work = config.lookupSymbol<WorkType>(code.getWorktype());
+    if (!work || i >= uint64_t(count) || !indices.insert(i).second)
+      return invalid("warp.opcode", Twine("unknown or duplicate code ") + Twine(i));
+    auto params = work.getParams();
+    auto kind = work.getKind();
+    if (kind == WorkKind::chain || kind == WorkKind::combine) {
+      auto type = params.getAs<mlir::StringAttr>("T");
+      if (!type || type.getValue() != dtype)
+        return invalid("warp.worktype.T", Twine("expected ") + dtype + " at opcode " + Twine(i));
+    }
+    if (kind != WorkKind::chain) {
+      if (i < tiles.size() || !independent.insert(kind).second)
+        return invalid("warp.opcode", Twine("conflicting independent work at ") + Twine(i));
+      continue;
+    }
+    auto supply = stringifySupply(params.getAs<SupplyAttr>("supply").getValue());
+    auto width = params.getAs<mlir::IntegerAttr>("N"),
+         states = params.getAs<mlir::IntegerAttr>("S");
+    if (i >= tiles.size() || !width || !states ||
+        tiles[i].getAsObject()->getString("family") !=
+            stringifyChainShape(params.getAs<ChainShapeAttr>("shape").getValue()) ||
+        tiles[i].getAsObject()->getInteger("N") != width.getInt() ||
+        tiles[i].getAsObject()->getInteger("S") != states.getInt())
+      return invalid("warp.opcode", Twine("inconsistent chain binding at index ") + Twine(i));
+    if (finalize)
+      feeds[i] = supply.str();
+    else if (feeds[i].getAsString() != supply)
+      return invalid("warp.supply", Twine("stale feed table at index ") + Twine(i));
+  }
+  for (auto work : body.getOps<WorkType>())
+    if (!indices.contains(work.getCostIndex()))
+      return invalid("warp.opcode", Twine("unbound ") + stringifyWorkKind(work.getKind()) +
+                                        " worktype " + work.getSymName());
+  if (indices.size() != size_t(count) || independent.size() != 3)
+    return invalid("warp.opcode", "missing independent work type or variant binding");
+  unsigned index = 0;
+  for (auto mode : body.getOps<Mode>()) {
+    if (index >= modes.size() || mode.getCaps().size() != size_t(groups))
+      return invalid("warp.mode", "unexpected mode or group count");
+    auto &alloc = *modes[index].getAsObject()->getArray("caps");
+    auto &executors = *modes[index].getAsObject()->getArray("executors");
+    for (auto [g, list] : llvm::enumerate(mode.getAllowed())) {
+      if (alloc[g].getAsInteger() != mode.getCaps()[g])
+        return invalid("warp.mode.caps", Twine("register class mismatch for group ") + Twine(g));
+      auto allowed = llvm::cast<mlir::ArrayAttr>(list);
+      llvm::SmallDenseSet<mlir::Attribute> ids;
+      for (auto ref : allowed)
+        if (!ids.insert(ref).second)
+          return invalid("warp.mode.allowed", "duplicate permission");
+      bool pairedMode = executors[g].getAsString() == "pair";
+      for (auto work : body.getOps<WorkType>()) {
+        auto ref = mlir::FlatSymbolRefAttr::get(work.getSymNameAttr());
+        bool present = ids.contains(ref);
+        if (work.getKind() == WorkKind::combine) {
+          if (finalize && index == 0)
+            eligible[g] = int64_t(present);
+          else if (eligible[g].getAsInteger() != int64_t(present))
+            return invalid("warp.mode.allowed", "inconsistent combine permission across modes");
+          continue;
+        }
+        bool required = work.getKind() == WorkKind::chain
+                            ? (pairedMode ? work.getExecutor() == Executor::pair
+                                          : (work.getExecutor() == Executor::warpgroup &&
+                                             mode.getCaps()[g] >= registers))
+                            : (work.getKind() == WorkKind::control || !pairedMode);
+        if (present != required)
+          return invalid("warp.mode.allowed", Twine("inconsistent eligibility for ") +
+                                                  work.getSymName() + " in group " + Twine(g));
+      }
+    }
+    ++index;
+  }
+  if (index != modes.size())
+    return invalid("warp.mode", "missing register mode");
+  for (auto line : body.getOps<LeaseLine>())
+    if (line.getSplitIndex() != uint64_t(targetOffset()) || line.getSnapIndex() != Sigma)
+      return invalid("warp.lease_line", Twine("split or snap pointer disagrees with schedule at ") +
+                                            line.getSymName());
+  auto ctrl = *body.getOps<Controller>().begin();
+  if (ctrl.getTableIndex() != uint64_t(controlOffset()) ||
+      ctrl.getCount() != uint64_t(controllers) || ctrl.getPhi() != words[Phi])
+    return invalid("warp.controller", "count, table index or phi disagrees with schedule");
+  return Error::success();
+}
+
 llvm::Error Capabilities::validate() {
   std::string message;
   Reader root{&document, "", message};
-  root.number("schema", 7, 7);
+  root.number("schema", 8, 8);
   auto limits = root.child("limits"), compile = root.child("compile"),
        runtime = root.child("runtime");
   auto kernel = compile.child("kernel"), pool = compile.child("pool"),
@@ -416,6 +519,7 @@ llvm::Error Capabilities::validate() {
     mode.fail("activation_bytes",
               Twine("total shared bytes ") + Twine(smem) + " exceed " + Twine(smemLimit));
   auto mask = runtime.child("ablation").numbers("capability_masks", threads / warpSize, 0, 255);
+  auto combineGroups = compile.numbers("combine_groups", groups, 0, 1);
   auto spin = runtime.child("worker").number("spin", 0);
   auto scan = runtime.child("fragments").number("scan_limit", 1, scanMax);
   timeout = runtime.child("debug").number("timeout_ms", 1);
@@ -447,7 +551,9 @@ llvm::Error Capabilities::validate() {
     for (int g = 0; g < groups; ++g) {
       unsigned all = ~0u, any = 0;
       for (int w = 0; w < warpsPerGroup; ++w) {
-        auto bits = mask[g * warpsPerGroup + w];
+        auto &bits = mask[g * warpsPerGroup + w];
+        if (!combineGroups[g])
+          bits &= ~bit(heddle::warp::WorkKind::combine);
         all &= bits;
         any |= bits;
       }

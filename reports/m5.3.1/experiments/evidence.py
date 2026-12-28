@@ -81,7 +81,7 @@ def check_schedule(run: dict, method: str) -> None:
     require(run["patch"] == requested, "requested schedule")
     artifact = run["artifact"]
     doc = artifact["resolved"]
-    require(doc["schema"] == 7, "schedule schema")
+    require(doc["schema"] == (7 if method == "jq-r53" else 8), "schedule schema")
     runtime = doc["runtime"]
     binary = zlib.decompress(base64.b64decode(artifact["runtime"], validate=True))
     require(

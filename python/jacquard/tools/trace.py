@@ -25,6 +25,8 @@ NAMES = (
     "migration",
     "grant",
     "select_end",
+    "combine_claim",
+    "combine_rejoin",
 )
 RECORD = np.dtype(
     [(name, "<u8") for name in ("t_begin", "t_end")]

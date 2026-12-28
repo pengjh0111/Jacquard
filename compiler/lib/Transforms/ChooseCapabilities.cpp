@@ -609,6 +609,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto unitBytes = plan->unit;
     bool direct = requested.getString("dispatch").value_or("direct") == "direct";
     Object compile{
+        {"combine_groups", uniform(groups, 1)},
         {"hidden", "slice"},
         {"dispatch", direct ? "direct" : "queue"},
         {"trace_records", num(policy, "trace_records", 1, 1 << 20)},
@@ -665,7 +666,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                             {"mode", direct ? "compute" : "auto"},
                             {"capability_masks", uniform(threads / warpSize, 255)}}}};
     Capabilities cfg{};
-    cfg.document = Object{{"schema", 7},
+    cfg.document = Object{{"schema", 8},
                           {"device", device->key()},
                           {"limits", std::move(limits)},
                           {"compile", std::move(compile)},

@@ -131,7 +131,8 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
     }
     auto suppliers = consumers;
     suppliers.push_back(add(WorkKind::feed, Executor::warp, "warp.feed"));
-    pair.push_back(add(WorkKind::combine, Executor::warp, "warp.reduce.combine", {dtype}));
+    auto combine = add(WorkKind::combine, Executor::warp, "warp.reduce.combine", {dtype});
+    pair.push_back(combine);
     auto control = add(WorkKind::control, Executor::warp, "warp.worker");
     pair.push_back(control);
     suppliers.push_back(control);
@@ -154,8 +155,13 @@ class TileToWarp : public impl::TileToWarpBase<TileToWarp> {
       if (caps.empty())
         return;
       SmallVector<Attribute> allowed;
-      for (auto cap : caps)
-        allowed.push_back(b.getArrayAttr(together ? pair : cap >= c.registers ? mma : simt));
+      auto &groups = *c.document.getObject("compile")->getArray("combine_groups");
+      for (auto [i, cap] : llvm::enumerate(caps)) {
+        auto list = together ? pair : cap >= c.registers ? mma : simt;
+        if (!*groups[i].getAsInteger())
+          llvm::erase(list, combine);
+        allowed.push_back(b.getArrayAttr(list));
+      }
       createOp<Mode>(b, loc,
                      {sym(name), named("caps", b.getDenseI64ArrayAttr(caps)),
                       named("allowed", b.getArrayAttr(allowed)), num("slots", c.slots),

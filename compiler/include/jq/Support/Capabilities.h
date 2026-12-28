@@ -1,5 +1,5 @@
 #pragma once
-#include "jq/Dialect/Tile/Tile.h"
+#include "jq/Dialect/Warp/Warp.h"
 #include "jq/Support/DeviceInfo.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "llvm/Support/JSON.h"
@@ -51,6 +51,7 @@ struct Capabilities {
   std::string binary() const;
   llvm::Error patch(llvm::StringRef file, bool runtimeOnly);
   llvm::Error validate();
+  llvm::Error bindWorkers(heddle::warp::Config config, bool finalize);
   static llvm::Expected<Capabilities> from(mlir::ModuleOp module);
   static llvm::Expected<Capabilities> read(llvm::StringRef text);
 };
