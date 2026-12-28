@@ -207,7 +207,10 @@ def execute(job):
                 inspect_output = inspect
             calls.append(call)
     if "graph_outputs" in job:
-        observations.graph_outputs(calls, data, job["graph_outputs"], refresh)
+        nodes = [] if job.get("capture_nodes") else None
+        observations.graph_outputs(calls, data, job["graph_outputs"], refresh, node_log=nodes)
+        if nodes is not None:
+            meta["nodes"] = nodes
         meta.update(graph=True, calls=2 * len(calls))
     elif "check" in job:
         n = len(data["x"])

@@ -209,3 +209,104 @@ bash "$exp/verify.sh" --timeline "$LAB/clocks-0"
 bash "$exp/levels/run.sh" --workload W1 --out "$LAB/levels-W1"
 bash "$exp/verify.sh" --projections W1 --results "$LAB/levels-W1"
 ```
+
+## Recheck the clean 91908a8 controls
+
+Run the commands below in the report checkout with Python 3.10+ and
+NumPy. The six-point set and repeats are distinct. The summary reader
+never invokes a command that writes the submitted summary.
+
+```sh
+exp=reports/m5.3.1/experiments
+r=reports/m5.3.1/results
+sha=$(git rev-parse 91908a8)
+bash "$exp/verify.sh" --paired smoke --results "$r/smoke-91908a8" --summary "$r/paired-91908a8.json"
+bash "$exp/verify.sh" --timeline "$r/timeline-91908a8"
+for w in W1 W2 W3 W4 W5; do
+  bash "$exp/verify.sh" --projections "$w" --results "$r/projections-91908a8/$w.jsonl.xz"
+done
+for n in 1 2; do
+  bash "$exp/verify.sh" --shared-tail "$sha" --results "$r/price919-$n"
+done
+PYTHONPATH="$exp" python - <<'PY'
+from archive import check_suite, Path
+from matrix import SMOKE
+root = Path("reports/m5.3.1/results")
+for w, keys in (("W1", SMOKE[:3]), ("W5", SMOKE[5:])):
+    print(check_suite(root / f"repeat-{w}-91908a8", "smoke", keys, 919))
+PY
+```
+
+Use the collection environment above to reproduce each clean point. The
+three smoke shards used --workload W1, W4 and W5 respectively. Set LAB
+to a new directory. Repeat W1 with CUDA_VISIBLE_DEVICES=3 and W5 with
+CUDA_VISIBLE_DEVICES=2, into "$LAB/repeat-W1" and "$LAB/repeat-W5".
+Use the levels command once per workload and timeline command once per
+index. W1 and W3 used device 3, W4 used 1, W5 used 2. Keep the JSON
+from --timeline as "$LAB/timeline-$index.json". Write LAB under tmpfs
+when scratch space allows. The seven full traces together with their
+inputs require tens of GiB. The timeline directory in the repository
+contains the smallest complete three-arm observation. A compressed
+clock index contains measurements and digests. It cannot replace missing
+per-event input to a formal gate.
+
+Run the price probe from the unmodified clean measurement checkout.
+These are the same four-word intervention and verification as the main
+24-point sweep, selecting only B=1024 and changing the regression seed.
+The command string records both changes. Each run needs fresh storage.
+
+```sh
+export CUDA_VISIBLE_DEVICES=2
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp/shared"
+for n in 1 2; do
+  out="$LAB/price-$n"
+  XDG_CACHE_HOME="$out/cache" timeout 30m python -c 'import sweep; sweep.BATCH=(1024,); sweep.SEED=919; sweep.main()' "$out"
+done
+```
+
+From the report checkout, pack fresh diagnostic files as follows.
+Point archives use archive.pack_suite or archive.pack for explicitly
+identified repeat subsets. CSV line endings are normalized to LF.
+Raw point JSON and the lossless binary event values are unchanged.
+
+```sh
+python "$exp/diagnostics.py" --lab "$LAB" --out "$LAB/projections" --revision "$sha"
+python "$exp/diagnostics.py" --lab "$LAB" --out "$LAB/trace" --revision "$sha" --timeline 0
+python "$exp/clock_index.py" --lab "$LAB" --out "$LAB/clocks.json.xz" --revision "$sha"
+bash "$exp/verify.sh" --clock-index "$sha" --results "$LAB/clocks.json.xz"
+```
+
+## Peer qualification and explicit tuning
+
+Run one method on one idle UUID at a time, before any timed sweep.
+For jq-default use the installed clean measurement Python. For jq-r53
+set R53_PYTHON to the old native environment. For other backends see
+qualification.BACKENDS for the required interpreter. The default method
+also checks small and large ends of each production entry. Other methods
+check B=8 and B=64 on both boundaries with one layer, two passes and
+repeated Graph replay. A recorded exclusion is a completed probe.
+Verification returns nonzero when any point is excluded. A successful
+probe alone does not admit timing rows from a different version.
+The separate node observer enumerates changes to the graph at each
+ordinary call. Enumeration order alone does not measure GPU overlap.
+
+```sh
+export VLLM_PYTHON=/workspace/llm-stack/envs/vllm/bin/python
+export TRTLLM_PYTHON=/workspace/llm-stack/envs/trtllm/bin/python
+export CUDA_VISIBLE_DEVICES=0
+m=sglang-triton
+bash "$exp/peers/run.sh" --method "$m" --out "$LAB/qual-$m"
+bash "$exp/verify.sh" --qualification "$m" --results "$LAB/qual-$m"
+PYTHONPATH=bench "$SGLANG_PYTHON" -m compare.tune sglang --workload W1 --batches 30 31 46 47 --out "$LAB/sglang-extra"
+PYTHONPATH=bench "$VLLM_PYTHON" -m compare.tune vllm --workload W1 --batches 30 31 46 47 --out "$LAB/vllm-extra"
+```
+
+The explicit tuning runs use the installed operators, the existing
+override grid and uniform inputs at seed 42. Each accepted trial has ten
+raw graph events after two warm-ups. This is a tuning measurement only.
+Store the selected values in the existing config files before running
+the mechanism suite. The suite has 71 original points followed by 26
+external controls. A bridge reads X, IDs and weights from the actual
+first layer of the first internal diagnostic replay. Its ABBA pairs
+use a single external layer and are summarized separately. For a pilot
+with both sides use --suite mechanisms --pilot --pilot-index 71.

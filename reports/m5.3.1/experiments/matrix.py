@@ -27,8 +27,9 @@ MECHANISMS = tuple(
     or (key[0] in ("W2", "W3", "W4") and key[1] in ("natural", "hot:8") and key[2] in (1, 64, 1024))
     or key == ("W1", "natural", 32)
 ) + tuple(("W1", "natural", b) for b in (30, 31, 46, 47))
+BRIDGES = tuple((w, "captured", b) for w, r, b in MECHANISMS if r == "natural")
 TAIL = tuple(key for key in RELEASE if key[2] >= 256)
-SUITES = dict(smoke=SMOKE, mechanisms=MECHANISMS, regression=RELEASE, holdout=RELEASE)
+SUITES = dict(smoke=SMOKE, mechanisms=MECHANISMS + BRIDGES, regression=RELEASE, holdout=RELEASE)
 R53 = "4b6cd998b714e8811beabb1af2ebc9f89146fbad"
 R52 = "7043f769e26fe49626d0b33e9bd4ccf0764aa5ac"
 GROUPS = {

@@ -49,8 +49,14 @@ def main() -> None:
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--shared", metavar="CODE_SHA")
+    mode.add_argument("--shared-tail", metavar="CODE_SHA")
     mode.add_argument("--projections", metavar="WORKLOAD")
+    mode.add_argument("--paired", choices=("smoke", "mechanisms"))
+    parser.add_argument("--summary", type=Path)
     mode.add_argument("--timeline", type=Path)
+    mode.add_argument("--clock-index", metavar="CODE_SHA")
+    mode.add_argument("--qualification", metavar="METHOD")
+    parser.add_argument("--workload")
     mode.add_argument("--views", action="store_true")
     mode.add_argument("--protocols", metavar="CODE_SHA")
     mode.add_argument("--fixture", type=Path, help=argparse.SUPPRESS)
@@ -61,10 +67,32 @@ def main() -> None:
 
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.qualification:
+        from qualification import verify
+
+        rows = verify(args.results, args.qualification, args.workload)
+        for key, ok in rows.items():
+            print(key, "admitted" if ok else "excluded")
+        require(all(rows.values()), "excluded admission points")
     elif args.projections:
         from projection_check import verify
 
         print(json.dumps(verify(args.results, args.projections), allow_nan=False))
+    elif args.paired:
+        from attribution import verify
+
+        print(
+            json.dumps(
+                verify(args.results, args.paired, args.summary),
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+    elif args.clock_index:
+        from clock_index import verify
+
+        print(json.dumps(verify(args.results, args.clock_index), allow_nan=False))
     elif args.timeline:
         from causality import compare, fault_checks
 
@@ -76,6 +104,10 @@ def main() -> None:
         workers(args.results / "workers", args.protocols)
         fixed(args.results, args.protocols)
         print("Compiler contracts, service controls and worker trace checks passed")
+    elif args.shared_tail:
+        from shared_check import repeated
+
+        describe(repeated(args.results, args.shared_tail))
     elif args.shared:
         describe(shared(args.results / "shared", args.shared))
     elif args.views:

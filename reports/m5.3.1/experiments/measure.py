@@ -12,7 +12,7 @@ import torch
 from archive import FIELDS, serial, strict, write_once
 from compare import admission, run
 from evidence import paired_plans, require
-from matrix import GROUPS, REGISTER_CAP, SUITES, WORKLOADS, groups_for, patch
+from matrix import BRIDGES, GROUPS, REGISTER_CAP, SUITES, WORKLOADS, groups_for, patch
 
 
 def collect(
@@ -31,6 +31,15 @@ def collect(
             if "error" in response:
                 raise RuntimeError(f"{method} graph admission: {response['error']}")
             errors = admission.evaluate(job, spec, response, output)
+            if method == "jq-default" and "capture_routing" in job:
+                # Use the first real replay, after admission has inspected all
+                # layers and replay indices. Never recompute a peer's top-k.
+                records = torch.load(output, map_location="cpu", weights_only=True)
+                replay, turn, layer, (_, ids, weights) = records[0]
+                require((replay, turn, layer) == (0, 0, 0), "missing bridge source")
+                x = torch.load(job["data"], map_location="cpu", weights_only=True)["x"]
+                with open(job["capture_routing"], "xb") as file:
+                    torch.save(dict(x=x, ids=ids, weights=weights), file)
             checks[method] = dict(run=response, errors=errors)
             if not method.startswith("jq-"):
                 require(response["source"] in ("tuned", "bundled"), "unqualified baseline")
@@ -89,13 +98,37 @@ def main() -> None:
         summary = stack.enter_context((args.out / "summary.csv").open("x", newline=""))
         writer = csv.writer(summary, lineterminator="\n")
         writer.writerow(FIELDS)
-        for index in [args.pilot_index] if args.pilot else range(len(keys)):
+        selected = [args.pilot_index] if args.pilot else list(range(len(keys)))
+        if args.pilot and keys[args.pilot_index] in BRIDGES:
+            w, _, b = keys[args.pilot_index]
+            selected.insert(0, keys.index((w, "natural", b)))
+        for index in selected:
             key = keys[index]
             w, route, b = key
             if args.workload and args.workload != w:
                 continue
             ds = run.Dataset(w, args.out / "inputs", args.seed)
-            job, traffic = ds.job(b, route)
+            capture = ds.cache / f"layer0-{b}.pt"
+            if route == "captured":
+                require(
+                    capture.is_file(),
+                    "bridge requires a preceding internal admission in the same shard",
+                )
+                data = torch.load(capture, weights_only=True, map_location="cuda")
+                job, _ = ds.job(b, "natural", check=True)
+                del job["check"]
+                job["data"] = str(capture)
+                traffic = run.sol.traffic(run.routed(ds.spec, "external"), data["ids"], 0)
+                traffic["partial_bytes_per_split"] = 0
+                del data
+            else:
+                job, traffic = ds.job(b, route)
+                if (
+                    args.suite == "mechanisms"
+                    and route == "natural"
+                    and (w, "captured", b) in BRIDGES
+                ):
+                    job["capture_routing"] = str(capture)
             job["record"] = True
             point = dict(
                 kind="pilot" if args.pilot else "measurement",

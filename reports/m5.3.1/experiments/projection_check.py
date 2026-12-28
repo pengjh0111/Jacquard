@@ -1,6 +1,7 @@
 """Rebuild hot projection costs and shape accounting from bidirectional graph events."""
 
 import gzip
+import lzma
 import math
 from pathlib import Path
 from statistics import median
@@ -99,9 +100,22 @@ def analyze(point: dict, workload: str, m: int, stamp: dict) -> dict:
 def verify(root: Path, workload: str, *, pilot: bool = False) -> list:
     result = []
     stamp = None
-    for m in ROWS:
-        with gzip.open(root / f"rows-{m}.jsonl.gz") as infile:
-            records = [strict(line) for line in infile]
+    if root.is_file():
+        with lzma.open(root, "rb") as f:
+            rows = [strict(line) for line in f]
+        require(len(rows) == 4 * len(ROWS), "projection row population")
+    else:
+        require(
+            {p.name for p in root.glob("rows-*.jsonl.gz")} == {f"rows-{m}.jsonl.gz" for m in ROWS},
+            "projection row files",
+        )
+        rows = None
+    for index, m in enumerate(ROWS):
+        if rows is None:
+            with gzip.open(root / f"rows-{m}.jsonl.gz") as infile:
+                records = [strict(line) for line in infile]
+        else:
+            records = rows[4 * index : 4 * index + 4]
         require([r["width"] for r in records] == [128, 8, 16, 32], "projection width set")
         require(
             all(r["identity"] == records[0]["identity"] for r in records),

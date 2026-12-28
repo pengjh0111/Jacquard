@@ -12,15 +12,15 @@ All historical measurements are controls only.
 | A33 | Equivalent dialects and installed keys | WP0, WP8 | PARTIAL · A1 rename retained, final regression pending |
 | A01 | Input identity and graph boundary | WP0, WP1 | PARTIAL · per-call weights and replay checks, release pending |
 | A02 | Strong tuned controls | WP1, WP5 | PARTIAL · A2 acceptance open |
-| A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · early shared replay repaired, clean six-point rerun open |
-| A04 | Direct and fixed queue | WP5 L4 | PARTIAL · paired direct and queue driver, formal comparison open |
-| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · physical ticket and page verification, peer trace open |
+| A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · early shared replay repaired, six points checked at 91908a8 |
+| A04 | Direct and fixed queue | WP5 L4 | PARTIAL · paired six points at 91908a8, full 71 open |
+| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · three physical arms and W1 trace, peer attribution open |
 | A06 | Linked record identity | WP2 D2 | PARTIAL · 18 clean linked traces at 1d1077e, general segments open |
 | A07 | Physical address and layout | WP2 D2 | PARTIAL · aligned subrange measured, pitch cases open |
 | A08 | Coverage and publication | WP2 D1 | PARTIAL · 100 early issues over 5120 Down leases, lifecycle open |
 | A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and two provider interventions, reachability open |
 | A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
-| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · A2 acceptance open |
+| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 240 dense probes, GEMV integration open |
 | A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 service lookup and 24 paired keys, X1 and X2 open |
 | A13 | Split and placement | WP6 X3 | PARTIAL · A2 acceptance open |
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · A2 acceptance open |
@@ -104,9 +104,12 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D09 | WP4, W5 intervention | Rebuild a historical launcher or change the four charged service words | In an isolated engine copy the routed service at valid into the otherwise static slot. Compare that proxy to the original price with identical cubin, active variants and input tensors | shared/sweep.py, shared_check.py and 24 keys per session | Isolates the current price choice. No public schedule override. Does not measure the whole R53 change | aea7816 |
 | M5.3.1-D10 | WP5, read-only geometry | Replace the plan pointer, add a second loop or specialize the bootstrap | Compile the identical generated entry with a benchmark-only capture and replay header. Bind each layer to a checked descriptor suffix | descriptors.cuh and paired_plans | Opening, projection, normal plan logging and epilogue stay in place. Descriptor loads and local issue remain in F0. No production mode | aea7816 |
 | M5.3.1-D11 | WP5, common resources | Infer equality from grid shape or observe a common ceiling and native images | Retain maxntid and replace the one-CTA minimum with a diagnostic maxnreg limit. Read assembler, SASS and driver residency for each actual image | diagnostics/resources.py, physical allocations in each pair | A common ceiling may still give unequal allocations. Never include a capped image in release ranking | aea7816 |
-| M5.3.1-D12 | WP5, shared opening | Bind replay addresses in build or at entry | Construct the suffix view before Expert::begin. Restore the ordinary descriptor after the changed-input graph check | W5 smoke failure at aea7816 and repeated two-layer development replay | Covers shared launches before routed placement. Restricted to the benchmark header | WP5 timing |
-| M5.3.1-D13 | WP5, phase and lifetime | Match timestamps across launches or emit a per-ticket identity on drain | Join allocation, claim, drain, publication and retirement on a physical CTA and ticket in one invocation. Check K endpoints, disjoint live pages and phase transitions | diagnostics/timeline.py and causality.py | Detailed builds avoid the light observer's forced first prime. Measured perturbation is separate from production timing | WP5 timing |
-| M5.3.1-D14 | WP5, projection controls | Compare unrelated primitives or use one kernel body at different grids | Use identical tile, page, and epilogue templates for L0 to L3. Bound the cross-projection grid by actual residency and reset the per-block count at last consumption | diagnostics/projections.cu and projection_check.py | A hot single-expert probe isolates grid and lookahead changes. No claim about the full routed distribution or a new production primitive | WP5 timing |
+| M5.3.1-D12 | WP5, shared opening | Bind replay addresses in build or at entry | Construct the suffix view before Expert::begin. Restore the ordinary descriptor after the changed-input graph check | W5 smoke failure at aea7816 and repeated two-layer development replay | Covers shared launches before routed placement. Restricted to the benchmark header | 91908a8 |
+| M5.3.1-D13 | WP5, phase and lifetime | Match timestamps across launches or emit a per-ticket identity on drain | Join allocation, claim, drain, publication and retirement on a physical CTA and ticket in one invocation. Check K endpoints, disjoint live pages and phase transitions | diagnostics/timeline.py and causality.py | Detailed builds avoid the light observer's forced first prime. Measured perturbation is separate from production timing | 91908a8 |
+| M5.3.1-D14 | WP5, projection controls | Compare unrelated primitives or use one kernel body at different grids | Use identical tile, page, and epilogue templates for L0 to L3. Bound the cross-projection grid by actual residency and reset the per-block count at last consumption | diagnostics/projections.cu and projection_check.py | A hot single-expert probe isolates grid and lookahead changes. No claim about the full routed distribution or a new production primitive | 91908a8 |
+| M5.3.1-D15 | WP5, ordinary graph nodes | Profile extra launches or query the live capture | Inspect the CUDA graph between calls in the separate copy-free admission capture. Record actual function names, grid, block and dynamic bytes | diagnostics/nodes.py and the W1 two-entry pilot | Detects added copies, memsets and wrong launches per call. Node enumeration does not imply temporal order. No observer in timed calls | WP5 qualification |
+| M5.3.1-D16 | WP5, external bridge | Recompute a router answer or preserve the first accepted output | Save the actual internal replay at layer zero after admission. Join its X, IDs, probabilities, state, device and seed to the independent single-layer external pair | measure.py capture_routing and archive.check_suite | 26 additional controls. No internal/external ratios or changes to the 71-key denominator | WP5 qualification |
+| M5.3.1-D17 | WP5, peer selection | Use the nearest key or search the installed grid | Add explicit shape search with raw event arrays and exclusions. Treat native graph errors as exclusions and check tuned entries against the grid | tune.py, peers/collect.py and qualification.py | Tuning and collection are separate. An absent or failed peer cannot win a point | WP5 qualification |
 
 
 ## Checks and deviations
@@ -592,3 +595,116 @@ generation, part and layer fault injection. Bidirectional W1 and W4
 projection probes passed offline reconstruction in development mode.
 The next step is clean smoke, physical timing, and the remaining G0
 controls before attributing gains.
+
+### WP5 • Six-point replay after the shared opening repair
+
+The [raw six-point archive](results/smoke-91908a8) and [derived
+comparisons](results/paired-91908a8.json) use a fresh clean build of
+91908a8518120e10b9b5530060a5edd0a2298d5c, seed 919. W1, W4 and W5
+used idle H800 indices 0, 1 and 2 respectively. The actual UUID is in
+each point. Native R53 and SGLang interpreters were separate from this
+build. All five comparison groups completed on all six keys. The 13
+weight rotations agreed across arms in the checks of logical result,
+decomposition, placement and provision. Timing groups have separate
+physical observations. This is an exploratory control group.
+
+| Key | F0 | F1 with F0 | F1 with F2 | F2 | R53 | N | SGLang Triton |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| W1 natural 1 | 108.24 | 132.03 | 132.49 | 145.54 | 131.23 | 132.07 | 48.40 |
+| W1 natural 16 | 467.10 | 519.69 | 520.05 | 552.26 | 512.74 | 520.70 | 292.31 |
+| W1 natural 64 | 633.29 | 701.44 | 703.83 | 733.95 | 700.09 | 699.69 | 405.22 |
+| W4 natural 1024 | 6337.38 | 6365.99 | 6366.36 | 6370.11 | 6367.87 | 6366.70 | 1856.50 |
+| W4 hot:8 1024 | 5494.03 | 5509.64 | 5508.13 | 5521.95 | 5499.28 | 5507.84 | 1937.43 |
+| W5 natural 1024 | 2258.82 | 2487.94 | 2488.32 | 2465.29 | 2400.06 | 2491.88 | 547.18 |
+
+Times are pooled medians of the last attempt in microseconds per call.
+The sample unit for the descriptive bootstrap is a paired key in each
+reported slice. It does not describe variance across machines. First
+attempts, all last attempts, pairwise drift filtering and whole-key
+filtering remain distinct. W1 natural 1 and W4 natural 1024 still
+show peer drift after retry. The geometric mean of F0/peer is 2.4629
+over six and 2.3253 over four after that exclusion. F1/F0 is 1.0890,
+F2/F1 is 1.0321 and second/first F1 is 1.0012 over all six. R53/N is
+0.9900. These differences include resource and instruction changes.
+W1 native construction allocations differ. Under the common ceiling the
+three W1 construction pairs match in the recorded allocation fields and
+the F1/F0 ratios are 1.2251, 1.1250 and 1.1048. The native W1 selection
+pairs match. W4 construction and selection ratios are all within 0.5
+percent of unity, even though substantial residuals remain. W5 changes
+direction for selection under a register ceiling. No isolated component
+latency follows from these ratios.
+
+A [separate W1 repeat](results/repeat-W1-91908a8) used index 3 because
+the initial detailed traces were on that device. No cross-UUID pairing
+was used to price instrumentation. The [single-token trace](results/timeline-91908a8)
+retains all nine physical streams of records, one file per arm and
+rotation. Across the three layers the detailed F1 first routed step
+followed F0 by 19.104, 16.928 and 16.928 microseconds from their
+respective CTA origins. The unobserved/light/detailed F1 medians were
+131.864, 131.712 and 147.643. Descriptor replay retains lookup and local
+issue. The independently compiled ordinary binaries have different file
+hashes across sessions. The W1 repeat and the ordinary trace controls
+matched in SASS, allocations, schedule, inputs and checked outputs.
+These joins do not identify the same invocation.
+
+### WP5 • New tail risk
+
+On [repeat W5](results/repeat-W5-91908a8) on the original UUID, N rose
+to 2496.136 from R53 at 2424.668 microseconds. Both sessions were
+slower, by 3.83 and 2.95 percent. Only one crossed the descriptive band.
+We tested a price-only intervention at the same seed and B in two more
+sessions on that UUID, [first](results/price919-1) and
+[second](results/price919-2). The probe changes four private words in
+the same cubin. The proxy is not R53. Each session changed 4280 of
+16538 initial routed owners across eight layer instances. For natural
+both rotations changed 517 of 1984 each. The two natural proxy/actual
+pairs were 2442.012/2485.208 and 2455.444/2494.160. Uniform changed
+the same number of owners and cost 2187.728/2363.576 and
+2205.952/2370.056. Neither zipf nor hot had a consistent direction.
+The price correction has a reproducible cost here. It does not identify
+all of the N versus R53 loss. The production resolver keeps the measured
+service. Placement under uneven shared loads needs further investigation.
+
+### WP5 • Projection and peer evidence
+
+The [projection sweep](results/projections-91908a8) used index 3 for
+all five workloads. Each of 240 combinations passed per-phase checks,
+counter reset and replay bit checks. Of 2160 paired diagnostic timings
+10 exceeded the drift band. The level driver records both directions
+without retry. These hot diagnostics are outside the release protocol.
+The following are connected L3 medians. TokenM covers 64 live slots at
+most, with 128 physical output rows. Row8 covers 8 slots and 64 output
+rows. Its activation requests per output set double. At 38 rows it
+requires five token blocks and repeats the weight requests five times.
+
+| Shape | Rows | TokenM / row8 microseconds | TokenM / row8 live activation bytes | TokenM / row8 matrix FLOP |
+|---|---:|---:|---:|---:|
+| W1 | 2 | 39.20 / 24.82 | 147456 / 294912 | 603979776 / 75497472 |
+| W1 | 38 | 37.74 / 31.72 | 2801664 / 5603328 | 603979776 / 377487360 |
+| W4 | 2 | 256.86 / 228.15 | 5505024 / 11010048 | 22548578304 / 2818572288 |
+| W4 | 38 | 237.99 / 830.08 | 104595456 / 209190912 | 22548578304 / 14092861440 |
+| W5 | 2 | 46.11 / 28.06 | 270336 / 540672 | 1107296256 / 138412032 |
+| W5 | 38 | 43.54 / 51.98 | 5136384 / 10272768 | 1107296256 / 692060160 |
+
+The byte and FLOP columns count projected requests and padded matrix
+work from geometry. There is no hardware bandwidth inference. The
+single-expert projection run does not authorize a default change.
+The G0 controls still need full route populations, a dedicated resource
+variant, the 71 keys and independent peer qualification. G1 and A3
+remain open.
+
+D15–17 development tests exercised both W1 entries on the actual
+ordinary Graph at 1, 8, 64 and 1024, with one matching kernel in each
+call. SGLang Triton at W1 and vLLM Triton at W1 and W5 passed the
+B=8,64 uniform and natural probes. SGLang triton-kernels failed to
+compile at all four W5 probes and passed W1. These pilots are excluded
+from formal qualification. Reproduction and verification commands
+follow the [experiment guide](experiments/README.md).
+
+The WP5 qualification gate ran `CUDA_VISIBLE_DEVICES=0 scripts/check.sh`
+in the isolated query checkout. All 30 lit files, 36 CUDA tests and 381
+pytest cases passed. The optional checkpoint case skipped. Pytest took
+1342.26 seconds. Lint and formatting passed. The gate does not exercise
+the benchmark and report code. The separate optimized offline self-test,
+all five compressed projections, repeated shared-price checks, paired
+smoke comparison and the real clock-trace fault injections passed.

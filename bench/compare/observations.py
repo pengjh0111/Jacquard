@@ -60,7 +60,12 @@ def identity(method: str, data: dict) -> dict:
                 )
                 break
     else:
-        info.update(version=version(method.split("-")[0]))
+        package = {
+            "flashinfer": "flashinfer-python",
+            "trtllm": "tensorrt-llm",
+            "deepgemm": "deep-gemm",
+        }.get(method.split("-")[0], method.split("-")[0])
+        info.update(version=version(package))
     return info
 
 
@@ -97,7 +102,9 @@ def artifact_record(artifact, engine, descriptor=None) -> dict:
     )
 
 
-def graph_outputs(calls: list, data: dict, destination: str, refresh=None) -> None:
+def graph_outputs(
+    calls: list, data: dict, destination: str, refresh=None, *, node_log: list | None = None
+) -> None:
     """Two passes per graph. Clones are confined to the diagnostic graph."""
 
     def values(result):
@@ -121,9 +128,15 @@ def graph_outputs(calls: list, data: dict, destination: str, refresh=None) -> No
         for i, triple in enumerate(held):
             rows.append((replay, i // len(calls), i % len(calls), [t.cpu() for t in triple]))
     ordinary = torch.cuda.CUDAGraph()
+    if node_log is not None:
+        from .diagnostics.nodes import Capture
+
+        capture = Capture(stream.cuda_stream)
     with torch.cuda.graph(ordinary, stream=stream):
         for call in calls * 2:
             last = values(call())
+            if node_log is not None:
+                node_log.append(capture.delta())
     ordinary.replay()
     ordinary.replay()
     rows.append((2, 1, len(calls) - 1, [t.cpu() for t in last]))

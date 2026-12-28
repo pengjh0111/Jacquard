@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 from evidence import Reject, check_point, require
-from matrix import SUITES, groups_for
+from matrix import BRIDGES, SUITES, groups_for
 
 FIELDS = (
     "workload route batch seed group attempt method p10 median p90 forward reverse drift".split()
@@ -81,6 +81,7 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
     expected = set(keys)
     commits = set()
     rows = []
+    bridges = {}
     for name in sorted(files):
         f = path / name
         require(f.name == name and f.is_file() and not f.is_symlink(), "invalid file")
@@ -104,7 +105,22 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
             commits.add(point["commit"])
             required = groups or groups_for(suite, key)
             rows.extend(check_point(point, required, captures))
+            if suite == "mechanisms" and key[1] in ("natural", "captured"):
+                src = point["groups"]["release"]["admission"]["jq-default"]
+                info = src["run"]["identity"]
+                first = next(e for e in src["errors"] if e["index"] == [0, 0, 0])
+                require(key[1] != "captured" or point["layers"] == 1, "bridge layer count")
+                bridges[key] = (
+                    point["uuid"],
+                    info["weights"][0],
+                    first["x"],
+                    first["ids"],
+                    first["weights"],
+                )
     require(seen == expected and seen, "point coverage")
+    if suite == "mechanisms":
+        for w, r, b in BRIDGES:
+            require(bridges[w, r, b] == bridges[w, "natural", b], "captured route mismatch")
     require(len(commits) == 1, "mixed revisions")
     reader = csv.reader(io.StringIO((path / "summary.csv").read_text()))
     require(next(reader, None) == FIELDS, "summary fields")

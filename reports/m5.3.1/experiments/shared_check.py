@@ -13,7 +13,7 @@ from matrix import ROUTES
 from protocols import get
 
 
-def pair(data: dict) -> dict:
+def pair(data: dict, *, seed: int = 7301) -> dict:
     b = data["b"]
     internal = data["route"] == "natural"
     require(data["mode"] == ("internal" if internal else "external"), "shared entry")
@@ -21,7 +21,7 @@ def pair(data: dict) -> dict:
     require(
         stamp["driver"]
         == hashlib.sha256((Path(__file__).parent / "shared/sweep.py").read_bytes()).hexdigest()
-        and stamp["seed"] == 7301
+        and stamp["seed"] == seed
         and not stamp["gpu"]["other_processes"],
         "shared provenance",
     )
@@ -142,6 +142,18 @@ def shared(path: Path, revision: str) -> list:
     )
     require(len({r["stamp"]["uuid"] for r in records}) == 1, "shared UUID")
     return [pair(data) for data in records]
+
+
+def repeated(path: Path, revision: str) -> list:
+    records = [get(f, revision) for f in sorted(path.glob("*.json.gz"))]
+    require(
+        len(records) == len(ROUTES)
+        and all(r["b"] == 1024 for r in records)
+        and {r["route"] for r in records} == set(ROUTES),
+        "repeated session domain",
+    )
+    require(len({r["stamp"]["uuid"] for r in records}) == 1, "repeated UUID")
+    return [pair(r, seed=919) for r in records]
 
 
 def describe(rows: list) -> None:
