@@ -29,13 +29,16 @@ from jqbench.timing import time_calls
 
 
 @lru_cache(maxsize=32)
-def compile_artifact(path, external, schedule):
+def compile_artifact(path, external, schedule, prepared=False):
     import jacquard as jq
     from jqbench.engines import routed
 
     spec = jq.MoESpec.from_json(Path(path))
+    entry = routed(spec, "external" if external else "internal")
+    if prepared:
+        return jq.prepare(entry)
     return jq.compile(
-        routed(spec, "external" if external else "internal"),
+        entry,
         schedule=json.loads(schedule) if schedule else None,
     )
 
@@ -49,11 +52,52 @@ def jacquard(job, data, meta):
         b = jq.bucket_for(b, jq.MoESpec.from_json(Path(job["spec"])).buckets)
     schedule = job.get("schedule")
     key = json.dumps(schedule, sort_keys=True) if schedule else None
-    artifact = compile_artifact(job["spec"], external, key)
-    engine = jq.Engine(artifact, num_layers=job["layers"])
+    artifact = compile_artifact(
+        job["spec"], external, key, job.get("record") and job["method"] in {"jq-default", "jq-r53"}
+    )
+
+    if job.get("register_cap"):
+        schedule_doc = artifact.schedule
+        limits = schedule_doc["limits"]
+        threads = schedule_doc["compile"]["kernel"]["threads"]
+        quantum = limits["reg_step"]
+        limit = min(job["register_cap"], limits["reg_max"], limits["registers"] // threads)
+        cap = limit // quantum * quantum
+        if cap < limits["reg_min"]:
+            raise ValueError(f"diagnostic register budget {cap} below minimum")
+        job = dict(job, register_cap=cap)
+
+    def bind(engine, record):
+        for i in range(job["layers"]):
+            state = load_state(job if record else dict(job, record=False), i, meta)
+            engine.set_layer(
+                i, {w["name"]: state[w["param"]] for w in artifact.manifest["weights"]}
+            )
+            del state
+
+    refresh = None
+    if job["method"] == "jq-f0":
+        from compare.descriptors import freeze
+
+        artifact, engine, refresh = freeze(artifact, job, data, bind, meta)
+    else:
+        if job.get("register_cap"):
+            from compare.descriptors import specialize
+
+            artifact = specialize(artifact.dir, None, job["register_cap"])
+        engine = jq.Engine(artifact, num_layers=job["layers"])
+        bind(engine, True)
     if job.get("record"):
-        meta["artifact"] = observations.artifact_record(artifact, engine)
+        meta["artifact"] = observations.artifact_record(artifact, engine, meta.get("descriptor"))
         meta["patch"] = schedule
+        if job["method"] in {"jq-f0", "jq-f1", "jq-f2", "jq-migrate", "jq-default", "jq-r53"}:
+            from compare.diagnostics.resources import inspect
+
+            meta["ceiling"] = job.get("register_cap", 0)
+            meta["physical"] = [
+                inspect(artifact.dir, k["name"], k["threads"], k["smem_bytes"])
+                for k in artifact.manifest["kernels"]
+            ]
     meta["source"] = "manual" if schedule else "default"
     if hasattr(artifact, "schedule"):
         cfg = artifact.schedule
@@ -89,16 +133,15 @@ def jacquard(job, data, meta):
     args = (x, pad(data["ids"], -1), pad(data["weights"], 0), valid) if external else (x, valid)
     calls = []
     for i in range(job["layers"]):
-        state = load_state(job, i, meta)
-        engine.set_layer(i, {w["name"]: state[w["param"]] for w in artifact.manifest["weights"]})
         calls.append(partial(engine.forward_routed if external else engine.forward, i, *args))
-        del state
+    if job["method"] in {"jq-f0", "jq-f1", "jq-f2", "jq-migrate"} and "graph_outputs" in job:
+        meta["plans"] = observations.plans(engine, data, valid, len(calls))
 
     def inspect_output():
         result = calls[0]()
         return (result, data["ids"], data["weights"]) if external else result
 
-    return calls, inspect_output
+    return calls, inspect_output, refresh
 
 
 @lru_cache(maxsize=1)
@@ -145,8 +188,9 @@ def execute(job):
         import torch._dynamo.config as dynamo
 
         dynamo.recompile_limit = dynamo.accumulated_recompile_limit
+    refresh = None
     if method.startswith("jq-"):
-        calls, inspect_output = jacquard(job, data, meta)
+        calls, inspect_output, refresh = jacquard(job, data, meta)
     else:
         calls = []
         for i in range(job["layers"]):
@@ -163,7 +207,7 @@ def execute(job):
                 inspect_output = inspect
             calls.append(call)
     if "graph_outputs" in job:
-        observations.graph_outputs(calls, data, job["graph_outputs"])
+        observations.graph_outputs(calls, data, job["graph_outputs"], refresh)
         meta.update(graph=True, calls=2 * len(calls))
     elif "check" in job:
         n = len(data["x"])

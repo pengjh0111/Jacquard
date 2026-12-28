@@ -185,18 +185,28 @@ def admit(worker, method, ds, b, dist, schedule=None):
 
 
 def rounds(workers, job, schedules, traffic, bw):
+    def boundary():
+        record = clocks()
+        if "worker_pids" in job:
+            other = env.gpu_state(0)["other_processes"]
+            record["processes"] = [row["pid"] for row in other]
+            unexpected = set(record["processes"]) - set(job["worker_pids"])
+            if unexpected:
+                raise RuntimeError(f"foreign GPU processes at round boundary: {sorted(unexpected)}")
+        return record
+
     attempts = []
     for _ in range(2):
         samples = {}
         states = []
         sequence = []
         for order in (list(schedules), list(reversed(schedules))):
-            before = clocks()
+            before = boundary()
             for name in order:
                 r = workers[name].request(dict(job, method=name, schedule=schedules[name]))
                 sequence.append([name, r.get("capture")])
                 samples.setdefault(name, []).append(r)
-            states.append([before, clocks()])
+            states.append([before, boundary()])
         table = {}
         drift = []
         for name, (first, last) in samples.items():
@@ -231,6 +241,7 @@ def rounds(workers, job, schedules, traffic, bw):
             k: t
             for k, t in ranked.items()
             if k not in ("jq-default", "jq-manual", "jq-manual-natural")
+            and not (job.get("record") and k.startswith("jq-"))
         }
         for method in ("jq-default", "jq-manual", "jq-manual-natural"):
             if method in ranked and baselines:

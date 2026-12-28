@@ -11,13 +11,15 @@ from pathlib import Path
 import torch
 from archive import FIELDS, serial, strict, write_once
 from compare import admission, run
-from evidence import require
-from matrix import GROUPS, SUITES, TAIL, patch
+from evidence import paired_plans, require
+from matrix import GROUPS, REGISTER_CAP, SUITES, WORKLOADS, groups_for, patch
 
 
 def collect(
     job: dict, spec, workers: dict, group: str, directory: Path, traffic: dict, bw: float
 ) -> dict:
+    if group.startswith("bounded-"):
+        job = dict(job, register_cap=REGISTER_CAP)
     schedules = {m: patch(m) for m in GROUPS[group]}
     checks = {}
     for method, config in schedules.items():
@@ -33,7 +35,7 @@ def collect(
             if not method.startswith("jq-"):
                 require(response["source"] in ("tuned", "bundled"), "unqualified baseline")
     attempts = run.rounds(workers, job, schedules, traffic, bw)
-    return dict(admission=checks, attempts=attempts)
+    return dict(admission=checks, attempts=attempts, worker_pids=job["worker_pids"])
 
 
 def main() -> None:
@@ -41,8 +43,19 @@ def main() -> None:
     parser.add_argument("--suite", choices=SUITES, required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--pilot", action="store_true", help="development only, first release key")
+    parser.add_argument("--pilot", action="store_true", help="development only, one key")
+    parser.add_argument("--workload", choices=WORKLOADS, help="collect a disjoint workload shard")
+    parser.add_argument("--pilot-index", type=int, default=0)
     args = parser.parse_args()
+    require(
+        (not args.pilot_index or args.pilot) and 0 <= args.pilot_index < len(SUITES[args.suite]),
+        "pilot index",
+    )
+    require(
+        not args.workload
+        or (not args.pilot and any(k[0] == args.workload for k in SUITES[args.suite])),
+        "empty or pilot shard",
+    )
     require(args.out.is_absolute() and not args.out.exists(), "need a fresh absolute --out")
     require(not args.out.resolve().is_relative_to(run.ROOT), "output must be outside source")
     if args.suite == "holdout":
@@ -76,8 +89,11 @@ def main() -> None:
         summary = stack.enter_context((args.out / "summary.csv").open("x", newline=""))
         writer = csv.writer(summary)
         writer.writerow(FIELDS)
-        for index, key in enumerate(keys[:1] if args.pilot else keys):
+        for index in [args.pilot_index] if args.pilot else range(len(keys)):
+            key = keys[index]
             w, route, b = key
+            if args.workload and args.workload != w:
+                continue
             ds = run.Dataset(w, args.out / "inputs", args.seed)
             job, traffic = ds.job(b, route)
             job["record"] = True
@@ -92,12 +108,7 @@ def main() -> None:
                 bandwidth_Bps=bw,
                 **stamp,
             )
-            groups = ["release"]
-            if not args.pilot and (
-                args.suite in ("mechanisms", "smoke")
-                or (args.suite == "regression" and key in TAIL)
-            ):
-                groups += ["selection", "migration"]
+            groups = groups_for(args.suite, key)
             for group in groups:
                 workers = {}
                 for m in GROUPS[group]:
@@ -107,6 +118,7 @@ def main() -> None:
                         stack.callback(worker.close)
                         pool[python] = worker
                     workers[m] = pool[python]
+                job["worker_pids"] = sorted(worker.proc.pid for worker in pool.values())
                 print(index, key, group, flush=True)
                 try:
                     session = collect(job, ds.spec, workers, group, args.out, traffic, bw)
@@ -134,11 +146,14 @@ def main() -> None:
                     point["failure"] = dict(group=group, message=str(exc))
                     write_once(args.out / f"failed-{index:04d}.json", serial(point))
                     raise
+            if "construction" in groups:
+                try:
+                    point["comparison"] = paired_plans(point["groups"], point["layers"])
+                except Exception as exc:
+                    point["failure"] = dict(group="plan", message=str(exc))
+                    write_once(args.out / f"failed-{index:04d}.json", serial(point))
+                    raise
             write_once(args.out / f"point-{index:04d}.json", serial(point))
-    if args.suite in ("mechanisms", "smoke") and not args.pilot:
-        raise SystemExit(
-            "missing diagnostic construction group F0/F1, captured groups are exploratory"
-        )
 
 
 if __name__ == "__main__":

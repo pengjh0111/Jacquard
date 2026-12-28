@@ -35,6 +35,8 @@ GROUPS = {
     "release": ("jq-r53", "jq-default", "sglang-triton"),
     "construction": ("jq-f0", "jq-f1"),
     "selection": ("jq-f1", "jq-f2"),
+    "bounded-construction": ("jq-f0", "jq-f1"),
+    "bounded-selection": ("jq-f1", "jq-f2"),
     "migration": ("jq-f2", "jq-migrate"),
 }
 
@@ -51,3 +53,17 @@ def patch(method: str) -> dict | None:
             ablation=dict(migrate=method == "jq-migrate", borrow=False, mode="compute"),
         ),
     )
+
+
+# Diagnostic ceilings cannot be used in release rows.
+REGISTER_CAP = 200
+
+
+def groups_for(suite: str, key: tuple) -> tuple:
+    if suite == "smoke":
+        return ("release", "construction", "selection", "bounded-construction", "bounded-selection")
+    if suite == "mechanisms":
+        return ("release", "construction", "selection")
+    if suite == "regression" and key in TAIL:
+        return ("release", "selection", "migration")
+    return ("release",)

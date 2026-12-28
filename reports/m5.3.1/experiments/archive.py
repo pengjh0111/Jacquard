@@ -6,12 +6,13 @@ import gzip
 import hashlib
 import io
 import json
+import lzma
 import math
 import tempfile
 from pathlib import Path
 
 from evidence import Reject, check_point, require
-from matrix import SUITES, TAIL
+from matrix import SUITES, groups_for
 
 FIELDS = (
     "workload route batch seed group attempt method p10 median p90 forward reverse drift".split()
@@ -43,7 +44,7 @@ def write_once(path: Path, data: bytes) -> None:
         f.write(data)
 
 
-def pack(out: Path, documents: list, summary: bytes) -> None:
+def pack(out: Path, documents, summary: bytes) -> None:
     out.mkdir()
     files = {}
 
@@ -52,8 +53,18 @@ def pack(out: Path, documents: list, summary: bytes) -> None:
         write_once(out / name, data)
         files[name] = hashlib.sha256(data).hexdigest()
 
-    for i, doc in enumerate(documents):
-        save(f"point-{i:04d}.json.gz", gzip.compress(serial(doc), mtime=0))
+    # Use a shared dictionary across adjacent points. No rounding or removal
+    # of observations, including the failed first direction of a retry.
+    chunk = bytearray()
+    index = 0
+    for doc in documents:
+        chunk.extend(serial(doc) + b"\n")
+        if len(chunk) >= 16 * 1024**2:
+            save(f"points-{index:04d}.jsonl.xz", lzma.compress(chunk, preset=5))
+            index += 1
+            chunk.clear()
+    if chunk:
+        save(f"points-{index:04d}.jsonl.xz", lzma.compress(chunk, preset=5))
     save("summary.csv", summary)
     write_once(out / "sha256.json", serial(files))
     require(sum(f.stat().st_size for f in out.iterdir()) <= 20_000_000, "archive size")
@@ -77,22 +88,22 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
         require(hashlib.sha256(raw).hexdigest() == files[name], "file digest")
         if name == "summary.csv":
             continue
-        point = strict(gzip.decompress(raw))
-        key = tuple(point["key"])
-        require(key in expected and key not in seen, "point domain")
-        seen.add(key)
-        require(point["seed"] == seed and point["suite"] == suite, "suite identity")
-        require(point["kind"] == ("fixture" if groups else "measurement"), "evidence kind")
-        commits.add(point["commit"])
-        if groups:
-            required = groups
-        elif suite in ("smoke", "mechanisms"):
-            required = ("release", "construction", "selection")
-        elif suite == "regression" and key in TAIL:
-            required = ("release", "selection", "migration")
-        else:
-            required = ("release",)
-        rows.extend(check_point(point, required, captures))
+        require(name.endswith(".jsonl.xz") and len(raw) <= 5_000_000, "point shard")
+        try:
+            records = lzma.decompress(raw).splitlines()
+        except lzma.LZMAError as exc:
+            raise Reject("compressed shard") from exc
+        require(records, "empty shard")
+        for line in records:
+            point = strict(line)
+            key = tuple(point["key"])
+            require(key in expected and key not in seen, "point domain")
+            seen.add(key)
+            require(point["seed"] == seed and point["suite"] == suite, "suite identity")
+            require(point["kind"] == ("fixture" if groups else "measurement"), "evidence kind")
+            commits.add(point["commit"])
+            required = groups or groups_for(suite, key)
+            rows.extend(check_point(point, required, captures))
     require(seen == expected and seen, "point coverage")
     require(len(commits) == 1, "mixed revisions")
     reader = csv.reader(io.StringIO((path / "summary.csv").read_text()))
@@ -102,23 +113,85 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
     return commits
 
 
+def pack_suite(source: Path, target: Path, name: str, seed: int) -> set:
+    parts = sorted(source.glob("shard-*"))
+    if parts:
+        require(
+            not (source / "summary.csv").exists() and not list(source.glob("point-*.json")),
+            "mixed sharding",
+        )
+    else:
+        parts = [source]
+    paths = []
+    summary = bytearray()
+    for i, part in enumerate(parts):
+        require((part / "summary.csv").is_file(), "missing summary " + name)
+        require(not list(part.glob("failed-*.json")), "unresolved failure " + name)
+        paths.extend(sorted(part.glob("point-*.json")))
+        header, rest = (part / "summary.csv").read_bytes().split(b"\n", 1)
+        require(header.rstrip() == ",".join(FIELDS).encode(), "summary shard header")
+        if not i:
+            summary.extend(header + b"\n")
+        summary.extend(rest)
+    pack(target, (strict(p.read_bytes()) for p in paths), bytes(summary))
+    return check_suite(target, name, SUITES[name], seed)
+
+
+def protocols(lab: Path, root: Path, sha: str) -> None:
+    from protocols import contracts, fixed, workers
+    from relations import verify_views
+    from shared_check import shared
+
+    for name, folder, pattern in (
+        ("typed", "views", "*/*/*.json.gz"),
+        ("workers", "claims", "*/*.json.gz"),
+        ("contracts", "contracts", "*.json.gz"),
+        ("shared", "shared", "*.json.gz"),
+        ("fixed", "fixed", "*.json.gz"),
+    ):
+        base = lab / folder
+        for p in sorted(base.glob(pattern)):
+            dest = root / name / p.relative_to(base)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            write_once(dest, p.read_bytes())
+            if name == "typed":
+                for file in ("input.mlir", "plan.mlir", "kernel.cu"):
+                    target = dest.parent / (file + ".gz")
+                    if not target.exists():
+                        write_once(target, gzip.compress((p.parent / file).read_bytes(), mtime=0))
+    require(verify_views(root / "typed")[-1] == sha, "typed revision")
+    for w in ("W1", "W5"):
+        for m in ("self", "delegate"):
+            write_once(
+                root / "fixed" / f"{w}-{m}.bin.gz",
+                gzip.compress((lab / "claims" / w / m / "runtime.bin").read_bytes(), mtime=0),
+            )
+    workers(root / "workers", sha)
+    fixed(root, sha)
+    contracts(root / "contracts", sha)
+    shared(root / "shared", sha)
+
+
 def archive(lab: Path, out: Path) -> None:
     require(lab.is_absolute() and lab.is_dir(), "expected absolute lab directory")
     require(not out.exists(), "output already exists")
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         root = Path(tmp) / "results"
         root.mkdir()
-        for name, keys in SUITES.items():
-            source = lab / name
-            require((source / "summary.csv").is_file(), "missing summary " + name)
-            records = [strict(p.read_bytes()) for p in sorted(source.glob("point-*.json"))]
-            pack(root / name, records, (source / "summary.csv").read_bytes())
+        commits = set()
+        for name in SUITES:
             seed = {"holdout": None, "regression": 7301}.get(name, 919)
             if seed is None:
                 seed = strict((lab / "freeze.json").read_bytes())["seed"]
                 require(seed not in (919, 7301, 15913), "used seed")
                 write_once(root / "freeze.json", (lab / "freeze.json").read_bytes())
-            check_suite(root / name, name, keys, seed)
+            commits.update(pack_suite(lab / name, root / name, name, seed))
+        require(commits == {strict((root / "freeze.json").read_bytes())["commit"]}, "frozen source")
+        protocols(lab, root, next(iter(commits)))
+        require(
+            all(p.stat().st_size <= 5_000_000 for p in root.rglob("*") if p.is_file()),
+            "oversized file",
+        )
         require(
             sum(p.stat().st_size for p in root.rglob("*") if p.is_file()) <= 20_000_000,
             "archive size",

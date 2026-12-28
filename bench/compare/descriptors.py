@@ -1,0 +1,168 @@
+"""Diagnostic-only capture and replay of the direct bootstrap's geometry."""
+
+import copy
+import json
+import re
+import shutil
+import struct
+import tempfile
+import time
+from functools import lru_cache
+from pathlib import Path
+
+import torch
+from compare.diagnostics.resources import assemble
+from compare.observations import sha
+from jacquard import Engine, driver
+
+INCLUDE = Path(__file__).parent / "diagnostics/descriptors.cuh"
+
+
+@lru_cache(maxsize=16)
+def specialize(base: Path, read: bool | None, ceiling: int = 0) -> driver.Artifact:
+    manifest = json.loads((base / "manifest.json").read_text())
+    if len(manifest["kernels"]) != 1 or manifest["runtime_bytes"] % 4:
+        raise ValueError("descriptor diagnostic requires one aligned entry")
+    out = tempfile.TemporaryDirectory(prefix="descriptor-")
+    directory = Path(out.name)
+    for file in (
+        "kernel.cu",
+        "schedule.json",
+        "runtime.bin",
+        "input.mlir",
+        "probes.json",
+        "policy.yaml",
+        "device.json",
+    ):
+        shutil.copyfile(base / file, directory / file)
+    options = [] if read is None else ["-include", str(INCLUDE)]
+    if read:
+        options.extend(
+            ["-DJQ_READ_DESCRIPTORS", f"-DJQ_TABLE_WORDS={manifest['runtime_bytes'] // 4}"]
+        )
+    arch = manifest["target"]["nvcc_arch"]
+    log = (
+        assemble(driver, directory, arch, options, ceiling)
+        if ceiling
+        else driver._assemble(directory, arch, options)
+    )
+    (directory / "ptxas.log").write_text(log)
+    if re.search(r"\bC75(?:07|08|09|10)\b", log):
+        raise driver.CompileError(log)
+    driver._resources(manifest, log)
+    if ceiling and manifest["kernels"][0]["resources"]["registers"] > ceiling:
+        raise ValueError("assembler ignored the requested ceiling")
+    (directory / "manifest.json").write_text(json.dumps(manifest))
+    return driver.Artifact(directory, manifest, out)
+
+
+def timed(function):
+    start, end = (torch.cuda.Event(enable_timing=True) for _ in range(2))
+    start.record()
+    value = function()
+    end.record()
+    end.synchronize()
+    return value, start.elapsed_time(end) * 1000
+
+
+def freeze(original: driver.Artifact, job: dict, data: dict, bind, meta: dict) -> tuple:
+    n = job["layers"]
+    capture = specialize(original.dir, False)
+    replay = specialize(original.dir, True, job.get("register_cap", 0))
+    engine = Engine(capture, num_layers=n)
+    bind(engine, True)
+    cfg = capture.manifest
+    grid = cfg["kernels"][0]["grid"]
+    # Header plus aligned descriptors fit an independently bounded allocation.
+    reserve = 65536 + 128 * cfg["plan_capacity"]
+    buf = torch.zeros(9 * grid + reserve // 8, dtype=torch.int64, device="cuda")
+    ts = buf[: grid * 9].view(grid, 9)
+    raw = buf[grid * 9 :].view(torch.int32)
+    valid = torch.tensor(len(data["x"]), device="cuda", dtype=torch.int32)
+    original_bytes = cfg["runtime_bytes"]
+    stats = []
+
+    def capture_set():
+        offsets = []
+        records = []
+        cursor = original_bytes + 4 * n
+        for i in range(n):
+            buf.zero_()
+
+            def measure(i=i):
+                return engine.observe(i, data["x"], valid, ts, data.get("ids"), data.get("weights"))
+
+            result, elapsed = timed(measure)
+            size, count = raw[:2].tolist()
+            if not (
+                0 < size <= reserve - 8 and 0 < count <= cfg["plan_capacity"] and size % 4 == 0
+            ):
+                raise ValueError("invalid descriptor capture")
+            start = time.perf_counter_ns()
+            offsets.append(cursor // 4)
+            block = raw[2:].view(torch.uint8)[:size].cpu().numpy().tobytes()
+            records.append(block)
+            cursor += len(block)
+            route = data["ids"] if "ids" in data else result[1]
+            stats.append(
+                dict(
+                    layer=i,
+                    count=count,
+                    bytes=size,
+                    capture_us=elapsed,
+                    host_us=(time.perf_counter_ns() - start) / 1000,
+                    ids=sha(route.cpu().contiguous().numpy().tobytes()),
+                    descriptors=sha(block),
+                )
+            )
+        return struct.pack(f"<{n}I", *offsets) + b"".join(records)
+
+    normal = capture_set()
+    changed = None
+    if "graph_outputs" in job:
+        data["x"].neg_()
+        changed = capture_set()
+        data["x"].neg_()
+    del engine
+    length = max(len(normal), len(changed or b""))
+    folder = tempfile.TemporaryDirectory(prefix="snapshot-")
+    directory = Path(folder.name)
+    (directory / "kernel.cubin").hardlink_to(replay.dir / "kernel.cubin")
+    (directory / "schedule.json").hardlink_to(replay.dir / "schedule.json")
+    full = copy.deepcopy(replay.manifest)
+    full["runtime_bytes"] += length
+    with (directory / "runtime.bin").open("xb") as f:
+        f.write((replay.dir / "runtime.bin").read_bytes())
+        f.truncate(full["runtime_bytes"])
+    engine = Engine(driver.Artifact(directory, full, folder), num_layers=n)
+    bind(engine, False)
+
+    def upload(source):
+        host = torch.frombuffer(bytearray(source), dtype=torch.uint8).pin_memory()
+        return timed(
+            lambda: engine._table[original_bytes : original_bytes + len(source)].copy_(
+                host, non_blocking=True
+            )
+        )[1]
+
+    elapsed = upload(normal)
+    if (
+        engine._table[original_bytes : original_bytes + len(normal)].cpu().numpy().tobytes()
+        != normal
+    ):
+        raise ValueError("descriptor upload")
+    meta["descriptor"] = dict(
+        blob=sha(normal),
+        include=sha(INCLUDE.read_bytes()),
+        bytes=len(normal),
+        layers=n,
+        capture=sha((capture.dir / "kernel.cubin").read_bytes()),
+    )
+    meta["preparation"] = dict(records=stats, upload_us=elapsed)
+
+    def refresh():
+        if changed is None:
+            raise ValueError("absent changed input capture")
+        upload(changed)
+
+    return replay, engine, refresh

@@ -9,8 +9,9 @@ from pathlib import Path
 from archive import check_suite, strict
 from evidence import Reject, require
 from matrix import GROUPS, SUITES
-from protocols import contracts, workers
+from protocols import contracts, fixed, workers
 from relations import verify_views
+from shared_check import describe, shared
 
 HERE = Path(__file__).resolve().parent
 
@@ -36,6 +37,8 @@ def gate(root: Path, name: str) -> None:
     require(revision in commits, "stale typed traces")
     contracts(root / "contracts", revision)
     workers(root / "workers", revision)
+    fixed(root, revision)
+    shared(root / "shared", revision)
     raise Reject("unverified gate obligations: L0-L5, resource isolation")
 
 
@@ -44,6 +47,7 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--shared", metavar="CODE_SHA")
     mode.add_argument("--views", action="store_true")
     mode.add_argument("--protocols", metavar="CODE_SHA")
     mode.add_argument("--fixture", type=Path, help=argparse.SUPPRESS)
@@ -57,7 +61,10 @@ def main() -> None:
     elif args.protocols:
         contracts(args.results / "contracts", args.protocols)
         workers(args.results / "workers", args.protocols)
+        fixed(args.results, args.protocols)
         print("Compiler contracts, service controls and worker trace checks passed")
+    elif args.shared:
+        describe(shared(args.results / "shared", args.shared))
     elif args.views:
         n, early, total, revision = verify_views(args.results / "typed")
         print(f"D1 and D2: {n} traces, {early}/{total} early issues, {revision}")

@@ -3,9 +3,11 @@
 import base64
 import copy
 import csv
+import gzip
 import hashlib
 import io
 import itertools
+import shutil
 import struct
 import subprocess
 import sys
@@ -13,7 +15,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
-from archive import FIELDS, pack, strict
+from archive import FIELDS, pack, serial, strict
 from evidence import Reject, check_error
 from matrix import GROUPS, R53, SMOKE, patch
 
@@ -168,7 +170,46 @@ def verify_fixture(path: Path, diagnostic: str | None) -> None:
     print(path.name, diagnostic or "accepted")
 
 
+def protocol_faults() -> None:
+    """Reopen real commits, then independently remove or substitute one witness."""
+    root = HERE.parent / "results"
+    control = "C2.json.gz"
+    row = strict(gzip.decompress((root / "contracts" / control).read_bytes()))
+    sha = row["stamp"]["commit"]
+
+    def invoke(folder, option, reason=None):
+        args = [sys.executable, "-O", str(HERE / "verify.py"), "--results", str(folder), *option]
+        result = subprocess.run(args, text=True, capture_output=True)
+        if result.returncode != (2 if reason else 0) or (
+            reason and "rejected: " + reason not in result.stderr
+        ):
+            raise RuntimeError(
+                f"{option} expected {reason}, got {result.returncode} {result.stderr}"
+            )
+        print(option[0], reason or "accepted")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        for name in ("typed", "contracts", "workers", "shared", "fixed"):
+            shutil.copytree(root / name, folder / name)
+        for option in (["--views"], ["--protocols", sha], ["--shared", sha]):
+            invoke(folder, option)
+        (folder / "typed" / "W1-internal" / "cut2" / "native.json.gz").unlink()
+        invoke(folder, ["--views"], "missing typed trace")
+        row["after"]["table"] = row["before"]["table"]
+        (folder / "contracts" / control).write_bytes(gzip.compress(serial(row)))
+        invoke(folder, ["--protocols", sha], "C2 stale resolved table")
+        record = next((folder / "shared").glob("*.json.gz"))
+        data = strict(gzip.decompress(record.read_bytes()))
+        data["attempts"][0]["runs"][0]["events_ms"].pop()
+        record.write_bytes(gzip.compress(serial(data)))
+        invoke(folder, ["--shared", sha], "shared timing")
+        for gate in ("G0", "G1"):
+            invoke(folder, ["--gate", gate], "missing suites")
+
+
 def self_test() -> None:
+    protocol_faults()
     subprocess.run(
         [sys.executable, "-O", str(HERE.parents[2] / "tests/python/test_plancheck.py")], check=True
     )

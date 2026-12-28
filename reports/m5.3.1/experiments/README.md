@@ -56,18 +56,31 @@ by the graph call count. ABBA is repeated once for a drift above 3 percent.
 The clock readings bracket each direction.
 
 Point files are written once. Archive creation refuses an existing destination.
-Each suite contains point-NNNN.json.gz, summary.csv and sha256.json. Summary rows
+Each suite contains points-NNNN.jsonl.xz, summary.csv and sha256.json. Summary rows
 are checked against both raw directions and every attempt. File hashes detect
 accidental changes. The extrema witnesses check numerical summaries against
 the independently evaluated outputs. They cannot authenticate a coordinated
 rewrite of the raw evidence. A local capture is required to repeat the full
 elementwise comparison.
 
-At WP1, collection supports the release triplet, selection and migration.
-The diagnostic F0 driver, the full admitted peer set, the four remaining
-evidence families and the final acceptance rules are still open. The two
-mechanism suites report missing construction explicitly. The default gate stays
-closed. Do not run holdout until the selection and freeze are complete.
+For separate idle devices, pass --workload W1 and --out "$LAB/smoke/shard-W1"
+after creating the smoke directory. Use disjoint W4 and W5 shards to finish smoke.
+Use one common parent and one UUID per key. The archiver accepts either these shards
+or one complete suite, verifies their union and rejects missing and duplicate keys.
+Pilot runs accept --pilot-index to check one noninitial case. Archive creation
+also consumes the raw views, contracts, claims and shared directories described
+below. Each isolated run must use the same measured code version. A pilot or an
+unresolved failed point blocks formal archival. Leave holdout unused until the
+default selection, full peer set and freeze are ready.
+
+Construction runs jq-f0 and jq-f1. Selection measures jq-f1 again with jq-f2.
+Smoke also repeats both comparisons with a common 200-register diagnostic ceiling.
+The generated entry uses the same ordinary work loop. Its benchmark header
+writes the description only in the capture variant. Capture and upload happen
+before timing. For weights over 8 MiB the sha256 field covers the concatenated
+binary SHA-256 digests of consecutive 8 MiB chunks, including a short final
+chunk. The chunk_bytes field identifies this encoding. All bytes are read
+at each consumption. An unchunked digest covers the tensor bytes directly.
 
 For the R53 historical slot probe, run the baseline driver by absolute path
 from a clean R53 checkout and its native interpreter with OUT set to a fresh
@@ -127,3 +140,46 @@ the worker experiment under results/workers/W1 and results/workers/W5.
 Run `bash reports/m5.3.1/experiments/verify.sh --protocols "$CODE_SHA" --results "$RESULTS"`.
 This command checks the exact probe domain, reported outcomes, price
 tables and physical claim records. It does not issue G0 or G1.
+
+## Shared placement
+
+Run the following from the root of a clean measured checkout. The driver may
+also be invoked by absolute path from a later report checkout. The measured
+checkout supplies the installed package and bench modules. The stamp includes
+a digest of the exact external driver. Each invocation needs about 2.2 GiB
+of scratch for weights and input, plus probe caches, and an idle SM90 device.
+
+```sh
+OUT="$LAB/shared" bash "$exp/shared/run.sh"
+bash "$exp/verify.sh" --shared "$(git rev-parse 1d1077e)"
+```
+
+The verifier reads results/shared by default. For an independent session, use
+--results with a directory containing shared or call shared_check.shared with
+the specific session directory and full SHA. Each row contains two directions
+in ABBA order. The first image charges the routed proxy. The second uses the
+production shared row. The last three columns of the per-key view give the
+proxy and actual medians in microseconds and their ratio. A final drift flag
+indicates a retained unstable key. The last summary columns count ratios above
+1.03 and below 1/1.03. Repeating this experiment at the same seed checks run
+sensitivity and does not increase the number of distinct workload keys.
+
+## Frozen placement and feed
+
+After the worker run, use the same checkout and the original claim artifacts.
+
+```sh
+CLAIMS="$LAB/claims" OUT="$LAB/fixed" bash "$exp/fixed/run.sh"
+```
+
+The two generated templates must match. This diagnostic uses the self
+cubin and substitutes only the 256 feed words from the typed delegate
+artifact. The production resolver still charges the real service.
+Archive the two compressed records and both worker runtime binaries
+per workload through archive.sh. The protocols check decodes the feed
+vectors and joins each physical feed to the matching chain.
+
+For the bounded smoke groups the effective diagnostic ceiling is the smaller
+of 200 registers and the schedule's per-thread file limit rounded down to a
+legal quantum. A 384-thread entry therefore uses 168 on the measured machine.
+A failure to assemble or fit a cooperative grid terminates the run.

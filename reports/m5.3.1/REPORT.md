@@ -10,25 +10,25 @@ All historical measurements are controls only.
 | ID | Requirement | Consumer or test | Status and remaining evidence |
 |---|---|---|---|
 | A33 | Equivalent dialects and installed keys | WP0, WP8 | PARTIAL · A1 rename retained, final regression pending |
-| A01 | Input identity and graph boundary | WP0, WP1 | PARTIAL · A2 acceptance open |
+| A01 | Input identity and graph boundary | WP0, WP1 | PARTIAL · per-call weights and replay checks, release pending |
 | A02 | Strong tuned controls | WP1, WP5 | PARTIAL · A2 acceptance open |
-| A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · A2 acceptance open |
-| A04 | Direct and fixed queue | WP5 L4 | PARTIAL · A2 acceptance open |
+| A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · diagnostic descriptor suffix, physical order check open |
+| A04 | Direct and fixed queue | WP5 L4 | PARTIAL · paired direct and queue driver, formal comparison open |
 | A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · A2 acceptance open |
-| A06 | Linked record identity | WP2 D2 | PARTIAL · A2 acceptance open |
-| A07 | Physical address and layout | WP2 D2 | PARTIAL · A2 acceptance open |
-| A08 | Coverage and publication | WP2 D1 | PARTIAL · A2 acceptance open |
-| A09 | Primitive contracts | WP3 D3 | PARTIAL · A2 acceptance open |
-| A10 | Executable binding | WP3 D3–4 | PARTIAL · A2 acceptance open |
+| A06 | Linked record identity | WP2 D2 | PARTIAL · 18 clean linked traces at 1d1077e, general segments open |
+| A07 | Physical address and layout | WP2 D2 | PARTIAL · aligned subrange measured, pitch cases open |
+| A08 | Coverage and publication | WP2 D1 | PARTIAL · 100 early issues over 5120 Down leases, lifecycle open |
+| A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and two provider interventions, reachability open |
+| A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
 | A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · A2 acceptance open |
-| A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · A2 acceptance open |
+| A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 service lookup and 24 paired keys, X1 and X2 open |
 | A13 | Split and placement | WP6 X3 | PARTIAL · A2 acceptance open |
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · A2 acceptance open |
 | A15 | Reachable resource budget | WP6 X5 | PARTIAL · A2 acceptance open |
 | A16 | First issue and exit | WP7 | PARTIAL · A2 acceptance open |
 | A17 | Window rotation | WP7 | PARTIAL · A2 acceptance open |
 | A18 | Continuous work and locks | WP7 | PARTIAL · A2 acceptance open |
-| A19 | Independent eligible work | WP3 D4, WP7 | PARTIAL · A2 acceptance open |
+| A19 | Independent eligible work | WP3 D4, WP7 | PARTIAL · claim, complete and rejoin measured, loan isolation open |
 | A20 | Release and regression | WP8 | PARTIAL · A2 acceptance open |
 
 Required tests include E01 E02 E03 E04 E05 E06 E07 E08, P01 P02 P03,
@@ -99,8 +99,11 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D04 | WP2, routed H | Generalize the full input ABI or expose aligned workspace subranges | Bind equal-page contiguous channel intervals on the routed read edge. Reserve its matching producer/consumer prefix and derive both the CUDA address and the TMA base from the view | W1 and W5 internal, captured external and repeated-slot probes in typed/run.sh | The user ABI and price table remain unchanged. General pitched input, unequal cuts and changes to supply are outside this intervention | dfc6965 |
 | M5.3.1-D05 | WP3, final worker binding | Keep an advisory mode list or lower its group permissions | Require all four kinds of opcode. Bind one combine permission per group in schedule v8 and intersect each runtime warp mask before checking progress | supply.mlir, capability mask and missing opcode negatives | Requires new artifacts. An empty combine domain is illegal. Other per-mode changes outside the supported register mappings are rejected | f314fe9 |
 | M5.3.1-D06 | WP3, short work | Permanent lane group or election for each claim | Derive an owner from the current ticket among all capable participants. Allow one spare claim with bounded work and reunite before reuse | test_worker, test_item_trace and combine claim, completion and rejoin records | A short job can change physical warp without borrowing. Noncollective trace records distinguish a loan from an ordinary owner | f314fe9 |
-| M5.3.1-D07 | WP4, service binding | Host path, raw device overrides or compiled price coordinates | Keep the measured fragment subset for the compiled depth and K values and the predictor grids in an immutable schedule section. Rerun RuntimeTables on selected ranges, provider and preissue changes | C1 omitted coordinate, C2 provider, test_phase_pages and schedule roundtrip | Version 9. Recompile after layout changes. Reject contradictory derived prices. Serialized updates drain readers and keep the graph device pointer | WP4 service change |
-| M5.3.1-D08 | WP4, shared projection | Routed price at valid, new table or unused slot zero | Encode the entry's widest S=1 stream row at count zero for shared work. Both static placement and lease creation read the same price | test_bootstrap and C3 with only the shared Up service perturbed | No extra device words. Static work has no split surcharge. Predictions count real shared K and channel blocks | WP4 service change |
+| M5.3.1-D07 | WP4, service binding | Host path, raw device overrides or compiled price coordinates | Keep the measured fragment subset for the compiled depth and K values and the predictor grids in an immutable schedule section. Rerun RuntimeTables on selected ranges, provider and preissue changes | C1 omitted coordinate, C2 provider, test_phase_pages and schedule roundtrip | Version 9. Recompile after layout changes. Reject contradictory derived prices. Serialized updates drain readers and keep the graph device pointer | 1d1077e |
+| M5.3.1-D08 | WP4, shared projection | Routed price at valid, new table or unused slot zero | Encode the entry's widest S=1 stream row at count zero for shared work. Both static placement and lease creation read the same price | test_bootstrap and C3 with only the shared Up service perturbed | No extra device words. Static work has no split surcharge. Predictions count real shared K and channel blocks | 1d1077e |
+| M5.3.1-D09 | WP4, W5 intervention | Rebuild a historical launcher or change the four charged service words | In an isolated engine copy the routed service at valid into the otherwise static slot. Compare that proxy to the original price with identical cubin, active variants and input tensors | shared/sweep.py, shared_check.py and 24 keys per session | Isolates the current price choice. No public schedule override. Does not measure the whole R53 change | WP5 bench |
+| M5.3.1-D10 | WP5, read-only geometry | Replace the plan pointer, add a second loop or specialize the bootstrap | Compile the identical generated entry with a benchmark-only capture and replay header. Bind each layer to a checked descriptor suffix | descriptors.cuh and paired_plans | Opening, projection, normal plan logging and epilogue stay in place. Descriptor loads and local issue remain in F0. No production mode | WP5 bench |
+| M5.3.1-D11 | WP5, common resources | Infer equality from grid shape or observe a common ceiling and native images | Retain maxntid and replace the one-CTA minimum with a diagnostic maxnreg limit. Read assembler, SASS and driver residency for each actual image | diagnostics/resources.py, physical allocations in each pair | A common ceiling may still give unequal allocations. Never include a capped image in release ranking | WP5 bench |
 
 
 ## Checks and deviations
@@ -251,7 +254,7 @@ physical timeline and release evidence still open.
 
 The independent build of dfc6965 used CUDA_VISIBLE_DEVICES=1 with
 `OUT=/tmp/jqa2/views-data bash reports/m5.3.1/experiments/typed/run.sh`.
-The [full evidence](results/typed) contains the input and final IR, kernel
+The [full evidence](results/typed-dfc6965) contains the input and final IR, kernel
 source and 18 plan records from one clean checkout. Each record carries
 the experiment command, UUID, file hashes and build revision. Run
 `bash reports/m5.3.1/experiments/verify.sh --views` to check the exact file
@@ -367,3 +370,147 @@ Production and test sources matched the primary tree byte for byte.
 `scripts/check.sh` passed 30 lit files, 36 CUDA tests, 381 pytest cases,
 one optional checkpoint skip, lint and formatting. The optimized offline
 archive self-test passed. D3 and D4 still need the repriced device replay.
+
+### Clean replay of WP2–4 on 1d1077e
+
+The services worktree used a fresh native build. The commands below used
+separate idle devices for independent diagnostics. Each invocation contains
+its own UUID. The records are not combined into a single execution timeline.
+
+```sh
+exp=reports/m5.3.1/experiments
+CUDA_VISIBLE_DEVICES=1 OUT=/tmp/jqa2/service-contracts bash "$exp/contracts/run.sh"
+CUDA_VISIBLE_DEVICES=2 OUT=/tmp/jqa2/service-views bash "$exp/typed/run.sh"
+CUDA_VISIBLE_DEVICES=3 OUT=/tmp/jqa2/service-claims bash "$exp/workers/run.sh"
+bash "$exp/verify.sh" --views
+bash "$exp/verify.sh" --protocols "$(git rev-parse 1d1077e)"
+PYTHONOPTIMIZE=1 bash "$exp/verify.sh" --self-test
+```
+
+The [typed replay](results/typed) passed 18 checks, with 100 of 5120 Down
+issues preceding a pre-release mark outside the requested interval.
+The [contract inventory](results/contracts) covers the ten entry points,
+40 suffixes, 41 expected rejections and two successful provider edits.
+The self-test removes a real typed trace and substitutes the old C2 table
+in separate copies. Both fail at the intended checker with Python assertions
+disabled. Removing a shared timing event also fails. The complete gate is open.
+
+| Probe | Measured word or lease price before and after | Routed owner changes / matching leases | Scope |
+|---|---|---:|---|
+| C1 | 967 to 1208 | 3 / 1512 | W1, synthetic completed prime grid. The single-hole twin fails before publication |
+| C2 | 1102 to 1151 | 0 / 4760 | W2, measured provider services. A changed word need not move work |
+| C3 | 26280 to 32584 | 358 / 2432 | W5, isolated shared Up perturbation. Routed packed price stays at 973 |
+
+The [worker logs](results/workers) bind supply to 1512 W1 external and
+2712 W5 internal actual chains. Self supplied all chains locally. Delegate
+ran one feed per chain in both cases. Each restricted group executed all
+432 W1 or 800 W5 combines, with matched completion and rejoin records.
+The two groups were disjoint. Excluding both was rejected. These are
+repriced D3 and D4 observations. They do not isolate fixed ownership,
+general credit pressure, arbitrary register mappings or all cancellation cases.
+
+### W5 price-only reversal
+
+From the clean 1d1077e worktree, the script was invoked by absolute path
+with CUDA_VISIBLE_DEVICES=1 and OUT=/dev/shm/a2-shared-1, then repeated
+in new directories. The [driver](experiments/shared/sweep.py) is identified
+separately by its SHA-256 in the stamp. The clean worktree provided all bench
+helpers and production code. The [raw events](results/shared) and
+[second session](results/shared-repeat) retain the clocks, attempts, graph
+checks, input and table hashes, placement pairs and all output witnesses.
+`bash reports/m5.3.1/experiments/verify.sh --shared "$(git rev-parse 1d1077e)"`
+reconstructs both price rows, verifies static costs, checks the full rotated
+layer set and recomputes drift, medians and ratios. The proxy copies four
+routed service fields at valid into slot zero on one private device table.
+The second engine uses the unmodified production table. The cubin is common
+within each pair. Neither graph contains tracing or a table copy.
+
+All 24 seed 7301 keys used two rotations and had identical paired outputs,
+cuts and static owners. Changing the static row changed 22241 of 47786
+routed initial owners on layer zero. Including 21600 static leases gives
+the historical denominator 69386. Across both layers the corresponding
+routed count is 44448 of 95550. R53's 17690 was observed under different
+service semantics. These measurements do not estimate the total R53 to N
+change. The proxy and production prices were both resolved on 1d1077e.
+
+The geometric mean of proxy time divided by production time was 1.00951
+for session one and 1.00439 for session two. Session one repeated one key
+after drift. All retained attempts met the direction threshold. The first
+session had six improvements over 3 percent, the second five. Natural 4,
+hot:8 64 and zipf:1.2 1024 crossed that band both times. Four slowdowns
+crossed it both times, uniform 256 and 1024, zipf:1.2 64 and natural 1024.
+Changing the price is a correctness fix. These sessions provide no basis
+for promoting a performance policy or for reverting to an incorrect price.
+
+The second invocation first failed require_idle before any measurement.
+A new directory was used after the device was available. In the completed
+second session uniform 4 changed from about 360 to 1000 microseconds on
+both arms, with 144 of 200 retained samples above 1.5 times the minimum.
+The direction drift test did not flag that simultaneous change.
+The [third session](results/shared-monitor) used the same UUID and seed
+with a separate nvidia-smi process sample every half second. The
+[485 samples](results/shared-monitor/device.gz) reporting a process all
+identify the experiment PID. Uniform 4 returned to 359.772 and 361.612
+microseconds. The cause of the earlier anomaly is unknown. All original
+samples remain archived. The third geometric mean was 1.00419, with all
+four prior repeated slowdowns and the same three repeated improvements.
+The independent compilations have distinct binary hashes. Only pairs
+within one invocation share an image. These runs reuse one seed.
+
+```sh
+PYTHONPATH=reports/m5.3.1/experiments python - <<'PY'
+from pathlib import Path
+from subprocess import check_output
+from shared_check import describe, shared
+sha = check_output(["git", "rev-parse", "1d1077e"], text=True).strip()
+for name in ("shared", "shared-repeat", "shared-monitor"):
+    describe(shared(Path("reports/m5.3.1/results") / name, sha))
+PY
+```
+
+The repriced D3 pair itself moved 2 of 1512 W1 initial owners and 109
+of 2712 W5 owners. An [additional intervention](results/fixed) therefore
+held all prices and placements fixed on the self cubin. The services
+checkout ran the fixed/run.sh driver by absolute path with CUDA_VISIBLE_DEVICES=0,
+CLAIMS=/tmp/jqa2/service-claims and OUT=/tmp/jqa2/fixed-1. Substituting
+only the typed delegate mask yielded 1512 and 2712 matched feed events
+respectively. The self controls had zero feeds. In each pair the domain,
+owners, unit costs and outputs were identical. The offline checker decodes
+both tables and joins physical providers and consumers. These traces
+isolate the branch and handoff, without a timing claim.
+
+## WP5 • Full diagnostic executor
+
+The paired driver captures the direct geometry separately for each layer
+and refreshes it for changed X. A diagnostic pre-include supplies the
+capture and replay types. The runtime suffix holds counts, prefixes,
+intervals, goals and immutable leases only. The normal plan pointer is
+untouched. Upload and capture occur outside Graph timing. F1 and F2 use
+the same overrides with dispatch changed. The normal N and R53 entries
+come through prepare. A separate per-layer plan observation is joined to
+the corresponding graph result. It is a different invocation from the
+timed events. Local order is unknown until a physical trace is joined.
+
+The first development checks used the W1 natural 1 and W4 hot:8 1024
+smoke pilots. No pilot is in the release matrix. The W1 native F0 and
+F1 allocations differed. Passing a global maxrregcount did not constrain
+this launch-bounded entry. A diagnostic PTX limit produced a common
+allocation for the W1 construction pair, while F2's actual use was
+different in the bounded selection pair. On W4 the first unconstrained
+200-register diagnostic failed the resident grid check before launch.
+This invalid pilot was discarded from comparison. The driver now checks
+the file budget per thread and the register quantum before assembly.
+A fresh W4 assembly and module load at 168 showed one resident CTA for
+both direct images, with no stack or spills. No production behavior
+changed. The raw Graph archive now uses lossless XZ across adjacent
+JSON lines. It keeps all directions and rejected first attempts. The
+G0 and G1 obligations still include independent admission across all
+peers, local order, L0–L5, the complete matrices and the regression audit.
+
+The WP5 bench gate ran `CUDA_VISIBLE_DEVICES=2 scripts/check.sh` in
+the isolated ab build. It passed 30 lit files, all 36 CUDA tests and 381
+pytest cases in 1363.18 seconds of pytest time. The one optional checkpoint
+case skipped. Lint and formatting passed. The gate does not cover the new
+diagnostic bench tools. Their separate checks passed ruff, clang-format,
+normal and optimized verifier tests, and the targeted device checks above.
+Formal six-point results and the release gate remain outstanding.

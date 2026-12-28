@@ -202,3 +202,83 @@ def workers(path: Path, revision: str) -> None:
                 )
                 groups.append(group)
         require(not groups[0] & groups[1], "D4 identical executor")
+
+
+def fixed(path: Path, revision: str) -> None:
+    """Join both typed service tables to the one common frozen-price cubin."""
+    import hashlib
+
+    for w in ("W1", "W5"):
+        record = get(path / "fixed" / (w + ".json.gz"), revision)
+        artifacts = [
+            get(path / "workers" / w / (m + ".json.gz"), revision) for m in ("self", "delegate")
+        ]
+        tables = [
+            gzip.decompress((path / "fixed" / (w + "-" + m + ".bin.gz")).read_bytes())
+            for m in ("self", "delegate")
+        ]
+        require(
+            record["images"]
+            == [hashlib.sha256(t).hexdigest() for t in tables]
+            == [r["files"]["runtime.bin"] for r in artifacts],
+            "fixed image",
+        )
+        require(record["cubin"] == artifacts[0]["files"]["kernel.cubin"], "fixed cubin")
+        start = record["start"] * 4
+        end = start + 4 * 256
+        require(0 < start < end <= len(tables[0]) == len(tables[1]), "feed offset")
+        left, right = record["runs"]
+        require(
+            all(left[k] == right[k] for k in ("output", "inputs", "domain", "leases"))
+            and left["output"] == artifacts[0]["output"]
+            and left["inputs"] == artifacts[0]["inputs"],
+            "frozen work",
+        )
+        for use, run in enumerate((left, right)):
+            table = tables[0][:start] + tables[use][start:end] + tables[0][end:]
+            require(
+                run["sha"] == hashlib.sha256(table).hexdigest()
+                and run["feed"] == np.frombuffer(table[start:end], dtype="<u4").tolist(),
+                "fixed provider table",
+            )
+            jobs = [dict(zip(run["fields"], r, strict=True)) for r in run["events"]]
+
+            def by_key(kind, jobs=jobs):
+                selected = [r for r in jobs if r["kind"] == kind]
+                indexed = {
+                    tuple(
+                        r[k]
+                        for k in (
+                            "lease",
+                            "phase",
+                            "expert",
+                            "block",
+                            "row",
+                            "variant",
+                            "page",
+                            "pages",
+                        )
+                    ): r
+                    for r in selected
+                }
+                require(len(selected) == len(indexed), "duplicate fixed task")
+                return indexed
+
+            feeds, chains = by_key(4), by_key(5)
+            require(
+                len(chains) == artifacts[0]["counts"]["chains"]
+                and all(
+                    r["delegated"] == use == run["feed"][r["variant"]] for r in chains.values()
+                ),
+                "fixed chain",
+            )
+            require(set(feeds) == (set(chains) if use else set()), "fixed handoff")
+            for key, r in feeds.items():
+                c = chains[key]
+                require(
+                    r["sm"] == c["sm"]
+                    and r["warp"] // 4 != c["warp"] // 4
+                    and r["executors"] == 1
+                    and c["executors"] == 4,
+                    "fixed executor",
+                )

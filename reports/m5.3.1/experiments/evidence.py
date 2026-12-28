@@ -8,7 +8,7 @@ import zlib
 from statistics import median
 
 import numpy as np
-from matrix import GROUPS, R53, WORKLOADS, patch
+from matrix import GROUPS, R53, REGISTER_CAP, WORKLOADS, patch
 
 
 class Reject(ValueError):
@@ -203,10 +203,11 @@ def check_series(table: dict, admission: dict, captures: set) -> list:
         identity = {
             k: v
             for k, v in observation.items()
-            if k not in ("warmup", "events_ms", "samples_us", "capture")
+            if k not in ("warmup", "events_ms", "samples_us", "capture", "preparation", "plans")
         }
         require(
-            identity == {k: v for k, v in admission.items() if k != "capture"},
+            identity
+            == {k: v for k, v in admission.items() if k not in ("capture", "preparation", "plans")},
             "admission and timing identity",
         )
         require(observation["capture"] not in captures, "capture reuse")
@@ -234,6 +235,10 @@ def check_point(point: dict, groups: tuple, captures: set) -> list:
     )
     require(0 < point["layers"] <= 16 and point["uuid"], "layer count or UUID")
     require(set(point["groups"]) == set(groups), "experiment coverage")
+    if "construction" in groups and point["kind"] == "measurement":
+        require(
+            point["comparison"] == paired_plans(point["groups"], point["layers"]), "arm comparison"
+        )
     common = None
     rows = []
     for group in groups:
@@ -260,6 +265,28 @@ def check_point(point: dict, groups: tuple, captures: set) -> list:
         require(1 <= len(attempts) <= 2, "attempt count")
         for i, attempt in enumerate(attempts):
             require(retry, "unexpected retry")
+            if point["kind"] == "measurement":
+                clocks = attempt["clocks"]
+                require(len(clocks) == 2 and all(len(r) == 2 for r in clocks), "direction clocks")
+                for turn in clocks:
+                    for state in turn:
+                        require(
+                            state["processes"]
+                            and set(state["processes"]) <= set(session["worker_pids"]),
+                            "foreign GPU processes",
+                        )
+                        require(
+                            all(
+                                float(state[k]) > 0
+                                for k in (
+                                    "clocks.sm",
+                                    "clocks.mem",
+                                    "temperature.gpu",
+                                    "power.draw",
+                                )
+                            ),
+                            "invalid telemetry",
+                        )
             table = attempt["results"]
             require(
                 attempt["order"] == list(methods) and set(table) == set(methods), "method domain"
@@ -296,3 +323,123 @@ def check_point(point: dict, groups: tuple, captures: set) -> list:
             retry = bool(drift)
         require(not retry or len(attempts) == 2, "missing retry")
     return rows
+
+
+def paired_plans(groups: dict, layers: int) -> list:
+    """Keep hardware isolation distinct from matching work and ownership."""
+    runs = []
+    reference = None
+    comparisons = []
+    pairs = ["construction", "selection"]
+    if "bounded-construction" in groups:
+        pairs.extend(["bounded-construction", "bounded-selection"])
+    for name in pairs:
+        base_run = groups[name]["admission"][GROUPS[name][0]]["run"]
+        baseline = base_run["physical"]
+        resources = base_run["artifact"]["resources"]
+        for method in GROUPS[name]:
+            item = groups[name]["admission"][method]
+            run = item["run"]
+            ceiling = 0
+            if name.startswith("bounded-"):
+                doc = run["artifact"]["resolved"]
+                limits = doc["limits"]
+                unit = limits["reg_step"]
+                capacity = limits["registers"] // doc["compile"]["kernel"]["threads"]
+                ceiling = min(capacity, REGISTER_CAP, limits["reg_max"]) // unit * unit
+                require(ceiling >= limits["reg_min"], "illegal resource cap")
+            require(run["ceiling"] == ceiling, "resource intervention")
+            for resource, stats in zip(run["artifact"]["resources"], run["physical"], strict=True):
+                require(
+                    resource["resources"]["registers"] == stats["registers"]
+                    and (not ceiling or stats["registers"] <= ceiling)
+                    and stats["active"] > 0
+                    and resource["smem_bytes"] == stats["dynamic"]
+                    and stats["instructions"]
+                    and digest(stats["sass"])
+                    and stats["barriers"] > 0,
+                    "physical resources",
+                )
+            plans = run["plans"]
+            require([p["layer"] for p in plans] == list(range(layers)), "plan rotation")
+            for p in plans:
+                error = next(e for e in item["errors"] if tuple(e["index"]) == (0, 0, p["layer"]))
+                require(
+                    p["ids"] == error["ids"] and p["output"] == error["output"],
+                    "plan and graph disagree",
+                )
+                require(
+                    p["leases"] > 0 and p["epoch"] > 0 and p["transfers"] == p["migrations"] == 0,
+                    "unexpected placement",
+                )
+                require(
+                    p["supply"] == run["artifact"]["resolved"]["runtime"]["tables"]["feed"],
+                    "provider binding",
+                )
+            if method == "jq-f0":
+                records = run["preparation"]["records"]
+                require(
+                    len(records) == 2 * layers and digest(run["descriptor"]["blob"]),
+                    "F0 capture coverage",
+                )
+                for i, p in enumerate(plans):
+                    require(
+                        records[i]["ids"] == p["ids"] and records[i]["count"] == p["leases"],
+                        "stale F0 descriptor",
+                    )
+                changed = next(e for e in item["errors"] if e["index"][0] == 3)
+                require(records[-1]["ids"] == changed["ids"], "stale changed-input descriptor")
+            if reference is None:
+                reference = plans
+            for p, q in zip(reference, plans, strict=True):
+                match = dict(
+                    semantics=(p["ids"], p["output"]) == (q["ids"], q["output"]),
+                    decomposition=p["decomposition"] == q["decomposition"]
+                    and p["phases"] == q["phases"],
+                    placement=p["owner"] == q["owner"] and p["executor"] == q["executor"],
+                    supply=p["supply"] == q["supply"],
+                )
+                require(all(match.values()), "unequal arms " + name + " " + method)
+
+                def budget(rows):
+                    return [
+                        {k: r[k] for k in ("threads", "grid", "workers", "smem_bytes", "resources")}
+                        for r in rows
+                    ]
+
+                def allocation(items):
+                    return [
+                        tuple(
+                            i[f]
+                            for f in (
+                                "static",
+                                "dynamic",
+                                "active",
+                                "local",
+                                "registers",
+                                "barriers",
+                            )
+                        )
+                        for i in items
+                    ]
+
+                comparisons.append(
+                    dict(
+                        group=name,
+                        method=method,
+                        layer=p["layer"],
+                        **match,
+                        local_order=None,
+                        resources=budget(resources) == budget(run["artifact"]["resources"])
+                        and allocation(baseline) == allocation(run["physical"]),
+                    )
+                )
+            runs.append(run)
+    for i in range(0, len(runs), 4):
+        require(runs[i + 1]["artifact"] == runs[i + 2]["artifact"], "two F1 artifacts differ")
+        for j, r in enumerate(runs[i : i + 4]):
+            require(
+                r["artifact"]["resolved"] == runs[j]["artifact"]["resolved"],
+                "resource schedule changed",
+            )
+    return comparisons
