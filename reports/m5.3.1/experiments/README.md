@@ -330,9 +330,9 @@ for w in W1 W4 W5
 do
   for route in natural mixed
   do
-    dest="$LAB/dot-$w-$route"
+    dest="$LAB/$w-$route"
     bash "$exp/single_row/run.sh" --workload "$w" --route "$route" --out "$dest"
-    bash "$exp/verify.sh" --single-row --results "$dest"
+    bash "$exp/verify.sh" --single-row --results "$dest" >"$dest.json"
   done
 done
 ```
@@ -372,3 +372,51 @@ product and takes the first minimum median among resource-legal rows.
 It checks that the selected configurations are the ones the benchmark
 will read. The tuning inputs match across backends. Their tuning GPUs
 differ, so those absolute times are unsuitable for peer ratios.
+
+The dense and full-engine bundles use the same verification code as
+the live records. Keep the raw directories, and save each successful
+single-row verification as "$dest.json" before packing. The packet
+collector compares the compressed projection to the full timeline and
+the saved result. Every hit is bound to a physical warp and ticket.
+Full device timestamps remain in the regenerated lab.
+
+```sh
+revision=$(git rev-parse 26b0052)
+python "$exp/diagnostics.py" --lab "$LAB" --revision "$revision" --dot --out "$LAB/dense-index"
+python "$exp/diagnostics.py" --lab "$LAB" --revision "$revision" --single-row --out "$LAB/hit-index"
+bash "$exp/verify.sh" --single-row --results "$LAB/hit-index/W1-natural.json.xz"
+bash "$exp/verify.sh" --projections W1 --dot --results "$LAB/dense-index/W1.jsonl.xz"
+```
+
+Set revision to the checkout SHA for a new study. The archived versions
+are in results/dense-26b0052 and results/single-row-26b0052.
+
+## Paired mechanism archive
+
+In the clean measurement checkout at 5840d71, use the native and peer
+interpreters above. Run the following for each W1 through W5 on its
+own idle UUID, or sequentially. Keep the same shard for its bridges.
+
+```sh
+mkdir -p "$LAB/mechanisms"
+w=W1
+bash "$exp/run.sh" --suite mechanisms --seed 919 --workload "$w" --out "$LAB/mechanisms/shard-$w"
+```
+
+After all five shards, pack and verify. The reader reconstructs pair
+statistics independently from the raw records. The last command can
+also be used directly on the checked-in archive without any GPU.
+
+```sh
+PYTHONPATH="$exp" python -O -c 'from archive import pack_suite
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+pack_suite(root / "mechanisms", root / "paired", "mechanisms", 919)' "$LAB"
+bash "$exp/verify.sh" --paired mechanisms --results "$LAB/paired"
+bash "$exp/verify.sh" --paired mechanisms --results "$exp/../results/mechanisms-5840d71"
+```
+
+For the native rechecks run peers/run.sh and peer_archive.py separately
+for deepgemm, flashinfer, trtllm-cutlass and trtllm-vanilla. The compressed
+files under results/peers-5840d71 use --qualification with the same names.

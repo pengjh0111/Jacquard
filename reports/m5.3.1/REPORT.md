@@ -11,16 +11,16 @@ All historical measurements are controls only.
 |---|---|---|---|
 | A33 | Equivalent dialects and installed keys | WP0, WP8 | PARTIAL · A1 rename retained, final regression pending |
 | A01 | Input identity and graph boundary | WP0, WP1 | PARTIAL · per-call weights and replay checks, release pending |
-| A02 | Strong tuned controls | WP1, WP5 | PARTIAL · A2 acceptance open |
-| A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · early shared replay repaired, six points checked at 91908a8 |
-| A04 | Direct and fixed queue | WP5 L4 | PARTIAL · paired six points at 91908a8, full 71 open |
+| A02 | Strong tuned controls | WP1, WP5 | PARTIAL · 97 tuned SGLang pairs at 5840d71, peer release open |
+| A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · shared replay repaired, 71 keys plus 26 bridges at 5840d71 |
+| A04 | Direct and fixed queue | WP5 L4 | PARTIAL · 71 paired keys at 5840d71, local order and resource controls open |
 | A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · three physical arms and W1 trace, peer attribution open |
 | A06 | Linked record identity | WP2 D2 | PARTIAL · 18 clean linked traces at 1d1077e, general segments open |
 | A07 | Physical address and layout | WP2 D2 | PARTIAL · aligned subrange measured, pitch cases open |
 | A08 | Coverage and publication | WP2 D1 | PARTIAL · 100 early issues over 5120 Down leases, lifecycle open |
 | A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and two provider interventions, reachability open |
 | A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
-| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 26b0052 WarpDot probe through F0/F1/F2, clean paired trials open |
+| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 26b0052 on 18 F0/F1/F2 comparisons, automatic service and L5 open |
 | A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 service lookup and 24 paired keys, X1 and X2 open |
 | A13 | Split and placement | WP6 X3 | PARTIAL · A2 acceptance open |
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · A2 acceptance open |
@@ -111,7 +111,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D16 | WP5, external bridge | Recompute a router answer or preserve the first accepted output | Save the actual internal replay at layer zero after admission. Join its X, IDs, probabilities, state, device and seed to the independent single-layer external pair | measure.py capture_routing and archive.check_suite | 26 additional controls. No internal/external ratios or changes to the 71-key denominator | b8cb45e |
 | M5.3.1-D17 | WP5, peer selection | Use the nearest key or search the installed grid | Add explicit shape search with raw event arrays and exclusions. Treat native graph errors as exclusions and check tuned entries against the grid | tune.py, peers/collect.py and qualification.py | Tuning and collection are separate. An absent or failed peer cannot win a point | b8cb45e |
 | M5.3.1-D18 | WP6, single-row projection | Direct global loads with 32 lanes per row or an octet on each swizzled panel | Use the latter in one WarpDot body for all four warps, with an FP32 sum across panels and the existing partial and epilogue ABI. Expose only a full-compile phase probe with frozen row8 prices | test_warp_dot, lit/warp/single_row, levels and single_row | Keeps asynchronous page retirement and F0/F1/F2 comparable. Changed lane mapping requires new measurements. No automatic eligibility or inherited A1 times | 26b0052 |
-| M5.3.1-D19 | WP5, peer identity and repetition | Abort a suite on the first mismatch or keep each independent exclusion | Require all numerical and input checks. Record differing fields for equal-input replays and exclude that key. Identify bundled DeepGEMM by the loaded extension and its owning wheel. Preserve native TensorRT-LLM router outputs in the same call | qualification, observations, frameworks and peer_archive | No second top-k or alternate timing path. The off-grid winners are checked against the complete search and installed tables | WP5 peer audit |
+| M5.3.1-D19 | WP5, peer identity and repetition | Abort a suite on the first mismatch or keep each independent exclusion | Require all numerical and input checks. Record differing fields for equal-input replays and exclude that key. Identify bundled DeepGEMM by the loaded extension and its owning wheel. Preserve native TensorRT-LLM router outputs in the same call | qualification, observations, frameworks and peer_archive | No second top-k or alternate timing path. The off-grid winners are checked against the complete search and installed tables | 5840d71 |
+| M5.3.1-D20 | WP6, physical hit evidence | Retain only a hit count or keep the identity packets | Store every ticket, claimant, unit, coordinate and dot hit in little-endian words. Cross-check the reconstruction against the full observation before packing | single_row/index.py, selftest and single-row-26b0052 | Rechecks phase eligibility, placement, order and counts within the budget. Full timing histories still require regeneration | WP6 measurements |
 
 
 ## Checks and deviations
@@ -880,3 +881,175 @@ seconds. Lint and formatting passed. Separate checks covered the bench
 and report sources, the optimized offline self-test, the tuner and
 all nine archived method domains. The four domains containing
 exclusions returned nonzero with the expected exclusion diagnostic.
+
+## WP6 • Single-row measurements at 26b0052
+
+The clean reduction worktree used the driver loops in
+[experiments/README.md](experiments/README.md#wp6-single-row-projection).
+The [dense records](results/dense-26b0052) cover all five workloads,
+12 row counts, five implementations and nine forward/reverse contrasts.
+The [whole-layer packets](results/single-row-26b0052) retain the measured
+execution identities and all ABBA samples. Both reductions passed with
+Python optimization enabled. Removing one observed hit while retaining
+its unit and mask fails with "physical single-row eligibility".
+The four sanitizer modes on test_warp_dot reported zero errors and
+racecheck reported zero hazards. This coverage applies to the standalone
+CUDA fixture only. See [tool output](results/single-row-26b0052/sanitizer.txt).
+
+### Dense one-row medians in microseconds
+
+Each cell gives packed row8 followed by WarpDot. These are hot diagnostic
+projections with independent checks. The L3 probe has a dense H boundary.
+It cannot establish cost at a routed split or cross-CTA band publication.
+
+| Shape | L0 Up | L0 Down | L1 Up | L1 Down | L2 prime Up | L2 prime Down | L3 |
+|---|---|---|---|---|---|---|---|
+| W1 | 16.58/16.83 | 8.75/8.85 | 16.61/16.88 | 8.73/8.88 | 56.48/57.08 | 24.45/24.86 | 24.97/25.27 |
+| W2 | 28.75/29.31 | 12.81/13.12 | 28.68/29.26 | 12.78/13.35 | 105.21/107.14 | 40.78/41.86 | 44.03/45.57 |
+| W3 | 16.56/16.82 | 10.80/10.21 | 16.56/16.78 | 10.81/10.26 | 56.40/57.00 | 29.74/30.69 | 26.13/26.62 |
+| W4 | 82.22/82.71 | 101.61/105.97 | 125.38/127.85 | 101.66/105.94 | 125.47/127.94 | 373.35/389.41 | 226.95/234.45 |
+| W5 | 16.64/16.78 | 12.06/12.32 | 16.59/16.78 | 12.08/12.33 | 56.48/57.07 | 37.87/38.98 | 28.26/28.60 |
+
+Across 2,700 contrasts, 10/1/1/4/3 exceeded the directional drift band
+by workload respectively. None in the one-row table did. These shape
+scans retain the two directions without a drift retry. They are exploratory.
+The W3 Down advantage at L0 and L1 disappears at L2. All five L3 medians
+increase. No additive breakdown follows from different grids or added work.
+The dot function has LDS.128, FFMA and shuffle instructions without HGMMA.
+Each other function has matrix instructions. For W1 at two and 38 rows,
+the token-axis matrix path requests 147456 and 2801664 activation bytes
+and issues a nominal 603979776 matrix FLOP at each size. Row8 requests
+294912 and 5603328 bytes and schedules 75497472 and 377487360 matrix FLOP.
+Dot has those same logical activation requests, 9437184 and 179306496
+scalar FP32 FMA, zero matrix FLOP and 18874368 and 358612992 requested
+weight bytes. All are shape accounting before cache effects. The dense
+dot grid repeats the weight traversal for each row.
+
+### Whole-layer withdrawal
+
+Natural is internal B=1. Mixed is external B=2 with one common expert
+and both singleton and multirow work. Each sequence follows masks
+0/1/2/3 for the row8 control, Up only, Down only and both. Other routed
+counts use packed TokenM throughout. Times are uninstrumented microseconds
+per graph call. Hits are observed Up/Down executions across independent
+layers in the detailed both-phase case. The last column is the largest
+normalized error across all four masks and all replayed outputs.
+
+| Input | Arm | Median µs | Registers | Hits | Error |
+|---|---|---|---|---|---|
+| W1-mixed | F1 | 228.57/233.81/232.01/231.44 | 247/244/244/244 | 1344/1792 | 0.28818 |
+| W1-mixed | F0 | 191.33/194.31/190.04/192.22 | 247/244/244/244 | 1344/1792 | 0.28818 |
+| W1-mixed | F2 | 257.82/259.50/258.10/262.82 | 249/245/245/245 | 1344/1792 | 0.28818 |
+| W1-natural | F1 | 158.27/159.34/156.06/155.69 | 255/243/243/243 | 1152/1536 | 0.32680 |
+| W1-natural | F0 | 123.66/126.10/124.00/123.09 | 247/243/243/243 | 1152/1536 | 0.32680 |
+| W1-natural | F2 | 174.91/177.16/177.96/177.79 | 255/255/255/255 | 1152/1536 | 0.32680 |
+| W4-mixed | F1 | 595.97/607.91/602.44/617.25 | 168/168/168/168 | 3584/512 | 0.28653 |
+| W4-mixed | F0 | 556.98/578.31/568.55/588.98 | 168/168/168/168 | 3584/512 | 0.28653 |
+| W4-mixed | F2 | 619.10/633.93/630.36/642.02 | 168/168/168/168 | 3584/512 | 0.28653 |
+| W4-natural | F1 | 564.66/592.78/574.51/604.89 | 168/168/168/168 | 3584/512 | 0.31056 |
+| W4-natural | F0 | 542.92/564.72/556.47/576.62 | 168/168/168/168 | 3584/512 | 0.31056 |
+| W4-natural | F2 | 574.29/587.06/584.94/597.54 | 168/168/168/168 | 3584/512 | 0.31056 |
+| W5-mixed | F1 | 271.51/283.37/277.22/278.80 | 247/244/244/244 | 1760/1280 | 0.33223 |
+| W5-mixed | F0 | 227.56/233.09/230.98/234.64 | 247/244/244/244 | 1760/1280 | 0.33223 |
+| W5-mixed | F2 | 310.18/316.54/315.51/314.80 | 249/245/245/245 | 1760/1280 | 0.33223 |
+| W5-natural | F1 | 211.86/212.44/209.72/210.43 | 255/255/255/255 | 1056/768 | 0.37736 |
+| W5-natural | F0 | 171.82/175.05/174.79/174.74 | 255/255/255/255 | 1056/768 | 0.37736 |
+| W5-natural | F2 | 240.92/243.28/242.90/241.27 | 255/255/255/255 | 1056/768 | 0.37736 |
+
+None of the 72 final full-layer medians had over 3% directional drift.
+All plans matched the frozen price table, routed work, initial placement,
+local ticket order and input identities. The uninstrumented graphs had
+one kernel per call. The W1 natural F1 reduction of 2.58 µs coincides
+with 12 fewer registers. W4 natural F1 increases by 40.23 µs at equal
+register count, and withdrawing Up removes most of that increase. All
+three W4 mixed arms also slow down. There is no broad advantage against
+row8 to promote. The ordinary N comparison, cold independent projections,
+measured calibration and automatic L5 selection remain open. No result
+here estimates the old standalone GEMV gain or the impact of changing
+the automatic baseline. Regenerate the full raw timelines to study time
+ordering beyond the retained packet projection.
+
+## WP5 • Paired mechanisms at 5840d71
+
+[Graph records and original CSV](results/mechanisms-5840d71) came from
+five workload shards at seed 919. Each used a clean native R53, the
+A2 installation and the installed SGLang Triton interpreter. The worker
+held one workload per process. Each key stayed on a single UUID. W1
+used 701b606f, W2 used 344fa712, W3 and W4 used 5b5e235a sequentially
+and W5 used 73c1a37e. Between-model differences include this hardware
+assignment. There were 148 independent layer instances across the 71
+regular keys. A separate 26 single-layer external controls retained the
+first internal replay's X, IDs, scores and weights. All 97 SGLang rows
+used an exact tuned configuration. All required replay indices,
+descriptor bindings and graph events passed the paired reader.
+
+Each metric divides per-call medians within one key and then takes a
+geometric mean. F1a is measured with F0 and F1b with F2. The interval
+resamples paired keys 10,000 times within the specified population.
+Rows from a given graph are never independent replications. The table
+shows means for the first attempt, the prescribed final attempt, the
+58 keys with no final directional drift anywhere, and the metric-specific
+subset excluding drift of either method. The interval is for the final
+attempt on the 71-key empirical population.
+
+| Metric | First | Last | No drift | Pair clean (n) | Key bootstrap 95% |
+|---|---:|---:|---:|---:|---|
+| F0/SGLang | 2.08571 | 2.09192 | 2.10940 | 2.10184 (60) | 1.95204–2.24723 |
+| F1a/F0 | 1.11790 | 1.11866 | 1.10554 | 1.11891 (69) | 1.10361–1.13434 |
+| F2/F1b | 1.05554 | 1.05537 | 1.04911 | 1.05569 (70) | 1.04781–1.06305 |
+| F1b/F1a | 0.99793 | 0.99806 | 0.99726 | 0.99789 (69) | 0.99344–1.00086 |
+| R53/N | 0.99815 | 0.99751 | 0.99618 | 0.99751 (71) | 0.99149–1.00378 |
+| N/SGLang | 2.32917 | 2.33589 | 2.32694 | 2.30684 (61) | 2.17780–2.50815 |
+
+| Stratum | F0/SGLang | F1a/F0 | F2/F1b | F1b/F1a | R53/N |
+|---|---:|---:|---:|---:|---:|
+| W1 | 2.1260 | 1.1360 | 1.0629 | 0.9950 | 0.9883 |
+| W2 | 1.8411 | 1.0580 | 1.0309 | 0.9993 | 0.9951 |
+| W3 | 2.4891 | 1.1501 | 1.0610 | 0.9995 | 0.9866 |
+| W4 | 1.8330 | 1.0471 | 1.0216 | 1.0001 | 1.0020 |
+| W5 | 2.0961 | 1.1242 | 1.0596 | 1.0006 | 1.0110 |
+| B=1–4 | 2.0102 | 1.1751 | 1.0897 | 0.9995 | 0.9958 |
+| B=16–256 | 1.7598 | 1.1031 | 1.0481 | 0.9966 | 1.0025 |
+| B=1024 | 3.4313 | 1.0724 | 1.0211 | 0.9996 | 0.9878 |
+| External bridges only | 1.8913 | 1.1210 | 1.0531 | 1.0011 | 0.9949 |
+
+The 71 keys have no B=8 point. Matching registered resource budgets
+and physical allocations leave 60 construction pairs (1.11854), 29
+selection pairs (1.04615) and 18 keys with both (F0/SGLang 1.99434).
+The matching fields include registers, stack and spills from the entry
+resources, static and dynamic shared memory, local memory, resident
+blocks and barriers. Code size and instruction sequences still differ.
+The plans match their normalized units, assignment, supply and outputs
+on all rotations. Local ticket order is unknown in this collection.
+The geometric means therefore describe paired executor effects.
+Descriptor reads, bootstrap, queue, code layout and overlapping work
+cannot be assigned separate absolute times from these ratios.
+
+Nine regular seed-919 keys had N above 1.03 times R53. These are W1
+uniform at 256 and 1024, zipf at 1024 and hot at 256 and 1024, W3 hot
+at 1024, W5 natural at 256 and uniform at 256 and 1024. W1 hot at 256
+was worst with R53/N 0.91416. They remain investigation targets,
+separate from the 52 historical R52 comparisons at seed 7301. Two
+bridge regressions are also recorded. This study omits the strongest
+legal specialized arm and cannot certify strict G0 or a release.
+
+The [clean peer rechecks](results/peers-5840d71) reproduce all four
+pilot admission counts. DeepGEMM passed 20/20. Both FlashInfer and
+TensorRT-LLM CUTLASS passed 4/20 and differed on 16 equal-input
+replays each. TensorRT-LLM Vanilla failed native Graph capture on
+20/20. The excluded domains deliberately return nonzero. These
+results do not by themselves establish a fastest eligible peer.
+
+Reproduction uses the mechanism and qualification commands in
+[the driver notes](experiments/README.md#paired-mechanism-archive).
+Next steps are the common-budget intervention and physical handoff
+measurements, followed by individual tail interventions.
+
+The WP5–6 archive gate ran `CUDA_VISIBLE_DEVICES=0 scripts/check.sh`
+in a separate installation with a fresh build directory. All 31 lit,
+37 CUDA and 381 Python tests passed. The optional local checkpoint
+test skipped. Pytest took 1408.01 seconds. Lint and formatting passed.
+The report drivers passed separate lint and formatting. Optimized
+verification passed --self-test, --paired mechanisms with the original
+summary, all six --single-row and all five --projections --dot inputs.
+The peer exclusions returned code 2 with "excluded admission points".

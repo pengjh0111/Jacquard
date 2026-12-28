@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import io
 import itertools
+import lzma
 import shutil
 import struct
 import subprocess
@@ -204,6 +205,14 @@ def protocol_faults() -> None:
         data["attempts"][0]["runs"][0]["events_ms"].pop()
         record.write_bytes(gzip.compress(serial(data)))
         invoke(folder, ["--shared", sha], "shared timing")
+        packed = root / "single-row-26b0052" / "W1-natural.json.xz"
+        invoke(packed, ["--single-row"])
+        record = strict(lzma.decompress(packed.read_bytes()))
+        packet = record["jq-f1"]["blocks"][1]["packets"][0]
+        packet["118"] = packet["118"][16:]
+        damaged = folder / "missing-hit.json.xz"
+        damaged.write_bytes(lzma.compress(serial(record)))
+        invoke(damaged, ["--single-row"], "physical single-row eligibility")
         for gate in ("G0", "G1"):
             invoke(folder, ["--gate", gate], "missing suites")
 

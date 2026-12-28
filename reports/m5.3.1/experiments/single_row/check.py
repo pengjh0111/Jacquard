@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import lzma
 import zlib
 from pathlib import Path
 from statistics import median
@@ -108,12 +109,23 @@ def pairs(attempts: list, n: int) -> dict:
 
 
 def verify(root: Path, *, pilot_arm: str | None = None) -> dict:
+    bundle = None
+    if root.is_file():
+        from single_row.index import check
+
+        bundle = strict(lzma.decompress(root.read_bytes()))
+        require(set(bundle) == set(ARMS) and not pilot_arm, "packet arm set")
+        require(all(len(x["blocks"]) == 4 for x in bundle.values()), "packet phase coverage")
     baseline = inputs = stamp = None
     outputs = {}
     result = {}
     for arm in (pilot_arm,) if pilot_arm else ARMS:
         require(arm in ARMS, "single-row arm")
-        data = strict((root / f"{arm}.json").read_bytes())
+        data = (
+            bundle[arm]["data"]
+            if bundle is not None
+            else strict((root / f"{arm}.json").read_bytes())
+        )
         stamp = stamp or data["stamp"]
         w, route, b = stamp["key"]
         require(
@@ -128,8 +140,11 @@ def verify(root: Path, *, pilot_arm: str | None = None) -> dict:
         observations = []
         for mask in range(4):
             folder = root / str(mask) / arm
-            meta = strict((folder / "observation.json").read_bytes())
-            checked = analyze_arm(folder, pilot=bool(pilot_arm))
+            if bundle is None:
+                meta = strict((folder / "observation.json").read_bytes())
+                checked = analyze_arm(folder, pilot=bool(pilot_arm))
+            else:
+                meta, checked = check(bundle[arm]["blocks"][mask], arm)
             require(checked["stamp"] == dict(stamp, probe=mask), "arm or mask mismatch")
             layers = checked["layers"]
             n = len(layers)
