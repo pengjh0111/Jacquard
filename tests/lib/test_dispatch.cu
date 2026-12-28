@@ -1,3 +1,4 @@
+#define JQ_DIAG_RETAIN_HEAD
 #include "harness.cuh"
 #include "jq/l2/ctrl/dispatch.cuh"
 #include <memory>
@@ -21,6 +22,62 @@ struct Log {
   __device__ void start(Lease l) { atomicAdd(state->began + l.id, 1u); }
   __device__ void complete(unsigned id, jq::l1::Progress *) { atomicAdd(state->ended + id, 1u); }
 };
+struct RetryLog {
+  unsigned key, hits = 0, waits = 0;
+  __device__ void blocked(unsigned id) {
+    if (id != key)
+      __trap();
+    ++waits;
+  }
+  __device__ void reused(unsigned id) {
+    if (id != key)
+      __trap();
+    ++hits;
+  }
+  __device__ void start(Lease l) {
+    if (l.id != key)
+      __trap();
+  }
+};
+
+// Hold every page and delay one publication. Both failures must leave the
+// pending head intact. Neither readiness nor the grant can be memoized.
+__global__ void retry(State *s) {
+  __shared__ Dispatch<capacity, depth, capacity * depth, (64 + 8) * 64 * 2, 64, 64, true> d;
+  __shared__ PhaseStorage<experts, workers, 256> storage;
+  Bootstrap boot(
+      storage,
+      {s->variants, s->load, {{rows, rows}, {pages, pages}}, experts, workers, 13, 1, pages, 0, 0});
+  d.pool.init();
+  boot.build(boot.params, s->counts);
+  if (threadIdx.x)
+    return;
+  DispatchContext c{boot, {s->words, 1}, s->progress, {s->events}, 0, 0};
+  c.hBase = 1;
+  d.reset(c);
+  unsigned id = boot.routed(boot.params, 1);
+  d.local.ranges[3] = {id, id + 1, 1};
+  RetryLog log{id};
+  auto held = d.pool.acquire<depth>(capacity, 0, true);
+  if (!held || d.start(c, log) || log.hits || log.waits != 1 || d.current.id != id ||
+      !d.current.projection)
+    __trap();
+  auto &l = d.current;
+  unsigned event = c.hBase + boot.hOffset(l.expert);
+  auto target = boot.hTarget(l.expert);
+  for (unsigned i = 0; i < l.blocks; ++i)
+    c.counters.notify(event + i * l.variant.width, target - unsigned(i == l.block));
+  if (d.start(c, log) || log.hits != 1 || log.waits != 2 || d.issued)
+    __trap();
+  c.counters.notify(event + l.block * l.variant.width);
+  if (d.start(c, log) || log.hits != 2 || log.waits != 2 || d.issued || d.local.empty())
+    __trap();
+  d.pool.release<depth>(held, 0);
+  if (!d.start(c, log) || log.hits != 3 || log.waits != 2 || d.issued != 1 || !d.local.empty() ||
+      !d.reserved || d.cursor != l.begin || l.id != id)
+    __trap();
+}
+
 template <bool Direct> __global__ void run(State *s, unsigned target) {
   __shared__ Dispatch<capacity, depth, capacity * depth, (64 + 8) * 64 * 2, 64, 64, Direct>
       dispatch;
@@ -119,6 +176,12 @@ int main() {
                               ? transfer
                               : (capability(WorkKind::chain) | capability(WorkKind::combine));
       check(cudaMemcpy(device, state.get(), sizeof(State), cudaMemcpyHostToDevice));
+      if (direct && target == 13) {
+        retry<<<1, 256>>>(device);
+        check(cudaGetLastError());
+        check(cudaDeviceSynchronize());
+        check(cudaMemcpy(device, state.get(), sizeof(State), cudaMemcpyHostToDevice));
+      }
       if (direct)
         run<true><<<workers, 256>>>(device, target);
       else

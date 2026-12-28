@@ -20,7 +20,7 @@ INCLUDE = Path(__file__).parent / "diagnostics/descriptors.cuh"
 
 @lru_cache(maxsize=16)
 def specialize(
-    base: Path, read: bool | None, ceiling: int = 0, *, timeline: bool = False
+    base: Path, read: bool | None, ceiling: int = 0, *, timeline: bool = False, retain: bool = False
 ) -> driver.Artifact:
     manifest = json.loads((base / "manifest.json").read_text())
     if len(manifest["kernels"]) != 1 or manifest["runtime_bytes"] % 4:
@@ -38,6 +38,13 @@ def specialize(
     ):
         shutil.copyfile(base / file, directory / file)
     options = [] if read is None else ["-include", str(INCLUDE)]
+    if retain:
+        if (
+            read is not None
+            or json.loads((base / "schedule.json").read_text())["compile"]["dispatch"] != "direct"
+        ):
+            raise ValueError("head retention requires the native direct plan")
+        options.append("-DJQ_DIAG_RETAIN_HEAD")
     if timeline:
         if read is False:
             raise ValueError("descriptor capture and timing require disjoint timestamp buffers")

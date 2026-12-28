@@ -80,12 +80,13 @@ def prices(meta: dict, arm: str, n: int) -> tuple:
     return plan, raw
 
 
-def pairs(attempts: list, n: int) -> dict:
-    require(1 <= len(attempts) <= 2, "single-row attempts")
+def pairs(attempts: list, n: int, *, masks: int = 4) -> dict:
+    require(1 <= len(attempts) <= 2, "paired attempts")
     retry = True
     for i, rows in enumerate(attempts):
         require(
-            retry and [a["mask"] for a in rows] == [0, 1, 2, 3, 3, 2, 1, 0], "order or excess retry"
+            retry and [a["mask"] for a in rows] == [*range(masks), *reversed(range(masks))],
+            "order or excess retry",
         )
         for row in rows:
             require(
@@ -100,7 +101,7 @@ def pairs(attempts: list, n: int) -> dict:
                 require(raw > 0, "nonpositive event")
                 numeric(us, raw * 1000 / (2 * n), "replay denominator")
         sums = {}
-        for a, b in zip(rows[:4], reversed(rows[4:]), strict=True):
+        for a, b in zip(rows[:masks], reversed(rows[masks:]), strict=True):
             x, y = a["samples_us"], b["samples_us"]
             sums[a["mask"]] = dict(us=median(x + y), drift=abs(median(y) / median(x) - 1) > 0.03)
         retry = any(row["drift"] for row in sums.values())

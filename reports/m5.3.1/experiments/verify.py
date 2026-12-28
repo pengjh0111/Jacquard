@@ -56,6 +56,7 @@ def main() -> None:
     parser.add_argument("--summary", type=Path)
     mode.add_argument("--timeline", type=Path)
     mode.add_argument("--single-row", action="store_true")
+    mode.add_argument("--retries", action="store_true")
     mode.add_argument("--clock-index", metavar="CODE_SHA")
     mode.add_argument("--qualification", metavar="METHOD")
     mode.add_argument("--tuning", metavar="CODE_SHA")
@@ -69,8 +70,10 @@ def main() -> None:
     if args.dot and not args.projections:
         parser.error("--dot requires --projections")
     if args.self_test:
+        from retries.check import faults
         from selftest import self_test
 
+        faults()
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
     elif args.tuning:
@@ -104,6 +107,10 @@ def main() -> None:
         from clock_index import verify
 
         print(json.dumps(verify(args.results, args.clock_index), allow_nan=False))
+    elif args.retries:
+        from retries.check import verify
+
+        print(json.dumps(verify(args.results), allow_nan=False))
     elif args.single_row:
         from single_row.check import verify
 

@@ -53,7 +53,12 @@ def capture(path, ds, job, method, mode, base, stamp):
             else:
                 meta.update(record)
         else:
-            artifact = specialize(base.dir, None, timeline=True) if trace else base
+            retain = stamp.get("retain", False)
+            artifact = (
+                specialize(base.dir, None, timeline=trace, retain=retain)
+                if retain or trace
+                else base
+            )
             engine = jq.Engine(artifact, num_layers=n)
             bind(engine, True)
             refresh = None
@@ -84,7 +89,7 @@ def capture(path, ds, job, method, mode, base, stamp):
         ]
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         output = Path(tmp) / "graph.pt"
-        nodes = [] if "probe" in stamp else None
+        nodes = [] if "probe" in stamp or "retain" in stamp else None
         obs.graph_outputs(normal, data, str(output), change, node_log=nodes)
         if nodes is not None:
             meta["nodes"] = nodes

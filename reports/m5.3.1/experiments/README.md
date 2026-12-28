@@ -420,3 +420,38 @@ bash "$exp/verify.sh" --paired mechanisms --results "$exp/../results/mechanisms-
 For the native rechecks run peers/run.sh and peer_archive.py separately
 for deepgemm, flashinfer, trtllm-cutlass and trtllm-vanilla. The compressed
 files under results/peers-5840d71 use --qualification with the same names.
+
+## Direct retries
+
+Use the same clean compiler, isolated cache and idle GPU as timeline.
+One key needs a fresh external directory, up to 20 GiB of scratch and
+a four-hour timeout. The seven keys have the timeline index order. Run
+each in its own process. The pilot option cannot pass the formal reader.
+
+```sh
+for index in 0 1 2 3 4 5 6
+do
+  folder="$LAB/retry-$index"
+  bash "$exp/retries/run.sh" --index "$index" --out "$folder"
+  bash "$exp/verify.sh" --retries --results "$folder" > "$folder.json"
+done
+nvcc -arch=sm_90a -std=c++20 -lineinfo -O3 "$exp/retries/transfer.cu" -o "$LAB/transfer"
+compute-sanitizer --tool racecheck --error-exitcode 1 "$LAB/transfer"
+compute-sanitizer --tool racecheck --kernel-name kns=retry --error-exitcode 1 build/tests/lib/test_dispatch
+compute-sanitizer --tool racecheck --error-exitcode 1 build/tests/lib/test_dispatch
+```
+
+Run each sanitizer probe independently and keep its exit code. The
+cross-warp release/acquire control and the complete test_dispatch
+racecheck are expected to require investigation on this toolchain.
+For a pre-intervention timeline, run the following with the corresponding
+uncompressed lab and no retention tag.
+
+```sh
+PYTHONPATH="$exp" python -O -c 'from pathlib import Path
+from retries.check import inspect
+import sys
+for i in range(7):
+    rows = inspect(Path(sys.argv[1]) / f"clocks-{i}/jq-f1", False)
+    print(i, [sum(r[k] for r in rows) for k in ("attempts","retries","cross_warp","after_resource")])' "$LAB"
+```

@@ -119,6 +119,10 @@ struct Dispatch {
     issued = completed = retired = head = tail = cursor = stop = 0;
     nextPoll = doneCost = 0;
     current.end = 0;
+#ifdef JQ_DIAG_RETAIN_HEAD
+    if constexpr (Direct)
+      current.id = UINT_MAX;
+#endif
     reserved = {};
     mode.init(c.modes.entries && c.modes.entries[0] ? c.modes.entries[0] - 1 : 0);
   }
@@ -222,7 +226,19 @@ struct Dispatch {
       return false;
     }
     auto dependency = [&](unsigned id) {
-      current = b.create<Direct>(id, c.owner);
+#ifdef JQ_DIAG_RETAIN_HEAD
+      // Only the opening lock or the unique control item can write current.
+      // Direct removes a head before locate can advance the unit. A retry
+      // can therefore retain geometry, but never a ready result or grant.
+      if (Direct && id == current.id) {
+#ifdef JQ_KERNEL_TIMING
+        timing::mark(119, id);
+#endif
+        if constexpr (requires { log.reused(id); })
+          log.reused(id);
+      } else
+#endif
+        current = b.create<Direct>(id, c.owner);
       if (current.projection)
         return HiddenReady{c.counters, c.hBase}(current, b.hOffset(current.expert),
                                                 b.hTarget(current.expert), BandWords,
