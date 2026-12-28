@@ -119,7 +119,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D24 | WP8, disputed decode | Replay routing after the fact or sample actual method arguments and results | Observe softmax selection and expert calls in an isolated diagnostic process. Copy before a possibly in-place expert call. Stamp capture and count on device and read only the last step after the matching history | service/prefix_layers.py, service/audit.py and service/check.py | The ordinary profile remains independent of diagnostic copies. A Graph-enabled worker can execute eager prefill. Score ties and layer errors can be evaluated separately | 98688a8 |
 | M5.3.1-D25 | WP7, evidence capacity | Drop rotations or share identical records | Use a per-point dictionary and losslessly restore raw binary32 events, denominators, plans and all loan decisions. Keep standalone dispatches outside loans by count and digest. Validate the full protocol before extraction and again on read | compact.py, loans.py, bundle.py and selftest.py | Complete clock samples stay available. Standalone dispatch order requires regenerating the diagnostic run | f75f086 |
 | M5.3.1-D26 | WP7, frame order | Treat the epilogue as completion or measure marker skew separately | Compare adjacent physical ticket lifetimes, check ordered retirement in CUDA and report only instrumented skew | rotation/read.py, test_dispatch.cu and rotation-5840d71 | Avoids charging concurrent execution to the critical path. Completion store times remain unobserved | f75f086 |
-| M5.3.1-D27 | WP2, routed hidden matrix | Extend the external tensor ABI or pad a real internal matrix | Use the common typed row stride as the physical descriptor width and the store leading dimension. Retain logical K for arithmetic and dependency cuts | views.mlir, typed_access.py and relations.py compare shifted and padded layouts | Adds only the declared internal storage. No policy change, schedule change or new user layout | WP2 pitch |
+| M5.3.1-D27 | WP2, routed hidden matrix | Extend the external tensor ABI or pad a real internal matrix | Use the common typed row stride as the physical descriptor width and the store leading dimension. Retain logical K for arithmetic and dependency cuts | views.mlir, typed_access.py and relations.py compare shifted and padded layouts | Adds only the declared internal storage. No policy change, schedule change or new user layout | a59edf2 |
+| M5.3.1-D28 | WP3, execplan and warp line closure | Trust disjoint intervals or verify the entire launch and storage contract | Derive the required storage and projection bindings once for both lowering and verification. Bind trace presence, target, scheduling fields and launch range at each kernel | storage.mlir and 13 extra stage-10 interventions in contracts/suffix.py | Reject stale and unsupported placement, waits, counts and pitches before emission. New execplan snapshots require an explicit trace bit. Runtime ABI stays at v9 | WP3 layout |
 
 
 ## Checks and deviations
@@ -1434,3 +1435,46 @@ the optimized evidence self-test passed. The typed archive writer
 rejected the development run as dirty before publishing a destination.
 The next clean suffix replay must include the additional WP3 layout
 checks. The earlier 18-trace archive remains a separate observation.
+
+## WP3 • Late changes to worker lines and execplan storage
+
+Thirteen additional interventions used the compiler before D28.
+All reached EmitCuda with exit zero. No malformed cubin was launched.
+On the W1 external entry a smaller launch grid was ignored in favor
+of schedule values. A changed interval, target architecture or shortened
+event or workspace region could reach the manifest or generated code.
+A shortened shared-memory page region and the unimplemented static
+placement request were also accepted. A generic overlap check could
+not establish the required region extents.
+
+The W5 internal controls deleted a static placement, changed its worker
+count, added an unimplemented predecessor, changed a grouped stride or
+band count, or deleted routed Down. Deleting Down in an explicitly cut
+fixture already failed because read_parts was nonzero. The normal
+unspecified-cut entry accepted deletion. The new tests use that default
+for the line-closure check. They are separate from the 43 A1 probes.
+
+| Typed edits | Required rejection |
+|---|---|
+| launch_grid, wrong_interval, wrong_target, static_policy | Kernel::verify checks grid, logical range, target and supported static placement |
+| signal_extent, group_extent, panel_extent | Kernel::verify compares complete events, workspace and smem with deriveStorage |
+| absent_down, missing_static, static_count | bindLines requires one Up and Down per present projection domain, each static line placed once over the scheduled workers |
+| late_stride, late_bands, extra_edge | bindLines checks record stride, routed band indexing and the exact representable predecessor set |
+
+The first rebuild used bool as part of an LLVM dense-map key. The
+toolchain rejected its unsigned conversion. The corrected key uses
+unsigned. A replay of old snapshots without the new trace field
+failed on that missing field and was discarded. Rebuilding stages
+08–10 from ten stage-07 inputs and running all four suffixes locally
+passed, including 29 original IR edits and all 13 new semantic
+rejections. This was a host development check. The remaining 14
+historical schedule and pricing probes require the new installed run.
+No launch policy or measured price changed. The required new replay
+is `OUT="$LAB/contracts" bash reports/m5.3.1/experiments/contracts/run.sh`.
+
+The WP3 layout commit passed `CUDA_VISIBLE_DEVICES=0 scripts/check.sh`
+in an isolated build. All 32 lit and 37 CUDA cases passed. Pytest
+took 1349.23 s with 381 passes and one optional local checkpoint skip.
+Lint, formatting, optimized self-test and staged diff checks passed.
+Final progress stress, clean graph admission and all performance gates
+remain open.

@@ -222,7 +222,7 @@ def protocols(lab: Path, root: Path, sha: str) -> None:
             )
     workers(root / "workers", sha)
     fixed(root, sha)
-    contracts(root / "contracts", sha)
+    contracts(root / "contracts", sha, layout=True)
     shared(root / "shared", sha)
 
 

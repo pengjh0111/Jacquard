@@ -622,3 +622,14 @@ python "$exp/bundle.py" unpack "$exp/../results/typed" "$LAB/loose"
 python "$exp/bundle.py" pack "$LAB/loose" "$LAB/repacked"
 cmp "$exp/../results/typed/records.json.xz" "$LAB/repacked/records.json.xz"
 ```
+
+### Storage and launch edits
+
+The contract driver keeps the 43 frozen probe names in cases.
+The independent storage mapping contains thirteen stage-10 edits
+of the normal W1 external and W5 internal entries. Compare each
+observed error with its own required diagnostic and the exact
+stage-10 SHA for that entry. Both normal and traced layouts are
+covered in tests/lit/sched/storage.mlir. The older contracts command
+still reopens the historical measurements. The new archive and both
+release gates require the additional mapping.

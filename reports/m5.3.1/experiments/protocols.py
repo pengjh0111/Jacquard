@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from archive import strict
 from bundle import read
-from evidence import require
+from evidence import digest, require
 
 CONTRACTS = frozenset(
     """
@@ -37,7 +37,46 @@ def get(path: Path, revision: str, files: dict | None = None) -> dict:
     return result
 
 
-def contracts(path: Path, revision: str) -> None:
+STORAGE_DIAGNOSTICS = {
+    "missing_static": "missing static placement",
+    "extra_edge": "unsupported predecessors",
+    "late_stride": "invalid grouped record stride",
+    "absent_down": "incomplete projection lines",
+    "static_count": "inconsistent static placement",
+    "late_bands": "inconsistent routed band count",
+    "launch_grid": "launch disagrees",
+    "signal_extent": 'inconsistent region "h"',
+    "group_extent": 'inconsistent region "pairs"',
+    "panel_extent": 'inconsistent region "pages"',
+    "wrong_target": "target disagrees with jq.target",
+    "wrong_interval": "interval disagrees with schedule",
+    "static_policy": "unsupported static placement",
+}
+
+
+def layout_cases(rows: dict) -> None:
+    require(set(rows["storage"]) == set(STORAGE_DIAGNOSTICS), "layout probe population")
+    for name, diagnostic in STORAGE_DIAGNOSTICS.items():
+        item = rows["storage"][name]
+        stamps = rows["defaults"][item["entry"]]
+        previous = [
+            value
+            for key, value in stamps.items()
+            if key.startswith("10-") and key.endswith(".mlir")
+        ]
+        require(
+            item["stage"] == 10
+            and previous == [item["base"]]
+            and digest(item["mutation"])
+            and item["mutation"] != item["base"]
+            and item["new"] != item["old"]
+            and item["exit"] == 1
+            and diagnostic in item["observed"],
+            "layout probe " + name,
+        )
+
+
+def contracts(path: Path, revision: str, *, layout: bool = False) -> None:
     rows = get(path / "contracts.json.gz", revision)
     expected = {f"W{i}-{m}" for i in range(1, 6) for m in ("internal", "external")}
     require(set(rows["defaults"]) == expected, "entry coverage")
@@ -46,6 +85,8 @@ def contracts(path: Path, revision: str) -> None:
             {int(s[:2]) for s in hashes if s.endswith(".mlir")} == set(range(1, 11)),
             "snapshot coverage",
         )
+    if layout or "storage" in rows:
+        layout_cases(rows)
     cases = rows["cases"]
     require(set(cases) == CONTRACTS, "43 probe set")
     for name, case in cases.items():

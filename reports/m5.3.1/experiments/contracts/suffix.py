@@ -172,12 +172,12 @@ def replay(base: Path, work: Path) -> tuple:
             defaults[name] = evidence | {f: sha(real / f) for f in FILES}
     cases = {}
     w1 = base / "W1-external" / "snapshots"
-    for key, (stage, pattern, replacement, expected) in interventions(
-        json.loads((w1 / "schedule.json").read_text())
-    ).items():
+    changes = interventions(json.loads((w1 / "schedule.json").read_text()))
+    for key, (stage, pattern, replacement, expected) in (changes | STORAGE_EDITS).items():
         folder = (
             base / "W5-internal" / "snapshots"
-            if key
+            if key in W5_EDITS
+            or key
             in {
                 "select_k",
                 "omit_shared",
@@ -217,6 +217,8 @@ def replay(base: Path, work: Path) -> tuple:
             )
         cases[key] = dict(
             stage=stage,
+            entry=folder.parent.name,
+            exit=result.returncode,
             base=sha(src),
             mutation=sha(new),
             old=match[0],
@@ -224,4 +226,76 @@ def replay(base: Path, work: Path) -> tuple:
             expected=expected,
             observed=diagnostic,
         )
-    return defaults, cases
+    storage = {k: cases.pop(k) for k in STORAGE_EDITS}
+    return defaults, cases, storage
+
+
+W5_EDITS = {
+    "missing_static": (10, r"^ +warp.static_lease @static_w2 .*$", "", "missing static placement"),
+    "extra_edge": (
+        10,
+        r"after \[@routed_w13\]",
+        "after [@routed_w13, @static_w13]",
+        "unsupported predecessors",
+    ),
+    "late_stride": (
+        10,
+        r"(warp.lease_line @routed_w2 .*record_stride = )\d+",
+        r"\g<1>1",
+        "invalid grouped record stride",
+    ),
+    "absent_down": (10, r"^ +warp.lease_line @routed_w2 .*$", "", "incomplete projection lines"),
+    "static_count": (
+        10,
+        r"(placement \{workers = )\d+",
+        r"\g<1>0",
+        "inconsistent static placement",
+    ),
+    "late_bands": (
+        10,
+        r"(warp.lease_line @routed_w2 .*bands = )\d+",
+        r"\g<1>1",
+        "inconsistent routed band count",
+    ),
+}
+
+STORAGE_EDITS = {
+    **W5_EDITS,
+    "launch_grid": (10, r"(execplan.kernel .* grid\()\d+", r"\g<1>1", "launch disagrees"),
+    "signal_extent": (
+        10,
+        r"(execplan.events .* h = array<i64: \d+, )\d+",
+        r"\g<1>1",
+        'inconsistent region "h"',
+    ),
+    "group_extent": (
+        10,
+        r"(execplan.workspace .* pairs = array<i64: \d+, )\d+",
+        r"\g<1>4",
+        'inconsistent region "pairs"',
+    ),
+    "panel_extent": (
+        10,
+        r"(execplan.smem .* pages = array<i64: \d+, )\d+",
+        r"\g<1>128",
+        'inconsistent region "pages"',
+    ),
+    "wrong_target": (
+        10,
+        r'(execplan.kernel .*nvcc_arch = ")[^"]+',
+        r"\g<1>bad_arch",
+        "target disagrees with jq.target",
+    ),
+    "wrong_interval": (
+        10,
+        r"(execplan.kernel .*interval = array<i64: )1,",
+        r"\g<1>2,",
+        "interval disagrees with schedule",
+    ),
+    "static_policy": (
+        10,
+        r"placement\(round_robin\)",
+        "placement(lpt)",
+        "unsupported static placement",
+    ),
+}

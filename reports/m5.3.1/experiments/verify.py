@@ -37,7 +37,7 @@ def gate(root: Path, name: str) -> None:
     require(len(commits) == 1, "mixed source revisions")
     _, _, _, revision = verify_views(root / "typed", padded=True)
     require(revision in commits, "stale typed traces")
-    contracts(root / "contracts", revision)
+    contracts(root / "contracts", revision, layout=True)
     workers(root / "workers", revision)
     fixed(root, revision)
     shared(root / "shared", revision)

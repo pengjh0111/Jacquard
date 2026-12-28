@@ -11,7 +11,7 @@ from jqbench import env
 
 
 def main(root: Path) -> None:
-    defaults, cases = replay(root, root / "suffix")
+    defaults, cases, storage = replay(root, root / "suffix")
     prices, services = exercise(root, root / "suffix")
     cases.update(prices)
     prior = Path("reports/m5.3/results/review/contracts.json")
@@ -20,11 +20,19 @@ def main(root: Path) -> None:
         raise ValueError(f"contract domain {set(cases) ^ set(required)}")
     with gzip.open(root / "contracts.json.gz", "xt") as f:
         json.dump(
-            dict(stamp=env.stamp(), defaults=defaults, cases=cases, services=services),
+            dict(
+                stamp=env.stamp(),
+                defaults=defaults,
+                cases=cases,
+                services=services,
+                storage=storage,
+            ),
             f,
             allow_nan=False,
         )
-    print(f"{len(defaults)} defaults, {len(cases)} contract outcomes")
+    print(
+        f"{len(defaults)} defaults, {len(cases)} contract outcomes, {len(storage)} layout controls"
+    )
 
 
 if __name__ == "__main__":

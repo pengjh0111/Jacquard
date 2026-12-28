@@ -77,12 +77,9 @@ struct Generator {
     auto events = (*first.getOps<heddle::execplan::Events>().begin()).getRanges();
     auto hidden = workspace.getAs<DenseI64ArrayAttr>("hidden");
     auto matrix = heddle::tileview::routedHiddenLayout(layer);
-    auto prefix = matrix.prefixBytes;
-    if (!hidden || hidden[0] % 128 || hidden[1] != matrix.bytes(dim(schema::Bmax) * dim(schema::K)))
-      return llvm::createStringError(
-          "jq-emit: hidden view does not fit aligned storage, prefix %lld bytes",
-          (long long)prefix);
-    int64_t hiddenAddress = hidden[0] + prefix;
+    if (failed(matrix))
+      return llvm::createStringError("jq-emit: missing routed hidden projection");
+    int64_t hiddenAddress = hidden[0] + matrix->prefixBytes;
     for (auto kernel : kernels) {
       auto entry = *kernel.getOps<heddle::execplan::Workspace>().begin();
       auto signals = *kernel.getOps<heddle::execplan::Events>().begin();
@@ -137,13 +134,11 @@ struct Generator {
             << value << ";\n";
       };
       bool direct = kernel.getDispatch() == heddle::execplan::Dispatch::direct;
-      if (direct != c.direct)
-        return llvm::createStringError("execplan.kernel dispatch disagrees with compile.dispatch");
       constant("direct", direct);
       constant("singleRowPhases", c.singleRowPhases);
       constant("hidden", dim(schema::H));
       constant("intermediate", dim(schema::I));
-      constant("hiddenPitch", matrix.pitch);
+      constant("hiddenPitch", matrix->pitch);
       constant("experts", dim(schema::E));
       constant("topK", dim(schema::K));
       constant("upRows", 2 * dim(schema::I) / 64);
@@ -189,10 +184,6 @@ struct Generator {
             << "};\n";
       }
       out << "}\n";
-      if (kernel.getRecordStride() != uint64_t(c.recordStride) ||
-          kernel.getBands() != uint64_t(c.sliced ? dim(schema::I) / 32 : 0))
-        return llvm::createStringError(
-            "execplan.kernel record stride or bands disagree with schedule");
       constant("pairStride", kernel.getRecordStride());
       constant("bandWords", (bands + 31) / 32);
       constant("logStride", logStride);
@@ -232,8 +223,6 @@ struct Generator {
       constant("paired", c.paired());
       constant("switchBarrier", 15);
       constant("modeTable", c.modesOffset());
-      if (kernel.getFeedOffset() != uint64_t(c.feedOffset()))
-        return llvm::createStringError("execplan.kernel: inconsistent feed_offset");
       constant("feed", kernel.getFeedOffset());
       constant("smem", c.smem);
       constant("pdl", c.pdl);
@@ -293,11 +282,11 @@ struct Generator {
       out << "default:__trap();}}\n};\nusing Executor=" << executor << "<Config>;\n"
           << workerLoop << kernel.getSymName() << workerBody;
       launches.push_back(json::Object{{"name", kernel.getSymName()},
-                                      {"grid", c.workers + c.controllers},
+                                      {"grid", kernel.getGridAttr().getInt()},
                                       {"workers", c.workers},
                                       {"inbox_capacity", c.inbox},
-                                      {"threads", c.threads},
-                                      {"smem_bytes", c.smem},
+                                      {"threads", kernel.getThreadsAttr().getInt()},
+                                      {"smem_bytes", kernel.getSmemBytesAttr().getInt()},
                                       {"pdl", c.pdl},
                                       {"interval", array(kernel.getInterval())},
                                       {"cluster", 1},

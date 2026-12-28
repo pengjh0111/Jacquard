@@ -350,14 +350,17 @@ LogicalResult visitDependencies(Layer layer, DependencyVisitor edge) {
   return success();
 }
 
-HiddenLayout routedHiddenLayout(Layer layer) {
+FailureOr<HiddenLayout> routedHiddenLayout(Layer layer) {
   for (auto dep : layer.getOps<Dep>())
     if (dep.getGoal() == Goal::expert_rows) {
-      auto view = layer.lookupSymbol<Contract>(dep.getSink()).getInputView();
+      auto sink = layer.lookupSymbol<Contract>(dep.getSink());
+      if (!sink)
+        return failure();
+      auto view = sink.getInputView();
       int64_t elementBytes = layer.getDtype().getIntOrFloatBitWidth() / 8;
-      return {view.getStride(), elementBytes, view.getOffset() * elementBytes};
+      return HiddenLayout{view.getStride(), elementBytes, view.getOffset() * elementBytes};
     }
-  llvm_unreachable("verified projection pair required");
+  return failure();
 }
 LogicalResult Layer::verifyRegions() {
   // Isolated decomposition and cost-model tests may run before materialization.
