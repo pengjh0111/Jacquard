@@ -4,6 +4,7 @@
 #include "jq/Emit/CudaEmitter.h"
 #include "jq/Support/Capabilities.h"
 #include "jq/Support/IR.h"
+#include "jq/Support/RuntimeTables.h"
 #include "jq/Support/Schema.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/Support/JSON.h"
@@ -58,6 +59,9 @@ struct Generator {
     if (!cfg)
       return cfg.takeError();
     auto &c = *cfg;
+    RuntimeTables resolved;
+    if (auto error = resolved.resolve(c, true))
+      return std::move(error);
     auto kernels = layer.getOps<heddle::execplan::Kernel>();
     if (std::distance(kernels.begin(), kernels.end()) != int64_t(c.entries.size()))
       return llvm::createStringError("jq-emit: entry count disagrees with schedule");

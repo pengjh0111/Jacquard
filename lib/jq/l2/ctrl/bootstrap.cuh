@@ -204,7 +204,7 @@ struct Bootstrap {
     return routed(c, 1) + prefix[E].leases.v[1];
   }
   __device__ unsigned sharedPrice(const PhaseConfig &c, unsigned p) const {
-    const auto &v = c.byCount[c.valid];
+    const auto &v = c.byCount[0];
     return (p ? c.sharedPages : c.shape.pages[0]) * v.pageCost[p] + v.fixed[p];
   }
   __device__ unsigned load(const PhaseConfig &c, unsigned p, unsigned w) const {
@@ -453,7 +453,6 @@ struct Bootstrap {
     unsigned p = id >= sharedCount(c, 0) && id >= base(c, 1);
     unsigned local = id - base(c, p);
     if (local < sharedCount(c, p)) {
-      auto &service = c.byCount[c.valid];
       TileChoice v{static_cast<unsigned short>(c.sharedWidth), 1, Strategy::stream};
       unsigned pages = p ? c.sharedPages : c.shape.pages[p];
       Lease result{id,
@@ -465,7 +464,7 @@ struct Bootstrap {
                    0,
                    pages,
                    ceilDiv(c.valid, c.sharedWidth),
-                   pages * service.pageCost[p] + service.fixed[p],
+                   sharedPrice(c, p),
                    {0, 1},
                    v};
       locate(result, local);

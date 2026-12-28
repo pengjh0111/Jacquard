@@ -123,6 +123,38 @@ Expected<CostModel> CostModel::parse(StringRef groups) {
   return model;
 }
 
+std::string CostModel::services(int64_t upK, int64_t downK, int64_t depth) const {
+  // Keep measured coordinates, not a path to mutable calibration files.
+  json::Object groups;
+  auto put = [&](StringRef group, StringRef field, json::Value value) {
+    if (!groups.getObject(group))
+      groups[group.str()] = json::Object{};
+    (*groups.getObject(group))[field.str()] = std::move(value);
+  };
+  for (auto &[key, price] : fragments) {
+    if ((key[0] != upK && key[0] != downK) || key[1] != depth || key[9] != 1)
+      continue;
+    std::string name;
+    for (auto axis : key)
+      name += (name.empty() ? "" : "_") + std::to_string(axis);
+    put("fragment", name, price);
+  }
+  for (auto &[key, t] : tables) {
+    auto [group, field] = StringRef(key).split('.');
+    if (group == "retention" || group == "dispatch")
+      continue;
+    if (t.axes.empty())
+      put(group, field, t.values.front());
+    else {
+      json::Array axes;
+      for (auto &a : t.axes)
+        axes.push_back(json::Array(a));
+      put(group, field, json::Object{{"axes", std::move(axes)}, {"values", json::Array(t.values)}});
+    }
+  }
+  return formatv("{0}", json::Value(std::move(groups))).str();
+}
+
 Expected<double> CostModel::query(StringRef key, ArrayRef<double> point) const {
   auto found = tables.find(key.str());
   if (found == tables.end())

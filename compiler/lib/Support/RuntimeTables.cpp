@@ -1,4 +1,5 @@
 #include "jq/Support/RuntimeTables.h"
+#include "jq/Support/Capabilities.h"
 #include "llvm/Support/FormatVariadic.h"
 #include <algorithm>
 #include <cmath>
@@ -29,8 +30,12 @@ struct Candidate {
 };
 struct Choice {
   std::vector<Candidate> candidates;
+  std::vector<size_t> selection;
+  size_t shared = 0;
   int64_t last, resident = 0, outer = 0;
   const Candidate &best(int64_t n) const {
+    if (!selection.empty())
+      return candidates[selection[n - 1]];
     return *std::min_element(
         candidates.begin(), candidates.end(),
         [&](const auto &a, const auto &b) { return a.forTokens(n) < b.forTokens(n); });
@@ -119,6 +124,7 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
                                 get("reconf.b_to_a_ns") + get("reconf.drain_b_to_a_ns")));
   rate = 1 << 16;
   spin = std::max<int64_t>(1, integer(sync));
+  std::string missing;
   auto service = [&](unsigned v, unsigned phase, int64_t source,
                      bool delegate) -> std::optional<Service> {
     auto &o = *variants[v].getAsObject();
@@ -130,8 +136,13 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
     CostModel::FragmentKey key{
         k, p.depth, source == 2 ? 0 : p.prime, n, s, token, pair, source, delegate, 1};
     auto cell = model.fragments.find(key);
-    if (cell == model.fragments.end())
-      return std::nullopt;
+    if (cell == model.fragments.end() || p.record) {
+      missing.clear();
+      for (auto axis : key)
+        missing += (missing.empty() ? "" : "_") + std::to_string(axis);
+      if (cell == model.fragments.end())
+        return std::nullopt;
+    }
     auto step = [&](StringRef field) {
       return get(formatv("step.{0}_{1}", token ? "token" : "row", field).str(),
                  {double(s), double(n), double(k), double(p.inflight)});
@@ -145,27 +156,72 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
           get(("reduce." + component).str(), {2., double(std::min<int64_t>(64, n * s) * 64 * 4)});
     auto blocks = phase ? p.h / 64 : 2 * p.inner / (64 * s);
     double ns = std::max({cell->second, bytes / bandwidth(k, 1.), compute});
+    if (p.record)
+      lookups.push_back(Object{{"variant", v},
+                               {"phase", phase},
+                               {"key", missing},
+                               {"input", cell->second},
+                               {"page", ns},
+                               {"fixed", fixed},
+                               {"merge", mergeNs / blocks}});
     return Service{ns, fixed, mergeNs / blocks, bytes};
   };
   double row = 0;
+  std::vector<int> sources(variants.size(), 0);
+  if (p.selected)
+    for (auto &item : *p.selected) {
+      auto &r = *item.getAsObject();
+      auto kind = p.activation == "auto" ? *r.getString("kind") : p.activation;
+      if (kind != "packed" && kind != "resident")
+        continue;
+      auto token = r.getInteger("token_rows").value_or(0);
+      auto n =
+          token ? token : *r.getInteger(p.activation == "resident" ? "resident_width" : "width");
+      for (auto [i, v] : enumerate(variants)) {
+        auto &o = *v.getAsObject();
+        if (o.getInteger("N") == n && o.getInteger("S") == 1 &&
+            o.getString("family") == (token ? "token" : "row"))
+          sources[i] = kind == "packed" ? 1 : 2;
+      }
+    }
   for (unsigned v = 0; v < variants.size(); ++v) {
     auto &o = *variants[v].getAsObject();
     bool delegate = v < p.delegated.size() && p.delegated[v];
     double gain = 0;
+    if (p.compareSupply && o.getString("family") != "share_weight" &&
+        o.getString("family") != "share_activation") {
+      double best = std::numeric_limits<double>::infinity();
+      for (bool feed : {false, true}) {
+        auto up = service(v, 0, sources[v], feed);
+        auto down = service(v, 1, 1, feed);
+        if (!up || !down || !service(v, 0, 0, feed))
+          continue;
+        double ns = (p.h / p.upK * up->page + up->fixed) * 2 * p.inner / *o.getInteger("S");
+        if (o.getInteger("S") == 1)
+          ns += (p.inner / p.downK * down->page + down->fixed) * p.h;
+        if (ns < best) {
+          delegate = feed;
+          best = ns;
+        }
+      }
+      p.delegated[v] = delegate;
+    }
+    providers.push_back(delegate);
     // Extra Up sources use UpK even when dense Down uses another K.
     // A missing service has no valid price and cannot be selected.
     for (int64_t source : {1, 2}) {
       auto extra = service(v, 0, source, delegate);
+      if (!extra && sources[v] == source)
+        return createStringError("cost model: missing fragment service %s for Up variant %u",
+                                 missing.c_str(), v);
       upSource.push_back(extra ? std::max<int64_t>(1, integer(extra->page)) : 0);
     }
     for (unsigned phase : {0, 1}) {
       const int64_t input = phase ? 1 : 0;
       auto s = service(v, phase, input, delegate);
       if (!s)
-        return createStringError("cost model: missing fragment service for variant %u, phase %u, "
-                                 "K=%lld, D=%lld, preissue=%lld",
-                                 v, phase, (long long)(phase ? p.downK : p.upK), (long long)p.depth,
-                                 (long long)p.prime);
+        return createStringError("cost model: missing fragment service %s for variant %u, phase %u",
+                                 missing.c_str(), v, phase);
       auto pages = phase ? p.inner / p.downK : p.h / p.upK;
       auto cost = pages * s->page + s->fixed + s->merge;
       row = std::max(row, cost);
@@ -173,14 +229,18 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
       fixed.push_back(integer(s->fixed));
       merge.push_back(integer(s->merge));
       if (p.dual && o.getString("family") == "row") {
-        auto other = service(v, phase, input, !delegate);
-        if (other)
-          gain += (delegate ? 1 : -1) * ((other->page - s->page) * pages + other->fixed - s->fixed);
+        auto actual = phase ? input : sources[v];
+        auto current = service(v, phase, actual, delegate);
+        auto other = service(v, phase, actual, !delegate);
+        if (other && current && (!phase || o.getInteger("S") == 1))
+          gain += (delegate ? 1 : -1) *
+                  ((other->page - current->page) * pages + other->fixed - current->fixed);
       }
     }
     mode.push_back(integer(gain));
   }
   std::vector<Choice> choices;
+  size_t range = 0;
   for (auto &e : entries) {
     auto *entry = e.getAsObject();
     Choice choice;
@@ -269,8 +329,37 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
     }
     if (choice.candidates.empty())
       return createStringError("cost model: no complete fragment candidate for entry");
+    if (p.shared) {
+      auto shared = llvm::find_if(choice.candidates, [&](const auto &a) {
+        return a.width == *widths.back().getAsInteger() && a.strategy == "stream" && !a.tokenRows &&
+               a.sharing.empty();
+      });
+      if (shared == choice.candidates.end())
+        return createStringError("cost model: missing shared stream row");
+      choice.shared = shared - choice.candidates.begin();
+    }
     const Candidate *prev = nullptr;
     for (int64_t i = 1; i <= p.maxTokens; ++i) {
+      if (p.selected) {
+        if (range >= p.selected->size())
+          return createStringError("cost model: missing selected range");
+        auto &r = *(*p.selected)[range].getAsObject();
+        auto kind = p.activation == "auto" ? *r.getString("kind") : p.activation;
+        auto n = *r.getInteger(p.activation == "resident" ? "resident_width"
+                               : p.activation == "outer"  ? "outer_width"
+                                                          : "width");
+        auto found = llvm::find_if(choice.candidates, [&](const auto &a) {
+          return a.strategy == kind && a.width == n &&
+                 a.tokenRows == r.getInteger("token_rows").value_or(0) &&
+                 a.sharing == r.getString("sharing").value_or("");
+        });
+        if (found == choice.candidates.end())
+          return createStringError("cost model: missing selected %s service at width %lld",
+                                   kind.str().c_str(), (long long)n);
+        choice.selection.push_back(found - choice.candidates.begin());
+        if (r.getInteger("end") == i)
+          ++range;
+      }
       auto &best = choice.best(i);
       if (&best == prev)
         (*strategy.back().getAsObject())["end"] = i;
@@ -383,8 +472,27 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
         if (live > 0)
           add(std::clamp<int64_t>(integer(b * prob / live), 1, b), live, 1.);
       }
-      if (p.shared)
-        add(b, 1., double(p.shared) / p.inner);
+      if (p.shared) {
+        auto &a = choice.candidates[choice.shared];
+        auto blocks = (b + a.width - 1) / a.width;
+        auto v = llvm::find_if(variants,
+                               [&](auto &x) {
+                                 auto &o = *x.getAsObject();
+                                 return o.getString("family") == "row" &&
+                                        o.getInteger("N") == a.width && o.getInteger("S") == 1;
+                               }) -
+                 variants.begin();
+        for (unsigned phase : {0, 1}) {
+          auto pages = phase ? p.shared / p.downK : p.h / p.upK;
+          auto units = blocks * ((phase ? p.h : 2 * p.shared) / 64);
+          auto index = 2 * v + phase;
+          double ns = pages * *page[index].getAsInteger() + *fixed[index].getAsInteger();
+          work[phase] += units * ns;
+          traffic[phase] += units * pages * 64 * (phase ? p.downK : p.upK) * 2;
+          tail[phase] = std::max(tail[phase], ns);
+        }
+        combine += a.combine(b);
+      }
       double phaseNs[2];
       for (unsigned phase : {0, 1}) {
         double stream = bandwidth(phase ? p.downK : p.upK, double(p.workers) / p.sms);
@@ -425,5 +533,72 @@ Error RuntimeTables::build(const CostModel &model, Pricing p, const Array &entri
   if (!error.empty())
     return createStringError("%s", error.c_str());
   return Error::success();
+}
+Error RuntimeTables::resolve(Capabilities &cfg, bool verify) {
+  auto &doc = cfg.document;
+  auto source = doc.getObject("pricing");
+  if (!source || !source->getString("services") || !source->getBoolean("internal") ||
+      !source->getBoolean("sampling"))
+    return createStringError(
+        "pricing: missing authorized services or entry boundary, recompile artifact");
+  auto model = CostModel::parse(*source->getString("services"));
+  if (!model)
+    return model.takeError();
+  auto &limits = *doc.getObject("limits");
+  auto &compiled = *doc.getObject("compile");
+  auto &runtime = *doc.getObject("runtime");
+  auto &tables = *runtime.getObject("tables");
+  auto dim = [&](StringRef name) { return *limits.getInteger(name); };
+  Pricing params{dim("hidden"),
+                 dim("intermediate"),
+                 dim("shared_intermediate"),
+                 dim("experts"),
+                 dim("top_k"),
+                 cfg.maxTokens,
+                 cfg.workers,
+                 dim("workers"),
+                 cfg.inflight,
+                 cfg.slots,
+                 cfg.depth,
+                 *runtime.getObject("pool")->getObject("preissue")->getInteger("depth"),
+                 cfg.pageK,
+                 cfg.downK,
+                 cfg.outerWidths.back(),
+                 cfg.residentBytes / (2 * dim("hidden")),
+                 *source->getBoolean("internal"),
+                 !cfg.streamCaps.empty(),
+                 {}};
+  params.frames = cfg.active;
+  params.sampleOpening = *source->getBoolean("sampling");
+  params.selected = tables.getArray("strategy");
+  params.activation = *runtime.getObject("ablation")->getString("strategy");
+  params.record = true;
+  for (auto &feed : *tables.getArray("feed"))
+    params.delegated.push_back(feed.getAsString() == "delegate");
+  if (auto err = build(*model, params, *compiled.getArray("entries"),
+                       *compiled.getArray("variants"), compiled.getArray("route")))
+    return err;
+  Object derived{{"page_cost", std::move(page)},
+                 {"up_source_cost", std::move(upSource)},
+                 {"chain_fixed", std::move(fixed)},
+                 {"merge_cost", std::move(merge)},
+                 {"mode", std::move(mode)}};
+  for (auto &[key, value] : derived) {
+    auto declared = cfg.declaredPrices.get(key);
+    if ((verify && *tables.get(key) != value) || (declared && *declared != value))
+      return createStringError("runtime.tables.%s: stale derived prices, recompile artifact",
+                               key.str().c_str());
+    tables[key] = std::move(value);
+  }
+  if (cfg.reprice && !verify) {
+    if (!cfg.explicitTarget)
+      tables["lease_target"] = std::move(targets);
+    (*runtime.getObject("lease"))["min_per_worker"] = minimum;
+    (*runtime.getObject("control"))["pool_threshold"] = threshold;
+    (*runtime.getObject("control"))["hysteresis"] = std::move(hysteresis);
+    (*runtime.getObject("prefetch"))["w2_pages"] = future;
+    cfg.reprice = false;
+  }
+  return cfg.validate();
 }
 } // namespace jq

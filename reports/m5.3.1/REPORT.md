@@ -97,8 +97,10 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D02 | WP1, graph evidence | Round summaries alone or raw event records joined to admission | Save both chronological CUDA event arrays, call denominators, capture IDs and independent per-layer replay witnesses | E01–08 and the three-interpreter W1 pilot | Larger archives. The diagnostic copies never enter timing. Consistency checks cannot authenticate a coordinated rewrite | ff35707 |
 | M5.3.1-D03 | WP2, TileEvents and Layer | Recreate missing edges downstream or validate the access relation at dialect boundaries | One typed traversal both materializes and checks the exact edge and event sets. Ordered projection pairs determine lease predecessors | Deletion, duplicate, alias, shape, layout and rename lit tests | Independent cost-model passes may inspect pre-event IR. A layer with worker bindings requires all dependencies | dfc6965 |
 | M5.3.1-D04 | WP2, routed H | Generalize the full input ABI or expose aligned workspace subranges | Bind equal-page contiguous channel intervals on the routed read edge. Reserve its matching producer/consumer prefix and derive both the CUDA address and the TMA base from the view | W1 and W5 internal, captured external and repeated-slot probes in typed/run.sh | The user ABI and price table remain unchanged. General pitched input, unequal cuts and changes to supply are outside this intervention | dfc6965 |
-| M5.3.1-D05 | WP3, final worker binding | Keep an advisory mode list or lower its group permissions | Require all four kinds of opcode. Bind one combine permission per group in schedule v8 and intersect each runtime warp mask before checking progress | supply.mlir, capability mask and missing opcode negatives | Requires new artifacts. An empty combine domain is illegal. Other per-mode changes outside the supported register mappings are rejected | WP3 worker change |
-| M5.3.1-D06 | WP3, short work | Permanent lane group or election for each claim | Derive an owner from the current ticket among all capable participants. Allow one spare claim with bounded work and reunite before reuse | test_worker, test_item_trace and combine claim, completion and rejoin records | A short job can change physical warp without borrowing. Noncollective trace records distinguish a loan from an ordinary owner | WP3 worker change |
+| M5.3.1-D05 | WP3, final worker binding | Keep an advisory mode list or lower its group permissions | Require all four kinds of opcode. Bind one combine permission per group in schedule v8 and intersect each runtime warp mask before checking progress | supply.mlir, capability mask and missing opcode negatives | Requires new artifacts. An empty combine domain is illegal. Other per-mode changes outside the supported register mappings are rejected | f314fe9 |
+| M5.3.1-D06 | WP3, short work | Permanent lane group or election for each claim | Derive an owner from the current ticket among all capable participants. Allow one spare claim with bounded work and reunite before reuse | test_worker, test_item_trace and combine claim, completion and rejoin records | A short job can change physical warp without borrowing. Noncollective trace records distinguish a loan from an ordinary owner | f314fe9 |
+| M5.3.1-D07 | WP4, service binding | Host path, raw device overrides or compiled price coordinates | Keep the measured fragment subset for the compiled depth and K values and the predictor grids in an immutable schedule section. Rerun RuntimeTables on selected ranges, provider and preissue changes | C1 omitted coordinate, C2 provider, test_phase_pages and schedule roundtrip | Version 9. Recompile after layout changes. Reject contradictory derived prices. Serialized updates drain readers and keep the graph device pointer | WP4 service change |
+| M5.3.1-D08 | WP4, shared projection | Routed price at valid, new table or unused slot zero | Encode the entry's widest S=1 stream row at count zero for shared work. Both static placement and lease creation read the same price | test_bootstrap and C3 with only the shared Up service perturbed | No extra device words. Static work has no split surcharge. Predictions count real shared K and channel blocks | WP4 service change |
 
 
 ## Checks and deviations
@@ -310,3 +312,58 @@ The source and tests were compared with the primary tree. The command
 with one optional checkpoint skip. Lint and both formatting checks passed.
 The optimized Python 8-case archive self-test and the offline view replay
 also passed. This gate tests worker semantics before the price update.
+
+## WP4 • Resolve the actual service
+
+RuntimeTables::resolve uses the selected entry ranges and the immutable
+measured coordinates embedded by CostModel::services. The source object
+contains the depth and K subset, plus predictor grids. The compiled schema
+is now 9. The price domains of earlier artifacts cannot be updated in place.
+The layout search requotes supply with the selected activation for layouts
+with a spare supplier. The final resolver uses the actual group shapes, K,
+preissue and supply fields from either the schedule or typed opcode. It
+regenerates page, extra Up source, fixed and merge words, the variant mode
+benefits and predictions. A service edit refreshes default cut targets,
+minimum, prefetch, hysteresis and threshold. Explicit lease targets remain a
+schedule control. Counts greater than zero address routed work. On shared
+entries the otherwise unused record at zero is the row S=1 stream service
+for that entry's widest width. Its two fixed terms exclude split overhead.
+
+The public update command stages files and backs up the old inodes before
+replacement. The owner must serialize updates and calls. Python validates
+in a private directory and uploads in place outside capture after draining
+previous readers. A failed schedule validation touches neither live words
+nor the compiled files. A system crash during multiple file renames or a
+device failure during DMA is outside the transactional guarantee.
+The current CLI verifies the prior service bundle on each update before
+reusing it for changes unrelated to pricing. It recomputes the price grid
+for a service change. This adds host update work outside timed launches.
+No extra work is added to a normal invocation for validation.
+
+The development commands were contracts/defaults.py, contracts/run.py,
+tests/e2e/price_controls.py and the targeted test_mechanisms, test_pair,
+test_token_m and test_plan_matrix runs. All ten defaults reproduced,
+all four suffixes matched per default, 41 cases failed with their intended
+diagnostic, and two provider changes compiled and updated successfully.
+A completed synthetic prime grid and its single-hole twin test C1 without
+depending on which unrelated service is absent on a given GPU. The
+initial fixture did not remove the stale prices in test_phase_pages when
+requesting a new page width. Schedule import correctly rejected it.
+The corrected test checks that diagnostic, recompiles with the requested
+geometry and validates both phase extents. The first build also exposed
+a lifetime error in temporary JSON keys and a stale output in an incremental
+lit directory. The keys now own their strings. Runtime updates refresh
+compile_report.json. The stale test output was isolated before retesting.
+
+The first full gate produced 380 passes, one failure in test_phase_pages
+and the optional checkpoint skip. The corrected standalone test passed.
+The nine targeted provider, mode, pair, graph and shared tests passed.
+Negative price controls do not constitute a latency claim. The W5 24-point
+time comparison, shared owner isolation across rotations and a fixed-owner
+supply comparison remain due. WP5 will test the full executor boundaries.
+
+The corrected service gate ran on GPU 2 in the isolated resolve worktree.
+Production and test sources matched the primary tree byte for byte.
+`scripts/check.sh` passed 30 lit files, 36 CUDA tests, 381 pytest cases,
+one optional checkpoint skip, lint and formatting. The optimized offline
+archive self-test passed. D3 and D4 still need the repriced device replay.

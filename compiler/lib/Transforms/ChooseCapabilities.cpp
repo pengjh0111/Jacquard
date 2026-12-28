@@ -250,6 +250,17 @@ struct Search {
                 if (auto err = trial.build(model, params, entries, options))
                   return std::move(err);
 
+                if (active < groups) {
+                  // The layout may choose packed or resident Up. Quote the
+                  // providers again with the selected source and actual K.
+                  params.selected = &trial.strategy;
+                  params.compareSupply = true;
+                  RuntimeTables priced;
+                  if (auto err = priced.build(model, params, entries, options))
+                    return std::move(err);
+                  supply = priced.providers;
+                  trial = std::move(priced);
+                }
                 for (auto [index, pred] : llvm::enumerate(trial.predictions))
                   score += double(weights[index % weights.size()]) *
                            *pred.getAsObject()->getInteger("ns");
@@ -516,6 +527,18 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     flush(widths.size());
     if (plan->tokenRows)
       variants.push_back(Object{{"family", "token"}, {"N", plan->tokenRows}, {"S", 1}});
+    if (auto menu = requested.getArray("variants"))
+      for (auto &v : *menu) {
+        auto o = v.getAsObject();
+        if (!o || (o->getString("family") != "share_weight" &&
+                   o->getString("family") != "share_activation"))
+          continue;
+        if (!o->getInteger("N") || o->getInteger("N").value_or(0) < target->mma.n.min ||
+            o->getInteger("N").value_or(0) > target->mma.n.max || o->getInteger("S") != 1)
+          return llvm::createStringError("compile.variants: invalid pair dimensions");
+        variants.push_back(v);
+        plan->supply.push_back(false);
+      }
     auto shared = layer.getDims().getAs<IntegerAttr>(schema::Is);
     auto records = layer.getOps<heddle::tileview::Plan>();
     if (!llvm::hasSingleElement(records))
@@ -666,8 +689,11 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                             {"mode", direct ? "compute" : "auto"},
                             {"capability_masks", uniform(threads / warpSize, 255)}}}};
     Capabilities cfg{};
-    cfg.document = Object{{"schema", 8},
+    cfg.document = Object{{"schema", 9},
                           {"device", device->key()},
+                          {"pricing", Object{{"internal", pricing.internal},
+                                             {"sampling", sampleOpening},
+                                             {"services", model->services(pageK, downK, depth)}}},
                           {"limits", std::move(limits)},
                           {"compile", std::move(compile)},
                           {"runtime", std::move(runtime)}};
@@ -685,31 +711,9 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
           return llvm::createStringError("missing token_m candidate at N=%lld", (long long)n);
     }
     auto *compiled = cfg.document.getObject("compile");
-    // A schedule import can change the entry partition independently
-    // of the local budget. Report the resolved menu on both round trips.
-    if (!sampleOpening && (input || !schedule.getValue().empty())) {
-      pricing.workers = cfg.workers;
-      pricing.slots = cfg.slots;
-      pricing.frames = cfg.active;
-      pricing.inflight = cfg.inflight;
-      pricing.upK = cfg.pageK;
-      pricing.downK = cfg.downK;
-      pricing.depth = cfg.depth;
-      pricing.materializeRoutes = false;
-      auto &runtime = *cfg.document.getObject("runtime");
-      pricing.prime = *runtime.getObject("pool")->getObject("preissue")->getInteger("depth");
-      pricing.delegated.clear();
-      for (auto &x : *runtime.getObject("tables")->getArray("feed"))
-        pricing.delegated.push_back(x.getAsString() == "delegate");
-      pricing.outer = cfg.outerWidths.back();
-      pricing.resident = cfg.residentBytes / (2 * h);
-      pricing.dual = !cfg.streamCaps.empty();
-      RuntimeTables resolved;
-      if (auto err = resolved.build(*model, pricing, *compiled->getArray("entries"),
-                                    *compiled->getArray("variants"), compiled->getArray("route")))
-        return err;
-      estimates.predictions = std::move(resolved.predictions);
-    }
+    RuntimeTables resolved;
+    if (auto err = resolved.resolve(cfg))
+      return err;
     Array report;
     if (!sampleOpening)
       for (auto &entry : cfg.entries) {
@@ -732,7 +736,8 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     Object summary{{"layout_search", std::move(plan->report)},
                    {"legal_menu", std::move(probes.legal)},
                    {"entries", std::move(report)},
-                   {"predictions", std::move(estimates.predictions)},
+                   {"predictions", std::move(resolved.predictions)},
+                   {"services", std::move(resolved.lookups)},
                    {"variants", *compiled->get("variants")},
                    {"modes", *compiled->get("modes")},
                    {"tables", *cfg.document.getObject("runtime")->get("tables")}};

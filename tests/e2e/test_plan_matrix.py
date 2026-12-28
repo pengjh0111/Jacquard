@@ -1,5 +1,7 @@
 """Exercise the actual worker kernel with both sources of routing decisions."""
 
+import json
+
 import jacquard as jq
 import pytest
 import torch
@@ -155,23 +157,35 @@ def test_activation_invariance(matrix, device, dist, b):
         engine.set_runtime_schedule(original)
 
 
-def test_mode_transitions(matrix, device):
+def test_mode_transitions(matrix, device, tmp_path):
     engines, block = matrix
-    routed_engine = engines["external"]
-    if len(routed_engine.artifact.schedule["compile"]["modes"]) == 1:
-        # Keep the transition test on a dual-mode layout when
-        # the chosen wide menu only has one legal register cap.
-        config = {
-            "kernel": {"warpgroups": 3},
-            "dispatch": "queue",
-            "controllers": routed_engine.artifact.schedule["compile"]["controllers"],
-        }
-        artifact = jq.compile(
-            routed(block.spec, "external"), device=device.index, schedule={"compile": config}
-        )
-        dual = jq.Engine(artifact, device.index)
-        dual.set_layer(0, weights_from_block(block, artifact.manifest))
-        matrix = ({"external": dual}, block)
+    config = {
+        "kernel": {"warpgroups": 3},
+        "dispatch": "queue",
+        "controllers": engines["external"].artifact.schedule["compile"]["controllers"],
+    }
+    # A controlled calibration fixture makes delegation profitable only for
+    # the two-state row. Never write an invented benefit to the device table.
+    from jacquard.driver import package_dir
+
+    key = engines["external"].artifact.schedule["device"]
+    costs = json.loads((package_dir() / "data/calibration" / (key + ".json")).read_text())
+    services = costs["groups"]["fragment"]
+    for cell in services:
+        _, _, _, width, states, token, pair, source, delegate, _ = map(int, cell.split("_"))
+        if width == 8 and not (token or pair) and source == 0 and delegate != (states == 2):
+            services[cell] *= 2
+    fixture = tmp_path / "calibration.json"
+    fixture.write_text(json.dumps(costs))
+    artifact = jq.compile(
+        routed(block.spec, "external"),
+        device=device.index,
+        schedule={"compile": config},
+        calibration=str(fixture),
+    )
+    dual = jq.Engine(artifact, device.index)
+    dual.set_layer(0, weights_from_block(block, artifact.manifest))
+    matrix = ({"external": dual}, block)
     engine, args, call, expected = prepare(matrix, device, 128, "zipf:1.2")
     base = engine.runtime_schedule()
     # Exercise both register classes even if calibration favors one strategy.
@@ -180,8 +194,6 @@ def test_mode_transitions(matrix, device):
         dict(end=limit, width=8, kind=kind, S=states, resident_width=8, outer_width=8)
         for limit, kind, states in [(1, "stream", 1), (end, "outer", 2)]
     ]
-    entries = engine.artifact.schedule["compile"]["variants"]
-    gains = [5 if item["S"] == 2 else -5 for item in entries]
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph):
         output = call()
@@ -192,7 +204,7 @@ def test_mode_transitions(matrix, device):
         loads = [0, 0] + [2147483647] * (len(base["tables"]["static_load"]) - 2)
         engine.set_runtime_schedule(
             {
-                "tables": {"mode": gains, "static_load": loads},
+                "tables": {"static_load": loads},
                 "mode_hysteresis": 0,
                 "ablation": {"migrate": False},
             }

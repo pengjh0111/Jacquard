@@ -1,4 +1,4 @@
-# Schedule v8
+# Schedule v9
 
 A schedule describes the capabilities of a single BF16 layer. The
 compiler chooses the available kernels. The device assigns the work
@@ -16,13 +16,13 @@ engine.set_runtime_schedule(edited["runtime"])
 Pass a dictionary or a JSON path. Objects merge recursively and arrays
 replace the whole array. Use `jq-compile --schedule FILE` to apply the
 same patch at the command line. The resolved `schedule.json` includes
-`schema` (8), `device` and `limits`. These identify the target, available
+`schema` (9), `device` and `limits`. These identify the target, available
 resources and layer dimensions. They must match on import. Inputs from older versions are rejected with the first unknown field. The compiler also writes `compile_report.json`
 with the entry size estimates, entry time, modes and tables.
 
 ### Fixed dispatch
 
-Version 8 binds lease dispatch, the hidden read scope and maximum
+Version 9 binds lease dispatch, the hidden read scope and maximum
 records per expert along with source-specific Up prices. Regenerate earlier schedules from the layer.
 External rows retain the source slot even when a token occurs more than
 once in the same expert. The final strategy interval extends through
@@ -44,8 +44,21 @@ page, chain and combine queues.
 nonnegative unless marked signed. Runtime tables are packed into
 `runtime.bin` as 32-bit words. A table update validates the entire
 schedule before copying to the original device address on the current
-stream. Order updates and graph launches on the same stream or with
-events. The engine owns one workspace.
+stream. The owner must serialize submissions and updates. An update
+outside graph capture synchronizes existing device readers before copying
+the completed table. Graph arguments keep their addresses. The engine owns
+one workspace. The CLI requires exclusive access to its artifact directory.
+It stages schedule, device words and report together before publishing.
+An interrupted process can leave a .jq-update directory requiring inspection.
+
+Version 9 carries immutable pricing inputs along with the device and limits.
+A service change rebuilds page, source, fixed, merge and mode tables. The
+compiler rejects caller-specified derived prices that disagree with the
+resolved grid. Explicit cut targets remain a scheduling control. A new
+page geometry requires recompiling the compile section with its calibration.
+The per-entry count-zero record is reserved for a shared S=1 row when
+shared work is present. Its fixed fields exclude the routed split surcharge.
+Counts greater than zero still identify routed rows.
 
 | Path | Type and domain | Reader | Default source |
 |---|---|---|---|
@@ -175,7 +188,7 @@ cannot enable missing handlers.
 
 ## Where the v2 fields went
 
-| Former setting | v8 destination |
+| Former setting | v9 destination |
 |---|---|
 | kernel.page_k | pool.page_k, ordered by projection |
 | pool.depth and operand tickets | pool.window and pool.unit_bytes, cyclic for one fragment |

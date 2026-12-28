@@ -108,3 +108,22 @@ in order. Kinds 18, 6 and 19 join claim, complete and rejoin by CTA, warp
 and per-shard order. The first record contains the effective permission
 bits in the variant column. A loan has one elector. Check the schedule,
 actual group bits and these events together.
+
+## Service and contract checks
+
+Run `OUT="$LAB/contracts" bash reports/m5.3.1/experiments/contracts/run.sh`
+on one idle GPU. The driver uses the installed compiler to export ten
+default programs and then replays four complete suffixes from each.
+It checks all named interventions against the historical inventory and
+performs CPU and device tests for service changes. Allow 1 GiB of scratch
+space and memory for the largest W2 weights. The C1 controlled grid and
+C3 service perturbation are generated fixtures. The C2 inputs come from
+the installed calibration. The C1 pair uses identical generated templates
+and a common cubin. The script checks this before linking the file.
+
+Copy the four compressed records from the contracts output to a new
+results/contracts folder. Copy the W1 and W5 compressed records from
+the worker experiment under results/workers/W1 and results/workers/W5.
+Run `bash reports/m5.3.1/experiments/verify.sh --protocols "$CODE_SHA" --results "$RESULTS"`.
+This command checks the exact probe domain, reported outcomes, price
+tables and physical claim records. It does not issue G0 or G1.

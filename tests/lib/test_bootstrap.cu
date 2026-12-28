@@ -60,6 +60,7 @@ int main() {
   std::mt19937 rng(865);
   for (unsigned n = 0; n <= B; ++n)
     in->menu[n] = {8, 1, Strategy::stream, {130, 110}, {71, 65}};
+  in->menu[0] = {16, 1, Strategy::stream, {113, 117}, {70, 21}};
   for (unsigned b : {0, 1, 2, 3, 4, 8, 16, 24, 32, 64, 128, 200, 256, 512, 700, 1024}) {
     for (int dist = 0; dist < 6; ++dist) {
       for (auto &n : in->counts)
@@ -94,7 +95,7 @@ int main() {
         // Independent integer water level for arbitrary base loads.
         auto load = [&](unsigned w) -> uint64_t {
           unsigned n = (p ? 6 : 2) * ((b + 15) / 16);
-          return uint64_t(in->loads[w].v[p]) + (n / W + unsigned(w < n % W)) * (p ? 725 : 1111);
+          return uint64_t(in->loads[w].v[p]) + (n / W + unsigned(w < n % W)) * (p ? 723 : 974);
         };
         uint64_t lo = 0, hi = uint64_t(UINT32_MAX) * 2;
         while (lo < hi) {
@@ -116,6 +117,7 @@ int main() {
         while (cursor < out.n && out.rows[cursor].projection == p && out.rows[cursor].expert == E) {
           auto l = out.rows[cursor++];
           REQUIRE(l.begin == shared && l.end == shared + 1 && l.owner < W);
+          REQUIRE(l.cost == (p ? 723 : 974));
           ++shared;
         }
         REQUIRE(shared == (p ? 6 : 2) * ((b + 15) / 16));

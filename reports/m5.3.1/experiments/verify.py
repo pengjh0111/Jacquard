@@ -9,6 +9,7 @@ from pathlib import Path
 from archive import check_suite, strict
 from evidence import Reject, require
 from matrix import GROUPS, SUITES
+from protocols import contracts, workers
 from relations import verify_views
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +34,9 @@ def gate(root: Path, name: str) -> None:
     require(len(commits) == 1, "mixed source revisions")
     _, _, _, revision = verify_views(root / "typed")
     require(revision in commits, "stale typed traces")
-    raise Reject("unverified gate obligations: service tables, L0-L5, resource isolation")
+    contracts(root / "contracts", revision)
+    workers(root / "workers", revision)
+    raise Reject("unverified gate obligations: L0-L5, resource isolation")
 
 
 def main() -> None:
@@ -42,6 +45,7 @@ def main() -> None:
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--views", action="store_true")
+    mode.add_argument("--protocols", metavar="CODE_SHA")
     mode.add_argument("--fixture", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--results", type=Path, default=HERE.parent / "results")
     args = parser.parse_args()
@@ -50,6 +54,10 @@ def main() -> None:
 
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.protocols:
+        contracts(args.results / "contracts", args.protocols)
+        workers(args.results / "workers", args.protocols)
+        print("Compiler contracts, service controls and worker trace checks passed")
     elif args.views:
         n, early, total, revision = verify_views(args.results / "typed")
         print(f"D1 and D2: {n} traces, {early}/{total} early issues, {revision}")

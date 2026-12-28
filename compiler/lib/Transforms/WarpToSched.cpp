@@ -5,8 +5,10 @@
 #include "jq/Support/Derived.h"
 #include "jq/Support/DeviceInfo.h"
 #include "jq/Support/IR.h"
+#include "jq/Support/RuntimeTables.h"
 #include "jq/Support/Schema.h"
 #include "jq/Transforms/Passes.h"
+#include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -61,6 +63,25 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         config.emitOpError() << llvm::toString(std::move(error));
         return signalPassFailure();
       }
+      RuntimeTables resolved;
+      if (auto err = resolved.resolve(c)) {
+        config.emitOpError() << llvm::toString(std::move(err));
+        return signalPassFailure();
+      }
+      auto report = module->getAttrOfType<StringAttr>("jq.compile_report");
+      auto json = llvm::json::parse(report ? report.getValue() : StringRef{});
+      if (!json || !json->getAsObject()) {
+        if (!json)
+          llvm::consumeError(json.takeError());
+        config.emitOpError("missing compile report");
+        return signalPassFailure();
+      }
+      auto &summary = *json->getAsObject();
+      summary["tables"] = *c.document.getObject("runtime")->get("tables");
+      summary["predictions"] = std::move(resolved.predictions);
+      summary["services"] = std::move(resolved.lookups);
+      module->setAttr("jq.compile_report",
+                      StringAttr::get(&getContext(), llvm::formatv("{0:2}\n", *json).str()));
       auto validated = Capabilities::read(c.dump());
       if (!validated) {
         config.emitOpError() << llvm::toString(validated.takeError());

@@ -27,11 +27,9 @@ def test_pairs(device):
     built["modes"].append(dict(built["modes"][0], executors=["pair", "pair"]))
     for sharing in ("weight", "activation"):
         built["variants"].append({"family": "share_" + sharing, "N": 8, "S": 1})
-        for key in ("page_cost", "merge_cost", "chain_fixed"):
-            tables[key].extend(tables[key][-2:])
-        tables["up_source_cost"].extend([0, 0])
-        tables["mode"].append(0)
-        tables["feed"].append("self")
+    # Let the compiler price the added pair families from calibration.
+    for key in ("page_cost", "merge_cost", "chain_fixed", "up_source_cost", "mode", "feed"):
+        del tables[key]
     artifact = jq.compile(spec, device=device.index, schedule=schedule)
     use = artifact.manifest["kernels"][0]["resources"]
     assert use["stack_bytes"] == use["spill_store_bytes"] == use["spill_load_bytes"] == 0, use

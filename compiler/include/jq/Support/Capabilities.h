@@ -6,7 +6,8 @@
 
 namespace jq {
 struct Capabilities {
-  llvm::json::Object document;
+  llvm::json::Object document, declaredPrices;
+  bool explicitTarget = false, reprice = false;
   // Offsets in uint32_t words in the device table.
   enum Header {
     Spin,

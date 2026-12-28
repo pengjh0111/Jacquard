@@ -2,7 +2,7 @@
 // RUN: jq-opt %t --jq-warp-workers --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.self" -o /dev/null
 // RUN: sed 's/#warp<supply self>/#warp<supply delegate>/g' %t | jq-opt --jq-warp-workers --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.delegate" -o /dev/null
 // RUN: cmp %t.self/kernel.cu %t.delegate/kernel.cu
-// RUN: %python -c 'import json,sys,pathlib as p; a,b=map(p.Path,sys.argv[1:]); x,y=[json.loads((d/"schedule.json").read_text()) for d in (a,b)]; assert set(x["runtime"]["tables"].pop("feed"))=={"self"} and set(y["runtime"]["tables"].pop("feed"))=={"delegate"} and x==y; assert (a/"runtime.bin").read_bytes()!=(b/"runtime.bin").read_bytes()' %t.self %t.delegate
+// RUN: %python -c 'import json,sys,pathlib as p; a,b=map(p.Path,sys.argv[1:]); x,y=[json.loads((d/"schedule.json").read_text()) for d in (a,b)]; assert set(x["runtime"]["tables"].pop("feed"))=={"self"} and set(y["runtime"]["tables"].pop("feed"))=={"delegate"} and x["runtime"]["tables"].pop("chain_fixed")!=y["runtime"]["tables"].pop("chain_fixed") and x["compile"]==y["compile"]; assert (a/"runtime.bin").read_bytes()!=(b/"runtime.bin").read_bytes()' %t.self %t.delegate
 // RUN: sed 's/@chain0/@relabelled/g' %t | jq-opt --jq-warp-workers --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.rename" -o /dev/null
 // RUN: cmp %t.self/kernel.cu %t.rename/kernel.cu
 // RUN: cmp %t.self/runtime.bin %t.rename/runtime.bin

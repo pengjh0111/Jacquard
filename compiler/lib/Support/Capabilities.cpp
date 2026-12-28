@@ -10,7 +10,7 @@ namespace {
 using namespace llvm;
 namespace j = llvm::json;
 Error invalid(const Twine &field, const Twine &why) {
-  return createStringError("schedule v8 %s: %s", field.str().c_str(), why.str().c_str());
+  return createStringError("schedule v9 %s: %s", field.str().c_str(), why.str().c_str());
 }
 Error merge(j::Object &base, const j::Object &patch, StringRef prefix) {
   for (auto &[name, value] : patch) {
@@ -109,7 +109,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
   auto *patch = parsed->getAsObject();
   if (!patch)
     return invalid(file, "expected an object");
-  if (patch->get("schema") && patch->getInteger("schema") != 8) {
+  if (patch->get("schema") && patch->getInteger("schema") != 9) {
     StringRef first = "schema";
     size_t pos = StringRef::npos;
     std::string field;
@@ -134,7 +134,7 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
     if (!field.empty())
       first = field;
     return invalid("schema",
-                   "unknown schema value, expected version 8, first unknown field " + first);
+                   "unknown schema value, expected version 9, first unknown field " + first);
   }
   for (auto &[name, v] : *patch) {
     StringRef key = name;
@@ -145,9 +145,27 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
     if (*document.get(key) != v)
       return invalid(key, "differs from compiled artifact");
   }
+  auto prior = *document.getObject("runtime");
+  auto &before = *prior.getObject("tables");
   if (auto err = merge(document, *patch, ""))
     return err;
-  return validate();
+  if (auto error = validate())
+    return error;
+  auto &runtime = *document.getObject("runtime");
+  auto &tables = *runtime.getObject("tables");
+  explicitTarget = *tables.get("lease_target") != *before.get("lease_target");
+  auto prime = [](const auto &r) {
+    return r.getObject("pool")->getObject("preissue")->getInteger("depth");
+  };
+  reprice = prime(prior) != prime(runtime) || *before.get("feed") != *tables.get("feed") ||
+            *before.get("strategy") != *tables.get("strategy") ||
+            prior.getObject("ablation")->getString("strategy") !=
+                runtime.getObject("ablation")->getString("strategy");
+  for (StringRef key : {"page_cost", "up_source_cost", "chain_fixed", "merge_cost", "mode"}) {
+    if (*tables.get(key) != *before.get(key))
+      declaredPrices[key] = *tables.get(key);
+  }
+  return Error::success();
 }
 llvm::Expected<Capabilities> Capabilities::from(mlir::ModuleOp module) {
   auto doc = module->getAttrOfType<mlir::StringAttr>("jq.capabilities");
@@ -217,9 +235,10 @@ llvm::Error Capabilities::bindWorkers(heddle::warp::Config config, bool finalize
         tiles[i].getAsObject()->getInteger("N") != width.getInt() ||
         tiles[i].getAsObject()->getInteger("S") != states.getInt())
       return invalid("warp.opcode", Twine("inconsistent chain binding at index ") + Twine(i));
-    if (finalize)
+    if (finalize) {
+      reprice |= feeds[i].getAsString() != supply;
       feeds[i] = supply.str();
-    else if (feeds[i].getAsString() != supply)
+    } else if (feeds[i].getAsString() != supply)
       return invalid("warp.supply", Twine("stale feed table at index ") + Twine(i));
   }
   for (auto work : body.getOps<WorkType>())
@@ -281,7 +300,7 @@ llvm::Error Capabilities::bindWorkers(heddle::warp::Config config, bool finalize
 llvm::Error Capabilities::validate() {
   std::string message;
   Reader root{&document, "", message};
-  root.number("schema", 8, 8);
+  root.number("schema", 9, 9);
   auto limits = root.child("limits"), compile = root.child("compile"),
        runtime = root.child("runtime");
   auto kernel = compile.child("kernel"), pool = compile.child("pool"),
@@ -654,7 +673,7 @@ llvm::Error Capabilities::validate() {
   };
   // Amortized merge surcharge per row. Folding it into the fixed term
   // preserves the exact integer cost coordinates used by bootstrap.
-  int64_t staticWorst[2]{};
+
   for (size_t j = 0; j < prices.size(); ++j) {
     unsigned p = j % 2;
     fixedCosts[j] += merge[j];
@@ -669,8 +688,6 @@ llvm::Error Capabilities::validate() {
     if (cost > (UINT32_MAX - grid) / std::max<int64_t>(1, (p ? hidden : 2 * inner) / 64 / span))
       return invalid("runtime.tables.page_cost",
                      Twine("32-bit phase price overflow at projection ") + Twine(p));
-    staticWorst[p] =
-        std::max(staticWorst[p], (p ? shared / downK : hidden / pageK) * prices[j] + fixedCosts[j]);
   }
   expand(tables, "lease_target", [&](Reader range, int64_t length) {
     auto cost = range.number("cost", 1, INT32_MAX);
@@ -763,6 +780,29 @@ llvm::Error Capabilities::validate() {
   });
   if (!message.empty())
     return invalid("validation", message);
+  // Slot zero is never used for a routed expert. A static lease uses the
+  // entry's widest row S=1 implementation with gather Up and dense Down.
+  // No split is possible, so no merge surcharge belongs to this slot.
+  if (shared) {
+    for (unsigned i = 0; i < entries.size(); ++i) {
+      int64_t width = entries[i].widths.back();
+      auto row = llvm::find_if(variants, [&](const auto &item) {
+        auto &v = *item.getAsObject();
+        return v.getString("family") == "row" && v.getInteger("N") == width &&
+               v.getInteger("S") == 1;
+      });
+      if (row == variants.end())
+        return invalid("compile.entries", Twine("missing shared row at width ") + Twine(width));
+      size_t j = 2 * std::distance(variants.begin(), row);
+      auto slot = variantOffset() + i * (recordStride + 1) * 6;
+      words[slot] = width | (1u << 16);
+      for (unsigned p = 0; p < 2; ++p) {
+        words[slot + 1 + p] = prices[j + p];
+        words[slot + 3 + p] = fixedCosts[j + p] - merge[j + p];
+      }
+      words[slot + 5] = 0;
+    }
+  }
   // For any non-negative slope a, F(n) <= a*n + max_i(F(i)-a*i).
   // Use the actual variant for each count. Bounding independent maxima
   // of price and block count rejects safe wide menus at long lengths.
@@ -809,7 +849,8 @@ llvm::Error Capabilities::validate() {
       if (shared) {
         auto width = entries[i].widths.back();
         auto units = (maxTokens + width - 1) / width * ((p ? hidden : 2 * shared) / 64);
-        auto staticCost = staticWorst[p];
+        auto staticCost = (p ? shared / downK : hidden / pageK) * int64_t(words[first + 1 + p]) +
+                          words[first + 3 + p];
         if (staticCost > (UINT32_MAX - *std::max_element(load.begin(), load.end())) /
                              ((units + workers - 1) / workers))
           return invalid("runtime.tables.static_load", "32-bit shared price overflow");

@@ -1,6 +1,7 @@
 """Run unequal K panels in one entry and inspect both phase extents."""
 
 import jacquard as jq
+import pytest
 import torch
 from conftest import SPECS
 from jacquard.runtime import weights_from_block
@@ -25,7 +26,10 @@ def test_phase_pages(device):
     pool.update(page_k=[128, 64], unit_bytes=2048, slot_bytes=2 * 128 * 128)
     for mode in built["modes"]:
         mode["activation_bytes"] = mode["slots"] * 128 * 8 * 2
-    artifact = jq.compile(spec, device=device.index, schedule=schedule)
+    with pytest.raises(jq.CompileError, match="pricing: differs from compiled artifact"):
+        jq.compile(spec, device=device.index, schedule=schedule)
+    # New page widths need a new authorized service grid.
+    artifact = jq.compile(spec, device=device.index, schedule={"compile": built})
     block = jq.JqMoEBlock.random(spec, device, seed=13)
     engine = jq.Engine(artifact, device.index)
     engine.set_layer(0, weights_from_block(block, artifact.manifest))

@@ -12,7 +12,7 @@
 // CHECK: jq.capabilities =
 // CHECK-SAME: executors
 // CHECK-SAME: lease_target
-// OLD: schedule v8 schema: unknown schema value, expected version 8, first unknown field buckets
+// OLD: schedule v9 schema: unknown schema value, expected version 9, first unknown field buckets
 // POOL: runtime.phi
 // COUNT: runtime.tables.strategy: missing coverage
 // MASK: runtime.ablation.capability_masks: missing complete chain group

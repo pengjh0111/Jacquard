@@ -65,9 +65,9 @@ class Engine:
         manifest = artifact.manifest
         layer = manifest["layer"]
         self._schedule = artifact.schedule
-        if self._schedule.get("schema") != 8:
+        if self._schedule.get("schema") != 9:
             raise SpecError(
-                f"Engine: expected schedule schema 8, got {self._schedule.get('schema')}"
+                f"Engine: expected schedule schema 9, got {self._schedule.get('schema')}"
             )
         self._top_k = layer["top_k"]
         data = bytearray((artifact.dir / "runtime.bin").read_bytes())
@@ -115,6 +115,9 @@ class Engine:
 
     def set_runtime_schedule(self, runtime: dict[str, Any]) -> None:
         """Validate and update the device table without moving graph arguments."""
+        with torch.cuda.device(self.device):
+            if torch.cuda.is_current_stream_capturing():
+                raise SpecError("Engine.set_runtime_schedule: update during capture")
         with tempfile.TemporaryDirectory(prefix="jq-runtime-") as name:
             directory = Path(name)
             path = directory / "schedule.json"
@@ -135,9 +138,10 @@ class Engine:
             data = bytearray((directory / "runtime.bin").read_bytes())
             if len(data) != self._table.numel():
                 raise SpecError("schedule update changed the device table size")
-            self._table.copy_(
-                torch.frombuffer(data, dtype=torch.uint8).pin_memory(), non_blocking=True
-            )
+            # The owner serializes submission. Drain existing readers on
+            # all streams and finish the upload before allowing graph replay.
+            torch.cuda.synchronize(self.device)
+            self._table.copy_(torch.frombuffer(data, dtype=torch.uint8))
             self._schedule = resolved
 
     def set_layer(self, layer: int, weights: dict[str, Tensor]) -> None:

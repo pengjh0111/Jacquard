@@ -228,3 +228,41 @@ def test_force_resident(build_engine, device):
         check_internal(result, x, block, 8)
     finally:
         engine.set_runtime_schedule(original)
+
+
+def test_service_transaction(build_engine, device):
+    engine, block = build_engine(
+        "qwen3",
+        schedule={
+            "compile": {"pool": {"window": 3, "page_k": [64, 64]}, "kernel": {"warpgroups": 2}}
+        },
+    )
+    x, valid = inputs(block, 3, device)
+    initial = engine.runtime_schedule()
+    table = engine._table
+    before = table.clone()
+    graph = torch.cuda.CUDAGraph()
+    expected = engine.forward(0, x, valid)
+    with torch.cuda.graph(graph):
+        output = engine.forward(0, x, valid)
+    # In the pinned SM90 calibration the middle of this window has no grid.
+    with pytest.raises(jq.CompileError, match="missing fragment service 64_3_2_"):
+        engine.set_runtime_schedule({"pool": {"preissue": {"depth": 2}}})
+    stale = initial["tables"]["page_cost"].copy()
+    stale[0] += 1
+    with pytest.raises(jq.CompileError, match="page_cost: stale derived prices"):
+        engine.set_runtime_schedule({"tables": {"page_cost": stale}})
+    assert engine.runtime_schedule() == initial
+    assert torch.equal(before, engine._table)
+    graph.replay()
+    assert torch.equal(expected[0], output[0])
+    other = 3 if initial["pool"]["preissue"]["depth"] != 3 else 1
+    engine.set_runtime_schedule({"pool": {"preissue": {"depth": other}}})
+    assert engine._table.data_ptr() == table.data_ptr()
+    assert (
+        engine.runtime_schedule()["tables"]["up_source_cost"] != initial["tables"]["up_source_cost"]
+    )
+    graph.replay()
+    check_internal(output, x, block, len(x))
+    engine.set_runtime_schedule(initial)
+    assert torch.equal(before, engine._table)
