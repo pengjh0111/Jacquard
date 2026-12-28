@@ -114,8 +114,9 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D19 | WP5, peer identity and repetition | Abort a suite on the first mismatch or keep each independent exclusion | Require all numerical and input checks. Record differing fields for equal-input replays and exclude that key. Identify bundled DeepGEMM by the loaded extension and its owning wheel. Preserve native TensorRT-LLM router outputs in the same call | qualification, observations, frameworks and peer_archive | No second top-k or alternate timing path. The off-grid winners are checked against the complete search and installed tables | 5840d71 |
 | M5.3.1-D20 | WP6, physical hit evidence | Retain only a hit count or keep the identity packets | Store every ticket, claimant, unit, coordinate and dot hit in little-endian words. Cross-check the reconstruction against the full observation before packing | single_row/index.py, selftest and single-row-26b0052 | Rechecks phase eligibility, placement, order and counts within the budget. Full timing histories still require regeneration | 9eb3ed8 |
 | M5.3.1-D21 | WP7, repeated Direct selection | Rebuild every retry or retain unissued geometry | Diagnose reuse of the current lease only for the same head under exclusive control, invalidating at reset. Always reacquire readiness and request pages | Dispatch::start, test_dispatch, retries/check.py | No additional shared storage or change to Queue. Default code is unchanged. Any promotion requires an uninstrumented comparison and resolution of safety risks | d6f8beb |
-| M5.3.1-D22 | WP7, one-factor comparisons | Assemble each runtime choice or reuse the same immutable cubin | Resolve Queue action requests with jq-compile --runtime-only and check the exact changed word against device bytes. Keep reserve eligibility in a separate diagnostic assembly | diagnostics/intervention.py, tail_check.py, development/queue-intervention.json | Source equivalence alone admitted different images. Distinct binaries now invalidate each runtime-only contrast | WP7 interventions |
-| M5.3.1-D23 | WP7, action visibility | Infer borrowing from a mode bit or record handoffs | Measure offers, eligibility, dispatch, completion and group return on each physical warp in a separate image | Expert::run, diagnostics/loans.py and loans.py | A zero-claim action is explicit. Execution counts and uninstrumented samples remain separate | WP7 interventions |
+| M5.3.1-D22 | WP7, one-factor comparisons | Assemble each runtime choice or reuse the same immutable cubin | Resolve Queue action requests with jq-compile --runtime-only and check the exact changed word against device bytes. Keep reserve eligibility in a separate diagnostic assembly | diagnostics/intervention.py, tail_check.py, development/queue-intervention.json | Source equivalence alone admitted different images. Distinct binaries now invalidate each runtime-only contrast | 8bd2a8d |
+| M5.3.1-D23 | WP7, action visibility | Infer borrowing from a mode bit or record handoffs | Measure offers, eligibility, dispatch, completion and group return on each physical warp in a separate image | Expert::run, diagnostics/loans.py and loans.py | A zero-claim action is explicit. Execution counts and uninstrumented samples remain separate | 8bd2a8d |
+| M5.3.1-D24 | WP8, disputed decode | Replay routing after the fact or sample actual method arguments and results | Observe softmax selection and expert calls in an isolated diagnostic process. Copy before a possibly in-place expert call. Stamp capture and count on device and read only the last step after the matching history | service/prefix_layers.py, service/audit.py and service/check.py | The ordinary profile remains independent of diagnostic copies. A Graph-enabled worker can execute eager prefill. Score ties and layer errors can be evaluated separately | WP8 service |
 
 
 ## Checks and deviations
@@ -1243,3 +1244,53 @@ The final observer log copy and archive checks additionally passed
 `bash reports/m5.3.1/experiments/verify.sh --self-test`, Ruff lint and
 format across bench/compare and the experiment drivers. The dirty W2
 priority pilot exercised all three contrasts and was excluded from timing.
+
+### WP7 • Three priority comparisons at 8bd2a8d
+
+[Raw events, plans and summaries](results/priority-8bd2a8d) come from
+`bash reports/m5.3.1/experiments/run.sh --suite priority --seed 7301 --workload "$w" --out "$LAB/priority/shard-$w"`.
+W3 ran on 73c1a37e and W2 on 5b5e235a. The independent pack and
+`verify.sh --study priority --seed 7301` checked three native
+interpreters and packages, every layer, all three groups and all 21
+method observations. No direction exceeded the drift threshold. Values
+are last-attempt µs per call. The two Queue observations are independent.
+
+| Key | R52 | R53 | N | F1 | F2 | Q off | Q migrate | Migration records |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| W3 hot 1024 | 1646.3 | 2069.4 | 2097.3 | 2108.7 | 2139.6 | 2138.0 | 1753.0 | 148 |
+| W2 hot 1024 | 3929.4 | 4865.4 | 4870.9 | 4861.2 | 5028.8 | 5027.7 | 4086.4 | 319 |
+| W3 zipf 128 | 725.9 | 927.3 | 980.1 | 973.2 | 999.9 | 1000.0 | 755.4 | 38 |
+
+All three historical directions recur in the first session. W3 zipf
+also crosses the new regression threshold. Queue selection alone costs
+time in these pairs. Enabling migration in the same Queue cubin reduces
+the median by 18.0%, 18.7% and 24.5% respectively. Every pair retains
+the domain, initial owners, feed and costs and changes one device word.
+The action counts come from separate observations. These are CTA lease
+movements. This comparison cannot explain the entire R52 difference
+or establish a warp benefit. A second native session, independent
+action groups, negative controls and the remaining keys are open.
+
+## WP8 • Synthetic service investigation
+
+A development run used a clean d6f8beb wheel and the unmodified local
+vLLM 0.11.0 installation. It reproduced the third decision after tokens
+125, 9, 0. Observing only a forced prefill missed Graph replay. The
+diagnostic now captures actual selected IDs, probabilities, expert
+inputs, expert results and raw vocabulary scores in a worker process.
+It observes both a fixed prefill and the fourth decision after ordinary
+decode. The original profiling and fixed-prefix runs have no extra
+copies. A diagnostic call records a device count and whether the writes
+were captured. The first attempt to read prior observations lacked the
+decode discriminator. The replacement run regenerated the prefill.
+Only the drivers and controls are accepted at this step. A clean run
+of the committed driver remains required. No local real checkpoint
+was used. The synthetic experiment makes no serving throughput claim.
+
+The service investigation and the three priority archives use the
+8bd2a8d production sources. An isolated build with
+`CUDA_VISIBLE_DEVICES=1 scripts/check.sh` passed 31 lit, 37 CUDA and
+381 Python tests in 1391.22 s of pytest, with one optional skip.
+Lint and formatting passed. The report-only additions separately passed
+`python -O reports/m5.3.1/experiments/verify.py --self-test`, the
+priority checks, service reader on the diagnostic pilot and Ruff.

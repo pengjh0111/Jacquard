@@ -49,6 +49,7 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--service", metavar="CODE_SHA")
     mode.add_argument("--study", choices=("history", "priority", "actions", "tails"))
     parser.add_argument("--seed", type=int, default=7301)
     mode.add_argument("--shared", metavar="CODE_SHA")
@@ -76,11 +77,17 @@ def main() -> None:
         from loans import faults as loan_faults
         from retries.check import faults
         from selftest import self_test
+        from service.check import faults as service_faults
 
+        service_faults()
         loan_faults()
         faults()
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.service:
+        from service.check import verify
+
+        print(json.dumps(verify(args.results, args.service), allow_nan=False))
     elif args.study:
         from tail_check import read
 

@@ -525,3 +525,32 @@ original item, eligibility, request result, dispatched ticket where
 applicable, completion and rejoin on the same warp. These are separate
 diagnostic calls. The final recorded lease ends before the complete
 invocation exits. Its timestamp alone cannot identify a causal tail.
+
+## Synthetic vLLM replay
+
+Use a clean native build on one idle GPU with the installed vLLM 0.11.0
+site, nsys with SQLite export and an absolute new scratch directory.
+Allow 10 GiB and approximately 15 minutes. No checkpoint download is
+required. The synthetic checkpoint uses seed 731. The existing smoke
+drivers use Python assertions, so enable assertions during capture.
+The A2 reader also runs with optimization enabled.
+
+```sh
+exp=reports/m5.3.1/experiments
+export CUDA_VISIBLE_DEVICES=2 OUT="$LAB/service"
+bash "$exp/service/run.sh"
+python -O "$exp/verify.py" --service "$(git rev-parse HEAD)" --results "$OUT/service.json.xz"
+```
+
+The wheel is installed only in a local overlay. The first two scripts
+produce the unmodified worker traces, generation results and forced
+prefix. Eight fresh diagnostic workers observe two modes, two methods
+and either the fixed prefill or the last call of four-step generation.
+Process-local observers return each original result unchanged. Buffers
+are initialized during warmup and cleared before generation. The final
+call overwrites earlier rows. Padding rows are excluded from the oracle.
+Only the fourth-step Graph record must carry a CUDA capture marker.
+Read the four mode and step summaries in native, plugin order.
+The archive retains all gate logits, IDs, probabilities, sampled vocabulary
+scores, layer fingerprints, error witnesses and kernel events. Recreate
+the large diagnostic tensors, local wheel and SQLite files with run.sh.
