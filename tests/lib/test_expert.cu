@@ -17,8 +17,8 @@ struct Config {
                        switchBarrier = 15;
   static constexpr int capacity = 2, depth = 2, reserve = 2, reserveAct = 2, inflight = 1,
                        slots = 6, actSlots = 6;
-  static constexpr int topK = K, hidden = H, intermediate = I, maxTokens = B, maxWidth = N,
-                       maxParts = 4, sharedIntermediate = 0;
+  static constexpr int topK = K, hidden = H, intermediate = I, hiddenPitch = intermediate,
+                       maxTokens = B, maxWidth = N, maxParts = 4, sharedIntermediate = 0;
   static constexpr int threads = 384, pageK = 64, residentBytes = N * H * 2,
                        weightBytes = 128 * pageK * 2, actBytes = N * pageK * 2;
   static constexpr int downK = pageK, unitBytes = weightBytes + actBytes;

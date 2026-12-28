@@ -70,3 +70,14 @@
 // CUT: read_ranges does not match equal page cuts
 // RUN: sed 's/read_parts = 2/read_parts = 1/' %t.plan | not jq-opt 2>&1 | FileCheck %s --check-prefix=LINK
 // LINK: read_parts disagrees with lease read_ranges
+// Physical padding changes the TMA stride and the writer, preserving logical K.
+// RUN: sed -E 's/(grouped, (read|exclusive), 1, )0, 256/\164, 320/g' %t >%t.padded
+// RUN: jq-opt %t.padded --jq-choose-capabilities --jq-tile-to-warp --jq-warp-workers --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.pitch" -o /dev/null
+// RUN: grep 'int hiddenPitch=320;' %t.pitch/kernel.cu
+// RUN: grep 'int intermediate=256;' %t.pitch/kernel.cu
+// RUN: cmp %t.pitch/runtime.bin %t.slice/runtime.bin
+// RUN: python -c 'import json,sys; m=json.load(open(sys.argv[1])); o,n,p,_,_=m["activation_maps"][0]; a,b=m["workspace"]["buffers"]["hidden"]; sys.exit(not (o-a==128 and p==320 and b==128+n*p*2))' %t.pitch/manifest.json
+// RUN: sed 's/grouped, read, 1, 64, 320/grouped, read, 1, 64, 256/' %t.padded | not jq-opt 2>&1 | FileCheck %s --check-prefix=ONE
+// RUN: sed 's/64, 320, 16>/64, 192, 16>/g' %t.padded | not jq-opt 2>&1 | FileCheck %s --check-prefix=ALIAS
+// RUN: sed 's/64, 320, 16>/64, 321, 16>/g' %t.padded | not jq-opt 2>&1 | FileCheck %s --check-prefix=ALIAS
+// RUN: sed 's/64, 320, 16>/64, 2147483648, 16>/g' %t.padded | not jq-opt 2>&1 | FileCheck %s --check-prefix=ALIAS

@@ -145,9 +145,16 @@ static bool matches(ViewAttr view, Buffer storage, RowMap map, Effect effect, in
       (storage.getKind() != BufferKind::h ||
        view.getOffset() * storage.getDtype().getIntOrFloatBitWidth() % (128 * 8)))
     return false;
-  auto pitch = dyn_cast<IntegerAttr>(storage.getDims().getValue().back());
-  return pitch && view.getStride() == pitch.getInt() && view.getMap() == map &&
-         view.getEffect() == effect && view.getVersion() == version;
+  auto columns = dyn_cast<IntegerAttr>(storage.getDims().getValue().back());
+  if (!columns || view.getMap() != map || view.getEffect() != effect ||
+      view.getVersion() != version)
+    return false;
+  if (storage.getKind() != BufferKind::h || map != RowMap::grouped)
+    return view.getStride() == columns.getInt();
+  // Only the routed internal matrix owns padding. The two projection
+  // endpoints agree on its pitch in Dep::verify. K remains logical.
+  return view.getStride() >= columns.getInt() && view.getStride() <= INT32_MAX &&
+         view.getStride() * storage.getDtype().getIntOrFloatBitWidth() % (128 * 8) == 0;
 }
 LogicalResult Contract::verify() {
   if (auto options = getMenuAttr();
@@ -207,7 +214,9 @@ LogicalResult Contract::verify() {
                routed ? (down ? RowMap::scatter : RowMap::grouped) : RowMap::dense,
                Effect::exclusive, 1) ||
       !matches(getWeightView(), w, RowMap::weights, Effect::read, 0))
-    return emitOpError("incompatible view map, stride, version, alias or access effect");
+    return emitOpError("incompatible view map, stride, version, alias or access effect")
+           << " for input " << getInputView() << ", output " << getOutputView() << ", weight "
+           << getWeightView();
   if (w.getLayout().value().getKind() != (getEpilogue() == Finish::swiglu
                                               ? dynamic_graph::LayoutKind::gate_up_interleave
                                               : dynamic_graph::LayoutKind::row_major))
@@ -341,11 +350,12 @@ LogicalResult visitDependencies(Layer layer, DependencyVisitor edge) {
   return success();
 }
 
-int64_t routedHiddenOffsetBytes(Layer layer) {
+HiddenLayout routedHiddenLayout(Layer layer) {
   for (auto dep : layer.getOps<Dep>())
     if (dep.getGoal() == Goal::expert_rows) {
       auto view = layer.lookupSymbol<Contract>(dep.getSink()).getInputView();
-      return view.getOffset() * (layer.getDtype().getIntOrFloatBitWidth() / 8);
+      int64_t elementBytes = layer.getDtype().getIntOrFloatBitWidth() / 8;
+      return {view.getStride(), elementBytes, view.getOffset() * elementBytes};
     }
   llvm_unreachable("verified projection pair required");
 }

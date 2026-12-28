@@ -117,8 +117,9 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D22 | WP7, one-factor comparisons | Assemble each runtime choice or reuse the same immutable cubin | Resolve Queue action requests with jq-compile --runtime-only and check the exact changed word against device bytes. Keep reserve eligibility in a separate diagnostic assembly | diagnostics/intervention.py, tail_check.py, development/queue-intervention.json | Source equivalence alone admitted different images. Distinct binaries now invalidate each runtime-only contrast | 8bd2a8d |
 | M5.3.1-D23 | WP7, action visibility | Infer borrowing from a mode bit or record handoffs | Measure offers, eligibility, dispatch, completion and group return on each physical warp in a separate image | Expert::run, diagnostics/loans.py and loans.py | A zero-claim action is explicit. Execution counts and uninstrumented samples remain separate | 8bd2a8d |
 | M5.3.1-D24 | WP8, disputed decode | Replay routing after the fact or sample actual method arguments and results | Observe softmax selection and expert calls in an isolated diagnostic process. Copy before a possibly in-place expert call. Stamp capture and count on device and read only the last step after the matching history | service/prefix_layers.py, service/audit.py and service/check.py | The ordinary profile remains independent of diagnostic copies. A Graph-enabled worker can execute eager prefill. Score ties and layer errors can be evaluated separately | 98688a8 |
-| M5.3.1-D25 | WP7, evidence capacity | Drop rotations or share identical records | Use a per-point dictionary and losslessly restore raw binary32 events, denominators, plans and all loan decisions. Keep standalone dispatches outside loans by count and digest. Validate the full protocol before extraction and again on read | compact.py, loans.py, bundle.py and selftest.py | Complete clock samples stay available. Standalone dispatch order requires regenerating the diagnostic run | WP7 rotation |
-| M5.3.1-D26 | WP7, frame order | Treat the epilogue as completion or measure marker skew separately | Compare adjacent physical ticket lifetimes, check ordered retirement in CUDA and report only instrumented skew | rotation/read.py, test_dispatch.cu and rotation-5840d71 | Avoids charging concurrent execution to the critical path. Completion store times remain unobserved | WP7 rotation |
+| M5.3.1-D25 | WP7, evidence capacity | Drop rotations or share identical records | Use a per-point dictionary and losslessly restore raw binary32 events, denominators, plans and all loan decisions. Keep standalone dispatches outside loans by count and digest. Validate the full protocol before extraction and again on read | compact.py, loans.py, bundle.py and selftest.py | Complete clock samples stay available. Standalone dispatch order requires regenerating the diagnostic run | f75f086 |
+| M5.3.1-D26 | WP7, frame order | Treat the epilogue as completion or measure marker skew separately | Compare adjacent physical ticket lifetimes, check ordered retirement in CUDA and report only instrumented skew | rotation/read.py, test_dispatch.cu and rotation-5840d71 | Avoids charging concurrent execution to the critical path. Completion store times remain unobserved | f75f086 |
+| M5.3.1-D27 | WP2, routed hidden matrix | Extend the external tensor ABI or pad a real internal matrix | Use the common typed row stride as the physical descriptor width and the store leading dimension. Retain logical K for arithmetic and dependency cuts | views.mlir, typed_access.py and relations.py compare shifted and padded layouts | Adds only the declared internal storage. No policy change, schedule change or new user layout | WP2 pitch |
 
 
 ## Checks and deviations
@@ -1405,3 +1406,31 @@ formatters passed. The completed experiment scripts separately passed
 `ruff format --check reports/m5.3.1/experiments bench/compare`,
 `python -O reports/m5.3.1/experiments/verify.py --self-test` and
 `git diff --cached --check`. Final clean-tree checks are still required.
+
+## WP2 • Physical H row stride
+
+The initial two-sided edit of the 256-column fixture to offset 64
+and stride 320 failed at tileview.contract even though the storage
+is private to the lowered layer. D27 makes this one storage shape
+explicit. The producer, the descriptor and the allocation consume
+the same pitch. K and the two equal page intervals remain logical.
+Unaligned, short, one-sided and oversized pitches are rejected.
+The shared matrix still has its own dense layout.
+
+`CUDA_VISIBLE_DEVICES=0 OUT=/dev/shm/a2-pitch-dev bash reports/m5.3.1/experiments/typed/run.sh`
+completed all 24 development diagnostics. This working tree cannot
+supply a release observation. Each check reads the actual grouped
+slots, compares every active hidden row to its independent projection,
+checks the padding and final output, and contrasts against an incorrect
+base. Only the pitch changes from shifted to padded. Offline comparison
+also joins the full hidden-row digest and probability on (t,j,e),
+independently of the grouping order. General segmented descriptors,
+arbitrary user strides and last-reader proof remain open.
+
+The WP2 pitch commit passed `CUDA_VISIBLE_DEVICES=0 scripts/check.sh`
+with 31 lit tests, 37 CUDA tests, 381 pytest passes and one optional
+skip. Pytest took 1284.56 s. Lint, formatting, `git diff --check` and
+the optimized evidence self-test passed. The typed archive writer
+rejected the development run as dirty before publishing a destination.
+The next clean suffix replay must include the additional WP3 layout
+checks. The earlier 18-trace archive remains a separate observation.

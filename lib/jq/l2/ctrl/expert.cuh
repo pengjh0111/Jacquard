@@ -522,7 +522,7 @@ template <class C> struct Expert {
       unsigned localRow = Sharing == mma::Share::activation ? 2 * item.row + half : item.row;
       unsigned len = min(unsigned(Shape::width), l.count - min(skip, l.count));
       if (!l.projection) {
-        int ld = C::intermediate;
+        int ld = C::hiddenPitch;
         if constexpr (C::sharedIntermediate)
           if (shared(l))
             ld = C::sharedIntermediate;

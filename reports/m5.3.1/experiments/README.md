@@ -89,8 +89,8 @@ directory. It records snapshots and slot observations for W1 and W5.
 ## Typed access
 
 On an idle GPU with a fresh native build, use the following command.
-The driver builds four defaults and three complete suffixes per entry.
-Its output needs about 60 MiB plus compiler caches. The snapshots, compiled
+The driver builds four defaults and four complete suffixes per entry.
+Its output needs about 100 MiB plus compiler caches. The snapshots, compiled
 kernels, manifests, hashes and per-call compressed evidence stay under OUT.
 
 ```sh
@@ -104,6 +104,22 @@ IDs and probabilities observed at the internal entry. The duplicates cases
 exercise nonuniform weights and a hole. The test reads a diagnostic invocation's
 workspace after synchronization and checks the grouped record, full BF16 H row,
 prefix and suffix guards, descriptor offset, consumer intervals and complete output.
+The fourth variant, padded, keeps the shifted base and adds 64 BF16 elements
+between rows. Check the trailing guard of every live physical row and join
+each activation hash to its logical slot across all variants. Reordering
+within an expert is permitted. The verifier requires one device and seed.
+
+To archive a new run, create a fresh parent directory and use the code
+revision recorded by the clean installation. The archive requires all
+24 observations. The unqualified historical command below remains
+limited to the earlier 18 traces.
+
+```sh
+exp=reports/m5.3.1/experiments
+mkdir "$LAB/typed-index"
+python "$exp/archive.py" --views-only "$(git rev-parse HEAD)" --lab "$LAB" --out "$LAB/typed-index/typed"
+bash "$exp/verify.sh" --views --padded --results "$LAB/typed-index"
+```
 
 ## Worker claims and views
 

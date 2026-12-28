@@ -25,7 +25,7 @@ def require(test: bool, detail: object) -> None:
         raise ValueError(f"typed access: {detail}")
 
 
-def observe(folder: Path, mode: str, block, x, external, parts: int, shift: int) -> tuple:
+def observe(folder: Path, mode: str, block, x, external, parts: int, shift: int, pad: int) -> tuple:
     spec = block.spec
     i, k = spec.intermediate, spec.routing.top_k
     manifest = json.loads((folder / "manifest.json").read_text())
@@ -56,7 +56,12 @@ def observe(folder: Path, mode: str, block, x, external, parts: int, shift: int)
         return jq._C.read_trace(engine._handle, start, n)
 
     root = storage["hidden"][0]
-    address = manifest["activation_maps"][0][0]
+    address, capacity, pitch, _, _ = manifest["activation_maps"][0]
+    require(
+        pitch == i + pad and storage["hidden"][1] == 2 * (shift + capacity * pitch),
+        "descriptor row extent",
+    )
+    guards = []
     require(address == root + shift * 2, "descriptor offset")
     if shift:
         require(not read(root, 2 * shift).any(), "written prefix guard")
@@ -72,7 +77,11 @@ def observe(folder: Path, mode: str, block, x, external, parts: int, shift: int)
             t, j = divmod(slot, k)
             require(slot not in seen and int(ids[t, j]) == e, (e, slot))
             seen.add(slot)
-            position = address + (grouped + q) * i * 2
+            position = address + (grouped + q) * (i + pad) * 2
+            if pad:
+                gap = read(position + 2 * i, 2 * pad)
+                require(not gap.any(), "written inter-row padding")
+                guards.append([position + 2 * i, 2 * pad, digest(gap)])
             actual = read(position, 2 * i).view(torch.bfloat16)
             gate, up = (x[t].double() @ state["jq_w13"][e].double().T).chunk(2)
             expected = (torch.nn.functional.silu(gate) * up).to(x.dtype).cpu()
@@ -110,11 +119,12 @@ def observe(folder: Path, mode: str, block, x, external, parts: int, shift: int)
             )
         grouped += count
     require(seen == {p for p, e in enumerate(ids.flatten().tolist()) if e >= 0}, "slot domain")
-    require(not read(address + 2 * grouped * i, 2 * i).any(), "written suffix guard")
+    require(not read(address + 2 * grouped * pitch, 2 * pitch).any(), "written suffix guard")
     plan["hidden_ns"] = {idx: v for idx, v in enumerate(plan["hidden_ns"]) if v}
     return (y, ids, probs), dict(
         parts=parts,
         offset=shift,
+        row_padding=guards,
         layout=manifest["activation_maps"],
         records=records,
         plan=plan,
@@ -149,11 +159,16 @@ def main(root: Path) -> None:
                 else [("replay", None), ("duplicates", (ids, probs))]
             )
             for label, route in cases:
-                for variant, parts, shift in [("cut1", 1, 0), ("cut2", 2, 0), ("shifted", 2, 64)]:
+                for variant, parts, shift, pad in [
+                    ("cut1", 1, 0, 0),
+                    ("cut2", 2, 0, 0),
+                    ("shifted", 2, 64, 0),
+                    ("padded", 2, 64, 64),
+                ]:
                     path = root / f"{w}-{mode}" / variant
                     if label == "replay":
                         route = native[variant][1:]
-                    result, evidence = observe(path, mode, block, x, route, parts, shift)
+                    result, evidence = observe(path, mode, block, x, route, parts, shift, pad)
                     if mode == "internal":
                         native[variant] = result
                     if label == "replay":
@@ -161,7 +176,7 @@ def main(root: Path) -> None:
                     if variant == "cut2":
                         unshifted = result[0]
                     if shift:
-                        require(torch.equal(result[0], unshifted), "offset changed output")
+                        require(torch.equal(result[0], unshifted), "address change altered output")
                     with gzip.open(path / f"{label}.json.gz", "xt") as f:
                         json.dump(
                             dict(stamp=stamp, w=w, mode=mode, case=label, **evidence),

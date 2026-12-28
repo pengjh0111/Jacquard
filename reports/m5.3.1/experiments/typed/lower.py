@@ -110,6 +110,14 @@ def compile_case(path: Path, w: str, mode: str) -> None:
     if n != 2:
         raise ValueError(f"shifted view count {n}")
     variants["shifted"] = shifted
+    padded, n = re.subn(
+        rf"(grouped, (?:read|exclusive), 1, 64, ){i}(, 16>)",
+        lambda m: m[1] + str(i + 64) + m[2],
+        shifted,
+    )
+    if n != 2:
+        raise ValueError(f"padded view count {n}")
+    variants["padded"] = padded
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [pool.submit(lower, path / name, text) for name, text in variants.items()]
         for job in jobs:

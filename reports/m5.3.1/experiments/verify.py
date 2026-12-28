@@ -35,7 +35,7 @@ def gate(root: Path, name: str) -> None:
             )
         commits.update(check_suite(root / suite, suite, SUITES[suite], seed))
     require(len(commits) == 1, "mixed source revisions")
-    _, _, _, revision = verify_views(root / "typed")
+    _, _, _, revision = verify_views(root / "typed", padded=True)
     require(revision in commits, "stale typed traces")
     contracts(root / "contracts", revision)
     workers(root / "workers", revision)
@@ -69,10 +69,13 @@ def main() -> None:
     parser.add_argument("--workload")
     parser.add_argument("--dot", action="store_true")
     mode.add_argument("--views", action="store_true")
+    parser.add_argument("--padded", action="store_true")
     mode.add_argument("--protocols", metavar="CODE_SHA")
     mode.add_argument("--fixture", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--results", type=Path, default=HERE.parent / "results")
     args = parser.parse_args()
+    if args.padded and not args.views:
+        parser.error("--padded requires --views")
     if args.dot and not args.projections:
         parser.error("--dot requires --projections")
     if args.self_test:
@@ -161,7 +164,7 @@ def main() -> None:
     elif args.shared:
         describe(shared(args.results / "shared", args.shared))
     elif args.views:
-        n, early, total, revision = verify_views(args.results / "typed")
+        n, early, total, revision = verify_views(args.results / "typed", padded=args.padded)
         print(f"D1 and D2: {n} traces, {early}/{total} early issues, {revision}")
     elif args.fixture:
         from selftest import KEYS

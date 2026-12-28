@@ -76,10 +76,9 @@ struct Generator {
     bytes = layout->getAttrOfType<IntegerAttr>("bytes").getInt();
     auto events = (*first.getOps<heddle::execplan::Events>().begin()).getRanges();
     auto hidden = workspace.getAs<DenseI64ArrayAttr>("hidden");
-    auto prefix = heddle::tileview::routedHiddenOffsetBytes(layer);
-    auto size = dim(schema::Bmax) * dim(schema::K) * dim(schema::I) *
-                (layer.getDtype().getIntOrFloatBitWidth() / 8);
-    if (!hidden || hidden[0] % 128 || hidden[1] != prefix + size)
+    auto matrix = heddle::tileview::routedHiddenLayout(layer);
+    auto prefix = matrix.prefixBytes;
+    if (!hidden || hidden[0] % 128 || hidden[1] != matrix.bytes(dim(schema::Bmax) * dim(schema::K)))
       return llvm::createStringError(
           "jq-emit: hidden view does not fit aligned storage, prefix %lld bytes",
           (long long)prefix);
@@ -144,6 +143,7 @@ struct Generator {
       constant("singleRowPhases", c.singleRowPhases);
       constant("hidden", dim(schema::H));
       constant("intermediate", dim(schema::I));
+      constant("hiddenPitch", matrix.pitch);
       constant("experts", dim(schema::E));
       constant("topK", dim(schema::K));
       constant("upRows", 2 * dim(schema::I) / 64);
@@ -376,7 +376,7 @@ struct Generator {
                                                                     : offset(workspace, "shared_h"),
                        dim(schema::Bmax) *
                            (experts == heddle::tileview::Experts::routed ? dim(schema::K) : 1),
-                       int64_t(contract.getRows() / 2), 64, c.maxWidth}));
+                       contract.getOutputView().getStride(), 64, c.maxWidth}));
       activationMaps.push_back(
           array({offset(workspace, "packed"), dim(schema::Bmax) * dim(schema::K), dim(schema::H),
                  64, c.maxWidth}));

@@ -178,13 +178,32 @@ def pack_suite(source: Path, target: Path, name: str, seed: int) -> set:
     return check_suite(target, name, domain, seed)
 
 
+def pack_views(source: Path, target: Path, revision: str) -> None:
+    from bundle import pack as bundle
+    from relations import verify_views
+
+    require(source.is_dir() and not target.exists(), "expected fresh typed destination")
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        base = Path(tmp) / "typed"
+        for path in sorted(source.glob("*/*/*.json.gz")):
+            dest = base / path.relative_to(source)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            write_once(dest, path.read_bytes())
+            for file in ("input.mlir", "plan.mlir", "kernel.cu"):
+                member = dest.parent / (file + ".gz")
+                if not member.exists():
+                    write_once(member, gzip.compress((path.parent / file).read_bytes(), mtime=0))
+        require(verify_views(base, padded=True)[-1] == revision, "typed revision")
+        bundle(base, Path(tmp) / "bundle")
+        (Path(tmp) / "bundle").rename(target)
+
+
 def protocols(lab: Path, root: Path, sha: str) -> None:
     from protocols import contracts, fixed, workers
-    from relations import verify_views
     from shared_check import shared
 
+    pack_views(lab / "views", root / "typed", sha)
     for name, folder, pattern in (
-        ("typed", "views", "*/*/*.json.gz"),
         ("workers", "claims", "*/*.json.gz"),
         ("contracts", "contracts", "*.json.gz"),
         ("shared", "shared", "*.json.gz"),
@@ -195,12 +214,6 @@ def protocols(lab: Path, root: Path, sha: str) -> None:
             dest = root / name / p.relative_to(base)
             dest.parent.mkdir(parents=True, exist_ok=True)
             write_once(dest, p.read_bytes())
-            if name == "typed":
-                for file in ("input.mlir", "plan.mlir", "kernel.cu"):
-                    target = dest.parent / (file + ".gz")
-                    if not target.exists():
-                        write_once(target, gzip.compress((p.parent / file).read_bytes(), mtime=0))
-    require(verify_views(root / "typed")[-1] == sha, "typed revision")
     for w in ("W1", "W5"):
         for m in ("self", "delegate"):
             write_once(
@@ -244,8 +257,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--lab", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--views-only", metavar="REVISION")
     args = parser.parse_args()
     try:
-        archive(args.lab, args.out)
+        if args.views_only:
+            pack_views(args.lab / "views", args.out, args.views_only)
+        else:
+            archive(args.lab, args.out)
     except (OSError, Reject, KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"archive rejected: {exc}") from exc

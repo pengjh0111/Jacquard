@@ -172,8 +172,7 @@ struct WarpToSched : impl::WarpToSchedBase<WarpToSched> {
         if (layer.getMode() == heddle::dynamic_graph::Mode::internal)
           workspace.add("logits", 4 * batch * e * c.splits, 16);
         workspace.add("packed", 2 * pairs * h, 128);
-        workspace.add("hidden", 2 * pairs * i + heddle::tileview::routedHiddenOffsetBytes(layer),
-                      128);
+        workspace.add("hidden", heddle::tileview::routedHiddenLayout(layer).bytes(pairs), 128);
         if (dim(schema::Is)) {
           workspace.add("shared_h", 2 * batch * dim(schema::Is), 128);
           workspace.add("shared_out", 2 * batch * h, 128);

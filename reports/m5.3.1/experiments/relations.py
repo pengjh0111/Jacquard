@@ -7,13 +7,13 @@ from pathlib import Path
 
 from archive import strict
 from bundle import read
-from evidence import require
+from evidence import digest, require
 from matrix import WORKLOADS
 
 HERE = Path(__file__).resolve().parent
 
 
-def verify_views(path: Path) -> tuple:
+def verify_views(path: Path, *, padded: bool = False) -> tuple:
     spec = importlib.util.spec_from_file_location(
         "checker", HERE.parents[2] / "python/jacquard/tools/plancheck.py"
     )
@@ -23,7 +23,12 @@ def verify_views(path: Path) -> tuple:
     commits = set()
     count = early = down = 0
     outputs = {}
+    content_by_slot = {}
+    devices = set()
     expected = set()
+    variants = [("cut1", 1, 0, 0), ("cut2", 2, 0, 0), ("shifted", 2, 64, 0)]
+    if padded:
+        variants.append(("padded", 2, 64, 64))
     for w in ("W1", "W5"):
         _, inner, experts, k, shared = WORKLOADS[w]
         for mode, case in (
@@ -31,7 +36,8 @@ def verify_views(path: Path) -> tuple:
             ("external", "replay"),
             ("external", "duplicates"),
         ):
-            for name, parts, shift in (("cut1", 1, 0), ("cut2", 2, 0), ("shifted", 2, 64)):
+            for name, parts, shift, pad in variants:
+                pitch = inner + pad
                 directory = path / f"{w}-{mode}" / name
                 record = directory / (case + ".json.gz")
                 expected.add(record)
@@ -39,9 +45,11 @@ def verify_views(path: Path) -> tuple:
                 data = strict(files[record])
                 stamp = data["stamp"]
                 commits.add(stamp["commit"])
+                devices.add(stamp["uuid"])
                 require(
                     not stamp["dirty"]
                     and stamp["uuid"]
+                    and stamp["seed"] == 919
                     and (w, mode, case, parts, shift)
                     == tuple(data[f] for f in ("w", "mode", "case", "parts", "offset")),
                     "typed trace identity",
@@ -71,12 +79,30 @@ def verify_views(path: Path) -> tuple:
                 )
                 require(
                     all(
-                        f"grouped, {effect}, 1, {shift}, {inner}, 16>" in tiles
+                        f"grouped, {effect}, 1, {shift}, {pitch}, 16>" in tiles
+                        and f"grouped, {effect}, 1, {shift}, {pitch}, 16>" in final
                         for effect in ("exclusive", "read")
                     ),
                     "D2 views",
                 )
                 address = data["layout"][0][0]
+                require(data["layout"][0][2] == pitch, "D2 descriptor pitch")
+                if padded:
+                    require(
+                        f"int hiddenPitch={pitch};" in source
+                        and f"int intermediate={inner};" in source,
+                        "D2 writer pitch",
+                    )
+                    expected_guards = [
+                        [
+                            address + 2 * (j * pitch + inner),
+                            2 * pad,
+                            hashlib.sha256(bytes(2 * pad)).hexdigest(),
+                        ]
+                        for j in range(len(data["records"]))
+                        if pad
+                    ]
+                    require(data["row_padding"] == expected_guards, "D2 padding coverage")
                 require(
                     f"int h={address};" in source and re.search(r"int h=\d+;", source),
                     "D2 descriptor base",
@@ -100,13 +126,23 @@ def verify_views(path: Path) -> tuple:
                     and {(t, j, e) for e, q, t, j, *_ in records} == slots,
                     "D2 association",
                 )
+                # q may change when a different lane groups the same slot.
+                # Match on the actual inverse map, including duplicate expert IDs.
+                key = (w, "native" if case == "replay" else case)
+                signature = (
+                    data["x"],
+                    data["reference"],
+                    sorted((t, j, e, weight, value) for e, _, t, j, weight, _, value in records),
+                )
+                require(
+                    content_by_slot.setdefault(key, signature) == signature,
+                    "D2 changed logical slot, probability or hidden value",
+                )
                 base = {}
                 for i, (e, q, _t, _j, _weight, location, content) in enumerate(records):
                     first = base.setdefault(e, i)
                     require(
-                        i - first == q
-                        and location == address + 2 * i * inner
-                        and len(content) == 64,
+                        i - first == q and location == address + 2 * i * pitch and digest(content),
                         "D2 grouped position",
                     )
                 for r in plan["leases"]:
@@ -144,6 +180,8 @@ def verify_views(path: Path) -> tuple:
                         == (y, x, table),
                         "D2 isolation",
                     )
+                if pad:
+                    require(outputs[w, case, "shifted"][2] == address, "D2 mixed interventions")
                 outputs[w, case, name] = (
                     data["output"],
                     data["x"],
@@ -153,7 +191,7 @@ def verify_views(path: Path) -> tuple:
                 count += 1
     require(
         expected == {p for p in files if p.name.endswith(".json.gz")}
-        and len(commits) == 1
+        and len(commits) == len(devices) == 1
         and down > 0,
         "typed trace set",
     )

@@ -29,8 +29,8 @@ template <int N, int S, bool Token, mma::Share Sharing> struct Region {
   static constexpr int capacity = 2, depth = 2, reserve = depth, reserveAct = depth, inflight = 1,
                        slots = capacity * depth, actSlots = slots;
   static constexpr int topK = 2, hidden = 4 * pageK, intermediate = 2 * pageK,
-                       maxTokens = 2 * Shape::tokens, maxWidth = Shape::tokens, maxParts = 2,
-                       sharedIntermediate = 0;
+                       hiddenPitch = intermediate, maxTokens = 2 * Shape::tokens,
+                       maxWidth = Shape::tokens, maxParts = 2, sharedIntermediate = 0;
   static constexpr int residentBytes = maxWidth * hidden * sizeof(Element),
                        weightBytes = Shape::weightBytes, actBytes = Shape::actBytes;
   static constexpr int pairStride = maxTokens, bandWords = 0, logStride = 1;
