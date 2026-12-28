@@ -42,11 +42,14 @@ METHODS = {
 
 
 class Worker:
-    def __init__(self, python, package):
+    def __init__(self, python, package, *, cache=None):
         r, w = os.pipe()
         self.pipe = os.fdopen(r)
         options = os.environ.copy()
         options["JQ_BASELINE_PACKAGE"] = package
+        if cache is not None:
+            options["XDG_CACHE_HOME"] = str(cache)
+            options.pop("JQ_DIAG", None)
         self.proc = subprocess.Popen(
             [python, "-I", str(HERE / "worker.py"), str(w)],
             stdin=subprocess.PIPE,
@@ -186,10 +189,12 @@ def rounds(workers, job, schedules, traffic, bw):
     for _ in range(2):
         samples = {}
         states = []
+        sequence = []
         for order in (list(schedules), list(reversed(schedules))):
             before = clocks()
             for name in order:
                 r = workers[name].request(dict(job, method=name, schedule=schedules[name]))
+                sequence.append([name, r.get("capture")])
                 samples.setdefault(name, []).append(r)
             states.append([before, clocks()])
         table = {}
@@ -201,16 +206,18 @@ def rounds(workers, job, schedules, traffic, bw):
             if first["graph"] != last["graph"]:
                 table[name] = {"error": "graph capture changed between rounds"}
                 continue
-            a, b = first.pop("samples_us"), last.pop("samples_us")
+            a, b = first["samples_us"], last["samples_us"]
+            metrics = {k: v for k, v in first.items() if k not in ("events_ms", "samples_us")}
             if "splits" in first:
-                first["jq_extra_bytes"] = (
+                metrics["jq_extra_bytes"] = (
                     traffic["jq_extra_bytes"] + first["splits"] * traffic["partial_bytes_per_split"]
                 )
             if abs(median(b) / median(a) - 1) > 0.03:
                 drift.append(name)
             mid, p10, p90 = np.percentile(a + b, [50, 10, 90])
             table[name] = dict(
-                first,
+                metrics,
+                observations=[first, last],
                 median=mid,
                 p10=p10,
                 p90=p90,
@@ -229,7 +236,11 @@ def rounds(workers, job, schedules, traffic, bw):
             if method in ranked and baselines:
                 table[method]["speedups"] = {k: t / ranked[method] for k, t in baselines.items()}
                 table[method]["fastest_ratio"] = min(baselines.values()) / ranked[method]
-        attempts.append(dict(results=table, clocks=states, drift=drift))
+        attempts.append(
+            dict(
+                results=table, clocks=states, drift=drift, order=list(schedules), sequence=sequence
+            )
+        )
         if not drift:
             break
     return attempts

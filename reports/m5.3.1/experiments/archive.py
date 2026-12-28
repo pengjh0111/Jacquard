@@ -1,0 +1,137 @@
+"""Pack immutable point records without regenerating the reported statistics."""
+
+import argparse
+import csv
+import gzip
+import hashlib
+import io
+import json
+import math
+import tempfile
+from pathlib import Path
+
+from evidence import Reject, check_point, require
+from matrix import SUITES, TAIL
+
+FIELDS = (
+    "workload route batch seed group attempt method p10 median p90 forward reverse drift".split()
+)
+
+
+def strict(record: bytes) -> dict:
+    def unique(pairs):
+        row = {}
+        for k, v in pairs:
+            require(k not in row, "duplicate JSON field " + k)
+            row[k] = v
+        return row
+
+    def finite(s):
+        f = float(s)
+        require(math.isfinite(f), "nonfinite value")
+        return f
+
+    return json.loads(record, object_pairs_hook=unique, parse_constant=finite, parse_float=finite)
+
+
+def serial(obj: object) -> bytes:
+    return json.dumps(obj, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
+
+
+def write_once(path: Path, data: bytes) -> None:
+    with path.open("xb") as f:
+        f.write(data)
+
+
+def pack(out: Path, documents: list, summary: bytes) -> None:
+    out.mkdir()
+    files = {}
+
+    def save(name, data):
+        require(len(data) <= 5_000_000, "oversized file " + name)
+        write_once(out / name, data)
+        files[name] = hashlib.sha256(data).hexdigest()
+
+    for i, doc in enumerate(documents):
+        save(f"point-{i:04d}.json.gz", gzip.compress(serial(doc), mtime=0))
+    save("summary.csv", summary)
+    write_once(out / "sha256.json", serial(files))
+    require(sum(f.stat().st_size for f in out.iterdir()) <= 20_000_000, "archive size")
+
+
+def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | None = None) -> set:
+    require(path.is_dir() and not path.is_symlink(), "missing suite " + suite)
+    require((path / "sha256.json").is_file(), "missing inventory")
+    files = strict((path / "sha256.json").read_bytes())
+    require("summary.csv" in files, "missing summary")
+    require(set(files) | {"sha256.json"} == {f.name for f in path.iterdir()}, "file inventory")
+    seen = set()
+    captures = set()
+    expected = set(keys)
+    commits = set()
+    rows = []
+    for name in sorted(files):
+        f = path / name
+        require(f.name == name and f.is_file() and not f.is_symlink(), "invalid file")
+        raw = f.read_bytes()
+        require(hashlib.sha256(raw).hexdigest() == files[name], "file digest")
+        if name == "summary.csv":
+            continue
+        point = strict(gzip.decompress(raw))
+        key = tuple(point["key"])
+        require(key in expected and key not in seen, "point domain")
+        seen.add(key)
+        require(point["seed"] == seed and point["suite"] == suite, "suite identity")
+        require(point["kind"] == ("fixture" if groups else "measurement"), "evidence kind")
+        commits.add(point["commit"])
+        if groups:
+            required = groups
+        elif suite in ("smoke", "mechanisms"):
+            required = ("release", "construction", "selection")
+        elif suite == "regression" and key in TAIL:
+            required = ("release", "selection", "migration")
+        else:
+            required = ("release",)
+        rows.extend(check_point(point, required, captures))
+    require(seen == expected and seen, "point coverage")
+    require(len(commits) == 1, "mixed revisions")
+    reader = csv.reader(io.StringIO((path / "summary.csv").read_text()))
+    require(next(reader, None) == FIELDS, "summary fields")
+    actual = list(reader)
+    require(sorted(actual) == sorted([list(map(str, r)) for r in rows]), "summary mismatch")
+    return commits
+
+
+def archive(lab: Path, out: Path) -> None:
+    require(lab.is_absolute() and lab.is_dir(), "expected absolute lab directory")
+    require(not out.exists(), "output already exists")
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        root = Path(tmp) / "results"
+        root.mkdir()
+        for name, keys in SUITES.items():
+            source = lab / name
+            require((source / "summary.csv").is_file(), "missing summary " + name)
+            records = [strict(p.read_bytes()) for p in sorted(source.glob("point-*.json"))]
+            pack(root / name, records, (source / "summary.csv").read_bytes())
+            seed = {"holdout": None, "regression": 7301}.get(name, 919)
+            if seed is None:
+                seed = strict((lab / "freeze.json").read_bytes())["seed"]
+                require(seed not in (919, 7301, 15913), "used seed")
+                write_once(root / "freeze.json", (lab / "freeze.json").read_bytes())
+            check_suite(root / name, name, keys, seed)
+        require(
+            sum(p.stat().st_size for p in root.rglob("*") if p.is_file()) <= 20_000_000,
+            "archive size",
+        )
+        root.rename(out)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--lab", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        archive(args.lab, args.out)
+    except (OSError, Reject, KeyError, TypeError, ValueError) as exc:
+        raise SystemExit(f"archive rejected: {exc}") from exc

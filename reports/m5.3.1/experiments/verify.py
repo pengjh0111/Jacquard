@@ -1,0 +1,75 @@
+"""Authoritative offline entry. A partial archive cannot establish a release gate."""
+
+import argparse
+import subprocess
+import sys
+import zlib
+from pathlib import Path
+
+from archive import check_suite, strict
+from evidence import Reject, require
+from matrix import GROUPS, SUITES
+
+HERE = Path(__file__).resolve().parent
+
+
+def gate(root: Path, name: str) -> None:
+    required = ["smoke", "mechanisms"]
+    if name == "G1":
+        required += ["regression", "holdout"]
+    missing = [s for s in required if not (root / s).is_dir()]
+    require(not missing, "missing suites " + ", ".join(missing))
+    commits = set()
+    for suite in required:
+        seed = 7301 if suite == "regression" else 919
+        if suite == "holdout":
+            freeze = strict((root / "freeze.json").read_bytes())
+            seed = freeze["seed"]
+            require(
+                seed not in (919, 7301, 15913) and freeze["commit"] in commits, "holdout freeze"
+            )
+        commits.update(check_suite(root / suite, suite, SUITES[suite], seed))
+    require(len(commits) == 1, "mixed source revisions")
+    raise Reject(
+        "unverified gate obligations: typed traces, service tables, L0-L5, resource isolation"
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
+    mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--fixture", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--results", type=Path, default=HERE.parent / "results")
+    args = parser.parse_args()
+    if args.self_test:
+        from selftest import self_test
+
+        self_test()
+        print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.fixture:
+        from selftest import KEYS
+
+        check_suite(args.fixture, "fixture", KEYS, 919, tuple(GROUPS))
+        print("Synthetic fixture accepted")
+    else:
+        gate(args.results, args.gate)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyError as exc:
+        print(f"rejected: missing field {exc}", file=sys.stderr)
+        sys.exit(2)
+    except (
+        Reject,
+        TypeError,
+        ValueError,
+        OSError,
+        zlib.error,
+        subprocess.CalledProcessError,
+    ) as exc:
+        print(f"rejected: {exc}", file=sys.stderr)
+        sys.exit(2)

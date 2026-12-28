@@ -1,0 +1,299 @@
+"""Positive and single-fault archives for the same offline reconstruction code."""
+
+import base64
+import copy
+import csv
+import hashlib
+import io
+import itertools
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+from archive import FIELDS, pack, strict
+from evidence import Reject, check_error
+from matrix import GROUPS, R53, SMOKE, patch
+
+HERE = Path(__file__).resolve().parent
+KEYS = SMOKE[:2]
+H = "a" * 64
+CODE = "b" * 40
+
+
+def fixture(key: tuple) -> tuple:
+    n = key[2]
+    x = dict(shape=[n, 2048], dtype="torch.bfloat16", sha256=H)
+    point = dict(
+        kind="fixture",
+        suite="fixture",
+        key=key,
+        seed=919,
+        dirty=False,
+        commit=CODE,
+        uuid="test",
+        layers=2,
+        groups={},
+    )
+    captures = itertools.count()
+
+    def capture():
+        return f"{n}-{next(captures)}"
+
+    def observation(method):
+        info = dict(
+            uuid="test",
+            valid=n,
+            weights=[dict(jq_w13=x, jq_w2=x, jq_w_router=x)] * 2,
+            inputs=dict(x=x),
+        )
+        run = dict(identity=info, capture=capture(), method=method, graph=True, calls=4)
+        if method.startswith("jq-"):
+            info.update(commit=R53 if method == "jq-r53" else CODE, dirty=False, extension=H)
+            configuration = patch(method)
+            run.update(patch=configuration, source="manual" if configuration else "default")
+            resolved = copy.deepcopy(configuration or patch("jq-f1"))
+            resolved.update(schema=7, limits=dict(max_tokens=16))
+            resolved["runtime"]["pool"] = dict(preissue=dict(depth=1))
+            words = [0] * 64
+            words[1] = words[9] = 1
+            words[-25] = int(method == "jq-migrate")
+            binary = struct.pack("<64I", *words)
+            files = dict.fromkeys(
+                (
+                    "kernel.cu",
+                    "kernel.cubin",
+                    "manifest.json",
+                    "schedule.json",
+                    "input.mlir",
+                    "device.json",
+                    "policy.yaml",
+                    "probes.json",
+                ),
+                H,
+            )
+            files["runtime.bin"] = hashlib.sha256(binary).hexdigest()
+            run.update(
+                artifact=dict(
+                    files=files,
+                    resolved=resolved,
+                    resources=[dict(threads=256)],
+                    runtime=base64.b64encode(zlib.compress(binary)).decode(),
+                )
+            )
+        else:
+            info.update(version="fixture")
+            run.update(source="tuned", config=dict(shape=1))
+        return run
+
+    summary = []
+    for group, methods in GROUPS.items():
+        admission = {}
+        table = {}
+        for method in methods:
+            run = observation(method)
+            indices = list(itertools.product(range(2), range(2), range(2))) + [(2, 1, 1), (3, 1, 1)]
+            errors = [
+                dict(
+                    index=i,
+                    valid=n,
+                    legal=n,
+                    illegal=[],
+                    invalid_score=[],
+                    x="c" * 64 if i[0] == 3 else H,
+                    output=H,
+                    reference=H,
+                    ids=H,
+                    weights=H,
+                    witness=[[0, 1.0, 1.0]] * 4,
+                    metrics=dict(
+                        reference_max=1.0,
+                        max_abs=0.0,
+                        normalized=0.0,
+                        relative=0.0,
+                        elements=n * 2048,
+                        outside=0,
+                        nonfinite=0,
+                        rtol=0.01,
+                        atol=0.01,
+                        passed=True,
+                    ),
+                )
+                for i in indices
+            ]
+            admission[method] = dict(run=run, errors=errors)
+            runs = [
+                dict(
+                    copy.deepcopy(run),
+                    capture=capture(),
+                    warmup=5,
+                    events_ms=[0.04] * 50,
+                    samples_us=[10.0] * 50,
+                )
+                for _ in range(2)
+            ]
+            table[method] = dict(
+                observations=runs,
+                source=run["source"],
+                graph=True,
+                rounds=[10.0, 10.0],
+                median=10.0,
+                p10=10.0,
+                p90=10.0,
+            )
+            summary.append([*key, 919, group, 0, method, 10.0, 10.0, 10.0, 10.0, 10.0, False])
+        sequence = [
+            [m, table[m]["observations"][d]["capture"]]
+            for d in range(2)
+            for m in (methods[::-1] if d else methods)
+        ]
+        attempt = dict(results=table, order=list(methods), sequence=sequence, drift=[])
+        point["groups"][group] = dict(admission=admission, attempts=[attempt])
+    return point, summary
+
+
+def verify_fixture(path: Path, diagnostic: str | None) -> None:
+    result = subprocess.run(
+        [sys.executable, "-O", str(HERE / "verify.py"), "--fixture", str(path)],
+        text=True,
+        capture_output=True,
+    )
+    if diagnostic is None:
+        if result.returncode:
+            raise RuntimeError(result.stderr)
+    elif result.returncode != 2 or f"rejected: {diagnostic}" not in result.stderr:
+        raise RuntimeError(f"expected {diagnostic}, got {result.returncode} {result.stderr}")
+    print(path.name, diagnostic or "accepted")
+
+
+def self_test() -> None:
+    subprocess.run(
+        [sys.executable, "-O", str(HERE.parents[2] / "tests/python/test_plancheck.py")], check=True
+    )
+    for bad in (b"NaN", b"Infinity", b"-Infinity", b"1e9999"):
+        try:
+            strict(bad)
+        except Reject as exc:
+            if str(exc) != "nonfinite value":
+                raise
+        else:
+            raise AssertionError(f"accepted nonfinite {bad!r}")
+    check_error(
+        dict(
+            legal=0,
+            valid=0,
+            illegal=[],
+            invalid_score=[],
+            witness=[],
+            metrics=dict(
+                reference_max=0.0,
+                max_abs=0.0,
+                normalized=0.0,
+                relative=0.0,
+                elements=0,
+                outside=0,
+                nonfinite=0,
+                rtol=0.01,
+                atol=0.0,
+                passed=True,
+            ),
+        ),
+        0,
+        2048,
+    )
+    base, summary = zip(*(fixture(key) for key in KEYS), strict=True)
+    stream = io.StringIO()
+    writer = csv.writer(stream)
+    writer.writerow(FIELDS)
+    writer.writerows(itertools.chain.from_iterable(summary))
+    csv_bytes = stream.getvalue().encode()
+    cases = {
+        "positive": None,
+        "E01": "oracle max_abs",
+        "E02": "layer coverage",
+        "E03": "round median",
+        "E04": "requested schedule",
+        "E05": "pooled p10",
+        "E06": "point coverage",
+        "E07": "router coverage",
+        "E08": "sample count",
+        "nonfinite": "invalid event",
+        "input": "admission and timing identity",
+        "uuid": "device or valid",
+        "eager": "non-graph method",
+        "schedule": "runtime words",
+        "replay": "layer coverage",
+        "cache": "native revision",
+        "tuning": "tuning provenance",
+        "direction": "ABBA order",
+        "csv": "summary mismatch",
+        "missing-table": "file inventory",
+        "schema": "missing field",
+        "mix": "capture reuse",
+        "empty": "missing inventory",
+        "unreported": "experiment coverage",
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, diagnostic in cases.items():
+            data = list(copy.deepcopy(base))
+            groups = data[0]["groups"]
+            release = groups["release"]
+            item = release["admission"]["jq-default"]
+            row = item["errors"][0]
+            attempt = release["attempts"][0]
+            table = attempt["results"]["jq-default"]
+            obs = table["observations"][0]
+            if name == "E01":
+                row["metrics"]["max_abs"] = 100
+            if name == "E02":
+                item["errors"].clear()
+            if name == "E03":
+                table["rounds"] = [20.0, 20.0]
+            if name == "E04":
+                for p in data:
+                    p["groups"]["migration"]["admission"]["jq-migrate"]["run"]["patch"] = None
+            if name == "E05":
+                for p in data:
+                    record = p["groups"]["construction"]["attempts"][0]["results"]["jq-f0"]
+                    for k in ("p10", "median", "p90"):
+                        record[k] *= 0.8
+            if name == "E06":
+                data.pop()
+            if name == "E07":
+                row["legal"] = 0
+            if name == "E08":
+                obs["events_ms"].pop()
+            if name == "input":
+                obs["identity"]["inputs"]["x"]["sha256"] = "f" * 64
+            if name == "uuid":
+                item["run"]["identity"]["uuid"] = "other"
+            if name == "eager":
+                table["graph"] = False
+            if name == "schedule":
+                item["run"]["artifact"]["resolved"]["runtime"]["phi"] = 1
+            if name == "replay":
+                row["index"] = [0, 1, 0]
+            if name == "cache":
+                item["run"]["identity"]["commit"] = R53
+            if name == "tuning":
+                release["admission"]["sglang-triton"]["run"]["source"] = "untuned"
+            if name == "direction":
+                attempt["sequence"].reverse()
+            if name == "unreported":
+                del groups["construction"]
+            if name == "schema":
+                del item["run"]["artifact"]["resolved"]["schema"]
+            if name == "mix":
+                obs["capture"] = item["run"]["capture"]
+            if name == "nonfinite":
+                obs["events_ms"][1] = -1
+            path = Path(tmp) / name
+            if name == "empty":
+                path.mkdir()
+            else:
+                pack(path, data, csv_bytes if name != "csv" else csv_bytes + b"duplicate\n")
+            if name == "missing-table":
+                (path / "summary.csv").unlink()
+            verify_fixture(path, diagnostic)

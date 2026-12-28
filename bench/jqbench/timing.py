@@ -26,7 +26,8 @@ def time_calls(
         graph.replay()
         end.record()
     pairs[-1][1].synchronize()
-    samples = np.array([begin.elapsed_time(end) for begin, end in pairs]) * 1000 / len(calls)
+    elapsed = [begin.elapsed_time(end) for begin, end in pairs]
+    samples = np.array(elapsed) * 1000 / len(calls)
     if raw:
-        return {"samples_us": samples.tolist()}
+        return dict(samples_us=samples.tolist(), events_ms=elapsed, calls=len(calls), warmup=warmup)
     return dict(zip(("median", "p10", "p90"), np.percentile(samples, [50, 10, 90]), strict=True))
