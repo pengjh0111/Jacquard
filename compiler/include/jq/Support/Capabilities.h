@@ -8,7 +8,10 @@ namespace jq {
 struct Capabilities {
   llvm::json::Object document, declaredPrices;
   unsigned singleRowPhases = 0;
-  bool explicitTarget = false, reprice = false;
+  struct {
+    bool target = false, minimum = false, threshold = false, hysteresis = false, future = false;
+  } requested;
+  bool reprice = false;
   // Offsets in uint32_t words in the device table.
   enum Header {
     Spin,

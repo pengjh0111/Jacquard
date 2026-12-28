@@ -123,7 +123,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D28 | WP3, execplan and warp line closure | Trust disjoint intervals or verify the entire launch and storage contract | Derive the required storage and projection bindings once for both lowering and verification. Bind trace presence, target, scheduling fields and launch range at each kernel | storage.mlir and 13 extra stage-10 interventions in contracts/suffix.py | Reject stale and unsupported placement, waits, counts and pitches before emission. New execplan snapshots require an explicit trace bit. Runtime ABI stays at v9 | f429b6a |
 | M5.3.1-D29 | WP7, native histories and action evidence | Merge independent sessions or classify repeated pairs | Require two different captures with identical input, UUID and source. Preserve any residual drift and classify resource and work changes separately. Store each loan transaction once with an exact inverse | regressions.py, compact.py and the seed 919 20-key action matrix | Keeps action costs separate from executable policy. Unresolved repeat or release requirements stay open | 30ca2ed |
 | M5.3.1-D30 | WP6 X3, diagnostic Direct ranges | Compile three kernels or share the ordinary and instrumented images across arms | Keep both images fixed. Vary one partition word and a private permutation word in separate comparisons. Rotate only ordinal ownership of the second part within its projection | placement/check.py, cyclic.cuh and the 60-key R52 census | Distinguishes physical overlap from locality and equalizes page load by worker. No production schedule override or automatic policy change | 717f46f |
-| M5.3.1-D31 | WP6 X1, activation supply and WGMMA | Infer data traffic from a strategy tag or observe actual calls | Observe each supply page, compact destination and resident claim in a diagnostic build. Require inlining on the collective visitor to keep WGMMA inside its caller | sources/check.py and W5 diagnostic C7510 during development | Ordinary execution has no observation branch. Schedule prices and initial owners may vary. Report those differences. Keep assembler rejection active | WP6 input |
+| M5.3.1-D31 | WP6 X1, activation supply and WGMMA | Infer data traffic from a strategy tag or observe actual calls | Observe each supply page, compact destination and resident claim in a diagnostic build. Require inlining on the collective visitor to keep WGMMA inside its caller | sources/check.py and W5 diagnostic C7510 during development | Ordinary execution has no observation branch. Schedule prices and initial owners may vary. Report those differences. Keep assembler rejection active | 1b87572 |
+| M5.3.1-D32 | WP4, service changes with explicit runtime controls | Infer intent by a value difference or use the request's field set | Preserve each explicitly supplied control for this update. Validate every declared price against the new grid. Derive omitted controls on a grid change | test_service_transaction, test_pairs and the rejected X2 development comparison | Same schedule schema and device layout. A stale price equal to the active table now fails on an incompatible grid. No persistent override state | WP4 controls |
 
 
 ## Checks and deviations
@@ -1754,3 +1755,50 @@ build at 717f46f plus the patch. All 32 lit and 37 CUDA tests passed.
 Pytest reported 381 passes and one optional skip in 1320.54 s.
 Lint and formatting passed. Rechecking the archived six-key study
 with verify.sh --placement at its recorded revision also succeeded.
+
+## WP4 follow-up • Explicit controls during service resolution
+
+**Failure and scope.** During X2 development, the W1 external Queue
+driver submitted a one-range lease target of 1 twice, first with
+width 16 and then with an outer width of 8. In the second update
+the requested first word reverted to 37264. A scratch runtime-only
+reproducer added minimum 7, pool threshold 99, hysteresis 98 ns
+and prefetch 0. The old resolver replaced these with 6, 37264,
+23124 and 1 on both changes. We exclude the entire development
+comparison from performance evidence. The six recorded X3 controls
+start from separate compiles and check the actual cut words. X1
+requests no fixed lease target. Neither uses this repeated patch.
+
+**Repair.** Capabilities::patch records presence in the request before
+passing the resolved fields to RuntimeTables::resolve. Values equal
+to the current grid still express user intent. Five scheduling controls
+are independent. Derived prices always have to match the selected
+services, including a stale old value explicitly resubmitted on a new
+grid. No additional launch, schema field or persistent host state is
+needed. A later typed supply rewrite without an override request
+uses the defaults of its own grid.
+
+**Regression.** Run
+`pytest -q tests/e2e/test_mechanisms.py::test_service_transaction tests/e2e/test_pair.py`.
+Both tests failed against the prior compiler. The repaired pair test
+checks repeated targets through both sharing modes. The service test
+decodes all five values, compares the live table to a full compilation,
+rejects an old Up source price, checks Graph output after rejection
+and recovers the original defaults by omission. The first test reader
+included controllers in the device load vector. It detected the
+first variant two words early. Counting only workers corrected that
+test. Both focused tests then passed. The CLI reproducer retained
+[1, 7, 99, 98, 0] on both updates. These are development checks.
+The new offline inventory was generated on clean 1b87572 with
+`python -O reports/m5.3.1/experiments/inventory.py` and checked
+with verify.sh --inventory. It covers 21 tasks, 9 packages, 29
+named behaviors and 43 probes. Coverage alone confers no acceptance.
+
+The follow-up passed scripts/check.sh on an isolated build at
+1b87572 with the identical compiler and test patch. Lit passed
+32 cases, CUDA passed 37 and pytest passed 381 with one optional
+skip in 1337.33 s. Lint and formatting passed. The development
+rerun of experiments/contracts/run.sh completed ten defaults,
+43 probes and 13 layout mutations. The initial owner differences
+in C1, C2 and C3 were 3, 0 and 358 respectively. These match the
+previous measured direction. A clean revision repeat is pending.

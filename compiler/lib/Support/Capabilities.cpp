@@ -155,7 +155,15 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
     return error;
   auto &runtime = *document.getObject("runtime");
   auto &tables = *runtime.getObject("tables");
-  explicitTarget = *tables.get("lease_target") != *before.get("lease_target");
+  // Patch membership carries intent even if a control equals the active value.
+  auto supplied = [&](StringRef section, StringRef key) {
+    auto *changes = patch->getObject("runtime");
+    auto *fields = changes ? changes->getObject(section) : nullptr;
+    return fields && fields->get(key);
+  };
+  requested = {supplied("tables", "lease_target"), supplied("lease", "min_per_worker"),
+               supplied("control", "pool_threshold"), supplied("control", "hysteresis"),
+               supplied("prefetch", "w2_pages")};
   auto prime = [](const auto &r) {
     return r.getObject("pool")->getObject("preissue")->getInteger("depth");
   };
@@ -163,8 +171,9 @@ llvm::Error Capabilities::patch(StringRef file, bool runtimeOnly) {
             *before.get("strategy") != *tables.get("strategy") ||
             prior.getObject("ablation")->getString("strategy") !=
                 runtime.getObject("ablation")->getString("strategy");
+  declaredPrices.clear();
   for (StringRef key : {"page_cost", "up_source_cost", "chain_fixed", "merge_cost", "mode"}) {
-    if (*tables.get(key) != *before.get(key))
+    if (supplied("tables", key))
       declaredPrices[key] = *tables.get(key);
   }
   return Error::success();

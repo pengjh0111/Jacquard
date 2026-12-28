@@ -40,7 +40,10 @@ def test_pairs(device):
     for share, width, states, kind in [("weight", 16, 1, "stream"), ("activation", 8, 2, "outer")]:
         row = dict(end=end, S=states, kind=kind, width=width, resident_width=8, outer_width=8)
         for b, dist in [(7, "uniform"), (17, "all-same"), (65, "hot:8"), (200, "zipf:1.2")]:
-            engine.set_runtime_schedule({"tables": {"strategy": [row], "sigma": 1 << 16}})
+            target = [dict(end=end, cost=1)]
+            engine.set_runtime_schedule(
+                {"tables": {"strategy": [row], "sigma": 1 << 16, "lease_target": target}}
+            )
             _, args, call, expected = prepare(({"external": engine}, block), device, b, dist)
             for sigma in (1 << 16, 0):
                 engine.set_runtime_schedule(
@@ -48,10 +51,11 @@ def test_pairs(device):
                         "tables": {
                             "strategy": [dict(row, sharing=share)],
                             "sigma": sigma,
-                            "lease_target": [dict(end=end, cost=1)],
+                            "lease_target": target,
                         }
                     }
                 )
+                assert engine.runtime_schedule()["tables"]["lease_target"] == target
                 plan = engine.dump_plan(b, args)
                 check(plan)
                 out = plan["output"]

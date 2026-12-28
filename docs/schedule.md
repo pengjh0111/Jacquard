@@ -54,7 +54,14 @@ An interrupted process can leave a .jq-update directory requiring inspection.
 Version 9 carries immutable pricing inputs along with the device and limits.
 A service change rebuilds page, source, fixed, merge and mode tables. The
 compiler rejects caller-specified derived prices that disagree with the
-resolved grid. Explicit cut targets remain a scheduling control. A new
+resolved grid, including values copied from the previous grid. To request
+repricing, omit derived prices or supply the exact new prices.
+On a service change the compiler refreshes the defaults for
+`tables.lease_target`, `lease.min_per_worker`, `control.pool_threshold`,
+`control.hysteresis` and `prefetch.w2_pages`. Each field supplied in
+the current request overrides its own default, even when equal to the
+previous value. Repeat the desired fields on each service change.
+An update without a service change preserves omitted controls. A new
 page geometry requires recompiling the compile section with its calibration.
 The per-entry count-zero record is reserved for a shared S=1 row when
 shared work is present. Its fixed fields exclude the routed split surcharge.

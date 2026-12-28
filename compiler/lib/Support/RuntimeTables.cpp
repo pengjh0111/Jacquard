@@ -591,12 +591,16 @@ Error RuntimeTables::resolve(Capabilities &cfg, bool verify) {
     tables[key] = std::move(value);
   }
   if (cfg.reprice && !verify) {
-    if (!cfg.explicitTarget)
+    if (!cfg.requested.target)
       tables["lease_target"] = std::move(targets);
-    (*runtime.getObject("lease"))["min_per_worker"] = minimum;
-    (*runtime.getObject("control"))["pool_threshold"] = threshold;
-    (*runtime.getObject("control"))["hysteresis"] = std::move(hysteresis);
-    (*runtime.getObject("prefetch"))["w2_pages"] = future;
+    if (!cfg.requested.minimum)
+      (*runtime.getObject("lease"))["min_per_worker"] = minimum;
+    if (!cfg.requested.threshold)
+      (*runtime.getObject("control"))["pool_threshold"] = threshold;
+    if (!cfg.requested.hysteresis)
+      (*runtime.getObject("control"))["hysteresis"] = std::move(hysteresis);
+    if (!cfg.requested.future)
+      (*runtime.getObject("prefetch"))["w2_pages"] = future;
     cfg.reprice = false;
   }
   return cfg.validate();
