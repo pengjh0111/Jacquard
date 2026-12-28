@@ -18,7 +18,6 @@ from jacquard import Engine, driver
 INCLUDE = Path(__file__).parent / "diagnostics/descriptors.cuh"
 
 
-@lru_cache(maxsize=16)
 def specialize(
     base: Path,
     read: bool | None,
@@ -28,6 +27,25 @@ def specialize(
     retain: bool = False,
     protect: bool = False,
     loans: bool = False,
+    cyclic: int = 0,
+    common: Path | None = None,
+) -> driver.Artifact:
+    # Normalize omitted and explicit defaults before consulting the cache.
+    # Every matched control must reference the exact same assembled parent.
+    return _image(base, read, ceiling, timeline, retain, protect, loans, cyclic, common)
+
+
+@lru_cache(maxsize=16)
+def _image(
+    base: Path,
+    read: bool | None,
+    ceiling: int,
+    timeline: bool,
+    retain: bool,
+    protect: bool,
+    loans: bool,
+    cyclic: int,
+    common: Path | None,
 ) -> driver.Artifact:
     manifest = json.loads((base / "manifest.json").read_text())
     if len(manifest["kernels"]) != 1 or manifest["runtime_bytes"] % 4:
@@ -45,8 +63,47 @@ def specialize(
     ):
         shutil.copyfile(base / file, directory / file)
     options = [] if read is None else ["-include", str(INCLUDE)]
-    if sum((retain, protect, loans)) > 1:
+    if sum((retain, protect, loans, bool(cyclic))) > 1:
         raise ValueError("diagnostic interventions must be isolated")
+    if (common is None) != (not cyclic):
+        raise ValueError("cyclic image needs a shared compilation base")
+    if cyclic:
+        schedule = json.loads((base / "schedule.json").read_text())
+        cfg = schedule["compile"]
+        tables = schedule["runtime"]["tables"]
+        kernel = manifest["kernels"][0]
+        # Force exactly one lease per unit and part with the regular
+        # bootstrap formula. No product values or ready state are injected.
+        if (
+            read is not None
+            or cyclic not in (1, 2, 3)
+            or cfg["dispatch"] != "direct"
+            or kernel["workers"] < 3
+            or cfg["kernel"]["max_parts"] != 2
+            or tables["sigma"] != (65536 if cyclic == 1 else 0)
+            or any(v["cost"] != 1 for v in tables["lease_target"])
+        ):
+            raise ValueError(
+                "cyclic placement requires fixed direct cuts and at least three workers"
+            )
+        if common != base or cyclic != 2:
+            original = specialize(common, None, timeline=timeline, cyclic=2, common=common)
+            if (directory / "kernel.cu").read_bytes() != (
+                original.dir / "kernel.cu"
+            ).read_bytes() or original.manifest["runtime_bytes"] != manifest["runtime_bytes"] + 4:
+                raise ValueError("partition changed the compiled template or table extent")
+            for file in ("kernel.cubin", "ptxas.log", "manifest.json"):
+                shutil.copyfile(original.dir / file, directory / file)
+            with (directory / "runtime.bin").open("ab") as stream:
+                stream.write(struct.pack("<I", int(cyclic == 3)))
+            return driver.Artifact(directory, copy.deepcopy(original.manifest), out)
+        offset = manifest["runtime_bytes"] // 4 - (12 + kernel["threads"] // 32)
+        options.extend(
+            ["-include", str(INCLUDE.with_name("cyclic.cuh")), f"-DJQ_DIAG_CYCLIC={offset}"]
+        )
+        with (directory / "runtime.bin").open("ab") as stream:
+            stream.write(bytes(4))
+        manifest["runtime_bytes"] += 4
     if retain:
         if (
             read is not None

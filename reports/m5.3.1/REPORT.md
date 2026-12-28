@@ -16,9 +16,9 @@ All historical measurements are controls only.
 | A04 | Direct and fixed queue | WP5 L4 | PARTIAL · 71 paired keys at 5840d71, local order and resource controls open |
 | A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · three physical arms and W1 trace, peer attribution open |
 | A06 | Linked record identity | WP2 D2 | PARTIAL · 18 clean linked traces at 1d1077e, general segments open |
-| A07 | Physical address and layout | WP2 D2 | PARTIAL · aligned subrange measured, pitch cases open |
-| A08 | Coverage and publication | WP2 D1 | PARTIAL · 100 early issues over 5120 Down leases, lifecycle open |
-| A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and two provider interventions, reachability open |
+| A07 | Physical address and layout | WP2 D2 | PARTIAL · aligned subrange and padded row pitch measured at f429b6a, segmentation open |
+| A08 | Coverage and publication | WP2 D1 | PARTIAL · 134 early issues over 7168 Down leases at f429b6a, lifecycle open |
+| A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and 13 late rejections at f429b6a, reachability open |
 | A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
 | A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 26b0052 on 18 F0/F1/F2 comparisons, automatic service and L5 open |
 | A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 service lookup and 24 paired keys, X1 and X2 open |
@@ -28,7 +28,7 @@ All historical measurements are controls only.
 | A16 | First issue and exit | WP7 | PARTIAL · A2 acceptance open |
 | A17 | Window rotation | WP7 | PARTIAL · protected withdrawal in Direct and Queue, full tail trials open |
 | A18 | Continuous work and locks | WP7 | PARTIAL · two clean seven-key sessions at d6f8beb, full racecheck open |
-| A19 | Independent eligible work | WP3 D4, WP7 | PARTIAL · claim, complete and rejoin measured, loan isolation open |
+| A19 | Independent eligible work | WP3 D4, WP7 | PARTIAL · loan claims and rejoin observed on two seeds, tail isolation open |
 | A20 | Release and regression | WP8 | PARTIAL · A2 acceptance open |
 
 Required tests include E01 E02 E03 E04 E05 E06 E07 E08, P01 P02 P03,
@@ -121,7 +121,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D26 | WP7, frame order | Treat the epilogue as completion or measure marker skew separately | Compare adjacent physical ticket lifetimes, check ordered retirement in CUDA and report only instrumented skew | rotation/read.py, test_dispatch.cu and rotation-5840d71 | Avoids charging concurrent execution to the critical path. Completion store times remain unobserved | f75f086 |
 | M5.3.1-D27 | WP2, routed hidden matrix | Extend the external tensor ABI or pad a real internal matrix | Use the common typed row stride as the physical descriptor width and the store leading dimension. Retain logical K for arithmetic and dependency cuts | views.mlir, typed_access.py and relations.py compare shifted and padded layouts | Adds only the declared internal storage. No policy change, schedule change or new user layout | a59edf2 |
 | M5.3.1-D28 | WP3, execplan and warp line closure | Trust disjoint intervals or verify the entire launch and storage contract | Derive the required storage and projection bindings once for both lowering and verification. Bind trace presence, target, scheduling fields and launch range at each kernel | storage.mlir and 13 extra stage-10 interventions in contracts/suffix.py | Reject stale and unsupported placement, waits, counts and pitches before emission. New execplan snapshots require an explicit trace bit. Runtime ABI stays at v9 | f429b6a |
-| M5.3.1-D29 | WP7, native histories and action evidence | Merge independent sessions or classify repeated pairs | Require two different captures with identical input, UUID and source. Preserve any residual drift and classify resource and work changes separately. Store each loan transaction once with an exact inverse | regressions.py, compact.py and the seed 919 20-key action matrix | Keeps action costs separate from executable policy. Unresolved repeat or release requirements stay open | WP7 repeat |
+| M5.3.1-D29 | WP7, native histories and action evidence | Merge independent sessions or classify repeated pairs | Require two different captures with identical input, UUID and source. Preserve any residual drift and classify resource and work changes separately. Store each loan transaction once with an exact inverse | regressions.py, compact.py and the seed 919 20-key action matrix | Keeps action costs separate from executable policy. Unresolved repeat or release requirements stay open | 30ca2ed |
+| M5.3.1-D30 | WP6 X3, diagnostic Direct ranges | Compile three kernels or share the ordinary and instrumented images across arms | Keep both images fixed. Vary one partition word and a private permutation word in separate comparisons. Rotate only ordinal ownership of the second part within its projection | placement/check.py, cyclic.cuh and the 60-key R52 census | Distinguishes physical overlap from locality and equalizes page load by worker. No production schedule override or automatic policy change | WP6 placement |
 
 
 ## Checks and deviations
@@ -1550,3 +1551,123 @@ scripts matched the submission. All 32 lit and 37 CUDA cases passed. Pytest
 completed in 1386.22 s with 381 passes and one optional checkpoint skip.
 Lint, formatting, `ruff check reports/m5.3.1/experiments bench/compare`,
 optimized evidence self-tests and the staged diff check passed.
+
+## WP2–4 • Installed suffixes and service controls after D28
+
+The [new archive](results/layout-f429b6a) comes from the clean
+f429b6a installation on device 2. The [commands](experiments/README.md#installed-layout-and-service-replay)
+rerun the readers. The typed driver first stopped at 12% GPU utilization
+between assembly and execution. No observation existed. With the same
+clean tree and unchanged assembled files, the repeated idle check passed.
+The remaining command was
+`PYTHONPATH=bench:tests timeout --kill-after=10s 10m python -u tests/e2e/typed_access.py "$LAB/views"`.
+The ordinary contracts, workers, fixed and shared run.sh scripts ran
+with fresh output paths. All 10 defaults, 43 historical cases, 13 late
+semantic rejections and three service interventions passed their readers.
+
+Across 24 traces, 134 of 7168 routed Down leases issued before the last
+H band. The changed pitch preserved the per-slot content, all guard
+regions and the output. These observations establish early issue for
+this invocation set. They cannot establish latency saved. Under the two
+typed providers, W1 external had 1512 chains and W5 internal had 2712.
+The delegated arms supplied every chain, the self arms supplied none
+through the feed queue. The two eligibility masks moved every one of
+432 and 800 independent combine claims, respectively. The W5 count
+differs from earlier captures. Each reader uses its own observed chain
+domain. The additional fixed control uses the same ownership for both
+providers.
+
+| Control | Device price before and after | Initial owners changed / compared |
+|---|---:|---:|
+| C1, packed preissue | 967 → 1208 | 3 / 1512 |
+| C2, packed provider | 1102 → 1151 | 0 / 4760 |
+| C3, shared Up | 26280 → 32584 | 358 / 2432 |
+
+Prices are encoded model inputs. The W5 shared-only intervention
+changed 22241/47786 first-layer owners and 44448/95550 over all
+rotations. Across 24 Graph pairs, proxy/actual had geometric mean
+1.00411, four wins and four losses outside the descriptive band,
+with zero drift retries. At B=1024 the four-key mean was 0.98625.
+Natural B=1024 rose from 2439.060 to 2533.468 microseconds per call.
+Static pricing remains necessary for consistency. No performance
+promotion follows.
+
+## WP7 • Independent action measurements, seed 7301
+
+[All 20 keys](results/actions-7301-8bd2a8d) used the same 8bd2a8d
+installation and device mapping as 919. The invocation substituted
+`--seed 7301` and new per-workload output paths. Each seed remains a
+separate experiment. The last attempt includes keys with residual
+drift. The clean column drops any such pair.
+
+| First / second | Geometric mean | Paired 95% interval | Clean pairs | Clean mean | Second faster / slower beyond 3% |
+|---|---:|---:|---:|---:|---:|
+| Direct / Queue | 0.9592 | 0.9286–0.9808 | 18 | 0.9747 | 0 / 11 |
+| Queue / migration | 1.0844 | 1.0277–1.1369 | 19 | 1.1049 | 13 / 1 |
+| Queue / borrow | 1.0062 | 0.9992–1.0137 | 20 | 1.0062 | 1 / 0 |
+| Queue / scan two | 0.9948 | 0.9931–0.9966 | 19 | 0.9945 | 0 / 0 |
+| Queue / auto modes | 1.0000 | 0.9992–1.0008 | 20 | 1.0000 | 0 / 0 |
+| Protected / rotation, Direct | 1.0173 | 0.9717–1.0999 | 20 | 1.0173 | 6 / 12 |
+| Protected / rotation, Queue | 0.9846 | 0.9773–0.9935 | 20 | 0.9846 | 5 / 13 |
+| Direct / joint | 1.0727 | 1.0483–1.0971 | 20 | 1.0727 | 14 / 1 |
+
+| Model | Queue / migration | Changed executor | Queue / borrow | Loan claims | Protected / rotation, Direct |
+|---|---:|---:|---:|---:|---:|
+| W1 | 1.1562 | 415 | 1.0196 | 16540 | 0.9371 |
+| W2 | 1.1111 | 1056 | 1.0140 | 61582 | 1.2171 |
+| W3 | 1.1487 | 493 | 1.0042 | 12074 | 0.9292 |
+| W4 | 0.9816 | 999 | 1.0064 | 90700 | 1.0879 |
+| W5 | 1.0350 | 138 | 0.9869 | 17269 | 0.9450 |
+
+The migration arm had 3101 changed executors. Borrowing completed
+193319 control and 4846 combine claims over 5954370 eligible offers.
+Every offer rejoined. Mode switches remained zero. W4 again shows a
+cost for migration. Direct rotation on W2 differs substantially by
+seed and merits separate examination. The data cannot support a
+workload-name rule. Repeated native histories, the larger tail set and
+treatment of new regressions remain separate obligations.
+
+The [inventory](results/ledger.json) and [fault log](results/self-test.log)
+are a snapshot generated at 30ca2ed, before these additions. They link
+21 tasks, 9 packages, 29 named tests and 43 historical contracts.
+`bash reports/m5.3.1/experiments/verify.sh --inventory` verifies this
+snapshot. The installed replay above has a separate revision boundary.
+
+## WP6 • X3 split and placement controls
+
+The R52 reader reconstructed 26470 complete pairs over 60 keys.
+22873 pairs had the same initial owner and 22621 executed on the same
+CTA. The new [driver](experiments/placement/run.sh) measures actual
+frame identities and intersects first-MMA through drain intervals on
+the same invocation. Those intervals include stalls. They do not
+measure simultaneous instruction execution.
+
+D30 uses a diagnostic Direct range. An ordinal q maps to q modulo
+the worker count. One arm keeps the second half local. The other
+rotates only the second halves by one or two ordinals, choosing a
+nonzero worker displacement both with and without wraparound.
+Each worker retains the same per-projection page count. A separate
+pair keeps the ordinal rule and compares one complete K interval
+against two equal halves. This changes partial traffic and the
+reduction tree. The use of a cyclic range precludes generalization
+to automatic placement. Production Direct retains its interval rule.
+
+**Deviations.** Initial development builds used different register
+budgets, so their latency contrast was discarded. An initial reuse
+attempt also produced different cubins when an omitted default and
+an explicit false argument yielded distinct cache keys. Normalizing
+the call and building the parent first fixed the mismatch. Pilot
+validation checked every frame and rejected corruption of the
+placement word with refreshed file hashes, the overlap count,
+the mask order, timing identity and the number of events. The
+pilot is ineligible for published measurements. Full six-point
+collection requires the committed binary and a clean installation.
+No conclusion about automatic split thresholds follows from this test.
+
+The placement commit passed `CUDA_VISIBLE_DEVICES=1 scripts/check.sh`
+on an isolated copy with identical compiler, runtime, library, tests
+and package sources. All 32 lit and 37 CUDA cases passed. Pytest
+finished in 1250.10 s with 381 passes and one optional checkpoint
+skip. Additional lint and format checks covered bench/compare and
+the experiment drivers. The optimized self-test, installed protocol
+replay, historical census and staged diff checks passed.

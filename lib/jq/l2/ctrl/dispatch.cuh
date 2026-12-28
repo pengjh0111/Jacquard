@@ -129,10 +129,15 @@ struct Dispatch {
   __device__ void attach(const DispatchContext &c, unsigned p) {
     auto &b = c.bootstrap;
     auto &cfg = b.params;
-    auto a = b.interval(cfg, p, c.owner);
     if (p)
       local.ranges[2 * p] = {b.base(cfg, p) + c.owner, b.routed(cfg, p), cfg.workers};
+#ifdef JQ_DIAG_CYCLIC
+    jq::probe::Cyclic::open(local.ranges[2 * p + 1], c.owner, b.routed(cfg, p),
+                            b.prefix[b.E].leases.v[p], cfg);
+#else
+    auto a = b.interval(cfg, p, c.owner);
     local.ranges[2 * p + 1] = {a.first, a.end, 1};
+#endif
   }
   __device__ void activate(const DispatchContext &c) {
     c.progress->publish(0, 0, issued, !issued);
@@ -280,10 +285,15 @@ struct Dispatch {
         auto &range = local.ranges[i];
         if (range.first >= range.end)
           continue;
-        if (ready(range.first))
-          return {range.first, i, 0};
+        auto id = range.first;
+#ifdef JQ_DIAG_CYCLIC
+        if (i & 1)
+          id = jq::probe::Cyclic::lease(range, b.W);
+#endif
+        if (ready(id))
+          return {id, i, 0};
         if (!range.prepared) {
-          prepare(range.first);
+          prepare(id);
           range.prepared = 1;
         }
         break;
@@ -302,7 +312,12 @@ struct Dispatch {
       reserved = pool.template acquire<Depth>(stride(current), reserveUnits, firstRequest());
       if (reserved) {
         auto &range = local.ranges[k.source];
-        range.first += range.stride;
+#ifdef JQ_DIAG_CYCLIC
+        if (k.source & 1)
+          jq::probe::Cyclic::advance(range, b.W, b.params.sigma);
+        else
+#endif
+          range.first += range.stride;
         range.prepared = 0;
         c.table.issueOwned(k.id, c.owner);
       }

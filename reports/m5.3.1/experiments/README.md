@@ -704,3 +704,51 @@ the named records, validates source hashes and follows study member
 inventories. This index covers multiple revisions for progress
 tracking. Neither completeness of the index nor a status string
 can satisfy a release gate.
+
+### Matched split and placement controls
+
+Use a fresh clean native installation with one free SM90 GPU. W1
+uses seed 919, internal routing and B in 30, 31, 32, 46, 47, 64.
+Allow 2 h and 10 GB of scratch space. Set LAB to an absolute path
+outside the repository and run from the root.
+
+```bash
+exp=reports/m5.3.1/experiments
+rev=$(git rev-parse HEAD)
+bash "$exp/verify.sh" --placement-history
+CUDA_VISIBLE_DEVICES=2 bash "$exp/placement/run.sh" --out "$LAB/placement"
+PYTHONPATH="$exp" python -O "$exp/placement/pack.py" --lab "$LAB/placement" \
+  --revision "$rev" --out "$LAB/placement.json.xz"
+bash "$exp/verify.sh" --placement "$rev" --results "$LAB/placement.json.xz"
+```
+
+The collection and archive writer both check every physical frame,
+all output replays, event identity, page coverage, release order,
+phase-local permutation and the two different F1 comparisons.
+The latter reopens the original NPZ files before writing anything.
+The small archive retains their digests, an example window per split
+layer and a byte per pair in ordinal order. Bits 0–1 and 2–3 identify
+the two local groups, bit 4 records intersection of the two first-MMA
+to drain intervals and bit 5 identifies a second-part final writer.
+The reader recounts these fields, derives the expected per-worker page
+loads, checks the complete schedules, actual control words, resource
+records, graph outputs, both 50-event directions and any retries.
+The reader cannot rederive a complete event stream from the byte array.
+The command above regenerates the detailed trace. A run with
+`--pilot 30` cannot enter the archive.
+
+### Installed layout and service replay
+
+Use the same typed, contracts, workers, fixed and shared commands in
+the sections above. The post-D28 observations have their own root.
+
+```bash
+exp=reports/m5.3.1/experiments
+rev=f429b6a2fdb9bbfffd3b52ac09c8b94ce39ec8da
+dir=reports/m5.3.1/results/layout-f429b6a
+bash "$exp/verify.sh" --views --padded --results "$dir"
+bash "$exp/verify.sh" --protocols "$rev" --results "$dir"
+bash "$exp/verify.sh" --shared "$rev" --results "$dir"
+bash "$exp/verify.sh" --action-summary --seed 7301 \
+  --results reports/m5.3.1/results/actions-7301-8bd2a8d
+```

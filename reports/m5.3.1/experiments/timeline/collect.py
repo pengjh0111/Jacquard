@@ -54,9 +54,17 @@ def capture(path, ds, job, method, mode, base, stamp):
                 meta.update(record)
         else:
             retain = stamp.get("retain", False)
+            cyclic = stamp.get("cyclic", 0)
             artifact = (
-                specialize(base.dir, None, timeline=trace, retain=retain)
-                if retain or trace
+                specialize(
+                    base.dir,
+                    None,
+                    timeline=trace,
+                    retain=retain,
+                    cyclic=cyclic,
+                    common=path.parent.parent / "cuts-0" if cyclic else None,
+                )
+                if retain or trace or cyclic
                 else base
             )
             engine = jq.Engine(artifact, num_layers=n)

@@ -1,0 +1,51 @@
+{"command":"python -O reports/m5.3.1/experiments/inventory.py --results reports/m5.3.1/results --out /tmp/jqa2/ledger-30ca2ed","commit":"30ca2ed6c44b40658d7844dc715347da444c0698","dirty":false,"interpreter":"/tmp/jq53/env-main/bin/python","time":"2026-12-28T17:43:49.657480+00:00"}
+P01 ('leases', 0) {'selection_ns': 398, 'issue_ns': 400, 'start_ns': 401, 'publish_ns': 480, 'end_ns': 490} plancheck publication precedes contributor at (0, 0)
+P02 ('leases', 0) {'publish_ns': 0} plancheck lease publication maximum at 0
+P03 ('leases', 0) {'strategy': 99} plancheck unknown strategy at 99
+late_hidden ('hidden_ns',) {1: 301} plancheck hidden dependency at ((1, True, 0, 0, 0), 1)
+missing_hidden ('hidden_ns',) {7: 0} plancheck hidden dependency at ((1, True, 0, 0, 0), 7)
+page_gap ('leases', 1) {'page': 1} plancheck partial multi-unit lease at 1
+unknown_id ('ids', 0) {0: 128} plancheck invalid expert at Counter({128: 1})
+negative_id ('ids', 0) {0: -2} plancheck invalid expert at negative
+early_pack ('pack_ns',) {0: 105} plancheck packed activation dependency at (0, True, 0, 0, 0)
+stale ('publications', 1) {'epoch': 4294967295} plancheck stale publication epoch at 1
+wrong_winner ('publications', 0) {'lease': 1} plancheck wrong publishing part at (0, 1)
+source ('leases', 1) {'strategy': 3} plancheck Down source at 1
+retired ('publications', 0) {'mark_ns': 191} plancheck publication after retirement at 0
+missing () {'publications': {}} plancheck publication domain at 0
+--views accepted
+--protocols accepted
+--shared accepted
+--views missing typed trace
+--protocols C2 stale resolved table
+--shared shared timing
+--single-row accepted
+--single-row physical single-row eligibility
+--gate missing suites
+--gate missing suites
+positive accepted
+E01 oracle max_abs
+E02 layer coverage
+E03 round median
+E04 requested schedule
+E05 pooled p10
+E06 point coverage
+E07 router coverage
+E08 sample count
+nonfinite invalid event
+input admission and timing identity
+uuid device or valid
+eager non-graph method
+schedule runtime words
+replay layer coverage
+unstable replay mismatch
+cache native revision
+tuning tuning provenance
+direction ABBA order
+csv summary mismatch
+missing-table file inventory
+schema missing field
+mix capture reuse
+empty missing inventory
+unreported experiment coverage
+Evidence self-test passed. No milestone gate was requested.

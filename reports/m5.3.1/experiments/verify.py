@@ -49,6 +49,8 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--placement", metavar="CODE_SHA")
+    mode.add_argument("--placement-history", action="store_true")
     mode.add_argument("--inventory", action="store_true")
     mode.add_argument("--native-repeat", action="store_true")
     parser.add_argument("--interventions", action="store_true")
@@ -99,6 +101,14 @@ def main() -> None:
         faults()
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.placement:
+        from placement.pack import verify
+
+        print(json.dumps(verify(args.results, args.placement), allow_nan=False))
+    elif args.placement_history:
+        from placement.check import historical
+
+        print(json.dumps(historical()))
     elif args.inventory:
         from inventory import check
 
