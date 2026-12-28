@@ -202,6 +202,11 @@ class Engine:
         from .tools.plancheck import decode
 
         manifest = self.artifact.manifest
+        for field in ("publication_capacity", "plan_tokens"):
+            if manifest.get(field, 0) <= 0:
+                raise SpecError(
+                    f"dump_plan requires {field} in the manifest, recompile the artifact"
+                )
         x = routing["hidden"]
         if len(x) != tokens:
             raise SpecError(f"expected {tokens} tokens, got {len(x)}")

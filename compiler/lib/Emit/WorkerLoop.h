@@ -5,7 +5,7 @@ inline constexpr llvm::StringLiteral workerLoop = R"cuda(
 struct LeaseLog {
   uint64_t *words;
   const unsigned *desired;
-  unsigned count=0;
+  unsigned count=0, generation=0;
 #ifdef JQ_KERNEL_TRACE
   TraceWriter *writer=nullptr;
 #endif
@@ -48,12 +48,20 @@ struct LeaseLog {
     }
     if(f.last)row[18]=f.part.target;
   }
-  __device__ void publish(const Lease &l,unsigned event){
+  __device__ void publish(const Lease &l,unsigned block,unsigned band){
     if(!words)return;
     auto t=l0::globaltimer_ns();
     atomicMax(reinterpret_cast<unsigned long long*>(words+Config::logWords*l.id+19),t);
     auto *hidden=words-Config::headerWords+2+2*Config::workers+Config::experts;
+    bool shared=l.expert==Config::experts;
+    unsigned event=block*Config::logStride+(shared||Config::logStride==1?0:band);
     atomicMax(reinterpret_cast<unsigned long long*>(hidden+event),t);
+    unsigned index=shared?Config::maxTokens*Config::topK*Config::upRows+l.offset*(Config::sharedIntermediate/32)
+                         :block*Config::upRows;
+    auto *mark=words-1-2*Config::markCount+2*(index+band);
+    auto *time=reinterpret_cast<unsigned long long*>(mark);
+    if(atomicCAS(time,0ull,t))atomicExch(time,~0ull);
+    else mark[1]=(uint64_t(generation)<<32)|l.id;
   }
   uint64_t decision=0;
   __device__ void selecting(){if(words)decision=l0::globaltimer_ns();}
@@ -211,7 +219,7 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
   auto &boot=context.bootstrap;
   Executor executor{data,context,sm.experts,scan};
   executor.borrow=rt[C::borrow]?mask:0;
-  LeaseLog log{plan?plan+C::headerWords:nullptr,&sm.experts.dispatch.mode.desired};
+  LeaseLog log{plan?plan+C::headerWords:nullptr,&sm.experts.dispatch.mode.desired,0,table.generation};
 #ifdef JQ_KERNEL_TRACE
   executor.trace=&trace;
 #endif

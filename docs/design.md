@@ -2202,3 +2202,9 @@ The ownership restrictions in M5-D19 are superseded by M5.1-D27.
 | M5.3-D06 | A13–15, page and combine tests | Change all splits and reclaim the reserve, or retain legal choices | Keep ordered FP32 fixup and the unrestricted storage envelope | Same / different CTA 0.93929 over 15 forced split cases. Storage-only comparison 1.00007 over 55 keys | Guard panel order, physical parity and cancellation without changing precision | de0b953 |
 | M5.3-D07 | A16–17, Dispatch::firstRequest | Static protected low run, full out-of-order reclamation or rotate after release | Let the sole unmet requester use the released run when the older high window is complete in extent | 55 pairs per arm in variants, 1.0314 and 1.0449. Blocked frames 24,416 to zero over 21 instrumented inputs. Large inputs can regress | Keep ordered head retirement, outstanding tickets and the reserve | 52efe58 |
 | M5.3-D08 | A18–20, ChooseCapabilities | General queue, direct, novel hints or adaptive rules | Default to direct. Preserve explicit queue mode. Do not promote early issue, hints or a new adaptive algorithm | Equal-resource 38-key F2/F1 1.0631. See release and regression for large-input costs | Rules freeze before launch. Exact work still depends on route. Dynamic features require a queue schedule | 20b3dfd |
+
+### M5.3.1 decisions
+
+| ID | Where | Options | Choice | Evidence | Impact | Commit |
+|---|---|---|---|---|---|---|
+| M5.3.1-D01 | WP1, LeaseLog and plancheck | Infer a possible publisher from maxima or record the merged unit | Keep a pre-release timestamp and an epoch-tagged winning lease for each band. Mark duplicate writers explicitly | P01–03, the real W1 dump and split/whole graph checks | Two diagnostic words per potential band. No extra launch or change to the readiness protocol. An observed mark alone cannot prove visibility | WP1 publication change |

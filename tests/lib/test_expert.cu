@@ -54,7 +54,7 @@ struct Log {
   unsigned *changes;
   __device__ void transition(const Lease &, unsigned) { atomicAdd(changes, 1u); }
   __device__ void chain(const Fragment &) {}
-  __device__ void publish(const Lease &, unsigned) {}
+  __device__ void publish(const Lease &, unsigned, unsigned) {}
   __device__ void start(const Lease &) {}
   __device__ void complete(unsigned, jq::l1::Progress *) {}
 };

@@ -12,7 +12,7 @@ struct Trial {
 };
 struct TrialLog {
   __device__ void chain(const Fragment &) {}
-  __device__ void publish(const Lease &, unsigned) {}
+  __device__ void publish(const Lease &, unsigned, unsigned) {}
   __device__ void start(const Lease &) {}
   __device__ void complete(unsigned, l1::Progress *) {}
 };

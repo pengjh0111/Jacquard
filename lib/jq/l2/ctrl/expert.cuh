@@ -501,7 +501,7 @@ template <class C> struct Expert {
           timing::mark(70, item.key);
 #endif
           bool sliced = C::bandWords && !shared(l);
-          log.publish(l, item.event * C::logStride + (sliced ? item.row : 0));
+          log.publish(l, item.event, item.row);
           HiddenReady{context.counters, data.hBase}.publish(item.event, item.row, l.rows,
                                                             C::bandWords, sliced);
 #ifdef JQ_KERNEL_TIMING

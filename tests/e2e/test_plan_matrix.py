@@ -359,3 +359,33 @@ def test_width_only(matrix, device):
             previous = out.clone()
     finally:
         engine.set_runtime_schedule(base)
+
+
+def test_publication_witness(configurations, device):
+    engine, args, _, _ = prepare(configurations[0], device, 1, "uniform")
+    plan = engine.dump_plan(1, args)
+    check(plan)
+    mark = next(iter(plan["publications"].values()))
+    winner = plan["leases"][mark["lease"]]
+    for change, reason in [
+        (dict(publish_ns=0), "lease publication maximum"),
+        (dict(strategy=99), "unknown strategy"),
+        (
+            dict(
+                selection_ns=mark["mark_ns"] + 1,
+                issue_ns=mark["mark_ns"] + 2,
+                start_ns=mark["mark_ns"] + 3,
+                end_ns=mark["mark_ns"] + 5,
+                publish_ns=mark["mark_ns"] + 4,
+            ),
+            "precedes contributor",
+        ),
+    ]:
+        original = winner.copy()
+        winner.update(change)
+        with pytest.raises(ValueError, match=reason):
+            check(plan)
+        winner.update(original)
+    mark["epoch"] ^= 1
+    with pytest.raises(ValueError, match="stale publication epoch"):
+        check(plan)

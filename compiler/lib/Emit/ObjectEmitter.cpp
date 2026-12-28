@@ -92,7 +92,11 @@ struct Generator {
     constexpr int64_t logWords = 36, transferWords = 8;
     auto bands = first.getBandsAttr().getInt();
     auto logStride = std::max<int64_t>(1, bands);
-    const int64_t headerWords = 3 + 2 * c.workers + dim(schema::E) +
+    // Separate merged-band records retain the winning lease and epoch even
+    // when the readiness protocol uses one counter for the entire block.
+    const int64_t marks =
+        c.maxTokens * (dim(schema::K) * (dim(schema::I) / 32) + dim(schema::Is) / 32);
+    const int64_t headerWords = 3 + 2 * c.workers + dim(schema::E) + 2 * marks +
                                 logStride * c.maxTokens * (dim(schema::K) + bool(dim(schema::Is)));
     for (auto [idx, kernel] : llvm::enumerate(kernels)) {
       auto &entry = c.entries[idx];
@@ -167,6 +171,7 @@ struct Generator {
       constant("pairStride", kernel.getRecordStride());
       constant("bandWords", (bands + 31) / 32);
       constant("logStride", logStride);
+      constant("markCount", marks);
       constant("maxTokens", c.maxTokens);
       constant("maxParts", c.maxParts);
       constant("maxWidth", c.maxWidth);
@@ -322,6 +327,8 @@ struct Generator {
                         dim(schema::Is) ? json::Value(dim(schema::Is)) : json::Value(nullptr)}});
       writer.attribute("runtime_bytes", c.binary().size());
       writer.attribute("hidden_log_stride", logStride);
+      writer.attribute("publication_capacity", marks);
+      writer.attribute("plan_tokens", c.maxTokens);
       writer.attribute("plan_header_words", headerWords);
       writer.attribute("plan_bytes", 8 * (headerWords + (logWords + transferWords) * lcount));
       writer.attribute("lease_words", logWords);

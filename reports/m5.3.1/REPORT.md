@@ -89,7 +89,12 @@ at the record, visible subrange, credit and termination boundaries.
 
 ## Decisions
 
-No new execution policy at WP0. The A1 plan and its counterexamples are frozen.
+WP0 baseline commit 9369886 retained the A1 execution policy.
+
+| ID | Where | Options | Choice | Evidence | Impact | Commit |
+|---|---|---|---|---|---|---|
+| M5.3.1-D01 | WP1, LeaseLog and plancheck | Infer a possible publisher from maxima or record the merged unit | Keep a pre-release timestamp and an epoch-tagged winning lease for each band. Mark duplicate writers explicitly | P01–03, the real W1 dump and split/whole graph checks | Two diagnostic words per potential band. No extra launch or change to the readiness protocol. An observed mark alone cannot prove visibility | WP1 publication change |
+
 
 ## Checks and deviations
 
@@ -100,3 +105,35 @@ The WP0 working-tree gate `scripts/check.sh` passed with 30 lit checks, 36 CUDA
 tests, 377 pytest passes and one skip. Lint and formatting passed. Separate
 `ruff check` and `ruff format --check` on the baseline experiment and `bash -n`
 on its entry point passed. The final clean rebuild remains due at WP8.
+
+## WP1 • Publication witnesses
+
+P01, P02 and P03 now exercise both the standalone checker and single-field
+mutations derived from a device dump. The deterministic W1 case has one active
+slot and twelve merged bands. The stored epoch and winning lease identify the
+required split group. The checker compares every contributor's issue against the
+mark, checks the start for the first unit only and reconstructs both maxima.
+Only an actual winner has a publishing obligation. In whole-block mode several
+marks share the same event. A duplicate physical writer poisons the diagnostic
+timestamp. The generation comparison is exact even at the last epoch before wrap.
+The decoder rejects truncated and overflowing records.
+
+A mark is taken before the device-scope release in Expert::chain. Store visibility
+depends on the proxy fence, participant barrier, publication RMW and consumer
+acquire. This is a necessary ordering test. It does not measure consumer acquire
+latency. No readiness rule, workload policy or graph launch was changed. The
+manifest now carries the publication count and token capacity. Old artifacts
+must be recompiled for dump_plan. Schedule v7 remains unchanged here.
+
+Commands run in the working tree include `python -O tests/python/test_plancheck.py`
+and `pytest -q tests/e2e/test_plan_matrix.py -k uniform -x`. All 35 selected GPU
+tests passed on CUDA_VISIBLE_DEVICES=1. The first host run expected a page gap
+where the earlier multi-unit guard correctly rejected a partial cut. The test
+now checks the earlier diagnostic. A duplicate build was stopped and a single
+fresh build completed before the tests. Remaining WP1 work includes the
+independent archive checker and actual per-replay observations.
+
+The publication change passed `scripts/check.sh` with 30 lit checks, 36 CUDA
+tests, 380 pytest passes, the optional local Qwen checkpoint skipped, and clean
+lint and format checks. This includes test_publication_witness, forced pairing,
+multi-unit and split coverage, and generation rollover in test_stress.
