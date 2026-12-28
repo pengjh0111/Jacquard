@@ -1,0 +1,102 @@
+# M5.3.1 • EP1 BF16 acceptance ledger
+
+Strict G0 attribution and G1 release remain open. A3 is deferred.
+The starting tree was clean at R53, 4b6cd998b714e8811beabb1af2ebc9f89146fbad.
+There was no source delta. R52 is 7043f769e26fe49626d0b33e9bd4ccf0764aa5ac.
+All historical measurements are controls only.
+
+## Task ledger
+
+| ID | Requirement | Consumer or test | Status and remaining evidence |
+|---|---|---|---|
+| A33 | Equivalent dialects and installed keys | WP0, WP8 | PARTIAL · A1 rename retained, final regression pending |
+| A01 | Input identity and graph boundary | WP0, WP1 | PARTIAL · A2 acceptance open |
+| A02 | Strong tuned controls | WP1, WP5 | PARTIAL · A2 acceptance open |
+| A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · A2 acceptance open |
+| A04 | Direct and fixed queue | WP5 L4 | PARTIAL · A2 acceptance open |
+| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · A2 acceptance open |
+| A06 | Linked record identity | WP2 D2 | PARTIAL · A2 acceptance open |
+| A07 | Physical address and layout | WP2 D2 | PARTIAL · A2 acceptance open |
+| A08 | Coverage and publication | WP2 D1 | PARTIAL · A2 acceptance open |
+| A09 | Primitive contracts | WP3 D3 | PARTIAL · A2 acceptance open |
+| A10 | Executable binding | WP3 D3–4 | PARTIAL · A2 acceptance open |
+| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · A2 acceptance open |
+| A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · A2 acceptance open |
+| A13 | Split and placement | WP6 X3 | PARTIAL · A2 acceptance open |
+| A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · A2 acceptance open |
+| A15 | Reachable resource budget | WP6 X5 | PARTIAL · A2 acceptance open |
+| A16 | First issue and exit | WP7 | PARTIAL · A2 acceptance open |
+| A17 | Window rotation | WP7 | PARTIAL · A2 acceptance open |
+| A18 | Continuous work and locks | WP7 | PARTIAL · A2 acceptance open |
+| A19 | Independent eligible work | WP3 D4, WP7 | PARTIAL · A2 acceptance open |
+| A20 | Release and regression | WP8 | PARTIAL · A2 acceptance open |
+
+Required tests include E01 E02 E03 E04 E05 E06 E07 E08, P01 P02 P03,
+D1 D2 D3 D4, C1 C2 C3, L0 L1 L2 L3 L4 L5 and X1 X2 X3 X4 X5.
+The 43 named contracts below are frozen independently of new test results.
+
+drop_hidden, drop_slots, drop_slot_domain, wrong_map, wrong_input, slot_domain, x_type, hidden_type, wrong_ids, wrong_reduction, missing_line, wrong_weight_layout, bad_stride, bad_after, split_pointer, mode_eligibility, bad_barrier, bad_phase, warp_dtype, missing_feed_opcode, missing_chain_opcode, wrong_dispatch, wrong_bands, feed_pointer, old, update_old, unknown, update_unknown, migrate, update_migrate, invalid_override, update_invalid_override, missing_prime, update_missing_prime, zero_packed, update_zero_packed, provider_compile, provider_runtime, drop_shared_rows, drop_valid_tokens, drop_router_units, select_k, omit_shared.
+
+## WP0 • Frozen evidence and first trace
+
+The starting commands were git status --short, git rev-parse HEAD, git submodule status,
+scripts/env_report.sh and git diff --stat 4b6cd99...HEAD. See [environment](env.txt).
+CUTLASS is 2c85f497 and LLVM is 6dfe1677. The supplied historical preflight ran
+against a clean detached checkout. Its temporary interpreter symlink initially lost
+NumPy. A scratch PYTHONUSERBASE exposed the existing NumPy without changing any
+installation. The second run succeeded. Only temporary copies ran the old reducer.
+
+[Preflight records](results/history/preflight.json) contain the five CSV datasets
+as keyed rows. R53 rebuild admitted all eight damaged archives. The subsequent review
+caught E06–08 only. Its plan checker admitted preproducer, zero_publish and unknown_strategy.
+The 43 compiler probes are an index at this stage. The old 300 keys represent 284
+per-model tensor groups. Comparing all rotated layers yields 278 unchanged keys and
+22 with at least one changed unit domain. All 52 regressions belong to the first group,
+34 at B≥512 and 12 outside the 80-key tail. The fixed set includes 16/15/10/0/11
+keys for W1–5. These counts are historical. No new optimization has been selected.
+
+[Baseline driver](experiments/baseline/run.sh) ran on R53 with CUDA_VISIBLE_DEVICES=2,
+OUT=/tmp/jqa2/freeze, an independent native installation, empty probe cache and
+seed 919. It recompiled actual source modules with --dump-ir and matched CUDA, schedule
+and runtime bytes to the normal API. The first attempt used an incomplete test helper
+signature. The fresh run supplied the router weight and passed all four input checks.
+[Records](results/history/slots.jsonl) contain the hashes, selected IDs, probabilities,
+plan epochs, first-unit leases, resource records and output errors. Each row has one
+active token. Expert-local q is uniquely zero in these four cases. Addresses below
+are derived element offsets. Executor numbers are observed CTA IDs from a separate
+dump_plan invocation. No physical WG or per-load timestamp is inferred.
+
+| Source slot (0,0) | Expert, weight | Grouped row | Up / Down executor CTA by part | Down pages | Output[0,0] / reference |
+|---|---|---:|---|---|---|
+| W1 external | 0, 0.02777778 | 0 | 0,0 / 0,0 | [0,6), [6,12) | 0.234375 / 0.234375 |
+| W1 internal | 91, 0.20257168 | 7 | 114,115 / 114,115 | [0,6), [6,12) | −0.34375 / −0.34375 |
+| W5 external | 0, 0.04761905 | 0 | 0,0 / 32,32 | [0,11), [11,22) | 0.1796875 / 0.1806640625 |
+| W5 internal | 29, 0.08826321 | 3 | 91,91 / 81,81 | [0,11), [11,22) | 0.29296875 / 0.29296875 |
+
+| Producer and typed fields | Reader and output | Device prediction and discrepancy to test |
+|---|---|---|
+| frontend importer → AttachSpecs, GraphNormalize, GraphLayout (01–03), moe_experts and optional router_topk | GraphToTile (04), Select, Plan, topk IDs and weights | Opening stores t*k+j at expert*record_stride+q. External stride Bmax*k, internal Bmax. Router units precede selection. k must agree at both sites. |
+| Plan, gathered X and packed grouped write, TileEvents (05) | TileDecompose (06), ChooseCapabilities (07), tables.strategy and up_source_cost | packSelected writes grouped row times H. Expert::supplyPage uses dense packed X after count acquire. The initial provider quote still uses gather. |
+| W13 interleave and hidden write, expert_rows band_channels | TileToWarp (08), LeaseLine.bands, WarpWorkers (09), chain4 and feed5 | An aligned WG computes 128 outputs, LastArrival publishes 64 H channels. Packer group must agree with target stride. Hidden base is grouped row times I. |
+| Down grouped read with stream or dense H, WarpToSched (10) | Execplan, EmitCuda, ObjectEmitter, Config and WorkerLoop | HiddenReady acquires intersecting bands before issue. W1 uses 12 live bands within stride 24. W5 uses 22 within 44. The logged producer mark precedes the atomic. Shared uses a separate full target. |
+| Down weighted scatter, valid_pairs and optional valid_tokens | CombineUnit and independent tickets, ordered reduction and cooperative launch exit | Slot zero starts at element zero. The final consumer folds j in order, then adds shared once. The template still enforces relations even when some IR edges are removed. |
+
+The reverse audit follows runtime.py → engine.cpp → launch.cpp → generated WorkerLoop
+→ Dispatch → Expert → LastArrival/CombineUnit. The emitter writes artifacts after
+snapshot 10. No eleventh snapshot exists. The startup and generation protocols remain
+device-local. A3 must add rank identity, arrival, return and system-wide completion
+at the record, visible subrange, credit and termination boundaries.
+
+## Decisions
+
+No new execution policy at WP0. The A1 plan and its counterexamples are frozen.
+
+## Checks and deviations
+
+WP0 covers the baseline, identity and failure inventory. Full release inputs and
+cold-start admission remain open under A01–02 and A20. Next is WP1 archive and plan checking.
+
+The WP0 working-tree gate `scripts/check.sh` passed with 30 lit checks, 36 CUDA
+tests, 377 pytest passes and one skip. Lint and formatting passed. Separate
+`ruff check` and `ruff format --check` on the baseline experiment and `bash -n`
+on its entry point passed. The final clean rebuild remains due at WP8.

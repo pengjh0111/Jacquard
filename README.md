@@ -4,10 +4,10 @@
 <h1 align="center">Jacquard</h1>
 <p align="center"><strong>One mixture-of-experts layer in one persistent CUDA kernel.</strong></p>
 <p align="center">
-  <a href="docs/plan/technical_plan_v4.md">Technical plan</a> ·
-  <a href="docs/plan/todo_v4.md">Roadmap</a> ·
+  <a href="docs/design.md">Technical plan</a> ·
+  <a href="docs/plan/README.md">Roadmap</a> ·
   <a href="docs/serving.md">Serving</a> ·
-  <a href="reports/m5.1/REPORT.md">M5.1 report</a> ·
+  <a href="reports/m5.3.1/REPORT.md">M5.3.1 status</a> ·
   <a href="reports/m5.1/experiments/E1/results.md">Benchmarks</a>
 </p>
 
