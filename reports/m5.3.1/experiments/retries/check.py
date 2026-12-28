@@ -105,8 +105,10 @@ def inspect(root: Path, retained: bool) -> list:
     return result
 
 
-def verify(root: Path, *, pilot: bool = False) -> dict:
-    data = strict((root / "pairs.json").read_bytes())
+def verify(root: Path, *, pilot: bool = False, bundle: dict | None = None) -> dict:
+    if bundle is not None:
+        require(len(bundle["arms"]) == 2 and not pilot, "retention arm coverage")
+    data = strict((root / "pairs.json").read_bytes()) if bundle is None else bundle["data"]
     stamp = data["stamp"]
     require(
         tuple(stamp["key"]) in CASES and stamp["pilot"] == pilot and (pilot or not stamp["dirty"]),
@@ -117,9 +119,15 @@ def verify(root: Path, *, pilot: bool = False) -> dict:
     binaries = set()
     for mask in range(2):
         path = root / str(mask) / "jq-f1"
-        check = analyze_arm(path, pilot=pilot)
+        if bundle is None:
+            check = analyze_arm(path, pilot=pilot)
+            meta = strict((path / "observation.json").read_bytes())
+            attempts = inspect(path, bool(mask))
+        else:
+            from retries.index import reconstruct
+
+            meta, check, attempts = reconstruct(bundle["arms"][mask], bool(mask))
         require(check["stamp"] == dict(stamp, retain=bool(mask)), "retention flag")
-        meta = strict((path / "observation.json").read_bytes())
         normal, trace = meta["artifacts"]
         art = normal["record"]
         cfg = art["resolved"]
@@ -167,7 +175,6 @@ def verify(root: Path, *, pilot: bool = False) -> dict:
         )
         baseline = baseline or equivalent
         require(baseline == equivalent, "retention changed work, local order or output")
-        attempts = inspect(path, bool(mask))
         for a, p in zip(attempts, check["layers"], strict=True):
             require(
                 a["attempts"] - a["retries"] == p["leases"] and a["after_wait"] == p["unready"],

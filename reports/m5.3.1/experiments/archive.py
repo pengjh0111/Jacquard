@@ -103,7 +103,12 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
             require(point["seed"] == seed and point["suite"] == suite, "suite identity")
             require(point["kind"] == ("fixture" if groups else "measurement"), "evidence kind")
             commits.add(point["commit"])
-            required = groups or groups_for(suite, key)
+            if groups or suite in SUITES:
+                required = groups or groups_for(suite, key)
+            else:
+                from tail_matrix import study_groups
+
+                required = study_groups(suite)
             rows.extend(check_point(point, required, captures))
             if suite == "mechanisms" and key[1] in ("natural", "captured"):
                 src = point["groups"]["release"]["admission"]["jq-default"]
@@ -150,7 +155,13 @@ def pack_suite(source: Path, target: Path, name: str, seed: int) -> set:
             summary.extend(header + b"\n")
         summary.extend(rest)
     pack(target, (strict(p.read_bytes()) for p in paths), bytes(summary))
-    return check_suite(target, name, SUITES[name], seed)
+    if name in SUITES:
+        domain = SUITES[name]
+    else:
+        from tail_matrix import populations
+
+        domain = populations()[name]
+    return check_suite(target, name, domain, seed)
 
 
 def protocols(lab: Path, root: Path, sha: str) -> None:

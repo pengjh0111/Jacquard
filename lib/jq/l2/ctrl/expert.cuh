@@ -674,6 +674,9 @@ template <class C> struct Expert {
       // whole group. Otherwise each spare warp can take one bounded job.
       // Never lend a second warp to a feed waiting on a consumer.
       bool collective = job.item.kind == WorkKind::chain;
+#ifdef JQ_DIAG_LOAN_EVENTS
+      bool offered = false;
+#endif
 #ifdef JQ_KERNEL_TRACE
       unsigned permission = mask;
       bool lent = false;
@@ -681,6 +684,10 @@ template <class C> struct Expert {
       if constexpr (Threads > warpSize) {
         if (!collective && !job.owns(threadIdx.x / warpSize)) {
           auto eligible = job.loanMask(borrow);
+#ifdef JQ_DIAG_LOAN_EVENTS
+          offered = true;
+          timing::mark(120, (unsigned(job.item.kind) << 16) | eligible);
+#endif
 #ifdef JQ_KERNEL_TRACE
           permission = eligible;
           lent = true;
@@ -688,6 +695,9 @@ template <class C> struct Expert {
           job = eligible ? broadcast<warpSize>(sm.mail[threadIdx.x / warpSize], barrier,
                                                [&] { return select(eligible); })
                          : Selection{};
+#ifdef JQ_DIAG_LOAN_EVENTS
+          timing::mark(121, job.found ? unsigned(job.item.kind) : 0);
+#endif
         }
       }
       if (job.found) {
@@ -754,11 +764,19 @@ template <class C> struct Expert {
         }
 #endif
       }
+#ifdef JQ_DIAG_LOAN_EVENTS
+      if (offered && job.found)
+        timing::mark(122, job.item.key);
+#endif
       // Close even failed claims before the next election. No warp
       // holds a queue lock across this reuse of the group barrier.
       if constexpr (Threads > warpSize)
         if (!collective)
           l0::named_bar_sync(barrier, Threads);
+#ifdef JQ_DIAG_LOAN_EVENTS
+      if (offered)
+        timing::mark(123, job.found ? unsigned(job.item.kind) : 0);
+#endif
 #ifdef JQ_KERNEL_TIMING
       if (job.found && !collective && job.item.kind != WorkKind::control)
         timing::mark(117, job.item.key);

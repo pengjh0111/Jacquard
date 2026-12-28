@@ -455,3 +455,73 @@ for i in range(7):
     rows = inspect(Path(sys.argv[1]) / f"clocks-{i}/jq-f1", False)
     print(i, [sum(r[k] for r in rows) for k in ("attempts","retries","cross_warp","after_resource")])' "$LAB"
 ```
+
+Pack each session independently. The retry archive retains the per-warp
+event columns and the raw normal timing samples. The observed attempts
+are ordered across warp streams within each CTA. Full clocks can be
+regenerated with the same clean checkout.
+
+```sh
+revision=$(git rev-parse d6f8beb)
+PYTHONPATH="$exp" python -O -m retries.index --lab "$LAB" --revision "$revision" --out "$LAB/retry.json.xz"
+bash "$exp/verify.sh" --retry-index "$revision" --results "$LAB/retry.json.xz"
+for session in a b
+do
+  bash "$exp/verify.sh" --retry-index "$revision" --results "$exp/../results/retries-d6f8beb/$session.json.xz"
+done
+bash "$exp/verify.sh" --paired smoke --results "$exp/../results/smoke-5840d71"
+bash "$exp/verify.sh" --clock-index "$(git rev-parse 5840d71)" --results "$exp/../results/clocks-5840d71.json.xz"
+```
+
+## Historical and action controls
+
+Build R52 and R53 at the pinned revisions in separate worktrees with
+their own interpreters. Use the installed A2 interpreter and a new
+absolute lab for each session. Store R52_PYTHON and R53_PYTHON as
+absolute paths to the native interpreters. The priority and history
+suites need both. Selection and action comparisons need only A2.
+Keep one UUID per workload across both sessions. Allow 24 hours per
+suite and at least 25 GiB of scratch space per workload including cache,
+input files and temporary graphs. Long sessions support disjoint
+--workload shards. Only the full set can pass verification.
+
+```sh
+exp=reports/m5.3.1/experiments
+bash "$exp/run.sh" --suite priority --seed 7301 --out "$LAB/priority"
+bash "$exp/run.sh" --suite actions --seed 919 --out "$LAB/actions-919"
+bash "$exp/run.sh" --suite actions --seed 7301 --out "$LAB/actions-7301"
+bash "$exp/run.sh" --suite history --seed 7301 --out "$LAB/history"
+bash "$exp/run.sh" --suite tails --seed 7301 --out "$LAB/tails"
+```
+
+The priority suite covers three native comparisons plus selection
+and migration. History repeats the native arms over the full 92-key
+union. Actions measures all 20 end points for one seed with eight
+groups. Tails runs five groups over the 92-key union. A multishard
+source must contain only finished shards named shard-W1 through
+shard-W5 or the corresponding subset for priority. Repeat with a
+fresh LAB and the same UUID map. The following packs one suite.
+
+```sh
+study=priority
+seed=7301
+source_dir="$LAB/priority"
+target_dir="$LAB/priority-archive"
+PYTHONPATH="$exp" python -O -c 'from archive import pack_suite
+from pathlib import Path
+import sys
+_, source, target, suite, seed = sys.argv
+pack_suite(Path(source), Path(target), suite, int(seed))' "$source_dir" "$target_dir" "$study" "$seed"
+bash "$exp/verify.sh" --study "$study" --seed "$seed" --results "$target_dir"
+```
+
+The direction filter is rerun from individual Graph events. The native
+summary compares the exact last medians. A classification needs two
+matched sessions and an intervention. Runtime-only contrasts compare
+the entire decoded document and require the same cubin and exactly
+one changed device word. The independent Direct and Queue reserve
+images instead hold the table fixed. Each loan stream records the
+original item, eligibility, request result, dispatched ticket where
+applicable, completion and rejoin on the same warp. These are separate
+diagnostic calls. The final recorded lease ends before the complete
+invocation exits. Its timestamp alone cannot identify a causal tail.

@@ -51,11 +51,24 @@ def jacquard(job, data, meta):
     if job["method"] in ("jq-m1.5", "jq-m4"):
         b = jq.bucket_for(b, jq.MoESpec.from_json(Path(job["spec"])).buckets)
     schedule = job.get("schedule")
-    key = json.dumps(schedule, sort_keys=True) if schedule else None
+    base = job.get("queue_control")
+    same_template = base is not None and schedule and schedule["compile"] == base["compile"]
+    key = json.dumps(base if same_template else schedule, sort_keys=True) if schedule else None
     artifact = compile_artifact(
-        job["spec"], external, key, job.get("record") and job["method"] in {"jq-default", "jq-r53"}
+        job["spec"],
+        external,
+        key,
+        job.get("record") and job["method"] in {"jq-default", "jq-r53", "jq-r52"},
     )
 
+    if same_template and schedule != base:
+        from compare.diagnostics.intervention import resolve
+
+        artifact = resolve(artifact.dir, json.dumps(schedule["runtime"], sort_keys=True))
+    if job["method"] in {"jq-protect-direct", "jq-protect-queue"}:
+        from compare.descriptors import specialize
+
+        artifact = specialize(artifact.dir, None, protect=True)
     if job.get("register_cap"):
         schedule_doc = artifact.schedule
         limits = schedule_doc["limits"]
@@ -90,7 +103,14 @@ def jacquard(job, data, meta):
     if job.get("record"):
         meta["artifact"] = observations.artifact_record(artifact, engine, meta.get("descriptor"))
         meta["patch"] = schedule
-        if job["method"] in {"jq-f0", "jq-f1", "jq-f2", "jq-migrate", "jq-default", "jq-r53"}:
+        if job.get("observe_actions") or job["method"] in {
+            "jq-f0",
+            "jq-f1",
+            "jq-f2",
+            "jq-migrate",
+            "jq-default",
+            "jq-r53",
+        }:
             from compare.diagnostics.resources import inspect
 
             meta["ceiling"] = job.get("register_cap", 0)
@@ -134,8 +154,21 @@ def jacquard(job, data, meta):
     calls = []
     for i in range(job["layers"]):
         calls.append(partial(engine.forward_routed if external else engine.forward, i, *args))
-    if job["method"] in {"jq-f0", "jq-f1", "jq-f2", "jq-migrate"} and "graph_outputs" in job:
-        meta["plans"] = observations.plans(engine, data, valid, len(calls))
+    if (
+        job.get("observe_actions") or job["method"] in {"jq-f0", "jq-f1", "jq-f2", "jq-migrate"}
+    ) and "graph_outputs" in job:
+        meta["plans"] = observations.plans(
+            engine, data, valid, len(calls), actions=job.get("observe_actions", False)
+        )
+
+    if job.get("observe_loans") and "graph_outputs" in job:
+        from compare.descriptors import specialize
+        from compare.diagnostics.loans import observe
+
+        diagnostic = specialize(artifact.dir, None, timeline=True, loans=True)
+        observed = jq.Engine(diagnostic, num_layers=len(calls))
+        bind(observed, False)
+        meta["loans"] = observe(observed, diagnostic, data, valid, len(calls))
 
     def inspect_output():
         result = calls[0]()

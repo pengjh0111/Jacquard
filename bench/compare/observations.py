@@ -178,7 +178,7 @@ def graph_outputs(
         torch.save(rows, output)
 
 
-def plans(engine, data: dict, valid: torch.Tensor, layers: int) -> list:
+def plans(engine, data: dict, valid: torch.Tensor, layers: int, *, actions: bool = False) -> list:
     from jacquard.tools.plancheck import check
 
     result = []
@@ -217,4 +217,30 @@ def plans(engine, data: dict, valid: torch.Tensor, layers: int) -> list:
                 supply=engine.runtime_schedule()["tables"]["feed"],
             )
         )
+        if actions:
+            leases = plan["leases"]
+            final = max(leases, key=lambda entry: entry["end_ns"])
+            result[-1].update(
+                split_parts=sum(r["part"] > 0 for r in leases),
+                switches=len(plan["mode_changes"]),
+                delayed=sum(bool(r["blocked_ns"]) for r in leases),
+                cost=group(domain + " cost"),
+                last={
+                    k: final[k]
+                    for k in (
+                        "projection",
+                        "expert",
+                        "block",
+                        "owner",
+                        "executor",
+                        "part",
+                        "end_ns",
+                        "start_ns",
+                        "issue_ns",
+                        "id",
+                    )
+                },
+                first_issue=min(r["issue_ns"] for r in leases),
+                transfer_kinds=[x["transfer_kind"] for x in plan["migrations"]],
+            )
     return result

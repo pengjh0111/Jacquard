@@ -42,16 +42,43 @@ GROUPS = {
 }
 
 
+EXPERIMENTS = {
+    **GROUPS,
+    "native": ("jq-r52", "jq-r53", "jq-default"),
+    "borrowing": ("jq-f2", "jq-borrow"),
+    "scanning": ("jq-f2", "jq-scan"),
+    "modes": ("jq-f2", "jq-mode"),
+    "direct-reserve": ("jq-protect-direct", "jq-f1"),
+    "queue-reserve": ("jq-protect-queue", "jq-f2"),
+    "joint": ("jq-f1", "jq-joint"),
+}
+
+
 def patch(method: str) -> dict | None:
-    if method not in ("jq-f0", "jq-f1", "jq-f2", "jq-migrate"):
+    if method not in (
+        "jq-f0",
+        "jq-f1",
+        "jq-f2",
+        "jq-migrate",
+        "jq-protect-direct",
+        "jq-protect-queue",
+        "jq-borrow",
+        "jq-scan",
+        "jq-mode",
+        "jq-joint",
+    ):
         return None
-    dispatch = "queue" if method in ("jq-f2", "jq-migrate") else "direct"
+    dispatch = "direct" if method in ("jq-f1", "jq-f0", "jq-protect-direct") else "queue"
     return dict(
         compile=dict(dispatch=dispatch),
         runtime=dict(
             phi=0,
-            fragments=dict(scan_limit=1),
-            ablation=dict(migrate=method == "jq-migrate", borrow=False, mode="compute"),
+            fragments=dict(scan_limit=2 if method in ("jq-scan", "jq-joint") else 1),
+            ablation=dict(
+                migrate=method in ("jq-migrate", "jq-joint"),
+                borrow=method in ("jq-borrow", "jq-joint"),
+                mode="auto" if method in ("jq-mode", "jq-joint") else "compute",
+            ),
         ),
     )
 

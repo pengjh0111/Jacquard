@@ -187,8 +187,12 @@ struct Dispatch {
   // A resident frame already owns its whole contiguous run. If the
   // low run rotated out, the only issuer holds the oldest unmet request.
   __device__ bool firstRequest() {
+#ifdef JQ_DIAG_PROTECT_RESERVE
+    return head == tail;
+#else
     return head == tail ||
            (Capacity == 2 && head + 1 == tail && windows[head % Capacity].base >= reserveUnits);
+#endif
   }
   __device__ bool stopped() { return Ref(stop).load(cuda::memory_order_acquire); }
 

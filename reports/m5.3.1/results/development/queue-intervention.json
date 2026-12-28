@@ -1,0 +1,32 @@
+{
+  "commit": "5840d71549ebb60a943cbd3efbc7bed2554b7418",
+  "command": "python -u reports/m5.3.1/experiments/measure.py --suite priority --seed 7301 --out /dev/shm/a2-tailpilot0 --pilot --pilot-index 0",
+  "dirty": true,
+  "uuid": "73c1a37e-d3c0-dc24-b81d-6a5563ebe677",
+  "key": [
+    "W3",
+    "hot:8",
+    1024
+  ],
+  "seed": 7301,
+  "kind": "pilot",
+  "reason": "intervention binary",
+  "artifacts": {
+    "jq-f2": {
+      "kernel.cu": "e847d8b08e869899b4a92045f64c29faf8b21ff8e0b8f1b2de43f8b521d3ef4d",
+      "kernel.cubin": "d74ae8abeadf1ef9d00f6ef69891ce6727de6c3fb7b0a3dff88fdfcfee000448",
+      "schedule.json": "f97025729166bf743cf9da9265b768e950d061eddcaa359635dd16e3e84f3b9b",
+      "runtime.bin": "70ddbbfa8f9e0d1c65443b90f13337b42b5dabbf08b3f18eaff6a4cf608c2e6d"
+    },
+    "jq-migrate": {
+      "kernel.cu": "e847d8b08e869899b4a92045f64c29faf8b21ff8e0b8f1b2de43f8b521d3ef4d",
+      "kernel.cubin": "ed4bc0c72e4546d96f1b6bd5a48913c0463bf5ac2b2f9f1867818ea6b53efebc",
+      "schedule.json": "ae4fee466b80f74ec9bfdb011e32bfd75a31acc406ae5df5df49ccd4fdd13615",
+      "runtime.bin": "aca67aa1fe1a901dcd1280719c06308aba8a1658850e1481673b3f8f219730fc"
+    }
+  },
+  "runtime_failure": {
+    "group": "migration",
+    "message": "jq-migrate graph admission: FileNotFoundError [Errno 2] No such file or directory: '/tmp/runtime-only-f_g3u1xi/ptxas.log'"
+  }
+}

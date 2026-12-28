@@ -12,7 +12,7 @@ import torch
 from archive import FIELDS, serial, strict, write_once
 from compare import admission, run
 from evidence import paired_plans, require
-from matrix import BRIDGES, GROUPS, REGISTER_CAP, SUITES, WORKLOADS, groups_for, patch
+from matrix import BRIDGES, EXPERIMENTS, REGISTER_CAP, SUITES, WORKLOADS, groups_for, patch
 
 
 def collect(
@@ -20,13 +20,21 @@ def collect(
 ) -> dict:
     if group.startswith("bounded-"):
         job = dict(job, register_cap=REGISTER_CAP)
-    schedules = {m: patch(m) for m in GROUPS[group]}
+    schedules = {m: patch(m) for m in EXPERIMENTS[group]}
+    if any(v and v["compile"]["dispatch"] == "queue" for v in schedules.values()):
+        job = dict(job, queue_control=patch("jq-f2"))
     checks = {}
     for method, config in schedules.items():
         with tempfile.TemporaryDirectory(dir=directory) as scratch:
             output = Path(scratch) / "graph.pt"
             response = workers[method].request(
-                dict(job, method=method, schedule=config, graph_outputs=str(output))
+                dict(
+                    job,
+                    method=method,
+                    schedule=config,
+                    graph_outputs=str(output),
+                    observe_loans=group == "borrowing",
+                )
             )
             if "error" in response:
                 raise RuntimeError(f"{method} graph admission: {response['error']}")
@@ -48,26 +56,34 @@ def collect(
 
 
 def main() -> None:
+    from tail_matrix import populations, study_groups
+
+    studies = ("priority", "actions", "history", "tails")
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=SUITES, required=True)
+    parser.add_argument("--suite", choices=(*SUITES, *studies), required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--pilot", action="store_true", help="development only, one key")
     parser.add_argument("--workload", choices=WORKLOADS, help="collect a disjoint workload shard")
     parser.add_argument("--pilot-index", type=int, default=0)
     args = parser.parse_args()
+    domains = populations() if args.suite in studies else SUITES
     require(
-        (not args.pilot_index or args.pilot) and 0 <= args.pilot_index < len(SUITES[args.suite]),
+        (not args.pilot_index or args.pilot) and 0 <= args.pilot_index < len(domains[args.suite]),
         "pilot index",
     )
     require(
         not args.workload
-        or (not args.pilot and any(k[0] == args.workload for k in SUITES[args.suite])),
+        or (not args.pilot and any(k[0] == args.workload for k in domains[args.suite])),
         "empty or pilot shard",
     )
     require(args.out.is_absolute() and not args.out.exists(), "need a fresh absolute --out")
     require(not args.out.resolve().is_relative_to(run.ROOT), "output must be outside source")
-    if args.suite == "holdout":
+    if args.suite in studies:
+        require(
+            args.seed == 7301 or (args.seed == 919 and args.suite == "actions"), "intervention seed"
+        )
+    elif args.suite == "holdout":
         freeze = strict((args.out.parent / "freeze.json").read_bytes())
         require(
             freeze["seed"] == args.seed
@@ -84,15 +100,19 @@ def main() -> None:
     stamp["uuid"] = str(torch.cuda.get_device_properties(0).uuid)
     args.out.mkdir()
     write_once(args.out / "env.json", serial(stamp))
-    interpreters = {
-        "jq-r53": os.environ["R53_PYTHON"],
-        "sglang-triton": os.environ["SGLANG_PYTHON"],
-    }
+    interpreters = {}
+    if args.suite not in studies:
+        interpreters["sglang-triton"] = os.environ["SGLANG_PYTHON"]
+    if args.suite not in ("actions", "tails"):
+        interpreters["jq-r53"] = os.environ["R53_PYTHON"]
+    if args.suite in ("priority", "history"):
+        interpreters["jq-r52"] = os.environ["R52_PYTHON"]
     require(
-        len({sys.executable, *interpreters.values()}) == 3, "separate native interpreters required"
+        len({sys.executable, *interpreters.values()}) == 1 + len(interpreters),
+        "separate native interpreters required",
     )
     bw = run.bandwidth.measure(0)
-    keys = SUITES[args.suite]
+    keys = domains[args.suite]
     with ExitStack() as stack:
         pool = {}
         summary = stack.enter_context((args.out / "summary.csv").open("x", newline=""))
@@ -141,10 +161,14 @@ def main() -> None:
                 bandwidth_Bps=bw,
                 **stamp,
             )
-            groups = groups_for(args.suite, key)
+            if args.suite in studies:
+                job["observe_actions"] = True
+                groups = study_groups(args.suite)
+            else:
+                groups = groups_for(args.suite, key)
             for group in groups:
                 workers = {}
-                for m in GROUPS[group]:
+                for m in EXPERIMENTS[group]:
                     python = interpreters.get(m, sys.executable)
                     if python not in pool:
                         worker = run.Worker(python, "", cache=args.out / f"cache-{len(pool)}")

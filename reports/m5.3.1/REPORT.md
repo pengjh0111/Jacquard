@@ -26,8 +26,8 @@ All historical measurements are controls only.
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · A2 acceptance open |
 | A15 | Reachable resource budget | WP6 X5 | PARTIAL · A2 acceptance open |
 | A16 | First issue and exit | WP7 | PARTIAL · A2 acceptance open |
-| A17 | Window rotation | WP7 | PARTIAL · A2 acceptance open |
-| A18 | Continuous work and locks | WP7 | PARTIAL · Direct retry control, clean pairing and race analysis open |
+| A17 | Window rotation | WP7 | PARTIAL · protected withdrawal in Direct and Queue, full tail trials open |
+| A18 | Continuous work and locks | WP7 | PARTIAL · two clean seven-key sessions at d6f8beb, full racecheck open |
 | A19 | Independent eligible work | WP3 D4, WP7 | PARTIAL · claim, complete and rejoin measured, loan isolation open |
 | A20 | Release and regression | WP8 | PARTIAL · A2 acceptance open |
 
@@ -113,7 +113,9 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D18 | WP6, single-row projection | Direct global loads with 32 lanes per row or an octet on each swizzled panel | Use the latter in one WarpDot body for all four warps, with an FP32 sum across panels and the existing partial and epilogue ABI. Expose only a full-compile phase probe with frozen row8 prices | test_warp_dot, lit/warp/single_row, levels and single_row | Keeps asynchronous page retirement and F0/F1/F2 comparable. Changed lane mapping requires new measurements. No automatic eligibility or inherited A1 times | 26b0052 |
 | M5.3.1-D19 | WP5, peer identity and repetition | Abort a suite on the first mismatch or keep each independent exclusion | Require all numerical and input checks. Record differing fields for equal-input replays and exclude that key. Identify bundled DeepGEMM by the loaded extension and its owning wheel. Preserve native TensorRT-LLM router outputs in the same call | qualification, observations, frameworks and peer_archive | No second top-k or alternate timing path. The off-grid winners are checked against the complete search and installed tables | 5840d71 |
 | M5.3.1-D20 | WP6, physical hit evidence | Retain only a hit count or keep the identity packets | Store every ticket, claimant, unit, coordinate and dot hit in little-endian words. Cross-check the reconstruction against the full observation before packing | single_row/index.py, selftest and single-row-26b0052 | Rechecks phase eligibility, placement, order and counts within the budget. Full timing histories still require regeneration | 9eb3ed8 |
-| M5.3.1-D21 | WP7, repeated Direct selection | Rebuild every retry or retain unissued geometry | Diagnose reuse of the current lease only for the same head under exclusive control, invalidating at reset. Always reacquire readiness and request pages | Dispatch::start, test_dispatch, retries/check.py | No additional shared storage or change to Queue. Default code is unchanged. Any promotion requires an uninstrumented comparison and resolution of safety risks | WP7 retry control |
+| M5.3.1-D21 | WP7, repeated Direct selection | Rebuild every retry or retain unissued geometry | Diagnose reuse of the current lease only for the same head under exclusive control, invalidating at reset. Always reacquire readiness and request pages | Dispatch::start, test_dispatch, retries/check.py | No additional shared storage or change to Queue. Default code is unchanged. Any promotion requires an uninstrumented comparison and resolution of safety risks | d6f8beb |
+| M5.3.1-D22 | WP7, one-factor comparisons | Assemble each runtime choice or reuse the same immutable cubin | Resolve Queue action requests with jq-compile --runtime-only and check the exact changed word against device bytes. Keep reserve eligibility in a separate diagnostic assembly | diagnostics/intervention.py, tail_check.py, development/queue-intervention.json | Source equivalence alone admitted different images. Distinct binaries now invalidate each runtime-only contrast | WP7 interventions |
+| M5.3.1-D23 | WP7, action visibility | Infer borrowing from a mode bit or record handoffs | Measure offers, eligibility, dispatch, completion and group return on each physical warp in a separate image | Expert::run, diagnostics/loans.py and loans.py | A zero-claim action is explicit. Execution counts and uninstrumented samples remain separate | WP7 interventions |
 
 
 ## Checks and deviations
@@ -1129,3 +1131,115 @@ tests passed with one optional local checkpoint skip. Pytest took
 retry readers also passed the merged optimized self-test. The
 extra racecheck failures above are outside scripts/check.sh.
 Formal withdrawal runs on the resulting clean code are still required.
+
+## WP5 • Same-code six-point repeat and clocks
+
+The [six keys](results/smoke-5840d71) and
+[seven timeline records](results/clocks-5840d71.json.xz) use 5840d71
+with the same commands as the earlier samples. Times use two passes
+through each rotation per Graph replay. On six keys F0/SGLang is
+2.44320 (2.48931 on five after excluding W1 natural B=1 with peer
+drift). N/SGLang is 2.66364 and R53/N is 0.99251. F1a/F0, F2/F1b and
+F1b/F1a are 1.09029, 1.03250 and 1.00039. The diagnostic register cap
+gives 1.08986, 1.03280 and 1.00002. The resource match for construction
+holds under the ceiling on all three W1 keys, under either build on both
+W4 keys, and without the ceiling on W5. Selection has a match without
+the ceiling at every key. The intervention does not isolate instruction
+layout or match every phase simultaneously in one binary.
+
+The following F1 medians are diagnostic microseconds. The first three
+columns are whole calls under three observation levels. The last three
+are per-invocation physical marks relative to entry, or relative to the
+last MMA for the tail. Medians across rotations and across Graph events
+have different populations. Do not subtract them.
+
+| Key | Ordinary | Light | Detailed | First routed MMA | Last MMA | Tail |
+|---|---:|---:|---:|---:|---:|---:|
+| W1 natural 1 | 133.09 | 133.27 | 147.19 | 55.9 | 126.8 | 24.0 |
+| W1 natural 16 | 517.08 | 518.59 | 584.06 | 62.2 | 571.6 | 22.1 |
+| W1 natural 64 | 700.42 | 701.44 | 786.23 | 66.0 | 750.9 | 32.0 |
+| W4 natural 1024 | 6373.90 | 6375.68 | 6455.01 | 76.8 | 6434.4 | 82.1 |
+| W4 hot 1024 | 5513.57 | 5512.60 | 5595.50 | 54.9 | 5526.3 | 83.4 |
+| W5 natural 1024 | 2495.20 | 2493.47 | 2575.38 | 544.9 | 2432.4 | 111.9 |
+| W3 hot 1024 | 1878.93 | 1884.22 | 1943.24 | 63.0 | 1718.0 | 154.1 |
+
+Only the W4 F1 observations contained early Down consumption relative
+to the last band of the block, 51/4608 natural and 29/4608 hot. W5
+has shared opening work, so the late first routed mark cannot be
+classified as idle. Full clocks are regenerated by the driver. The
+compact record retains all ordinary and observed time series, trace
+digests, physical resources and the reductions checked at collection.
+The coverage applies to these seven keys only.
+
+## WP7 • Direct withdrawal at d6f8beb
+
+The [two independent sessions](results/retries-d6f8beb) ran the same
+seven keys with fresh processes, images and inputs at seed 919. W1 and
+W3 used GPU 701b606f, W4 and W5 used 5b5e235a. The second session
+reversed the per-device key order. Each cell gives the original and
+retained-head medians in µs per call. Retry counts are from separate
+instrumented calls. Every observed repeated attempt in the retained arm
+carried the physical reuse witness. None in the original arm did.
+All observed retries followed a readiness miss. The independent
+allocation failure is exercised in the CUDA test.
+
+| Key | Session A | Session B | A retries | B retries | Registers both |
+|---|---:|---:|---:|---:|---:|
+| W1 natural 1 | 131.40/129.50 | 131.54/129.38 | 930/1571 | 839/1507 | 255 |
+| W1 natural 16 | 516.68/516.40 | 516.34/517.65 | 767/944 | 718/963 | 255 |
+| W1 natural 64 | 701.06/693.33 | 695.76/704.41 | 948/1257 | 945/1296 | 255 |
+| W4 natural 1024 | 6361.06/6358.36 | 6360.18/6355.10 | 5817/8169 | 5776/7961 | 168 |
+| W4 hot 1024 | 5509.42/5520.55 | 5511.29/5522.33 | 4164/5747 | 4182/5845 | 168 |
+| W5 natural 1024 | 2489.52/2423.68 | 2487.58/2421.96 | 40/72 | 17/29 | 255 |
+| W3 hot 1024 | 1886.41/1854.08 | 1884.06/1858.62 | 1616/2127 | 1656/2666 | 247 |
+
+All final forward and reverse medians were within the directional band.
+W1 B=16 and B=64 changed direction between sessions. W4 natural moved
+less than 0.1% despite the most observed retries. W5 moved about 2.6%
+with very few retries. This contradicts a simple retry-volume explanation.
+The control also changes first-attempt code layout. The probe stays
+diagnostic pending independent isolation, wider coverage and progress
+validation. No production speedup is claimed.
+
+[Clean safety rerun](results/retries-d6f8beb/safety.json) records
+commands, outputs and exits. Memcheck, synccheck and initcheck passed.
+The isolated retry passed racecheck. The complete dispatch fixture
+returned 1 with 456 reported errors. The atomic transfer probe returned
+1 with one hazard in the atomic operations. The clean rerun supersedes
+a failed log collection that assumed sanitizer messages always used
+stderr. This is an unresolved validation failure.
+
+## WP7 • Historical controls and action evidence
+
+The new historical selector reopens A1 raw release rows, verifies the
+seed, actual code, complete key domain and finite positive times, and
+derives the 52 keys from the last medians. Their union with the 80
+tail keys contains 92 points. The priority set is W3 hot 1024,
+W2 hot 1024 and W3 zipf 128. R52, R53 and N each use their own native
+interpreter, package and cache. Each native version decodes its own
+plan. The archive reader checks the common device fields and version
+without adding an old schema to the compiler.
+
+The initial development contrasts separately compiled the Queue
+controls. Equal CUDA source yielded distinct cubin hashes. The
+reader rejected those comparisons. The first runtime-only attempt
+also failed because the resource reader required the original ptxas
+log. [Development exclusions](results/development/queue-intervention.json)
+retain the differing artifacts and the failure. Copying the immutable
+resource log with the code fixes the observation. Only a resolved
+runtime table changes under migration, borrowing, scanning or mode.
+The protected-reserve withdrawal deliberately uses a different image.
+It retains the reserve and changes its eligibility only. Loan observations
+are separated from all ranked timings. The driver rejects a second
+control owner in the same loan, a feed or chain claim, a mismatched
+ticket or a missing return. Clean priority, action and full two-session
+historical runs remain required. Their new driver and archive commands
+are in [the experiment notes](experiments/README.md#historical-and-action-controls).
+
+The WP7 intervention gate ran in an isolated native checkout with
+`CUDA_VISIBLE_DEVICES=1 scripts/check.sh`. It passed 31 lit, 37 CUDA,
+381 Python tests (1313.44 s), one optional skip, lint and format.
+The final observer log copy and archive checks additionally passed
+`bash reports/m5.3.1/experiments/verify.sh --self-test`, Ruff lint and
+format across bench/compare and the experiment drivers. The dirty W2
+priority pilot exercised all three contrasts and was excluded from timing.

@@ -20,7 +20,14 @@ INCLUDE = Path(__file__).parent / "diagnostics/descriptors.cuh"
 
 @lru_cache(maxsize=16)
 def specialize(
-    base: Path, read: bool | None, ceiling: int = 0, *, timeline: bool = False, retain: bool = False
+    base: Path,
+    read: bool | None,
+    ceiling: int = 0,
+    *,
+    timeline: bool = False,
+    retain: bool = False,
+    protect: bool = False,
+    loans: bool = False,
 ) -> driver.Artifact:
     manifest = json.loads((base / "manifest.json").read_text())
     if len(manifest["kernels"]) != 1 or manifest["runtime_bytes"] % 4:
@@ -38,6 +45,8 @@ def specialize(
     ):
         shutil.copyfile(base / file, directory / file)
     options = [] if read is None else ["-include", str(INCLUDE)]
+    if sum((retain, protect, loans)) > 1:
+        raise ValueError("diagnostic interventions must be isolated")
     if retain:
         if (
             read is not None
@@ -45,6 +54,14 @@ def specialize(
         ):
             raise ValueError("head retention requires the native direct plan")
         options.append("-DJQ_DIAG_RETAIN_HEAD")
+    if loans:
+        if not timeline or protect or read is not None:
+            raise ValueError("loan diagnostics require an ordinary timing image")
+        options.append("-DJQ_DIAG_LOAN_EVENTS")
+    if protect:
+        if read is not None:
+            raise ValueError("reserve control requires ordinary dispatch")
+        options.append("-DJQ_DIAG_PROTECT_RESERVE")
     if timeline:
         if read is False:
             raise ValueError("descriptor capture and timing require disjoint timestamp buffers")

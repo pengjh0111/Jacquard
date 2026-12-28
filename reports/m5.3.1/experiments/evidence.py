@@ -8,7 +8,7 @@ import zlib
 from statistics import median
 
 import numpy as np
-from matrix import GROUPS, R53, REGISTER_CAP, WORKLOADS, patch
+from matrix import EXPERIMENTS, R52, R53, REGISTER_CAP, WORKLOADS, patch
 
 
 class Reject(ValueError):
@@ -81,7 +81,7 @@ def check_schedule(run: dict, method: str) -> None:
     require(run["patch"] == requested, "requested schedule")
     artifact = run["artifact"]
     doc = artifact["resolved"]
-    require(doc["schema"] == (7 if method == "jq-r53" else 9), "schedule schema")
+    require(doc["schema"] == {"jq-r52": 4, "jq-r53": 7}.get(method, 9), "schedule schema")
     runtime = doc["runtime"]
     binary = zlib.decompress(base64.b64decode(artifact["runtime"], validate=True))
     require(
@@ -102,7 +102,8 @@ def check_schedule(run: dict, method: str) -> None:
         require(
             doc["compile"]["dispatch"] == requested["compile"]["dispatch"]
             and runtime["phi"] == 0
-            and runtime["fragments"]["scan_limit"] == 1
+            and runtime["fragments"]["scan_limit"]
+            == requested["runtime"]["fragments"]["scan_limit"]
             and all(
                 runtime["ablation"][k] == v for k, v in requested["runtime"]["ablation"].items()
             ),
@@ -157,7 +158,7 @@ def check_admission(item: dict, method: str, point: dict, captures: set) -> tupl
             require(t["shape"] == [b, k] and digest(t["sha256"]), "external route shape")
     if method.startswith("jq-"):
         require(
-            info["commit"] == (R53 if method == "jq-r53" else point["commit"])
+            info["commit"] == {"jq-r52": R52, "jq-r53": R53}.get(method, point["commit"])
             and info["dirty"] is False
             and digest(info["extension"]),
             "native revision",
@@ -222,11 +223,16 @@ def check_series(table: dict, admission: dict, captures: set) -> list:
         identity = {
             k: v
             for k, v in observation.items()
-            if k not in ("warmup", "events_ms", "samples_us", "capture", "preparation", "plans")
+            if k
+            not in ("warmup", "events_ms", "samples_us", "capture", "preparation", "plans", "loans")
         }
         require(
             identity
-            == {k: v for k, v in admission.items() if k not in ("capture", "preparation", "plans")},
+            == {
+                k: v
+                for k, v in admission.items()
+                if k not in ("capture", "preparation", "plans", "loans")
+            },
             "admission and timing identity",
         )
         require(observation["capture"] not in captures, "capture reuse")
@@ -262,7 +268,7 @@ def check_point(point: dict, groups: tuple, captures: set) -> list:
     rows = []
     for group in groups:
         session = point["groups"][group]
-        methods = GROUPS[group]
+        methods = EXPERIMENTS[group]
         require(set(session["admission"]) == set(methods), "admission coverage")
         for method in methods:
             observed = check_admission(session["admission"][method], method, point, captures)
@@ -353,10 +359,10 @@ def paired_plans(groups: dict, layers: int) -> list:
     if "bounded-construction" in groups:
         pairs.extend(["bounded-construction", "bounded-selection"])
     for name in pairs:
-        base_run = groups[name]["admission"][GROUPS[name][0]]["run"]
+        base_run = groups[name]["admission"][EXPERIMENTS[name][0]]["run"]
         baseline = base_run["physical"]
         resources = base_run["artifact"]["resources"]
-        for method in GROUPS[name]:
+        for method in EXPERIMENTS[name]:
             item = groups[name]["admission"][method]
             run = item["run"]
             ceiling = 0
