@@ -351,6 +351,9 @@ template <class C> struct Expert {
                              C::unitBytes,
                              item.page,
                              item.pages};
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(91, item.key);
+#endif
     auto start = f.preissued;
     if (!start && data.times) {
       prime(item.key, 1);
@@ -371,6 +374,9 @@ template <class C> struct Expert {
                });
              });
     __syncwarp();
+#ifdef JQ_KERNEL_TIMING
+    timing::mark(92, item.key);
+#endif
     if (!(threadIdx.x % warpSize))
       Fragment::Ref(f.started).store(2, cuda::memory_order_release);
   }
@@ -453,6 +459,25 @@ template <class C> struct Expert {
 #endif
 #ifdef JQ_KERNEL_TIMING
     if (!(threadIdx.x % participants)) {
+      // One leader writes a contiguous identity packet after drain. Metadata
+      // timestamps carry no meaning for the instruction that consumed it.
+      timing::mark(100, item.key);
+      timing::mark(101, fragment.unit);
+      timing::mark(102, l.owner);
+      timing::mark(103, item.page);
+      timing::mark(104, fragment.part.index);
+      timing::mark(105, fragment.part.target);
+      timing::mark(106, item.block);
+      timing::mark(107, item.variant);
+      timing::mark(108, unsigned(l.variant.strategy));
+      timing::mark(109, item.event);
+      timing::mark(110, item.row);
+      timing::mark(111, delegated);
+      timing::mark(112, l.count);
+      timing::mark(113, l.offset);
+      timing::mark(114, l.variant.width);
+      timing::mark(115, l.variant.tokenRows);
+      timing::mark(116, l.variant.states);
       timing::mark(74, item.key, sample.full);
       timing::mark(75, item.key, sample.firstMma);
       timing::mark(76, item.key, sample.lastMma);
@@ -720,6 +745,10 @@ template <class C> struct Expert {
       if constexpr (Threads > warpSize)
         if (!collective)
           l0::named_bar_sync(barrier, Threads);
+#ifdef JQ_KERNEL_TIMING
+      if (job.found && !collective && job.item.kind != WorkKind::control)
+        timing::mark(117, job.item.key);
+#endif
 #ifdef JQ_KERNEL_TRACE
       if (job.found && job.item.kind == WorkKind::combine && !(threadIdx.x % warpSize)) {
         trace->start();

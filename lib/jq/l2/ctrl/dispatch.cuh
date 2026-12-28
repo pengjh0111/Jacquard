@@ -144,6 +144,9 @@ struct Dispatch {
       if (!f.complete() || Fragment::Ref(f.started).load(cuda::memory_order_acquire) == 1)
         break;
       pool.template release<Depth>(windows[first % Capacity], f.pages);
+#ifdef JQ_KERNEL_TIMING
+      timing::mark(87, first);
+#endif
       Ref(head).store(++first, cuda::memory_order_release);
     }
     // Control is the only writer of both cursors. An early sum cannot
@@ -342,6 +345,9 @@ struct Dispatch {
     windows[tail++ % Capacity] = w;
 #ifdef JQ_KERNEL_TIMING
     timing::mark(53, tail);
+    timing::mark(88, w.base);
+    timing::mark(89, w.stride);
+    timing::mark(90, w.phases);
 #endif
 
     return true;

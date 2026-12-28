@@ -183,3 +183,29 @@ For the bounded smoke groups the effective diagnostic ceiling is the smaller
 of 200 registers and the schedule's per-thread file limit rounded down to a
 legal quantum. A 384-thread entry therefore uses 168 on the measured machine.
 A failure to assemble or fit a cooperative grid terminates the run.
+
+## Single-invocation and projection diagnostics
+
+Use a clean native installation on one otherwise idle SM90 device. These
+drivers need no peer packages. Reserve about 12 GB of scratch space per
+timeline key, including the input tensors, and at least 2 GB of device
+memory for timestamp buffers in addition to model state. Each timeline invocation
+has a four-hour watchdog. Projection runs default to two hours. Set JQ_SUITE_TIMEOUT to change it.
+Run indices 0 through 5 in smoke order, then 6 for W3 hot:8 at 1024.
+Each output directory must be new. Use --pilot only in development.
+A timeline directory contains all three methods and one NPZ per layer.
+The offline command checks all records before emitting JSON. The order
+digest compares local allocation tickets, leaving concurrent completion
+and physical executor interleavings free. Use one fresh projection directory
+per workload. Each of the 12 row files contains four widths and all forward
+and reverse rounds. Physical FLOP and requested bytes are shape counts,
+not hardware counters.
+
+```sh
+exp=reports/m5.3.1/experiments
+export CUDA_VISIBLE_DEVICES=0
+bash "$exp/timeline/run.sh" --index 0 --out "$LAB/clocks-0"
+bash "$exp/verify.sh" --timeline "$LAB/clocks-0"
+bash "$exp/levels/run.sh" --workload W1 --out "$LAB/levels-W1"
+bash "$exp/verify.sh" --projections W1 --results "$LAB/levels-W1"
+```

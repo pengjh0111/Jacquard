@@ -87,7 +87,7 @@ def main() -> None:
     with ExitStack() as stack:
         pool = {}
         summary = stack.enter_context((args.out / "summary.csv").open("x", newline=""))
-        writer = csv.writer(summary)
+        writer = csv.writer(summary, lineterminator="\n")
         writer.writerow(FIELDS)
         for index in [args.pilot_index] if args.pilot else range(len(keys)):
             key = keys[index]

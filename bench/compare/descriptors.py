@@ -19,7 +19,9 @@ INCLUDE = Path(__file__).parent / "diagnostics/descriptors.cuh"
 
 
 @lru_cache(maxsize=16)
-def specialize(base: Path, read: bool | None, ceiling: int = 0) -> driver.Artifact:
+def specialize(
+    base: Path, read: bool | None, ceiling: int = 0, *, timeline: bool = False
+) -> driver.Artifact:
     manifest = json.loads((base / "manifest.json").read_text())
     if len(manifest["kernels"]) != 1 or manifest["runtime_bytes"] % 4:
         raise ValueError("descriptor diagnostic requires one aligned entry")
@@ -36,6 +38,10 @@ def specialize(base: Path, read: bool | None, ceiling: int = 0) -> driver.Artifa
     ):
         shutil.copyfile(base / file, directory / file)
     options = [] if read is None else ["-include", str(INCLUDE)]
+    if timeline:
+        if read is False:
+            raise ValueError("descriptor capture and timing require disjoint timestamp buffers")
+        options.append("-DJQ_KERNEL_TIMING")
     if read:
         options.extend(
             ["-DJQ_READ_DESCRIPTORS", f"-DJQ_TABLE_WORDS={manifest['runtime_bytes'] // 4}"]
@@ -68,7 +74,9 @@ def timed(function):
 def freeze(original: driver.Artifact, job: dict, data: dict, bind, meta: dict) -> tuple:
     n = job["layers"]
     capture = specialize(original.dir, False)
-    replay = specialize(original.dir, True, job.get("register_cap", 0))
+    replay = specialize(
+        original.dir, True, job.get("register_cap", 0), timeline=job.get("timeline", False)
+    )
     engine = Engine(capture, num_layers=n)
     bind(engine, True)
     cfg = capture.manifest
@@ -160,9 +168,9 @@ def freeze(original: driver.Artifact, job: dict, data: dict, bind, meta: dict) -
     )
     meta["preparation"] = dict(records=stats, upload_us=elapsed)
 
-    def refresh():
+    def refresh(alternate: bool):
         if changed is None:
             raise ValueError("absent changed input capture")
-        upload(changed)
+        upload(changed if alternate else normal)
 
     return replay, engine, refresh

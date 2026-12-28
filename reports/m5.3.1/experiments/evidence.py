@@ -168,9 +168,17 @@ def check_admission(item: dict, method: str, point: dict, captures: set) -> tupl
             run["source"] in ("tuned", "bundled") and run["config"] and info["version"],
             "tuning provenance",
         )
+    check_replays(item["errors"], info, point["key"])
+    return info["inputs"], info["weights"]
+
+
+def check_replays(errors: list, info: dict, key: tuple) -> None:
+    w, route, b = key
+    h = WORKLOADS[w][0]
+    layers = len(info["weights"])
+    x = info["inputs"]["x"]
     expected = {(r, p, i) for r in range(2) for p in range(2) for i in range(layers)}
     expected.update([(2, 1, layers - 1), (3, 1, layers - 1)])
-    errors = item["errors"]
     require(
         len(errors) == len(expected) and {tuple(v["index"]) for v in errors} == expected,
         "layer coverage",
@@ -192,7 +200,6 @@ def check_admission(item: dict, method: str, point: dict, captures: set) -> tupl
         result = tuple(row[f] for f in ("ids", "weights", "output"))
         if replay != 3:
             require(stable.setdefault(layer, result) == result, "replay mismatch")
-    return info["inputs"], info["weights"]
 
 
 def check_series(table: dict, admission: dict, captures: set) -> list:

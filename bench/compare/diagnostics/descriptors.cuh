@@ -5,11 +5,11 @@
 #include "jq/l2/ctrl/bootstrap.cuh"
 
 namespace jq::l2::ctrl {
-template <class C> struct Description {
-  Prefix prefix[C::experts + 1];
-  PhasePair limits[C::workers], goal;
-  unsigned counts[C::experts];
-  PhaseRange regions[C::workers][2];
+template <unsigned Experts, unsigned Workers> struct Description {
+  Prefix prefix[Experts + 1];
+  PhasePair limits[Workers], goal;
+  unsigned counts[Experts];
+  PhaseRange regions[Workers][2];
 };
 
 struct Described : Bootstrap {
@@ -17,6 +17,16 @@ struct Described : Bootstrap {
 #ifdef JQ_READ_DESCRIPTORS
   const PhaseRange *regions;
   const Lease *work;
+  // Opening can issue a shared Up lease before the routed counts exist.
+  // Bind both read-only arrays at the same time as the phase storage.
+  template <unsigned A, unsigned B, unsigned D>
+  __device__ Described(PhaseStorage<A, B, D> &mem, PhaseConfig cfg, const KernelParams &p,
+                       const unsigned *rt)
+      : Bootstrap(mem, cfg) {
+    auto in = reinterpret_cast<const Description<A, B> *>(rt + rt[JQ_TABLE_WORDS + p.layer]);
+    regions = &in->regions[0][0];
+    work = reinterpret_cast<const Lease *>(in + 1);
+  }
   __device__ PhaseRange interval(const PhaseConfig &, unsigned p, unsigned worker) const {
     return regions[2 * worker + p];
   }
@@ -25,7 +35,7 @@ struct Described : Bootstrap {
   template <class C>
   __device__ void prepare(const KernelParams &p, const unsigned *rt, const PhaseConfig &cfg,
                           const unsigned *countsIn) {
-    using Record = Description<C>;
+    using Record = Description<C::experts, C::workers>;
     static_assert(C::direct && alignof(Record) == 4 && alignof(Lease) == 4 && sizeof(Lease) <= 128);
     unsigned i = threadIdx.x;
 #ifdef JQ_READ_DESCRIPTORS
@@ -37,11 +47,8 @@ struct Described : Bootstrap {
     }
     for (unsigned j = i; j < W; j += blockDim.x)
       limits[j] = in->limits[j];
-    if (!i) {
+    if (!i)
       *goalPtr = in->goal;
-      regions = &in->regions[0][0];
-      work = reinterpret_cast<const Lease *>(in + 1);
-    }
     __syncthreads();
 #else
     build(cfg, countsIn);
@@ -78,4 +85,7 @@ struct Described : Bootstrap {
 #define Bootstrap Described
 #include "jq/l2/ctrl/controller.cuh"
 #include "jq/l2/ctrl/opening.cuh"
+#ifdef JQ_READ_DESCRIPTORS
+#define boot(...) boot(__VA_ARGS__, p, rt)
+#endif
 #define build(cfg, counts) prepare<C>(p, rt, cfg, counts)

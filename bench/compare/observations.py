@@ -129,10 +129,12 @@ def graph_outputs(calls: list, data: dict, destination: str, refresh=None) -> No
     rows.append((2, 1, len(calls) - 1, [t.cpu() for t in last]))
     data["x"].neg_()
     if refresh is not None:
-        refresh()
+        refresh(True)
     ordinary.replay()
     rows.append((3, 1, len(calls) - 1, [t.cpu() for t in last]))
     data["x"].neg_()
+    if refresh is not None:
+        refresh(False)
     with open(destination, "xb") as output:
         torch.save(rows, output)
 

@@ -1,6 +1,7 @@
 """Authoritative offline entry. A partial archive cannot establish a release gate."""
 
 import argparse
+import json
 import subprocess
 import sys
 import zlib
@@ -48,6 +49,8 @@ def main() -> None:
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--shared", metavar="CODE_SHA")
+    mode.add_argument("--projections", metavar="WORKLOAD")
+    mode.add_argument("--timeline", type=Path)
     mode.add_argument("--views", action="store_true")
     mode.add_argument("--protocols", metavar="CODE_SHA")
     mode.add_argument("--fixture", type=Path, help=argparse.SUPPRESS)
@@ -58,6 +61,16 @@ def main() -> None:
 
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.projections:
+        from projection_check import verify
+
+        print(json.dumps(verify(args.results, args.projections), allow_nan=False))
+    elif args.timeline:
+        from causality import compare, fault_checks
+
+        observations = compare(args.timeline)
+        fault_checks(args.timeline / "jq-f1")
+        print(json.dumps(observations, allow_nan=False))
     elif args.protocols:
         contracts(args.results / "contracts", args.protocols)
         workers(args.results / "workers", args.protocols)

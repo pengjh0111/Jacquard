@@ -170,6 +170,11 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
     __trap();
 #endif
   }
+#ifdef JQ_KERNEL_TIMING
+  timing::cta(84,epoch?epoch:1);
+  timing::cta(85,p.layer);
+  timing::cta(86,valid);
+#endif
   auto *plan=reinterpret_cast<uint64_t*>(p.plan);
   auto *leases=address<uint64_t>(p,C::leases);
   auto *progress=address<l1::Progress>(p,C::progress);
@@ -213,7 +218,9 @@ inline constexpr llvm::StringLiteral workerBody = R"cuda((const __grid_constant_
     data.sharedHidden=p.tmaps+C::maxWidth;
   }
   data.packedMap=p.tmaps+C::maxWidth*(1+(C::sharedIntermediate>0));
+#ifndef JQ_KERNEL_TIMING
   data.times=p.timestamps?p.timestamps+blockIdx.x*timestampCount:nullptr;
+#endif
   }
   __syncthreads();
   auto &boot=context.bootstrap;

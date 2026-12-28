@@ -12,9 +12,9 @@ All historical measurements are controls only.
 | A33 | Equivalent dialects and installed keys | WP0, WP8 | PARTIAL · A1 rename retained, final regression pending |
 | A01 | Input identity and graph boundary | WP0, WP1 | PARTIAL · per-call weights and replay checks, release pending |
 | A02 | Strong tuned controls | WP1, WP5 | PARTIAL · A2 acceptance open |
-| A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · diagnostic descriptor suffix, physical order check open |
+| A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · early shared replay repaired, clean six-point rerun open |
 | A04 | Direct and fixed queue | WP5 L4 | PARTIAL · paired direct and queue driver, formal comparison open |
-| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · A2 acceptance open |
+| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · physical ticket and page verification, peer trace open |
 | A06 | Linked record identity | WP2 D2 | PARTIAL · 18 clean linked traces at 1d1077e, general segments open |
 | A07 | Physical address and layout | WP2 D2 | PARTIAL · aligned subrange measured, pitch cases open |
 | A08 | Coverage and publication | WP2 D1 | PARTIAL · 100 early issues over 5120 Down leases, lifecycle open |
@@ -101,9 +101,12 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D06 | WP3, short work | Permanent lane group or election for each claim | Derive an owner from the current ticket among all capable participants. Allow one spare claim with bounded work and reunite before reuse | test_worker, test_item_trace and combine claim, completion and rejoin records | A short job can change physical warp without borrowing. Noncollective trace records distinguish a loan from an ordinary owner | f314fe9 |
 | M5.3.1-D07 | WP4, service binding | Host path, raw device overrides or compiled price coordinates | Keep the measured fragment subset for the compiled depth and K values and the predictor grids in an immutable schedule section. Rerun RuntimeTables on selected ranges, provider and preissue changes | C1 omitted coordinate, C2 provider, test_phase_pages and schedule roundtrip | Version 9. Recompile after layout changes. Reject contradictory derived prices. Serialized updates drain readers and keep the graph device pointer | 1d1077e |
 | M5.3.1-D08 | WP4, shared projection | Routed price at valid, new table or unused slot zero | Encode the entry's widest S=1 stream row at count zero for shared work. Both static placement and lease creation read the same price | test_bootstrap and C3 with only the shared Up service perturbed | No extra device words. Static work has no split surcharge. Predictions count real shared K and channel blocks | 1d1077e |
-| M5.3.1-D09 | WP4, W5 intervention | Rebuild a historical launcher or change the four charged service words | In an isolated engine copy the routed service at valid into the otherwise static slot. Compare that proxy to the original price with identical cubin, active variants and input tensors | shared/sweep.py, shared_check.py and 24 keys per session | Isolates the current price choice. No public schedule override. Does not measure the whole R53 change | WP5 bench |
-| M5.3.1-D10 | WP5, read-only geometry | Replace the plan pointer, add a second loop or specialize the bootstrap | Compile the identical generated entry with a benchmark-only capture and replay header. Bind each layer to a checked descriptor suffix | descriptors.cuh and paired_plans | Opening, projection, normal plan logging and epilogue stay in place. Descriptor loads and local issue remain in F0. No production mode | WP5 bench |
-| M5.3.1-D11 | WP5, common resources | Infer equality from grid shape or observe a common ceiling and native images | Retain maxntid and replace the one-CTA minimum with a diagnostic maxnreg limit. Read assembler, SASS and driver residency for each actual image | diagnostics/resources.py, physical allocations in each pair | A common ceiling may still give unequal allocations. Never include a capped image in release ranking | WP5 bench |
+| M5.3.1-D09 | WP4, W5 intervention | Rebuild a historical launcher or change the four charged service words | In an isolated engine copy the routed service at valid into the otherwise static slot. Compare that proxy to the original price with identical cubin, active variants and input tensors | shared/sweep.py, shared_check.py and 24 keys per session | Isolates the current price choice. No public schedule override. Does not measure the whole R53 change | aea7816 |
+| M5.3.1-D10 | WP5, read-only geometry | Replace the plan pointer, add a second loop or specialize the bootstrap | Compile the identical generated entry with a benchmark-only capture and replay header. Bind each layer to a checked descriptor suffix | descriptors.cuh and paired_plans | Opening, projection, normal plan logging and epilogue stay in place. Descriptor loads and local issue remain in F0. No production mode | aea7816 |
+| M5.3.1-D11 | WP5, common resources | Infer equality from grid shape or observe a common ceiling and native images | Retain maxntid and replace the one-CTA minimum with a diagnostic maxnreg limit. Read assembler, SASS and driver residency for each actual image | diagnostics/resources.py, physical allocations in each pair | A common ceiling may still give unequal allocations. Never include a capped image in release ranking | aea7816 |
+| M5.3.1-D12 | WP5, shared opening | Bind replay addresses in build or at entry | Construct the suffix view before Expert::begin. Restore the ordinary descriptor after the changed-input graph check | W5 smoke failure at aea7816 and repeated two-layer development replay | Covers shared launches before routed placement. Restricted to the benchmark header | WP5 timing |
+| M5.3.1-D13 | WP5, phase and lifetime | Match timestamps across launches or emit a per-ticket identity on drain | Join allocation, claim, drain, publication and retirement on a physical CTA and ticket in one invocation. Check K endpoints, disjoint live pages and phase transitions | diagnostics/timeline.py and causality.py | Detailed builds avoid the light observer's forced first prime. Measured perturbation is separate from production timing | WP5 timing |
+| M5.3.1-D14 | WP5, projection controls | Compare unrelated primitives or use one kernel body at different grids | Use identical tile, page, and epilogue templates for L0 to L3. Bound the cross-projection grid by actual residency and reset the per-block count at last consumption | diagnostics/projections.cu and projection_check.py | A hot single-expert probe isolates grid and lookahead changes. No claim about the full routed distribution or a new production primitive | WP5 timing |
 
 
 ## Checks and deviations
@@ -514,3 +517,78 @@ case skipped. Lint and formatting passed. The gate does not cover the new
 diagnostic bench tools. Their separate checks passed ruff, clang-format,
 normal and optimized verifier tests, and the targeted device checks above.
 Formal six-point results and the release gate remain outstanding.
+
+### WP5 • Bootstrap failure and incomplete clean smoke
+
+At aea7816 the clean smoke sweep used one idle H800 per shard, W1 on
+CUDA_VISIBLE_DEVICES=0, W4 on 1 and W5 on 2. Use the commands below with
+the native environments in experiments/README.md. The [five completed
+points](results/smoke-aea7816) are exploratory. The sixth [failure
+record](results/failed-aea7816.json.xz) contains the initial comparison and
+the aborted W5 F0 invocation. See its [CUDA error](results/failed-aea7816.json). Do not use this set as the six-point gate.
+
+```sh
+exp=reports/m5.3.1/experiments
+bash "$exp/run.sh" --suite smoke --seed 919 --workload "$w" --out "$LAB/smoke/shard-$w"
+PYTHONPATH="$exp" python - <<'PY'
+from archive import check_suite, Path
+from matrix import SMOKE
+print(check_suite(Path('reports/m5.3.1/results/smoke-aea7816'), 'smoke', SMOKE[:5], 919))
+PY
+```
+
+Last-attempt medians in microseconds per call, ordinary allocations.
+The two F1 columns come from separate pairs. The W1 single-token peer
+still exceeded the 3 percent drift band after the retry.
+
+| Key | F0 | F1 with F0 | F1 with F2 | F2 | R53 | N | SGLang Triton |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| W1 natural 1 | 108.51 | 132.04 | 132.07 | 145.22 | 131.22 | 132.07 | 48.40 |
+| W1 natural 16 | 467.92 | 519.47 | 519.97 | 552.30 | 512.22 | 517.86 | 292.27 |
+| W1 natural 64 | 655.63 | 696.63 | 696.30 | 733.76 | 699.50 | 698.24 | 405.24 |
+| W4 natural 1024 | 6347.58 | 6367.16 | 6368.41 | 6369.85 | 6370.74 | 6365.40 | 1939.24 |
+| W4 hot:8 1024 | 5488.45 | 5508.65 | 5509.65 | 5522.93 | 5499.84 | 5507.82 | 1928.95 |
+
+Deviation D12 affected the replay-only header. The shared Up path in
+Expert::begin can consume a descriptor before bootstrap.build. An
+uninitialized address caused an illegal memory access. The diagnostic
+constructor now binds the runtime suffix at entry. A development rerun
+on the failing input completed admission and all comparison groups.
+Recheck all six points together on a clean revision. No retry changed the
+failed comparison to a different method.
+
+### WP5 • Physical trace and projection controls
+
+The detailed build emits the CTA, warp, invocation, lease, ticket, unit,
+participant, K page and slot phase in one trace. A first-MMA timestamp
+precedes the first step. Last MMA denotes completion of the final drain.
+The H brackets straddle publication. The acquire observation follows
+the readiness decision. Neither mark measures a memory visibility latency.
+The page verifier checks generation on the first storage unit of each
+page and prohibits overlapping live allocations. Slot storage survives
+frame release until combine and grid departure. Per-class interval unions
+overlap and cannot be summed. The cross-chain gap includes other activity
+on the same physical group. It is not an idle cycle counter.
+
+Deviation D13 uses paired timing outside that invocation for perturbation.
+The light observer can force a first prime. The detailed build suppresses
+that override. Tag 58 does not cover every opening enqueue, so allocation
+and chain claims carry the ticket coverage check. Additional wait reasons,
+peer kernels and progress stress are open. Deviation D14 compares an
+isolated, dense expert with true projection dimensions and BF16
+epilogues. L3 uses whole-K cross-CTA release and acquire. Split and band
+controls, distributed row counts, cold rotation, and actual L4/L5 joins
+remain open. These controls cannot establish a few-row promotion.
+
+The WP5 timing gate used `CUDA_VISIBLE_DEVICES=3 scripts/check.sh` in
+the isolated causal checkout. It passed 30 lit files, 36 CUDA tests,
+381 pytest cases in 1333.45 seconds and lint and format checks. The
+optional checkpoint case skipped. The benchmark and report scripts
+also passed ruff and the new CUDA sources passed clang-format. Normal
+and optimized self-test, --views, and --protocols at 1d1077e passed.
+Development timeline runs used indices 0, 3, 5 and 6 and each passed
+three-arm analysis. The single-token trace also passed missing-file,
+generation, part and layer fault injection. Bidirectional W1 and W4
+projection probes passed offline reconstruction in development mode.
+The next step is clean smoke, physical timing, and the remaining G0
+controls before attributing gains.
