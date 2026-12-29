@@ -1,30 +1,30 @@
 A33|Preserve dialects and package keys|contracts|jq-compile|Ten default entry snapshots|Final installation replay
 A01|Bind input to each replay|arms|check_admission|All mechanism rotations checked|Release permutations
-A02|Admit and tune strong peers|arms|check_series|97 tuned SGLang comparisons|Complete multi-peer ranking
+A02|Admit and tune strong peers|admission|check_series||Complete multi-peer ranking
 A03|Replay only read-only geometry|arms|freeze|Shared F0 replay and descriptor joins|Final revision repeat
-A04|Separate factory and queue costs|six|paired_plans|Two F1 observations per clean smoke key|Additional ceilings matched six keys, final repeat open
-A05|Describe physical phase times|trace|Recorder|Seven-key three-arm timelines|Peer overlap and gaps
+A04|Separate factory and queue costs|six|paired_plans|Two F1 observations per clean smoke key|Additional resource interventions are separate
+A05|Describe physical phase times|orders|Recorder||Peer overlap and gaps
 A06|Preserve inverse slot map|plans|verify_views|Slot identity across 30 traces including duplicates|Final repeat
 A07|Execute typed address|plans|ColumnMap|Moved one aligned panel in six observations with real pitch and guards|Only whole aligned panels
-A08|Bind channel dependencies|plans|HiddenReady::covers|Per-part issue and required publications|Last-reader intervention
-A09|Check primitive bindings|contracts|Capabilities::bindWorkers|43 historical and 13 storage cases repeated at dcaf0d5|Final resource vetoes
+A08|Bind channel dependencies|plans|HiddenReady::covers||Last-reader intervention
+A09|Check primitive bindings|contracts|Capabilities::bindWorkers|43 historical and 13 storage cases repeated at 8f61210|Final resource vetoes
 A10|Lower worker choices|claims|Expert::run|Two disjoint combine domains|Saturation stress
 A11|Connect the same few-row projection|single|WarpDot|Single and mixed-row full layers|Automatic L5
 A12|Resolve charged provider and source|shared|RuntimeTables::resolve|Provider and shared controls|Independent X1 and X2
 A13|Separate mapping from split|edges|UnitCuts::point|85 default sizes and split transitions|Additional workloads
 A14|Bind final writer and acknowledgements|wide|CombineUnit::arriveWide|Two paired 35-key Direct sweeps including large batches|External and automatic selection
 A15|Compare common and specialized budgets|storage|inspect|15 full layers with identical padded and trimmed cubins|Wider resource scan
-A16|Explain first issue and exit|trace|Recorder|Opening and end markers|Matched full-layer interventions
+A16|Explain first issue and exit|trace|Recorder||Matched full-layer interventions
 A17|Prove ordered reuse|tails|Dispatch::firstRequest|Direct and Queue reserve withdrawals on 92 keys|Ordered retirement timing
-A18|Separate continuous issue costs|retry|Dispatch|Two sessions with descriptor reuse|Dispatch racecheck still open
+A18|Separate continuous issue costs|safety|Dispatch||Unresolved races. Earlier retry runs cannot certify safety
 A19|Separate short work and CTA migration|actions7301|Expert::run|Migration and independent loans on both development and regression seeds|No attribution from transfers alone
 A20|Publish two release matrices|history-a|regressions.compare|First of two matched 92-key native sessions|Both final 300-key releases
 WP0|Freeze historical failures|baseline|historical|300 keys and 52 prior losses|Historical archive lacks address evidence
 WP1|Reject damaged evidence|arms|check_point|Raw samples tied to admission|Final readers and coverage
 WP2|Derive addresses and waits|plans|visitDependencies|D1 and D2 through segmented addresses on 30 records|Full lifetime verification
-WP3|Make cooperation executable|claims|Capabilities::bindWorkers|Provider and executor traces repeated at dcaf0d5|Finite progress and final resource checks
+WP3|Make cooperation executable|claims|Capabilities::bindWorkers|Provider and executor traces repeated at 8f61210|Finite progress and final resource checks
 WP4|Unify service resolution|contracts|RuntimeTables::resolve|Three controlled price changes|Final revision and update safety
-WP5|Attribute G0 costs|arms|paired_plans|71 mechanism keys plus 26 bridges|Dedicated budgets and local order
+WP5|Attribute G0 costs|arms|paired_plans||Dedicated budgets and local order
 WP6|Measure physical optimizations|single|WarpDot|18 full-engine withdrawals|X controls and L5
 WP7|Investigate tail effects|history-b|regressions.dispositions|43 repeated losses in 52 prior regressions under the primary protocol|Interventions on final code
 WP8|Select and release|history|populations|Historical set fixed|Two release matrices absent
@@ -32,13 +32,13 @@ D1|Change only K intervals|plans|UnitCuts::point|Whole K and equal halves|Final 
 D2|Change typed storage|plans|ColumnMap|Offset pitch and two disjoint hidden segments on both boundaries|Final repeat
 D3|Change typed provider|claims|Expert::supplyPage|Delegate and self traces|Owner freeze where placement differs
 D4|Change independent permissions|claims|Expert::run|Disjoint eligibility and reunion|Starvation stress
-C1|Reject missing service consistently|contracts|RuntimeTables::resolve|Preissue controls changed 3 of 1512 owners|Final release linkage
-C2|Reprice provider|contracts|RuntimeTables::resolve|Full and incremental feed controls with 0 of 4760 owner changes|Final release linkage
-C3|Charge the shared service|shared|Bootstrap::sharedPrice|24 full-layer controls with 44448 changed routed owners among 95550|Release interaction
-L0|Compare complete projections|levels|projections.cu|Full K on one expert|Full distribution
-L1|Bound persistent resource overhead|levels|projections.cu|Matched projection in persistent CTA|Specialized budget
-L2|Compare frame and page overlap|levels|projections.cu|Lookahead controls|Matched distributed workload
-L3|Test cross-projection handoff|levels|projections.cu|Hidden producer to consumer|Split and band controls
+C1|Reject missing service consistently|price1|RuntimeTables::resolve||Final release linkage
+C2|Reprice provider|price2|RuntimeTables::resolve||Final release linkage
+C3|Charge the shared service|shared|Bootstrap::sharedPrice||Release interaction
+L0|Compare complete projections|levels|projections.cu||Extra W1 and W3 in extra-populations-8f61210.jsonl.xz. Expert launches remain separate
+L1|Bound persistent resource overhead|levels|projections.cu||Extra W1 and W3 in extra-populations-8f61210.jsonl.xz. Expert launches remain separate
+L2|Compare frame and page overlap|levels|projections.cu||Extra W1 and W3 in extra-populations-8f61210.jsonl.xz. Expert launches remain separate
+L3|Test cross-projection handoff|levels|projections.cu||Extra W1 and W3 in extra-populations-8f61210.jsonl.xz. Expert launches remain separate
 L4|Run complete diagnostic layers|six|paired_plans|F0 F1 F2 paired|Full distribution and instruction differences
 L5|Verify ordinary auto compilation|arms|check_admission|Automatic N and fixed peer|Pending final selection and withdrawal
 X1|Contrast gather, packed and resident|sources|Expert::supplyPage|12 real source comparisons|Independent layout and orientation

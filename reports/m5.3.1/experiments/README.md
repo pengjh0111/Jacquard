@@ -1132,8 +1132,11 @@ res="$exp/../results"
 bash "$exp/verify.sh" --paired smoke --results "$res/smoke-interrupted-dcaf0d5"
 bash "$exp/verify.sh" --paired smoke --results "$res/smoke-dcaf0d5"
 bash "$exp/verify.sh" --clock-pairs "$res/physical-dcaf0d5.json.xz" --results "$res/smoke-dcaf0d5"
-bash "$exp/verify.sh" --views --segmented --results "$res/segments-dcaf0d5"
-bash "$exp/verify.sh" --shared dcaf0d5111459ff16c9af849eb1e4129b8ed40a6 --results "$res/segments-dcaf0d5"
+previous=$(mktemp -d)
+res_path=reports/m5.3.1/results
+git archive 12874486e2874edfb46e5c12cb9ddd32ddc733ac "$res_path/segments-dcaf0d5" | tar -xf - -C "$previous"
+bash "$exp/verify.sh" --views --segmented --results "$previous/$res_path/segments-dcaf0d5"
+bash "$exp/verify.sh" --shared dcaf0d5111459ff16c9af849eb1e4129b8ed40a6 --results "$previous/$res_path/segments-dcaf0d5"
 python -O "$exp/gates.py" --lab "$LAB" --smoke "$LAB/results/smoke" --out "$LAB/physical.json.xz"
 bash "$exp/verify.sh" --isolation original --results "$LAB/results"
 bash "$exp/verify.sh" --isolation full --results "$LAB/results"
@@ -1320,8 +1323,11 @@ bash "$exp/verify.sh" --isolation full --results "$compare"
 bash "$exp/verify.sh" --clock-pairs "$res/physical-repeat-dcaf0d5.json.xz" \
   --results "$res/smoke-dcaf0d5"
 native=$(git rev-parse dcaf0d5)
-bash "$exp/verify.sh" --protocols "$native" --results "$res/segments-dcaf0d5"
-bash "$exp/verify.sh" --shared "$native" --results "$res/segments-dcaf0d5"
+previous=$(mktemp -d)
+res_path=reports/m5.3.1/results
+git archive 12874486e2874edfb46e5c12cb9ddd32ddc733ac "$res_path/segments-dcaf0d5" | tar -xf - -C "$previous"
+bash "$exp/verify.sh" --protocols "$native" --results "$previous/$res_path/segments-dcaf0d5"
+bash "$exp/verify.sh" --shared "$native" --results "$previous/$res_path/segments-dcaf0d5"
 bash "$exp/verify.sh" --detectors "$(git rev-parse 2acf65e)" \
   --results "$res/barriers-2acf65e.json.xz"
 ```
@@ -1430,4 +1436,106 @@ python -O "$exp/gates.py" --lab "$LAB" --smoke "$LAB/results/smoke" \
   --out "$LAB/distribution.jsonl.xz" --projections
 bash "$exp/verify.sh" --smoke-projections "$LAB/distribution.jsonl.xz" \
   --results "$LAB/results/smoke"
+```
+
+## Graph evidence repeat
+
+These commands operate on the checked-in development observations.
+Set `r` to a fresh absolute scratch directory outside this tree.
+The reindex command preserves the origin of the clean E/P fault run
+and reconstructs the progress rows from source records. It does not
+create a native release ledger. The two shard checks below cannot
+satisfy the 97-key test. G0 and G1 still reject this partial root.
+
+```bash
+set -euo pipefail
+exp=reports/m5.3.1/experiments
+res=reports/m5.3.1/results
+ref=8f61210
+r=$(mktemp -d)
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+bash "$exp/verify.sh" --self-test
+bash "$exp/verify.sh" --inventory
+python -O "$exp/inventory.py" --results "$res" --out "$r/rebuilt" --reindex "$res/self-test.log"
+cmp "$res/ledger.json" "$r/rebuilt/ledger.json"
+bash "$exp/verify.sh" --catalog --results "$res/qualification-$ref.json.xz"
+bash "$exp/verify.sh" --paired smoke --results "$res/smoke-$ref"
+bash "$exp/verify.sh" --clock-pairs "$res/physical-$ref.json.xz" --results "$res/smoke-$ref"
+bash "$exp/verify.sh" --smoke-projections "$res/distribution-$ref.jsonl.xz" --results "$res/smoke-$ref"
+bash "$exp/verify.sh" --extra-diagnostics "$ref" --results "$res"
+for w in W1 W3; do
+  bash "$exp/verify.sh" --mechanism-shard "$w" --results "$res/mechanisms-$w-$ref"
+  bash "$exp/verify.sh" --claim-streams "$res/streams-$w-$ref.json.xz" "$res/smoke-$ref" \
+    --workload "$w" --results "$res/mechanisms-$w-$ref"
+done
+bash "$exp/verify.sh" --capture-windows "$ref" --results "$res"
+bash "$exp/verify.sh" --projections W1 --dot --results "$res/W1-projections-$ref.jsonl.xz"
+status=0
+bash "$exp/verify.sh" --projections W1 --dot --complete-projections \
+  --results "$res/W1-projections-$ref.jsonl.xz" 2>"$r/incomplete" || status=$?
+test "$status" = 2
+grep -Fx "rejected: missing field 'driver'" "$r/incomplete"
+status=0
+bash "$exp/verify.sh" --paired mechanisms --results "$res/mechanisms-W1-$ref" 2>"$r/shard" || status=$?
+test "$status" = 2
+grep -F 'point coverage' "$r/shard"
+python - "$res/physical-$ref.json.xz" <<'PY'
+import json, lzma, statistics, sys
+fields = "first_issue first last last_combine last_notify duration uncovered gap_union".split()
+with lzma.open(sys.argv[1]) as source:
+    for doc in json.load(source):
+        arm, = [a for a in doc["arms"] if a["method"] == "jq-f1"]
+        print(arm["stamp"]["key"], *[
+            round(statistics.median(row[k] for row in arm["layers"]) / 1000, 2)
+            for k in fields
+        ])
+PY
+```
+
+For a fresh run use the native preparation, collection and monitoring
+steps in [Linking physical execution](#linking-physical-execution-to-measured-graphs)
+and [Isolation](#isolation-during-long-runs). Keep each workload and its
+physical comparisons on the same UUID. Use one guard per job, including
+the individual clock and population indices. Here `LAB` holds the
+uncompressed native results, `LAB/guards` holds the successful logs
+and `LAB/quarantined` holds interrupted runs. Use a new destination.
+The following commands package the subset after the peer qualification
+packet has been collected. The W1 hot sweep at the native revision can
+only provide exploratory data. To collect strict shape data run the
+current clean measurement checkout's `levels/run.sh` with `JQ_NATIVE_ROOT`
+pointing to the native installation's clean checkout, its interpreter
+active, a fresh output path and `--dot`. Require `--complete-projections`
+in addition to the shape and dot flags for those observations.
+
+```bash
+out="$r/pack"
+mkdir "$out"
+cp "$LAB/qualification.json.xz" "$out/qualification-$ref.json.xz"
+python - "$LAB" "$out" "$ref" <<'PY'
+import gzip, sys
+from pathlib import Path
+from archive import pack_suite, write_once
+from event_codec import pack
+from projection_check import ROWS
+lab, out = map(Path, sys.argv[1:3])
+ref = sys.argv[3]
+pack_suite(lab / "smoke", out / f"smoke-{ref}", "smoke", 919)
+raw = b"".join(gzip.decompress((lab / "dense-W1" / f"rows-{m}.jsonl.gz").read_bytes()) for m in ROWS)
+write_once(out / f"W1-projections-{ref}.jsonl.xz", pack(raw))
+PY
+for w in W1 W3; do
+  python -O "$exp/archive.py" --mechanism-shard "$w" --lab "$LAB/mechanisms/shard-$w" \
+    --out "$out/mechanisms-$w-$ref"
+  python -O "$exp/order/streams.py" --lab "$LAB" --workload "$w" --out "$out/streams-$w-$ref.json.xz"
+done
+python -O "$exp/gates.py" --lab "$LAB" --smoke "$out/smoke-$ref" --out "$out/physical-$ref.json.xz"
+python -O "$exp/gates.py" --lab "$LAB" --smoke "$out/smoke-$ref" --projections \
+  --out "$out/distribution-$ref.jsonl.xz"
+python - "$LAB" "$out" "$ref" <<'PY'
+import sys
+from pathlib import Path
+from gates import additional
+additional(Path(sys.argv[2]), sys.argv[3], lab=Path(sys.argv[1]))
+PY
+python -O "$exp/monitors.py" --lab "$LAB" --results "$out" --ref "$ref" --out "$out/windows-$ref.json.xz"
 ```

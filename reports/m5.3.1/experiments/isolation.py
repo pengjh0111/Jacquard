@@ -4,15 +4,24 @@ import hashlib
 import lzma
 from pathlib import Path
 
-from archive import check_suite, point_record, serial
+from archive import check_suite, mechanism_keys, point_record, serial
 from clock_index import identity
 from evidence import Reject, require
 from matrix import CEILINGS, GROUPS, SMOKE, SUITES
 
 
-def points(root: Path, name: str, captures: set, *, directory: Path | None = None) -> dict:
+def points(
+    root: Path,
+    name: str,
+    captures: set,
+    *,
+    directory: Path | None = None,
+    workload: str | None = None,
+) -> dict:
     directory = directory or root / name
-    check_suite(directory, name, SUITES[name], 919)
+    require(workload is None or name == "mechanisms", "unexpected isolation filter")
+    keys = SUITES[name] if workload is None else mechanism_keys(workload)
+    check_suite(directory, name, keys, 919)
     result = {}
     for file in sorted(directory.glob("points-*.jsonl.xz")):
         for line in lzma.decompress(file.read_bytes()).splitlines():

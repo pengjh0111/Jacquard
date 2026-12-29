@@ -1,0 +1,211 @@
+"""Bind diagnostic and ordinary captures to their native NVML observation interval."""
+
+import argparse
+import gzip
+import hashlib
+import lzma
+from datetime import datetime
+from pathlib import Path
+
+import event_codec
+from archive import point_record, serial, strict, write_once
+from distribution.check import CASES
+from evidence import Reject, require
+from matrix import SMOKE
+
+SCRIPT = Path(__file__).resolve().parents[3] / "bench/jqbench/guard.py"
+
+
+def validate(rows: list, stamps: list, *, slack_mib: int, rejected: bool = False) -> dict:
+    header, *events, end = rows
+    command = header["command"]
+    slack = slack_mib * 2**20
+    require(
+        header["dirty"] is False
+        and header["script"] == hashlib.sha256(SCRIPT.read_bytes()).hexdigest()
+        and header["slack"] == slack
+        and command[command.index("--slack-mib") + 1] == str(slack_mib)
+        and "--" in command,
+        "monitor source or budget",
+    )
+    previous = streak = start = confirmed = samples = 0
+    pending = False
+    failure = None
+    for row in events:
+        stage = row["stage"]
+        require(row["time_ns"] > previous and failure is None, "monitor sequence")
+        previous = row["time_ns"]
+        if stage == "start":
+            require(not start and streak == 5 and row["pid"] > 0, "monitor idle boundary")
+            start = previous
+            continue
+        require(
+            stage == ("before" if not start else "confirm" if pending else "run"), "monitor stage"
+        )
+        reason = None
+        if row["foreign"]:
+            reason = "foreign GPU process"
+        elif min(row["before"], row["after"]) - row["visible"] > slack:
+            reason = "unattributed GPU memory"
+        elif not start and (row["clients"] or row["utilization"] > 5):
+            reason = "device busy"
+        require(reason == row["reason"], "monitor sample classification")
+        if not start:
+            streak = 0 if reason else streak + 1
+            continue
+        samples += 1
+        confirmed += int(pending)
+        pending = stage == "run" and reason == "unattributed GPU memory"
+        if not pending:
+            failure = reason
+    finish = end["time_ns"]
+    require(samples and not pending and finish > previous, "monitor extent")
+    if rejected:
+        require(
+            failure
+            and end["stage"] == "rejected"
+            and end["reason"] == f"{header['uuid']} {failure} during measurement"
+            and not stamps,
+            "monitor rejection",
+        )
+    else:
+        require(
+            stamps and failure is None and end["stage"] == "exit" and end["status"] == 0,
+            "monitor completion",
+        )
+        for stamp in stamps:
+            t = datetime.fromisoformat(stamp["time"])
+            require(
+                t.utcoffset() is not None
+                and start <= t.timestamp() * 1e9 <= finish
+                and header["uuid"] == "GPU-" + stamp["uuid"]
+                and header["commit"] == stamp["commit"]
+                and stamp["dirty"] is False,
+                "monitor capture origin",
+            )
+    return dict(
+        uuid=header["uuid"], start=start, finish=finish, samples=samples, confirmations=confirmed
+    )
+
+
+def bindings(root: Path, ref: str) -> dict:
+    stamps = {}
+    for suite, folder in (
+        ("smoke", "smoke"),
+        ("mechanisms", "mechanisms-W1"),
+        ("mechanisms", "mechanisms-W3"),
+    ):
+        for file in (root / f"{folder}-{ref}").glob("points-*.jsonl.xz"):
+            with lzma.open(file, "rb") as records:
+                for row in records:
+                    point = point_record(row)
+                    require(point["suite"] == suite, "monitor study")
+                    stamps.setdefault(suite + "-" + point["key"][0], []).append(point)
+    from clock_index import CASES as clocks_for
+
+    for w in ("W1", "W3"):
+        entries = strict(lzma.decompress((root / f"streams-{w}-{ref}.json.xz").read_bytes()))
+        stamps[f"order-{w}"] = [
+            r["stamp"] for r in entries if tuple(r["stamp"]["key"]) not in clocks_for
+        ]
+    clocks = strict(lzma.decompress((root / f"physical-{ref}.json.xz").read_bytes()))
+    for index, (case, doc) in enumerate(zip(SMOKE, clocks, strict=True)):
+        require(tuple(doc["arms"][0]["stamp"]["key"]) == case, "monitored clock key")
+        stamps[f"clocks-{index}"] = [arm["stamp"] for arm in doc["arms"]]
+    with lzma.open(root / f"distribution-{ref}.jsonl.xz", "rb") as records:
+        for case, line in zip((k for k in CASES if k in SMOKE), records, strict=True):
+            stamp = event_codec.decode(line)["stamp"]
+            require(tuple(stamp["key"]) == case, "monitored population key")
+            stamps[f"dist-{CASES.index(case)}"] = [stamp]
+    with lzma.open(root / f"extra-populations-{ref}.jsonl.xz", "rb") as records:
+        for case, line in zip((k for k in CASES if k not in SMOKE), records, strict=True):
+            stamp = event_codec.decode(line)["stamp"]
+            require(tuple(stamp["key"]) == case, "monitored bridge key")
+            stamps[f"dist-{CASES.index(case)}"] = [stamp]
+    docs = strict(lzma.decompress((root / f"extra-physical-{ref}.json.xz").read_bytes()))
+    for case, doc in zip((k for k in clocks_for if k not in SMOKE), docs, strict=True):
+        require(tuple(doc["arms"][0]["stamp"]["key"]) == case, "monitored additional clock key")
+        stamps[f"clocks-{clocks_for.index(case)}"] = [arm["stamp"] for arm in doc["arms"]]
+    with lzma.open(root / f"W1-projections-{ref}.jsonl.xz", "rb") as stream:
+        stamps["dense-W1"] = [event_codec.decode(line)["stamp"] for line in stream]
+    peers = strict(lzma.decompress((root / f"qualification-{ref}.json.xz").read_bytes()))
+    stamps["peers"] = [case["stamp"] for rows in peers.values() for case in rows]
+    return stamps
+
+
+def check(root: Path, ref: str, path: Path, *, lab: Path | None = None) -> dict:
+    stamps = bindings(root, ref)
+    if lab is not None:
+
+        def load(file):
+            with gzip.open(file) as rows:
+                return [strict(row) for row in rows]
+
+        data = dict(
+            jobs={k: load(lab / "guards" / (k + ".gz")) for k in stamps},
+            rejected=[load(f) for f in sorted(lab.glob("quarantined/dist-*/dist-*.gz"))],
+        )
+    else:
+        data = strict(lzma.decompress(path.read_bytes()))
+    require(stamps.keys() == data["jobs"].keys(), "monitor population")
+    windows = {}
+    for name, items in stamps.items():
+        log = data["jobs"][name]
+        require(all(stamp["commit"].startswith(ref) for stamp in items), "monitor revision")
+        windows[name] = validate(log, items, slack_mib=80 if name == "peers" else 64)
+    for i, log in enumerate(data["rejected"]):
+        require(log[0]["commit"].startswith(ref), "monitor rejection revision")
+        windows[f"excluded-{i}"] = validate(log, [], slack_mib=64, rejected=True)
+    last = {}
+    for row in sorted(windows.values(), key=lambda v: v["start"]):
+        require(last.get(row["uuid"], 0) < row["start"], "overlapping device windows")
+        last[row["uuid"]] = row["finish"]
+    if lab is not None:
+        write_once(path, lzma.compress(serial(data)))
+    return windows
+
+
+def faults(path: Path) -> None:
+    from copy import deepcopy
+
+    job = strict(lzma.decompress(path.read_bytes()))["jobs"]["smoke-W1"]
+    start = next(r["time_ns"] for r in job[1:] if r["stage"] == "start")
+    stamp = dict(
+        commit=job[0]["commit"],
+        dirty=False,
+        uuid=job[0]["uuid"][4:],
+        time=datetime.fromtimestamp(start / 1e9 + 1).astimezone().isoformat(),
+    )
+    validate(job, [stamp], slack_mib=64)
+    for name in (
+        "monitor idle boundary",
+        "monitor capture origin",
+        "monitor sample classification",
+        "monitor completion",
+    ):
+        rows = deepcopy(job)
+        item = stamp.copy()
+        if name == "monitor idle boundary":
+            del rows[next(i for i, r in enumerate(rows) if r.get("stage") == "start") - 1]
+        elif name == "monitor capture origin":
+            item["uuid"] = "another device"
+        elif name == "monitor completion":
+            rows[-1]["status"] = 1
+        else:
+            next(row for row in rows if row.get("stage") == "run")["foreign"] = [1]
+        try:
+            validate(rows, [item], slack_mib=64)
+        except Reject as exc:
+            require(str(exc) == name, "wrong monitor diagnostic")
+        else:
+            raise Reject("accepted " + name)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--lab", type=Path, required=True)
+    p.add_argument("--results", type=Path, required=True)
+    p.add_argument("--ref", required=True)
+    p.add_argument("--out", type=Path, required=True)
+    args = p.parse_args()
+    print(check(args.results, args.ref, args.out, lab=args.lab))

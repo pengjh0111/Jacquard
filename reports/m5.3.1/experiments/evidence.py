@@ -98,6 +98,10 @@ def check_schedule(run: dict, method: str) -> None:
         and words[9] == runtime["pool"]["preissue"]["depth"],
         "runtime words",
     )
+    if doc["schema"] == 9:
+        from schedule_words import check
+
+        check(doc, words)
     if requested:
         require(
             doc["compile"]["dispatch"] == requested["compile"]["dispatch"]

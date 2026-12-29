@@ -70,10 +70,12 @@ def pack_populations(lab: Path, path: Path, cases: tuple) -> None:
 
 def populations(path: Path, points: dict, cases: tuple) -> list:
     with lzma.open(path, "rb") as source:
-        return [
-            distribution.verify(event_codec.decode(line), points[key], key)
-            for key, line in zip(cases, source, strict=True)
-        ]
+        rows = list(source)
+    require(len(rows) == len(cases) > 0, "projection population count")
+    return [
+        distribution.verify(event_codec.decode(line), points[key], key)
+        for key, line in zip(cases, rows, strict=True)
+    ]
 
 
 def smoke_populations(path: Path, smoke: Path, *, lab: Path | None = None) -> list:
@@ -82,6 +84,35 @@ def smoke_populations(path: Path, smoke: Path, *, lab: Path | None = None) -> li
     if lab is not None:
         pack_populations(lab, path, cases)
     return populations(path, points, cases)
+
+
+def additional(root: Path, ref: str, *, lab: Path | None = None) -> dict:
+    """The two populations outside smoke need separate mechanism parents."""
+    captures = set()
+    smoke = root / f"smoke-{ref}"
+    selected = isolation.points(root, "smoke", captures, directory=smoke)
+    cases = tuple(k for k in distribution.CASES if k not in SMOKE)
+    for workload in sorted({k[0] for k in cases}):
+        path = root / f"mechanisms-{workload}-{ref}"
+        subset = isolation.points(root, "mechanisms", captures, directory=path, workload=workload)
+        for k in subset.keys() & selected.keys():
+            isolation.contrasts(subset[k], selected[k])
+        selected = subset | selected
+    revisions = {p["commit"] for p in selected.values()}
+    require(len(revisions) == 1 and revisions.pop().startswith(ref), "supplementary revision")
+    packet = root / f"extra-populations-{ref}.jsonl.xz"
+    clocks = root / f"extra-physical-{ref}.json.xz"
+    if lab is not None:
+        pack_populations(lab, packet, cases)
+        write_once(
+            clocks,
+            lzma.compress(serial([physical(lab, k) for k in clock_index.CASES if k not in SMOKE])),
+        )
+    result = populations(packet, selected, cases)
+    extras = [k for k in clock_index.CASES if k not in SMOKE]
+    docs = strict(lzma.decompress(clocks.read_bytes()))
+    comparisons = [check_physical(doc, k, selected[k]) for doc, k in zip(docs, extras, strict=True)]
+    return dict(physical=comparisons, levels=result)
 
 
 def pack(lab: Path, root: Path, revision: str) -> None:
@@ -130,7 +161,12 @@ def rebuild(root: Path, revision: str) -> dict:
             layers.append(check_physical(doc, key, selected[key]))
         uuids = {selected[k]["uuid"] for k in keys}
         projection_check.verify(
-            root / "dense" / (w + ".jsonl.xz"), w, dot=True, revision=revision, devices=uuids
+            root / "dense" / (w + ".jsonl.xz"),
+            w,
+            dot=True,
+            revision=revision,
+            devices=uuids,
+            complete=True,
         )
     population = populations(root / "distribution.jsonl.xz", selected, distribution.CASES)
     return dict(isolation=groups, physical=layers, populations=population)
@@ -157,28 +193,18 @@ def accept(root: Path, revision: str) -> None:
 
 
 def obligations(root: Path, name: str, revision: str) -> None:
-    from inventory import validate
+    from inventory import release_links, required, validate
 
     ledger = strict((root / "ledger.json").read_bytes())
     validate(ledger, root)
-    need = {"WP" + str(i) for i in range(6)}
-    need.update({f"A{i:02}" for i in range(1, 11)})
-    need.update({"A33", "A12"})
-    missing = []
-    for section in ("tasks", "packages", "tests", "contracts"):
-        for item in ledger[section]:
-            key = item["id"]
-            if name == "G0" and (
-                section in ("tasks", "packages")
-                and key not in need
-                or section == "tests"
-                and key.startswith("X")
-            ):
-                continue
-            if item["status"] != "PASS" or (
-                section == "contracts" and item["revision"] != revision
-            ):
-                missing.append(key)
+    release_links(ledger, revision, name)
+    need = required(name)
+    missing = [
+        item["id"]
+        for section in ("tasks", "packages", "tests", "contracts")
+        for item in ledger[section]
+        if item["id"] in need and item["status"] != "PASS"
+    ]
     require(not missing, "unresolved obligations " + ", ".join(missing))
 
 

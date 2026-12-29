@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import geometric_mean
 
 import numpy as np
-from archive import check_suite, point_record, serial
+from archive import check_suite, mechanism_keys, point_record, serial
 from evidence import require
 from matrix import GROUPS, SUITES, WORKLOADS
 
@@ -109,8 +109,9 @@ def estimate(pairs: list) -> dict:
     return result
 
 
-def summarize(root: Path, suite: str) -> dict:
-    keys = SUITES[suite]
+def summarize(root: Path, suite: str, *, workload: str | None = None) -> dict:
+    require(workload is None or suite == "mechanisms", "unexpected paired shard")
+    keys = SUITES[suite] if workload is None else mechanism_keys(workload)
     (revision,) = check_suite(root, suite, keys, 919)
     rows = {}
     for path in sorted(root.glob("points-*.jsonl.xz")):
@@ -155,6 +156,8 @@ def summarize(root: Path, suite: str) -> dict:
                 pair_clean=estimate([p["last"][k] for p in observations if clean(p, k)]),
             )
     report = dict(revision=revision, seed=919, suite=suite, rows=all_rows, estimates=estimates)
+    if workload is not None:
+        report["shard"] = workload
     if bridges:
         report["bridges"] = bridges
     return report

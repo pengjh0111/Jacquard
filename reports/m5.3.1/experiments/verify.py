@@ -83,9 +83,11 @@ def main() -> None:
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--claim-streams", type=Path, nargs=2, metavar=("STREAMS", "SMOKE"))
     mode.add_argument("--clock-pairs", type=Path)
+    mode.add_argument("--extra-diagnostics", metavar="CODE_PREFIX")
     mode.add_argument("--smoke-projections", type=Path)
     mode.add_argument("--stream-pair", type=Path)
     mode.add_argument("--frame-handoff", metavar="CODE_SHA")
+    mode.add_argument("--mechanism-shard", metavar="WORKLOAD")
     mode.add_argument("--regression-shard", metavar="WORKLOAD")
     mode.add_argument("--isolation", choices=("original", "full"))
     mode.add_argument("--visibility", metavar="CODE_SHA")
@@ -100,6 +102,7 @@ def main() -> None:
     mode.add_argument("--default-cuts", metavar="CODE_SHA")
     mode.add_argument("--placement", metavar="CODE_SHA")
     mode.add_argument("--placement-history", action="store_true")
+    mode.add_argument("--capture-windows", metavar="CODE_PREFIX")
     mode.add_argument("--inventory", action="store_true")
     mode.add_argument("--tail-summary", action="store_true")
     mode.add_argument("--priorities", action="store_true")
@@ -127,6 +130,7 @@ def main() -> None:
     mode.add_argument("--qualification", metavar="METHOD")
     mode.add_argument("--tuning", metavar="CODE_SHA")
     parser.add_argument("--workload")
+    parser.add_argument("--complete-projections", action="store_true")
     parser.add_argument("--dot", action="store_true")
     mode.add_argument("--views", action="store_true")
     parser.add_argument("--padded", action="store_true")
@@ -139,6 +143,8 @@ def main() -> None:
         parser.error("--segmented requires --views")
     if args.padded and not args.views:
         parser.error("--padded requires --views")
+    if args.complete_projections and not args.projections:
+        parser.error("--complete-projections requires --projections")
     if args.dot and not args.projections:
         parser.error("--dot requires --projections")
     if args.interventions and not args.native_repeat:
@@ -152,8 +158,10 @@ def main() -> None:
         from inventory import faults as inventory_faults
         from isolation import faults as isolation_faults
         from loans import faults as loan_faults
+        from monitors import faults as monitor_faults
         from order.check import faults as order_faults
         from peers.catalog import faults as catalog_faults
+        from projection_check import faults as projection_faults
         from regressions import faults as repeat_faults
         from release import faults as release_faults
         from retries.check import faults
@@ -162,6 +170,7 @@ def main() -> None:
 
         withdrawal_faults(HERE.parent / "results/wide-8e0ca8f.json.xz")
         detector_faults(HERE.parent / "results/barriers-2acf65e.json.xz")
+        monitor_faults(HERE.parent / "results/windows-8f61210.json.xz")
         order_faults()
         isolation_faults()
         event_faults()
@@ -170,6 +179,7 @@ def main() -> None:
         column_faults()
         inventory_faults()
         followup_faults()
+        projection_faults(HERE.parent / "results/W1-projections-8f61210.jsonl.xz")
         repeat_faults()
         service_faults()
         loan_faults()
@@ -179,7 +189,11 @@ def main() -> None:
     elif args.claim_streams:
         from order.streams import read
 
-        print(json.dumps(read(*args.claim_streams, args.results), allow_nan=False))
+        print(json.dumps(read(*args.claim_streams, args.results, args.workload), allow_nan=False))
+    elif args.extra_diagnostics:
+        from gates import additional
+
+        print(json.dumps(additional(args.results, args.extra_diagnostics), allow_nan=False))
     elif args.smoke_projections:
         from gates import smoke_populations
 
@@ -202,6 +216,15 @@ def main() -> None:
         print(
             json.dumps(
                 verify(strict(lzma.decompress(args.results.read_bytes())), args.frame_handoff)
+            )
+        )
+    elif args.mechanism_shard:
+        from attribution import summarize
+
+        print(
+            json.dumps(
+                summarize(args.results, "mechanisms", workload=args.mechanism_shard),
+                allow_nan=False,
             )
         )
     elif args.regression_shard:
@@ -284,6 +307,18 @@ def main() -> None:
         from placement.check import historical
 
         print(json.dumps(historical()))
+    elif args.capture_windows:
+        from monitors import check
+
+        print(
+            json.dumps(
+                check(
+                    args.results,
+                    args.capture_windows,
+                    args.results / f"windows-{args.capture_windows}.json.xz",
+                )
+            )
+        )
     elif args.inventory:
         from inventory import check
 
@@ -334,7 +369,14 @@ def main() -> None:
     elif args.projections:
         from projection_check import verify
 
-        print(json.dumps(verify(args.results, args.projections, dot=args.dot), allow_nan=False))
+        print(
+            json.dumps(
+                verify(
+                    args.results, args.projections, dot=args.dot, complete=args.complete_projections
+                ),
+                allow_nan=False,
+            )
+        )
     elif args.rounding:
         from rounding.check import verify
 

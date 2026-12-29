@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 from evidence import Reject, check_point, require
-from matrix import BRIDGES, SUITES, groups_for
+from matrix import BRIDGES, SUITES, WORKLOADS, groups_for
 
 FIELDS = (
     "workload route batch seed group attempt method p10 median p90 forward reverse drift".split()
@@ -87,6 +87,20 @@ def point_record(line: bytes) -> dict:
 
         return decode(row)
     return row
+
+
+def mechanism_keys(workload: str) -> tuple:
+    require(workload in WORKLOADS, "mechanism shard workload")
+    return tuple(k for k in SUITES["mechanisms"] if k[0] == workload)
+
+
+def check_bridges(bridges: dict, expected: set) -> None:
+    for w, r, b in BRIDGES:
+        if (w, r, b) not in expected:
+            continue
+        parent = w, "natural", b
+        require(parent in expected and parent in bridges, "missing natural parent")
+        require(bridges[w, r, b] == bridges[parent], "captured route mismatch")
 
 
 def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | None = None) -> set:
@@ -172,8 +186,7 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
                 )
     require(seen == expected and seen, "point coverage")
     if suite == "mechanisms":
-        for w, r, b in BRIDGES:
-            require(bridges[w, r, b] == bridges[w, "natural", b], "captured route mismatch")
+        check_bridges(bridges, expected)
     require(len(commits) == 1, "mixed revisions")
     reader = csv.reader(io.StringIO((path / "summary.csv").read_text()))
     require(next(reader, None) == FIELDS, "summary fields")
@@ -189,8 +202,15 @@ def shard(source: Path, w: str) -> Path:
 
 
 def pack_suite(
-    source: Path, target: Path, name: str, seed: int, *, keys: tuple | None = None
+    source: Path,
+    target: Path,
+    name: str,
+    seed: int,
+    *,
+    keys: tuple | None = None,
+    workload: str | None = None,
 ) -> set:
+    require(workload is None or name == "mechanisms", "unexpected workload filter")
     parts = sorted(source.glob("shard-*"))
     if parts:
         require(
@@ -230,6 +250,8 @@ def pack_suite(
     require((keys is not None) == (name == "followup"), "unexpected study domain")
     if name == "followup":
         domain = keys
+    elif workload is not None:
+        domain = mechanism_keys(workload)
     elif name in SUITES:
         domain = SUITES[name]
     else:
@@ -336,11 +358,14 @@ def archive(lab: Path, out: Path) -> None:
         gates.pack(lab, root, next(iter(commits)))
         from inventory import check
 
+        (root / "history").mkdir()
+        preflight = Path(__file__).resolve().parent.parent / "results/history/preflight.json"
+        write_once(root / "history/preflight.json", preflight.read_bytes())
         # The same immutable ledger is checked against the packed files, not
         # just against its original experiment directory.
         for name in ("ledger.json", "self-test.log", "detectors.json.xz"):
             write_once(root / name, (lab / name).read_bytes())
-        check(root)
+        check(root, revision=next(iter(commits)))
         require(
             all(p.stat().st_size <= 5_000_000 for p in root.rglob("*") if p.is_file()),
             "oversized file",
@@ -357,12 +382,21 @@ if __name__ == "__main__":
     parser.add_argument("--lab", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mechanism-shard", choices=WORKLOADS)
     mode.add_argument("--views-only", metavar="REVISION")
     mode.add_argument("--study", choices=("history", "priority", "actions", "tails"))
     parser.add_argument("--seed", type=int, default=7301)
     args = parser.parse_args()
     try:
-        if args.study:
+        if args.mechanism_shard:
+            w = args.mechanism_shard
+            require(args.lab.is_absolute() and not args.out.exists(), "new shard destination")
+            with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
+                work = Path(tmp) / "mechanisms"
+                (revision,) = pack_suite(args.lab, work, "mechanisms", 919, workload=w)
+                work.rename(args.out)
+                print(revision, w, len(mechanism_keys(w)))
+        elif args.study:
             from tail_check import read
 
             require(

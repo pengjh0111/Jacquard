@@ -16,10 +16,10 @@ import tempfile
 import zlib
 from pathlib import Path
 
-from archive import FIELDS, pack, serial, strict
+from archive import FIELDS, check_bridges, mechanism_keys, pack, point_record, serial, strict
 from bundle import unpack
 from compact import faults as column_faults
-from evidence import Reject, check_error
+from evidence import Reject, check_error, check_schedule, require
 from matrix import GROUPS, R53, SMOKE, patch
 from rotation.read import faults as frame_faults
 
@@ -62,11 +62,60 @@ def fixture(key: tuple) -> tuple:
             run.update(patch=configuration, source="manual" if configuration else "default")
             resolved = copy.deepcopy(configuration or patch("jq-f1"))
             resolved.update(schema=7 if method == "jq-r53" else 9, limits=dict(max_tokens=16))
-            resolved["runtime"]["pool"] = dict(preissue=dict(depth=1))
-            words = [0] * 64
-            words[1] = words[9] = 1
-            words[-25] = int(method == "jq-migrate")
-            binary = struct.pack("<64I", *words)
+            resolved["limits"].update(record_stride=16, workers=1, shared_intermediate=0)
+            resolved["compile"].update(
+                controllers=0,
+                kernel=dict(threads=256),
+                variants=[dict(family="row", N=8, S=1)],
+                entries=[dict(widths=[8], end=16)],
+            )
+            rt = resolved["runtime"]
+            rt["ablation"].update(capability_masks=[255] * 8, strategy="auto")
+            rt.update(
+                worker=dict(poll=1, spin=0),
+                debug=dict(timeout_ms=100, delay_ns=0),
+                lease=dict(min_per_worker=1),
+                prefetch=dict(w2_pages=1),
+                pool=dict(preissue=dict(depth=1, fragments=1)),
+                mode_lookahead=1,
+                mode_hysteresis=2,
+                control=dict(
+                    alpha=1,
+                    move_limit=1,
+                    horizon=1,
+                    pool_threshold=1,
+                    spin=1,
+                    initial_rate=1,
+                    min_time=1,
+                    hysteresis=[dict(end=16, ns=4)],
+                ),
+                tables=dict(
+                    mode=[0],
+                    reconf=2,
+                    feed=["self"],
+                    sigma=0,
+                    static_load=[0, 0],
+                    lease_target=[dict(end=16, cost=7)],
+                    strategy=[dict(end=16, width=8, S=1, kind="packed")],
+                    chain_fixed=[10, 20],
+                    merge_cost=[1, 2],
+                    page_cost=[2, 5],
+                    up_source_cost=[3, 4],
+                ),
+            )
+            words = (
+                [0, 1, 100, 0, 0, 0, 1, 1, 1, 1, 1, 0]
+                + [255] * 8
+                + [0, 0]
+                + [7] * 17
+                + [0x03010008, 3, 5, 11, 22, 0] * 17
+                + [1, 1, 2, 2]
+                + [0] * 512
+                + [int(method == "jq-migrate")]
+                + [1] * 7
+                + [4] * 17
+            )
+            binary = struct.pack(f"<{len(words)}I", *words)
             files = dict.fromkeys(
                 (
                     "kernel.cu",
@@ -177,7 +226,7 @@ def verify_fixture(path: Path, diagnostic: str | None) -> None:
 def protocol_faults() -> None:
     """Reopen real commits, then independently remove or substitute one witness."""
     root = HERE.parent / "results"
-    protocols = root / "segments-dcaf0d5"
+    protocols = root / "segments-8f61210"
     control = "C2.json.gz"
     row = strict(gzip.decompress((protocols / "contracts" / control).read_bytes()))
     sha = row["stamp"]["commit"]
@@ -195,15 +244,18 @@ def protocol_faults() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        unpack(root / "typed", folder / "typed")
+        shutil.copytree(protocols / "typed", folder / "typed")
         unpack(protocols / "shared", folder / "shared")
         unpack(protocols / "workers", folder / "workers")
         for name in ("contracts", "fixed"):
             shutil.copytree(protocols / name, folder / name)
-        for option in (["--views"], ["--protocols", sha], ["--shared", sha]):
+        for option in (["--views", "--segmented"], ["--protocols", sha], ["--shared", sha]):
             invoke(folder, option)
-        (folder / "typed" / "W1-internal" / "cut2" / "native.json.gz").unlink()
-        invoke(folder, ["--views"], "missing typed trace")
+        bundle = folder / "typed/records.json.xz"
+        contents = strict(lzma.decompress(bundle.read_bytes()))
+        del contents["W1-internal/cut2/native.json.gz"]
+        bundle.write_bytes(lzma.compress(serial(contents)))
+        invoke(folder, ["--views", "--segmented"], "missing typed trace")
 
         def damage(file, reason, change):
             original = file.read_bytes()
@@ -301,11 +353,91 @@ def protocol_faults() -> None:
         bad = folder / "swapped.json.xz"
         bad.write_bytes(lzma.compress(serial(entries)))
         invoke(mechanisms, ["--claim-streams", str(bad), str(smoke)], "foreign physical trace")
+        current = root / "smoke-8f61210"
+        packet = root / "distribution-8f61210.jsonl.xz"
+        invoke(current, ["--smoke-projections", str(packet)])
+        invoke(smoke, ["--smoke-projections", str(packet)], "projection origin")
+        missing = folder / "missing-case.jsonl.xz"
+        rows = lzma.decompress(packet.read_bytes()).splitlines(keepends=True)
+        missing.write_bytes(lzma.compress(b"".join(rows[:-1])))
+        invoke(current, ["--smoke-projections", str(missing)], "projection population count")
         for gate in ("G0", "G1"):
             invoke(folder, ["--gate", gate], "missing suites")
 
 
+def schedule_faults() -> None:
+    root = HERE.parent / "results/smoke-8f61210"
+    points = []
+    for path in sorted(root.glob("points-*.jsonl.xz")):
+        with lzma.open(path, "rb") as stream:
+            points.extend(point_record(line) for line in stream)
+    for w in ("W1", "W5"):
+        point = next(r for r in points if r["key"][0] == w)
+        run = point["groups"]["selection"]["admission"]["jq-f2"]["run"]
+        check_schedule(run, "jq-f2")
+        image = run["artifact"]
+        doc = image["resolved"]
+        raw = zlib.decompress(base64.b64decode(image["runtime"]))
+        first = 12 + len(doc["runtime"]["ablation"]["capability_masks"])
+        target = first + 2 * (doc["limits"]["workers"] - doc["compile"]["controllers"])
+        slot = target + doc["limits"]["max_tokens"] + 1
+        controller = len(raw) // 4 - doc["limits"]["max_tokens"] - 9
+        index = controller - 516
+        changes = {
+            10: "runtime header",
+            12: "capability masks",
+            first: "static load",
+            target + 1: "cost",
+            slot + 7: "routed price",
+            index: "mode",
+            index + 4 + 1: "mode gain",
+            controller - 256 + 1: "provider",
+            controller + 1: "controller",
+            controller + 8: "ns",
+        }
+        if doc["limits"]["shared_intermediate"]:
+            changes[slot + 1] = "shared price"
+        for i, reason in changes.items():
+            data = bytearray(raw)
+            data[i * 4] ^= 1
+            changed = copy.deepcopy(run)
+            result = changed["artifact"]
+            result["runtime"] = base64.b64encode(zlib.compress(data)).decode()
+            result["files"]["runtime.bin"] = hashlib.sha256(data).hexdigest()
+            try:
+                check_schedule(changed, "jq-f2")
+            except Reject as exc:
+                require(str(exc) == "encoded " + reason, "wrong runtime word diagnostic")
+            else:
+                raise Reject("accepted altered " + reason)
+            print(w, "runtime word", i, reason)
+
+
+def bridge_faults() -> None:
+    keys = set(mechanism_keys("W1"))
+    natural = ("W1", "natural", 1)
+    captured = ("W1", "captured", 1)
+    records = {k: (k[0], k[2]) for k in keys}
+    check_bridges(records, keys)
+    for reason in ("missing natural parent", "captured route mismatch"):
+        changed = records.copy()
+        if reason.startswith("missing"):
+            del changed[natural]
+        else:
+            changed[captured] = records["W1", "natural", 16]
+        try:
+            check_bridges(changed, set(changed))
+        except Reject as exc:
+            if str(exc) != reason:
+                raise
+        else:
+            raise RuntimeError("accepted " + reason)
+        print("mechanism", reason)
+
+
 def self_test() -> None:
+    schedule_faults()
+    bridge_faults()
     frame_faults()
     column_faults()
     protocol_faults()

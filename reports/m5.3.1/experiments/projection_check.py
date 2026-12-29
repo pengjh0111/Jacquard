@@ -3,10 +3,12 @@
 import gzip
 import lzma
 import math
+import struct
 from pathlib import Path
 from statistics import median
 
 from archive import strict
+from driver_stamp import check as check_driver
 from event_codec import decode
 from evidence import check_error, digest, numeric, require
 from matrix import WORKLOADS
@@ -80,7 +82,12 @@ def analyze(point: dict, workload: str, m: int, stamp: dict) -> dict:
         )
         series = []
         for raw, us in zip(timing["events_ms"], timing["samples_us"], strict=True):
-            require(raw > 0, "projection event")
+            require(
+                raw > 0
+                and raw <= 3.4028234663852886e38
+                and struct.unpack("<f", struct.pack("<f", raw))[0] == raw,
+                "projection event",
+            )
             numeric(us, 1000 * raw / 2, "projection denominator")
             series.append(us)
         trials.setdefault(f"{level}/{phase}", []).append(series)
@@ -100,6 +107,59 @@ def analyze(point: dict, workload: str, m: int, stamp: dict) -> dict:
     )
 
 
+def paired_rows(
+    records: list, workload: str, m: int, stamp: dict, *, complete: bool = False
+) -> list:
+    """Preserve the first measurement, even when one width forces a whole-key retry."""
+    size = 18
+    counts = {len(entry["records"]) for entry in records}
+    require(counts in ({size}, {2 * size}), "projection attempt extent")
+    attempts = counts.pop() // size
+    timed = any("attempt" in rec for row in records for rec in row["records"])
+    by_width = [[] for _ in records]
+    last = 0
+    for attempt in range(attempts):
+        for width, entry in enumerate(records):
+            runs = entry["records"][attempt * size : (attempt + 1) * size]
+            reduced = analyze(entry | dict(records=runs), workload, m, stamp)
+            if attempt:
+                require(
+                    all(
+                        a["errors"] == b["errors"]
+                        for a, b in zip(entry["records"][:size], runs, strict=True)
+                    ),
+                    "projection retry output",
+                )
+            if timed:
+                for ordinal, run in enumerate(runs):
+                    require(
+                        run["attempt"] == attempt
+                        and run["ordinal"] == ordinal
+                        and 0 <= last < run["started"] < run["finished"],
+                        "projection trial sequence",
+                    )
+                    last = run["finished"]
+                    for side in ("before", "after"):
+                        for key in ("clocks.sm", "clocks.mem", "temperature.gpu", "power.draw"):
+                            v = float(run[side][key])
+                            require(math.isfinite(v) and v > 0, "projection trial state")
+            by_width[width].append(reduced)
+    retry = any(items[0]["drift"] for items in by_width)
+    require(attempts == 1 or retry, "unnecessary projection retry")
+    missing = retry and attempts == 1
+    require(not (complete or timed) or not missing, "missing whole-row projection retry")
+    require(not (complete or attempts == 2) or timed, "projection observation metadata")
+    return [
+        items[-1]
+        | dict(
+            attempts=[dict(median=r["median"], drift=r["drift"]) for r in items],
+            missing_retry=missing,
+            observed_state=timed,
+        )
+        for items in by_width
+    ]
+
+
 def verify(
     root: Path,
     workload: str,
@@ -108,6 +168,7 @@ def verify(
     dot: bool = False,
     revision: str | None = None,
     devices: set | None = None,
+    complete: bool = False,
 ) -> list:
     widths = [128, 8, 16, 32] + ([1] if dot else [])
     count = len(widths)
@@ -146,6 +207,12 @@ def verify(
                 and all(digest(stamp["build"][k]) for k in ("source", "binary")),
                 "projection origin",
             )
+            if complete or "driver" in stamp:
+                check_driver(stamp, pilot=pilot)
+                require(
+                    stamp["pilot"] is pilot and not stamp["gpu"]["other_processes"],
+                    "projection driver origin",
+                )
             if dot:
                 code = stamp["build"]["code"]
                 require(set(code) == set(map(str, widths)), "projection instruction set")
@@ -163,5 +230,75 @@ def verify(
                         )
                     else:
                         require(matrix > 0, "missing matrix math")
-        result.extend(analyze(r, workload, m, stamp) for r in records)
+        result.extend(paired_rows(records, workload, m, stamp, complete=complete))
     return result
+
+
+def faults(path: Path) -> None:
+    """Controlled clocks on a separate copy of an observed projection row."""
+    from copy import deepcopy
+
+    from evidence import Reject
+
+    with lzma.open(path, "rb") as src:
+        rows = [decode(line) for line in src]
+    first = [row for row in rows if row["m"] == rows[0]["m"]]
+    stamp = first[0]["stamp"]
+    state = dict.fromkeys(("clocks.sm", "clocks.mem", "temperature.gpu", "power.draw"), 1)
+    clock = 0
+    for attempt in range(2):
+        for entry in first:
+            if attempt:
+                entry["records"].extend(deepcopy(entry["records"]))
+            for ordinal, run in enumerate(entry["records"][attempt * 18 :]):
+                run.update(
+                    before=state,
+                    after=state,
+                    attempt=attempt,
+                    ordinal=ordinal,
+                    started=clock + 1,
+                    finished=clock + 2,
+                )
+                clock += 2
+                ms = 2.0 if not attempt and entry is first[0] and ordinal == 0 else 1.0
+                run["timing"].update(events_ms=[ms] * 50, samples_us=[500 * ms] * 50)
+
+    def read(records):
+        return paired_rows(records, first[0]["w"], first[0]["m"], stamp, complete=True)
+
+    result = read(first)
+    require(
+        result[0]["attempts"][0]["drift"] == ["L0/up"]
+        and all(len(i["attempts"]) == 2 and not i["drift"] for i in result),
+        "projection retry fixture",
+    )
+    for reason in (
+        "projection attempt extent",
+        "missing whole-row projection retry",
+        "projection trial sequence",
+        "projection trial state",
+        "unnecessary projection retry",
+        "projection graph",
+    ):
+        data = deepcopy(first)
+        trial = data[0]["records"]
+        if reason == "projection attempt extent":
+            del trial[18:]
+        elif reason == "missing whole-row projection retry":
+            for entry in data:
+                del entry["records"][18:]
+        elif reason == "projection trial sequence":
+            trial[18]["attempt"] = 0
+        elif reason == "projection trial state":
+            trial[1]["after"] = dict(state, **{"power.draw": 0})
+        elif reason == "unnecessary projection retry":
+            trial[0]["timing"] = deepcopy(trial[18]["timing"])
+        else:
+            trial[18]["timing"]["events_ms"].pop()
+        try:
+            read(data)
+        except Reject as exc:
+            require(str(exc) == reason, "projection retry rejection")
+        else:
+            raise Reject("accepted " + reason)
+        print("projection fault", reason)

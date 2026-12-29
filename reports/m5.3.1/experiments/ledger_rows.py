@@ -4,9 +4,23 @@ import gzip
 import lzma
 from pathlib import Path
 
-from archive import strict
+from archive import serial, strict
 from evidence import require
-from protocols import contracts
+from protocols import CONTRACTS, contracts
+
+DIAGNOSTICS = {
+    "E01": "oracle max_abs",
+    "E02": "layer coverage",
+    "E03": "round median",
+    "E04": "requested schedule",
+    "E05": "pooled p10",
+    "E06": "point coverage",
+    "E07": "router coverage",
+    "E08": "sample count",
+    "P01": "publication precedes contributor",
+    "P02": "lease publication maximum",
+    "P03": "unknown strategy",
+}
 
 # Items refer to a concrete observation and its named offline reader.
 SOURCES = {
@@ -67,12 +81,15 @@ SOURCES = {
         "tails-8bd2a8d/tails/sha256.json",
         "verify.sh --tail-summary --results results/tails-8bd2a8d",
     ),
-    "baseline": ("9369886", "history/preflight.json", "baseline/run.sh"),
-    "slots": ("9369886", "history/slots.jsonl", "baseline/run.sh"),
+    "baseline": (
+        "4b6cd998b714e8811beabb1af2ebc9f89146fbad",
+        "history/preflight.json",
+        "baseline/run.sh",
+    ),
     "plans": (
-        "dcaf0d5",
-        "segments-dcaf0d5/typed/records.json.xz",
-        "verify.sh --views --segmented --results results/segments-dcaf0d5",
+        "8f61210",
+        "segments-8f61210/typed/records.json.xz",
+        "verify.sh --views --segmented --results results/segments-8f61210",
     ),
     "placement": (
         "717f46f",
@@ -81,37 +98,64 @@ SOURCES = {
         "--results results/placement-717f46f.json.xz",
     ),
     "claims": (
-        "dcaf0d5",
-        "segments-dcaf0d5/workers/records.json.xz",
-        "verify.sh --protocols dcaf0d5111459ff16c9af849eb1e4129b8ed40a6 "
-        "--results results/segments-dcaf0d5",
+        "8f61210",
+        "segments-8f61210/workers/records.json.xz",
+        "verify.sh --protocols 8f612105c3f524a80a986fad75c886b8a7162c4c "
+        "--results results/segments-8f61210",
     ),
-    "contracts": ("dcaf0d5", "segments-dcaf0d5/contracts/contracts.json.gz", "contracts/run.sh"),
-    "shared": ("dcaf0d5", "segments-dcaf0d5/shared/records.json.xz", "shared/run.sh"),
+    "contracts": ("8f61210", "segments-8f61210/contracts/contracts.json.gz", "contracts/run.sh"),
+    "shared": ("8f61210", "segments-8f61210/shared/records.json.xz", "shared/run.sh"),
     "arms": (
-        "5840d71",
-        "mechanisms-5840d71/sha256.json",
-        "verify.sh --paired mechanisms --results results/mechanisms-5840d71",
+        "dcaf0d5",
+        "mechanisms-dcaf0d5/sha256.json",
+        "verify.sh --paired mechanisms --results results/mechanisms-dcaf0d5",
     ),
     "six": (
-        "dcaf0d5",
-        "smoke-dcaf0d5/sha256.json",
-        "verify.sh --paired smoke --results results/smoke-dcaf0d5",
+        "8f61210",
+        "smoke-8f61210/sha256.json",
+        "verify.sh --paired smoke --results results/smoke-8f61210",
     ),
-    "trace": ("5840d71", "clocks-5840d71.json.xz", "timeline/run.sh"),
+    "trace": (
+        "8f61210",
+        "physical-8f61210.json.xz",
+        "verify.sh --clock-pairs results/physical-8f61210.json.xz --results results/smoke-8f61210",
+    ),
+    "orders": (
+        "8f61210",
+        "streams-W1-8f61210.json.xz",
+        "verify.sh --claim-streams results/streams-W1-8f61210.json.xz results/smoke-8f61210 "
+        "--results results/mechanisms-W1-8f61210 --workload W1",
+    ),
+    "safety": (
+        "8f61210",
+        "barriers-8f61210.json.xz",
+        "verify.sh --detectors 8f612105c3f524a80a986fad75c886b8a7162c4c "
+        "--results results/barriers-8f61210.json.xz",
+    ),
+    "admission": (
+        "8f61210",
+        "qualification-8f61210.json.xz",
+        "verify.sh --catalog --results results/qualification-8f61210.json.xz",
+    ),
+    "price1": (
+        "8f61210",
+        "segments-8f61210/contracts/C1.json.gz",
+        "verify.sh --protocols 8f612105c3f524a80a986fad75c886b8a7162c4c "
+        "--results results/segments-8f61210",
+    ),
+    "price2": (
+        "8f61210",
+        "segments-8f61210/contracts/C2.json.gz",
+        "verify.sh --protocols 8f612105c3f524a80a986fad75c886b8a7162c4c "
+        "--results results/segments-8f61210",
+    ),
     "levels": (
-        "91908a8",
-        "projections-91908a8/W1.jsonl.xz",
-        "verify.sh --projections W1 --results results/projections-91908a8/W1.jsonl.xz",
+        "8f61210",
+        "distribution-8f61210.jsonl.xz",
+        "verify.sh --smoke-projections results/distribution-8f61210.jsonl.xz "
+        "--results results/smoke-8f61210",
     ),
     "single": ("26b0052", "single-row-26b0052/W1-mixed.json.xz", "single_row/run.sh"),
-    "rotation": ("5840d71", "rotation-5840d71.json.xz", "rotation/run.sh"),
-    "retry": ("d6f8beb", "retries-d6f8beb/a.json.xz", "retries/run.sh"),
-    "actions": (
-        "8bd2a8d",
-        "actions-919-8bd2a8d/sha256.json",
-        "verify.sh --study actions --seed 919 --results results/actions-919-8bd2a8d",
-    ),
     "actions7301": (
         "8bd2a8d",
         "actions-7301-8bd2a8d/sha256.json",
@@ -127,12 +171,119 @@ SOURCES = {
 ITEMS = Path(__file__).with_name("ledger.psv").read_text()
 
 
+def baseline(doc: dict) -> str:
+    """Check the frozen failure set against the actual R53 release, including non-losses."""
+    from matrix import R53, RELEASE, TAIL
+    from tail_matrix import rotated_inputs
+
+    stamp = doc["stamp"]
+    require(
+        stamp["commit"] == R53 and stamp["dirty"] is False and stamp["command"],
+        "preflight provenance",
+    )
+    old = rotated_inputs()
+    keys = set()
+    losses = {}
+    groups = set()
+    changed = 0
+    for row in doc["release300"]:
+        key = row["workload"], row["route"], int(row["batch"])
+        require(key in old and key not in keys and row["seed"] == "7301", "preflight release key")
+        keys.add(key)
+        expected = old[key]
+        a, b = expected["r52_us"], expected["r53_us"]
+        differs = int(row["changed_domain_layers"])
+        require(
+            all(row[k] == str(v) for k, v in expected.items())
+            and 0 <= differs <= int(row["layers"])
+            and row["in_tail80"] == str(key in TAIL)
+            and row["slower_over_3pct"] == str(b > 1.03 * a),
+            "preflight release measurement",
+        )
+        groups.add((key[0], row["review_input_group"]))
+        changed += int(differs > 0)
+        if b > 1.03 * a:
+            require(differs == 0, "preflight regression domain")
+            losses[key] = row
+    require(keys == set(RELEASE) and len(groups) == 284 and changed == 22, "preflight rotation")
+    frozen = doc["regressions52"]
+    require(
+        len(losses) == len(frozen) == 52
+        and len(set(losses) - set(TAIL)) == 12
+        and sum(k[-1] >= 512 for k in losses) == 34
+        and sorted(map(serial, losses.values())) == sorted(map(serial, frozen)),
+        "preflight losses",
+    )
+    old_cases = doc["contracts"]
+    require(
+        len(old_cases) == len(CONTRACTS)
+        and {r["case"] for r in old_cases} == CONTRACTS
+        and sum(r["old_accept"] == "True" for r in old_cases) == 20,
+        "preflight probes",
+    )
+    bad = (
+        "oracle_error",
+        "empty_oracle_layer",
+        "timing_rounds",
+        "migration_patch",
+        "F0_pair",
+        "missing_graph",
+        "illegal_route",
+        "invalid_abba_sample",
+    )
+    for i, (case, row) in enumerate(zip(("control", *bad), doc["archive"], strict=True)):
+        require(
+            row["case"] == case
+            and row["rebuild_exit"] == "0"
+            and row["verify_exit"] == str(int(i >= 6)),
+            "preflight damaged evidence",
+        )
+    plans = doc["plancheck"]
+    invalid = {"late_hidden", "page_gap", "missing_hidden", "unknown_id", "early_pack"}
+    missed = {"preproducer", "zero_publish", "unknown_strategy"}
+    require(
+        len(plans) == len(invalid | missed) + 1
+        and {r["case"] for r in plans} == invalid | missed | {"baseline"}
+        and all(
+            r["observed"] == ("rejected" if r["case"] in invalid else "accepted")
+            and r["expected"] == ("accepted" if r["case"] == "baseline" else "rejected")
+            for r in plans
+        ),
+        "preflight plans",
+    )
+    return (
+        f"{len(keys)} keys, {len(groups)} input groups, "
+        f"{changed} changed domains and {len(losses)} losses"
+    )
+
+
+def observations(root: Path, revision: str, shared: list) -> dict:
+    from protocols import get
+
+    values = {}
+    for key in ("C1", "C2", "C3"):
+        trace = get(root / "segments-8f61210/contracts" / (key + ".json.gz"), revision)
+        values[key] = (
+            f"{trace['owner_changes']} of {trace['owner_denominator']} routed owners changed"
+        )
+    changed, total = (sum(pair[i] for r in shared for pair in r["changes"]) for i in range(2))
+    values["C3"] += f" in isolation. {changed} of {total} changed across {len(shared)} W5 controls"
+    return values
+
+
 def records(root: Path, stamp: dict) -> dict:
     from ack.pack import verify as ack
     from ack.repeat import read as wide
+    from attribution import summarize
+    from barriers.check import read as detectors
+    from gates import additional, six, smoke_populations
+    from monitors import check as monitor
+    from order.streams import read as streams
     from pairing.pack import verify as pairing
+    from peers.catalog import classify
     from placement.pack import validate as edges
     from placement.pack import verify
+    from projection_check import verify as hot
     from protocols import fixed, workers
     from regressions import dispositions, join, priority
     from relations import verify_views
@@ -140,8 +291,8 @@ def records(root: Path, stamp: dict) -> dict:
     from sources.pack import verify as sources
     from storage.pack import verify as storage
 
-    folder = root / "segments-dcaf0d5"
-    n, _, total, source = verify_views((root / SOURCES["plans"][1]).parent, segmented=True)
+    folder = root / "segments-8f61210"
+    n, early, total, source = verify_views((root / SOURCES["plans"][1]).parent, segmented=True)
     require(n == 30 and total > 0 and source.startswith(SOURCES["plans"][0]), "ledger views")
     for name, reader in (
         ("sources", sources),
@@ -163,7 +314,56 @@ def records(root: Path, stamp: dict) -> dict:
     require(rev.startswith(SOURCES["claims"][0]), "ledger protocol revision")
     workers(folder / "workers", rev)
     fixed(folder, rev)
-    shared((root / SOURCES["shared"][1]).parent, source)
+    shared_rows = shared((root / SOURCES["shared"][1]).parent, source)
+    actual = observations(root, rev, shared_rows)
+    actual["WP0"] = baseline(strict((root / SOURCES["baseline"][1]).read_bytes()))
+    actual["A08"] = f"{early} early issues over {total} Down observations in {n} typed traces"
+    physical = streams(
+        root / SOURCES["orders"][1], root / "smoke-8f61210", root / "mechanisms-W1-8f61210", "W1"
+    )
+    physical.extend(
+        streams(
+            root / "streams-W3-8f61210.json.xz",
+            root / "smoke-8f61210",
+            root / "mechanisms-W3-8f61210",
+            "W3",
+        )
+    )
+    supplement = additional(root, "8f61210")
+    monitor(root, "8f61210", root / "windows-8f61210.json.xz")
+    regular = summarize(root / "mechanisms-dcaf0d5", "mechanisms")
+    require(regular["revision"].startswith(SOURCES["arms"][0]), "ledger mechanism revision")
+    actual["WP5"] = (
+        f"{len(regular['rows'])} regular keys and {len(regular['bridges'])} external bridges"
+    )
+    count = sum(row["layers"] for row in physical)
+    exact = [sum(row["pairs"][j]["exact"] for row in physical) for j in range(2)]
+    actual["A05"] = (
+        f"{len(physical)} W1/W3 keys with {exact[0]} and {exact[1]} WG matches in {count} layers"
+    )
+    smoke = root / SOURCES["six"][1]
+    require(summarize(smoke.parent, "smoke")["revision"] == rev, "ledger smoke revision")
+    clocks = six(root / SOURCES["trace"][1], smoke.parent)
+    actual["A16"] = f"{len(clocks)} timelines covering {sum(i['layers'] for i in clocks)} rotations"
+    levels = smoke_populations(root / SOURCES["levels"][1], smoke.parent)
+    levels.extend(supplement["levels"])
+    rows = hot(root / "W1-projections-8f61210.jsonl.xz", "W1", revision=rev, dot=True)
+    missing = sorted({row["m"] for row in rows if row["missing_retry"]})
+    for level in ("L0", "L1", "L2", "L3"):
+        actual[level] = (
+            f"{len(levels)} distributed cases and {sum(i['layers'] for i in levels)} rotations. "
+            f"Separate W1 sweep missing whole-row retries at {missing}"
+        )
+    detector = detectors(root / SOURCES["safety"][1], rev)
+    actual["A18"] = (
+        f"{len(detector['native'])} native failures in {detector['cases']} checks with controls"
+    )
+    raw = (root / SOURCES["admission"][1]).read_bytes()
+    catalog = classify(raw)
+    require(catalog["commit"] == rev, "ledger peer revision")
+    tests = sum(map(len, strict(lzma.decompress(raw)).values()))
+    rejected = sum(len(keys) for w in catalog["rejected"].values() for keys in w.values())
+    actual["A02"] = f"{tests} qualification cases with {rejected} individual rejections"
     verify(root / SOURCES["placement"][1], "717f46f96b816afc2671020b4e17ceccd1f1e909")
     result = dict(tasks=[], packages=[], tests=[], contracts=[])
     for line in ITEMS.strip().splitlines():
@@ -176,8 +376,12 @@ def records(root: Path, stamp: dict) -> dict:
             dict(
                 id=name,
                 expected=expected,
-                observed=observed,
-                status="PASS" if name == "WP0" else "PARTIAL",
+                observed=actual.get(name, observed),
+                status="FAIL"
+                if name == "A18" and detector["native"]
+                else "PASS"
+                if name == "WP0"
+                else "PARTIAL",
                 symbol=symbol,
                 test=source,
                 command="bash experiments/" + command,
@@ -186,21 +390,8 @@ def records(root: Path, stamp: dict) -> dict:
                 revision=revision,
             )
         )
-    faults = {
-        "E01": "oracle max_abs",
-        "E02": "layer coverage",
-        "E03": "round median",
-        "E04": "requested schedule",
-        "E05": "pooled p10",
-        "E06": "point coverage",
-        "E07": "router coverage",
-        "E08": "sample count",
-        "P01": "publication precedes contributor",
-        "P02": "lease publication maximum",
-        "P03": "unknown strategy",
-    }
     log = (root / "self-test.log").read_text().splitlines()
-    for name, diagnostic in faults.items():
+    for name, diagnostic in DIAGNOSTICS.items():
         lines = [line for line in log if line.startswith(name + " ")]
         require(len(lines) == 1 and diagnostic in lines[0], "fault outcome " + name)
         result["tests"].append(

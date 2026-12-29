@@ -1,4 +1,4 @@
-{"command":"python -O reports/m5.3.1/experiments/inventory.py --results reports/m5.3.1/results --out /tmp/jqa2/ledger-71fbe1c","commit":"71fbe1c7a0e4b77744f71c948cbf38a0da7e0ef9","dirty":false,"interpreter":"/tmp/jqa2/venv-main/bin/python","time":"2026-12-29T11:47:56.434688+00:00"}
+{"command":"python -O reports/m5.3.1/experiments/inventory.py --results reports/m5.3.1/results --out /dev/shm/a2-8f61210/ledger-1287448","commit":"12874486e2874edfb46e5c12cb9ddd32ddc733ac","dirty":false,"interpreter":"/tmp/jqa2/venv-main/bin/python","time":"2026-12-29T13:38:04.175460+00:00"}
 P01 ('leases', 0) {'selection_ns': 398, 'issue_ns': 400, 'start_ns': 401, 'publish_ns': 480, 'end_ns': 490} plancheck publication precedes contributor at (0, 0)
 P02 ('leases', 0) {'publish_ns': 0} plancheck lease publication maximum at 0
 P03 ('leases', 0) {'strategy': 99} plancheck unknown strategy at 99
@@ -17,10 +17,26 @@ missing () {'publications': {}} plancheck publication domain at 0
 --protocols accepted
 --shared accepted
 --views missing typed trace
+--protocols probe diagnostic bad_after
+--protocols suffix source bad_after
+--protocols schedule path old
+--protocols probe diagnostic drop_slots
+--protocols C2 encoded provider
+--protocols C2 routed coverage
+--protocols C2 requested provider
+--protocols C2 routed price
+--protocols D3 invocation identity
+--protocols D3 executor eligibility
+--protocols D3 output
 --protocols C2 stale resolved table
 --shared shared timing
 --single-row accepted
 --single-row physical single-row eligibility
+--clock-pairs accepted
+--clock-pairs trace phase order
+--clock-pairs trace interval union
+--claim-streams accepted
+--claim-streams foreign physical trace
 --gate missing suites
 --gate missing suites
 positive accepted

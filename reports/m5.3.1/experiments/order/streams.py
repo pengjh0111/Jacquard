@@ -6,7 +6,7 @@ from pathlib import Path
 
 import clock_index
 import isolation
-from archive import serial, strict, write_once
+from archive import mechanism_keys, serial, strict, write_once
 from evidence import digest, require
 from gates import check_physical, parent, physical
 from matrix import SMOKE, SUITES
@@ -78,8 +78,12 @@ def retain(doc: dict, key: tuple, point: dict) -> dict:
     )
 
 
-def extract(lab: Path, path: Path) -> None:
-    entries = [retain(physical(lab, k), k, parent(lab, k)) for k in SUITES["mechanisms"]]
+def keys(workload: str | None) -> tuple:
+    return SUITES["mechanisms"] if workload is None else mechanism_keys(workload)
+
+
+def extract(lab: Path, path: Path, workload: str | None = None) -> None:
+    entries = [retain(physical(lab, k), k, parent(lab, k)) for k in keys(workload)]
     write_once(path, lzma.compress(serial(entries)))
 
 
@@ -146,18 +150,20 @@ def compare(entry: dict, point: dict) -> dict:
     return dict(key=point["key"], layers=point["layers"], pairs=result)
 
 
-def read(path: Path, smoke: Path, mechanisms: Path) -> list:
+def read(path: Path, smoke: Path, mechanisms: Path, workload: str | None = None) -> list:
     captures = set()
-    points = isolation.points(mechanisms.parent, "mechanisms", captures, directory=mechanisms)
+    points = isolation.points(
+        mechanisms.parent, "mechanisms", captures, directory=mechanisms, workload=workload
+    )
     selected = isolation.points(smoke.parent, "smoke", captures, directory=smoke)
     for key in SMOKE:
+        if workload is not None and key[0] != workload:
+            continue
         isolation.contrasts(points[key], selected[key])
     points.update(selected)
     require(len({p["commit"] for p in points.values()}) == 1, "mixed stream revisions")
     records = strict(lzma.decompress(path.read_bytes()))
-    return [
-        compare(doc, points[key]) for key, doc in zip(SUITES["mechanisms"], records, strict=True)
-    ]
+    return [compare(doc, points[key]) for key, doc in zip(keys(workload), records, strict=True)]
 
 
 if __name__ == "__main__":
@@ -166,5 +172,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--lab", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--workload")
     args = parser.parse_args()
-    extract(args.lab, args.out)
+    extract(args.lab, args.out, args.workload)
