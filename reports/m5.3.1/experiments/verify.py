@@ -81,7 +81,9 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--claim-streams", type=Path, nargs=2, metavar=("STREAMS", "SMOKE"))
     mode.add_argument("--clock-pairs", type=Path)
+    mode.add_argument("--smoke-projections", type=Path)
     mode.add_argument("--stream-pair", type=Path)
     mode.add_argument("--frame-handoff", metavar="CODE_SHA")
     mode.add_argument("--regression-shard", metavar="WORKLOAD")
@@ -174,6 +176,14 @@ def main() -> None:
         faults()
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.claim_streams:
+        from order.streams import read
+
+        print(json.dumps(read(*args.claim_streams, args.results), allow_nan=False))
+    elif args.smoke_projections:
+        from gates import smoke_populations
+
+        print(json.dumps(smoke_populations(args.smoke_projections, args.results), allow_nan=False))
     elif args.clock_pairs:
         from gates import six
 

@@ -1,5 +1,5 @@
-a172809575cdc2225ac8f9cd45411f486d196740
-Obtaining file:///tmp/jqa2/guard-clean
+8f612105c3f524a80a986fad75c886b8a7162c4c
+Obtaining file:///tmp/jqa2/frame-clean
   Checking if build backend supports build_editable: started
   Checking if build backend supports build_editable: finished with status 'done'
   Preparing editable metadata (pyproject.toml): started
@@ -7,17 +7,17 @@ Obtaining file:///tmp/jqa2/guard-clean
 Requirement already satisfied: torch>=2.6 in /root/.venvs/mpk/lib/python3.10/site-packages (from jacquard==0.1.0) (2.8.0)
 Requirement already satisfied: numpy>=1.26 in /root/.venvs/mpk/lib/python3.10/site-packages (from jacquard==0.1.0) (2.2.6)
 Requirement already satisfied: pyyaml>=6.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from jacquard==0.1.0) (6.0.3)
-Requirement already satisfied: pytest==8.4.2 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from jacquard==0.1.0) (8.4.2)
-Requirement already satisfied: lit==18.1.8 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from jacquard==0.1.0) (18.1.8)
-Requirement already satisfied: ruff==0.14.14 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from jacquard==0.1.0) (0.14.14)
+Requirement already satisfied: pytest==8.4.2 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from jacquard==0.1.0) (8.4.2)
+Requirement already satisfied: lit==18.1.8 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from jacquard==0.1.0) (18.1.8)
+Requirement already satisfied: ruff==0.14.14 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from jacquard==0.1.0) (0.14.14)
 Requirement already satisfied: transformers==4.57.1 in /root/.venvs/mpk/lib/python3.10/site-packages (from jacquard==0.1.0) (4.57.1)
 Requirement already satisfied: safetensors==0.8.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from jacquard==0.1.0) (0.8.0)
-Requirement already satisfied: exceptiongroup>=1 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (1.3.2)
-Requirement already satisfied: iniconfig>=1 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (2.3.1)
-Requirement already satisfied: packaging>=20 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (26.4)
-Requirement already satisfied: pluggy<2,>=1.5 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (1.7.0)
-Requirement already satisfied: pygments>=2.7.2 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (2.21.0)
-Requirement already satisfied: tomli>=1 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (2.5.0)
+Requirement already satisfied: exceptiongroup>=1 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (1.3.2)
+Requirement already satisfied: iniconfig>=1 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (2.3.1)
+Requirement already satisfied: packaging>=20 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (26.4)
+Requirement already satisfied: pluggy<2,>=1.5 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (1.7.0)
+Requirement already satisfied: pygments>=2.7.2 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (2.21.0)
+Requirement already satisfied: tomli>=1 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from pytest==8.4.2->jacquard==0.1.0) (2.5.0)
 Requirement already satisfied: filelock in /root/.venvs/mpk/lib/python3.10/site-packages (from transformers==4.57.1->jacquard==0.1.0) (4.1.0)
 Requirement already satisfied: huggingface-hub<1.0,>=0.34.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from transformers==4.57.1->jacquard==0.1.0) (0.36.2)
 Requirement already satisfied: regex!=2019.12.17 in /root/.venvs/mpk/lib/python3.10/site-packages (from transformers==4.57.1->jacquard==0.1.0) (2026.9.29)
@@ -26,7 +26,7 @@ Requirement already satisfied: tokenizers<=0.23.0,>=0.22.0 in /root/.venvs/mpk/l
 Requirement already satisfied: tqdm>=4.27 in /root/.venvs/mpk/lib/python3.10/site-packages (from transformers==4.57.1->jacquard==0.1.0) (4.70.1)
 Requirement already satisfied: fsspec>=2023.5.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from huggingface-hub<1.0,>=0.34.0->transformers==4.57.1->jacquard==0.1.0) (2026.9.0)
 Requirement already satisfied: hf-xet<2.0.0,>=1.1.3 in /root/.venvs/mpk/lib/python3.10/site-packages (from huggingface-hub<1.0,>=0.34.0->transformers==4.57.1->jacquard==0.1.0) (1.7.0)
-Requirement already satisfied: typing-extensions>=3.7.4.3 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from huggingface-hub<1.0,>=0.34.0->transformers==4.57.1->jacquard==0.1.0) (4.16.0)
+Requirement already satisfied: typing-extensions>=3.7.4.3 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from huggingface-hub<1.0,>=0.34.0->transformers==4.57.1->jacquard==0.1.0) (4.16.0)
 Requirement already satisfied: sympy>=1.13.3 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (1.14.0)
 Requirement already satisfied: networkx in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (3.4.2)
 Requirement already satisfied: jinja2 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (3.1.6)
@@ -45,7 +45,7 @@ Requirement already satisfied: nvidia-nvtx-cu12==12.8.90 in /root/.venvs/mpk/lib
 Requirement already satisfied: nvidia-nvjitlink-cu12==12.8.93 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (12.8.93)
 Requirement already satisfied: nvidia-cufile-cu12==1.13.1.3 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (1.13.1.3)
 Requirement already satisfied: triton==3.4.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from torch>=2.6->jacquard==0.1.0) (3.4.0)
-Requirement already satisfied: setuptools>=40.8.0 in /tmp/jqa2/venv-guard-clean/lib/python3.10/site-packages (from triton==3.4.0->torch>=2.6->jacquard==0.1.0) (84.2.1)
+Requirement already satisfied: setuptools>=40.8.0 in /tmp/jqa2/venv-frame-clean/lib/python3.10/site-packages (from triton==3.4.0->torch>=2.6->jacquard==0.1.0) (84.2.1)
 Requirement already satisfied: mpmath<1.4,>=1.1.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from sympy>=1.13.3->torch>=2.6->jacquard==0.1.0) (1.3.0)
 Requirement already satisfied: MarkupSafe>=2.0 in /root/.venvs/mpk/lib/python3.10/site-packages (from jinja2->torch>=2.6->jacquard==0.1.0) (3.0.4)
 Requirement already satisfied: charset_normalizer<4,>=2 in /root/.venvs/mpk/lib/python3.10/site-packages (from requests->transformers==4.57.1->jacquard==0.1.0) (3.5.2)
@@ -56,104 +56,104 @@ Building wheels for collected packages: jacquard
   Building editable for jacquard (pyproject.toml): started
   Building editable for jacquard (pyproject.toml): still running...
   Building editable for jacquard (pyproject.toml): finished with status 'done'
-  Created wheel for jacquard: filename=jacquard-0.1.0-cp310-cp310-linux_x86_64.whl size=10006762 sha256=0596064d7d46452acb05eee590e46567b2a7381def9430b8786f0fee363e6f11
-  Stored in directory: /tmp/pip-ephem-wheel-cache-bhg__crq/wheels/52/c3/0f/cf66ec4c2dcd98bcc6342eba265fca58294111b33b136fac01
+  Created wheel for jacquard: filename=jacquard-0.1.0-cp310-cp310-linux_x86_64.whl size=10007732 sha256=64732ff3e68a0acd57790cbb297098269babc6215be6027b4eb88173fb1f76ab
+  Stored in directory: /tmp/pip-ephem-wheel-cache-kc7ka3vi/wheels/d9/a0/62/8ae93e13842c1379d6ff7f0148c1a43f977b0830ee67d4ec97
 Successfully built jacquard
 Installing collected packages: jacquard
 Successfully installed jacquard-0.1.0
 -- Testing: 32 tests, 32 workers --
 Testing:  0.. 10.. 20.. 30.. 40.. 50.. 60.. 70.. 80.. 90..
 
-Testing Time: 0.69s
+Testing Time: 0.68s
 
 Total Discovered Tests: 32
   Passed: 32 (100.00%)
-Internal ctest changing into directory: /tmp/jqa2/guard-clean/build/tests/lib
-Test project /tmp/jqa2/guard-clean/build/tests/lib
+Internal ctest changing into directory: /tmp/jqa2/frame-clean/build/tests/lib
+Test project /tmp/jqa2/frame-clean/build/tests/lib
       Start  1: test_smoke
- 1/37 Test  #1: test_smoke .......................   Passed    0.71 sec
+ 1/37 Test  #1: test_smoke .......................   Passed    0.62 sec
       Start  2: test_counters
- 2/37 Test  #2: test_counters ....................   Passed    0.49 sec
+ 2/37 Test  #2: test_counters ....................   Passed    0.52 sec
       Start  3: test_gather_rows
- 3/37 Test  #3: test_gather_rows .................   Passed    0.52 sec
+ 3/37 Test  #3: test_gather_rows .................   Passed    0.53 sec
       Start  4: test_epilogues
- 4/37 Test  #4: test_epilogues ...................   Passed    0.49 sec
+ 4/37 Test  #4: test_epilogues ...................   Passed    0.54 sec
       Start  5: test_topk_select
- 5/37 Test  #5: test_topk_select .................   Passed    0.49 sec
+ 5/37 Test  #5: test_topk_select .................   Passed    0.52 sec
       Start  6: test_cluster
- 6/37 Test  #6: test_cluster .....................   Passed    0.48 sec
+ 6/37 Test  #6: test_cluster .....................   Passed    0.52 sec
       Start  7: test_remote
- 7/37 Test  #7: test_remote ......................   Passed    0.51 sec
+ 7/37 Test  #7: test_remote ......................   Passed    0.52 sec
       Start  8: test_tma_ext
- 8/37 Test  #8: test_tma_ext .....................   Passed    0.47 sec
+ 8/37 Test  #8: test_tma_ext .....................   Passed    0.48 sec
       Start  9: test_bulk
- 9/37 Test  #9: test_bulk ........................   Passed    0.48 sec
+ 9/37 Test  #9: test_bulk ........................   Passed    0.52 sec
       Start 10: test_async
-10/37 Test #10: test_async .......................   Passed    0.47 sec
+10/37 Test #10: test_async .......................   Passed    0.58 sec
       Start 11: test_reduce
-11/37 Test #11: test_reduce ......................   Passed    0.48 sec
+11/37 Test #11: test_reduce ......................   Passed    0.55 sec
       Start 12: test_policy
-12/37 Test #12: test_policy ......................   Passed    0.54 sec
+12/37 Test #12: test_policy ......................   Passed    0.51 sec
       Start 13: test_control
-13/37 Test #13: test_control .....................   Passed    0.51 sec
+13/37 Test #13: test_control .....................   Passed    0.52 sec
       Start 14: test_rs
-14/37 Test #14: test_rs ..........................   Passed    0.50 sec
+14/37 Test #14: test_rs ..........................   Passed    0.53 sec
       Start 15: test_continuation
-15/37 Test #15: test_continuation ................   Passed    0.58 sec
+15/37 Test #15: test_continuation ................   Passed    0.52 sec
       Start 16: test_tma_rows
-16/37 Test #16: test_tma_rows ....................   Passed    0.48 sec
+16/37 Test #16: test_tma_rows ....................   Passed    0.57 sec
       Start 17: test_tma_page
-17/37 Test #17: test_tma_page ....................   Passed    0.53 sec
+17/37 Test #17: test_tma_page ....................   Passed    0.60 sec
       Start 18: test_mma_step
-18/37 Test #18: test_mma_step ....................   Passed    1.81 sec
+18/37 Test #18: test_mma_step ....................   Passed    2.49 sec
       Start 19: test_warp_dot
-19/37 Test #19: test_warp_dot ....................   Passed    0.49 sec
+19/37 Test #19: test_warp_dot ....................   Passed    0.53 sec
       Start 20: test_router_rows
-20/37 Test #20: test_router_rows .................   Passed    0.48 sec
+20/37 Test #20: test_router_rows .................   Passed    0.52 sec
       Start 21: test_combine_unit
 21/37 Test #21: test_combine_unit ................   Passed    0.52 sec
       Start 22: test_lease_table
-22/37 Test #22: test_lease_table .................   Passed    0.48 sec
+22/37 Test #22: test_lease_table .................   Passed    0.53 sec
       Start 23: test_progress
-23/37 Test #23: test_progress ....................   Passed    0.47 sec
+23/37 Test #23: test_progress ....................   Passed    0.80 sec
       Start 24: test_leases
-24/37 Test #24: test_leases ......................   Passed    0.50 sec
+24/37 Test #24: test_leases ......................   Passed    0.70 sec
       Start 25: test_ready
-25/37 Test #25: test_ready .......................   Passed    0.49 sec
+25/37 Test #25: test_ready .......................   Passed    0.73 sec
       Start 26: test_last_arrival
-26/37 Test #26: test_last_arrival ................   Passed    0.57 sec
+26/37 Test #26: test_last_arrival ................   Passed    0.51 sec
       Start 27: test_select_lists
-27/37 Test #27: test_select_lists ................   Passed    0.45 sec
+27/37 Test #27: test_select_lists ................   Passed    0.64 sec
       Start 28: test_bootstrap
-28/37 Test #28: test_bootstrap ...................   Passed    0.63 sec
+28/37 Test #28: test_bootstrap ...................   Passed    0.68 sec
       Start 29: test_worker
-29/37 Test #29: test_worker ......................   Passed    0.48 sec
+29/37 Test #29: test_worker ......................   Passed    0.53 sec
       Start 30: test_dispatch
-30/37 Test #30: test_dispatch ....................   Passed    0.53 sec
+30/37 Test #30: test_dispatch ....................   Passed    0.54 sec
       Start 31: test_expert
-31/37 Test #31: test_expert ......................   Passed    0.58 sec
+31/37 Test #31: test_expert ......................   Passed    0.51 sec
       Start 32: test_controller
-32/37 Test #32: test_controller ..................   Passed    0.49 sec
+32/37 Test #32: test_controller ..................   Passed    0.53 sec
       Start 33: test_router_mma
-33/37 Test #33: test_router_mma ..................   Passed    0.46 sec
+33/37 Test #33: test_router_mma ..................   Passed    0.55 sec
       Start 34: test_page_pool
-34/37 Test #34: test_page_pool ...................   Passed    0.47 sec
+34/37 Test #34: test_page_pool ...................   Passed    0.53 sec
       Start 35: test_fragment
-35/37 Test #35: test_fragment ....................   Passed    0.74 sec
+35/37 Test #35: test_fragment ....................   Passed    0.76 sec
       Start 36: test_local_set
-36/37 Test #36: test_local_set ...................   Passed    0.47 sec
+36/37 Test #36: test_local_set ...................   Passed    0.48 sec
       Start 37: test_issue
-37/37 Test #37: test_issue .......................   Passed    0.47 sec
+37/37 Test #37: test_issue .......................   Passed    0.54 sec
 
 100% tests passed, 0 tests failed out of 37
 
-Total Test time (real) =  20.34 sec
+Total Test time (real) =  22.83 sec
 ........................................................................ [ 18%]
 ........................................................................ [ 37%]
 ........................................................................ [ 55%]
 ........................................................................ [ 74%]
-................s....................................................... [ 93%]
-...........................                                              [100%]
-386 passed, 1 skipped in 1425.88s (0:23:45)
+..................s..................................................... [ 92%]
+.............................                                            [100%]
+388 passed, 1 skipped in 1323.01s (0:22:03)
 All checks passed!
-50 files already formatted
+51 files already formatted

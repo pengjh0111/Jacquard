@@ -754,7 +754,10 @@ the sections above. The post-D28 observations have their own root.
 ```bash
 exp=reports/m5.3.1/experiments
 rev=f429b6a2fdb9bbfffd3b52ac09c8b94ce39ec8da
-dir=reports/m5.3.1/results/layout-f429b6a
+old="$LAB/earlier-controls"
+mkdir "$old"
+git archive 8f612105c3f524a80a986fad75c886b8a7162c4c reports/m5.3.1/results/{layout-f429b6a,segments-c912339,workers,fixed,contracts} | tar -xf - -C "$old"
+dir="$old/reports/m5.3.1/results/layout-f429b6a"
 bash "$exp/verify.sh" --views --padded --results "$dir"
 bash "$exp/verify.sh" --protocols "$rev" --results "$dir"
 bash "$exp/verify.sh" --shared "$rev" --results "$dir"
@@ -1378,3 +1381,53 @@ bash "$exp/verify.sh" --visibility "$(git rev-parse dcaf0d5)" \
 ```
 
 The last command returns 2 for the unresolved visibility finding.
+
+### Physical evidence audit
+
+The following checks use the local partial archive only. The detector
+command must reject this particular archive. The code below checks both
+the exit status and the rejection category. Use a fresh temporary path
+for the diagnostic message.
+
+```bash
+exp=reports/m5.3.1/experiments
+res=reports/m5.3.1/results
+rev=8f612105c3f524a80a986fad75c886b8a7162c4c
+bash "$exp/verify.sh" --self-test
+bash "$exp/verify.sh" --frame-handoff "$rev" --results "$res/frames-8f61210.json.xz"
+bash "$exp/verify.sh" --protocols "$rev" --results "$res/segments-8f61210"
+bash "$exp/verify.sh" --views --segmented --results "$res/segments-8f61210"
+bash "$exp/verify.sh" --shared "$rev" --results "$res/segments-8f61210"
+bash "$exp/verify.sh" --paired mechanisms --results "$res/mechanisms-dcaf0d5"
+bash "$exp/verify.sh" --claim-streams "$res/streams-dcaf0d5.json.xz" \
+  "$res/smoke-dcaf0d5" --results "$res/mechanisms-dcaf0d5"
+bash "$exp/verify.sh" --regression-shard W1 --results "$res/regression-W1-dcaf0d5"
+log=$(mktemp)
+status=0
+bash "$exp/verify.sh" --detectors "$rev" --results "$res/barriers-8f61210.json.xz" 2>"$log" || status=$?
+test "$status" = 2 && grep -Fx 'rejected: native sanitizer failures' "$log"
+```
+
+For the matched subset in the report use the rows of the paired
+mechanism result, requiring both allocation equalities. For the
+clean subset also require an empty final drift map. Compute geometric
+means over the last ratios. The physical comparison returns pairs in
+F0 versus F1 and F1 versus F2 order. Sum exact and permutation over
+layers. Sum same_ctas and ctas over active CTA instances across the
+same keys. Ticket numbers alone never define a WG's local order.
+
+For a new intermediate study, use the native jobs described in
+[Linking physical execution](#linking-physical-execution-to-measured-graphs).
+The first command below needs all 97 physical observations. The
+population command uses cases 0, 1, 3 and 4 and the six-key parent
+suite. The full gate additionally consumes 2 and 5. Run these
+commands with the offline driver checkout on PYTHONPATH.
+
+```bash
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+python -O "$exp/order/streams.py" --lab "$LAB" --out "$LAB/streams.json.xz"
+python -O "$exp/gates.py" --lab "$LAB" --smoke "$LAB/results/smoke" \
+  --out "$LAB/distribution.jsonl.xz" --projections
+bash "$exp/verify.sh" --smoke-projections "$LAB/distribution.jsonl.xz" \
+  --results "$LAB/results/smoke"
+```

@@ -177,8 +177,9 @@ def verify_fixture(path: Path, diagnostic: str | None) -> None:
 def protocol_faults() -> None:
     """Reopen real commits, then independently remove or substitute one witness."""
     root = HERE.parent / "results"
+    protocols = root / "segments-dcaf0d5"
     control = "C2.json.gz"
-    row = strict(gzip.decompress((root / "contracts" / control).read_bytes()))
+    row = strict(gzip.decompress((protocols / "contracts" / control).read_bytes()))
     sha = row["stamp"]["commit"]
 
     def invoke(folder, option, reason=None):
@@ -194,14 +195,72 @@ def protocol_faults() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        for name in ("typed", "workers", "shared"):
-            unpack(root / name, folder / name)
+        unpack(root / "typed", folder / "typed")
+        unpack(protocols / "shared", folder / "shared")
+        unpack(protocols / "workers", folder / "workers")
         for name in ("contracts", "fixed"):
-            shutil.copytree(root / name, folder / name)
+            shutil.copytree(protocols / name, folder / name)
         for option in (["--views"], ["--protocols", sha], ["--shared", sha]):
             invoke(folder, option)
         (folder / "typed" / "W1-internal" / "cut2" / "native.json.gz").unlink()
         invoke(folder, ["--views"], "missing typed trace")
+
+        def damage(file, reason, change):
+            original = file.read_bytes()
+            data = strict(gzip.decompress(original))
+            change(data)
+            changed = serial(data)
+            if changed == serial(strict(gzip.decompress(original))):
+                raise RuntimeError("fault not injected " + reason)
+            try:
+                file.write_bytes(gzip.compress(changed))
+                invoke(folder, ["--protocols", sha], reason)
+            finally:
+                file.write_bytes(original)
+
+        def replace_feed(record):
+            before, after = record["before"], record["after"]
+            old = zlib.decompress(base64.b64decode(before["words"]))
+            image = bytearray(zlib.decompress(base64.b64decode(after["words"])))
+            # Restore the token-major supplier from the original device table,
+            # preserving the new prices, service request and schedule.
+            token = after["table"]["strategy"][0]["token_rows"]
+            index = len(image) // 4 - after["limits"]["max_tokens"] - 9 - 256 + 128 + token // 64
+            image[index * 4 : (index + 1) * 4] = old[index * 4 : (index + 1) * 4]
+            after["words"] = base64.b64encode(zlib.compress(image)).decode()
+
+        def duplicate(record):
+            leases = record["before"]["routed"]
+            leases.append(leases[0])
+
+        def charge(record):
+            record["after"]["routed"][0][8] += 1
+
+        def change_executor(record):
+            fields = record["fields"]
+            job = next(r for r in record["trace"] if r[fields.index("kind")] == 4)
+            job[fields.index("warp")] = len(record["masks"])
+
+        suite = folder / "contracts/contracts.json.gz"
+        damage(
+            suite,
+            "probe diagnostic bad_after",
+            lambda d: d["cases"]["bad_after"].update(expected="parse", observed="parse error"),
+        )
+        damage(suite, "suffix source bad_after", lambda d: d["cases"]["bad_after"].update(stage=9))
+        damage(
+            suite, "schedule path old", lambda d: d["cases"]["update_old"].update(incremental=False)
+        )
+        damage(suite, "probe diagnostic drop_slots", lambda d: d["cases"]["drop_slots"].pop("exit"))
+        image = folder / "contracts" / control
+        worker = folder / "workers/W1/delegate.json.gz"
+        damage(image, "C2 encoded provider", replace_feed)
+        damage(image, "C2 routed coverage", duplicate)
+        damage(image, "C2 requested provider", lambda d: d.update(request={}))
+        damage(image, "C2 routed price", charge)
+        damage(worker, "D3 invocation identity", lambda d: d["stamp"].update(uuid="unrelated"))
+        damage(worker, "D3 executor eligibility", change_executor)
+        damage(worker, "D3 output", lambda d: d.update(output=hashlib.sha256(b"other").hexdigest()))
         row["after"]["table"] = row["before"]["table"]
         (folder / "contracts" / control).write_bytes(gzip.compress(serial(row)))
         invoke(folder, ["--protocols", sha], "C2 stale resolved table")
@@ -218,6 +277,30 @@ def protocol_faults() -> None:
         damaged = folder / "missing-hit.json.xz"
         damaged.write_bytes(lzma.compress(serial(record)))
         invoke(damaged, ["--single-row"], "physical single-row eligibility")
+        smoke = root / "smoke-dcaf0d5"
+        physical = root / "physical-repeat-dcaf0d5.json.xz"
+        invoke(smoke, ["--clock-pairs", str(physical)])
+        for name, reason in (
+            ("first_issue", "trace phase order"),
+            ("union", "trace interval union"),
+        ):
+            records = strict(lzma.decompress(physical.read_bytes()))
+            layer = records[0]["arms"][0]["layers"][0]
+            if name == "union":
+                del layer["union"]["supply"]
+            else:
+                layer[name] = layer["duration"] + 1
+            bad = folder / (name + ".json.xz")
+            bad.write_bytes(lzma.compress(serial(records)))
+            invoke(smoke, ["--clock-pairs", str(bad)], reason)
+        streams = root / "streams-dcaf0d5.json.xz"
+        mechanisms = root / "mechanisms-dcaf0d5"
+        invoke(mechanisms, ["--claim-streams", str(streams), str(smoke)])
+        entries = strict(lzma.decompress(streams.read_bytes()))
+        entries[0]["arms"]["jq-f0"][0]["trace"] = hashlib.sha256(b"other").hexdigest()
+        bad = folder / "swapped.json.xz"
+        bad.write_bytes(lzma.compress(serial(entries)))
+        invoke(mechanisms, ["--claim-streams", str(bad), str(smoke)], "foreign physical trace")
         for gate in ("G0", "G1"):
             invoke(folder, ["--gate", gate], "missing suites")
 

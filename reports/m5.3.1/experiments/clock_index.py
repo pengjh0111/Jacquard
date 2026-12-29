@@ -9,7 +9,7 @@ from statistics import median
 from archive import serial, strict, write_once
 from causality import compare
 from evidence import check_replays, digest, numeric, require
-from matrix import SMOKE
+from matrix import SMOKE, WORKLOADS
 
 CASES = (*SMOKE, ("W3", "hot:8", 1024))
 METHODS = ("jq-f0", "jq-f1", "jq-f2")
@@ -33,6 +33,44 @@ def extract(lab: Path, index: int) -> dict:
     require(strict((lab / f"timeline-{index}.json").read_bytes()) == arms, "stale clock reduction")
     logs = [strict((root / arm["method"] / "observation.json").read_bytes()) for arm in arms]
     return dict(arms=arms, logs=logs)
+
+
+def check_intervals(stats: dict, shared: bool) -> None:
+    # First and last activity need not be on the same chain or SM. Bound
+    # the extrema by completed work without serializing unrelated CTAs.
+    start = stats["first"]
+    if shared:
+        require(stats["shared"] is not None and stats["shared"] > 0, "shared clock")
+        start = min(start, stats["shared"])
+    else:
+        require(stats["shared"] is None, "unexpected shared clock")
+    spans = stats["union"]
+    require(
+        0 <= stats["first_issue"] <= start
+        and stats["first"]
+        <= stats["last"]
+        <= stats["last_combine"]
+        <= stats["last_notify"]
+        <= stats["duration"]
+        and 0 <= stats["placement"] <= stats["first"]
+        and 0 <= stats["first_pack_done"] <= stats["first"]
+        and 0 <= stats["last_open"] <= stats["duration"],
+        "trace phase order",
+    )
+    require(
+        spans.keys() == {"issue", "supply", "mma", "epilogue", "release", "combine"}
+        and all(0 <= d <= stats["covered"] for d in spans.values())
+        and stats["covered"] <= min(sum(spans.values()), stats["duration"])
+        and spans["mma"] <= stats["last"] - start
+        and stats["gaps"] == stats["chains"] - stats["distinct_executors"] >= 0
+        and 0 <= stats["gap_union"] <= stats["last"] - start
+        and (
+            0 <= stats["gap_p50"] <= stats["gap_union"]
+            if stats["gaps"]
+            else stats["gap_p50"] is None and stats["gap_union"] == 0
+        ),
+        "trace interval union",
+    )
 
 
 def check(record: dict, key: tuple, revision: str) -> list:
@@ -100,9 +138,10 @@ def check(record: dict, key: tuple, revision: str) -> list:
                 == stats["last"] + stats["tail"]
                 == stats["covered"] + stats["uncovered"]
                 and 0 <= stats["earlier"] <= stats["down"]
-                and all(0 <= d <= stats["covered"] for d in stats["union"].values()),
+                and 0 <= stats["delegated"] <= stats["chains"],
                 "trace durations",
             )
+            check_intervals(stats, bool(WORKLOADS[key[0]][-1]))
         runs = log["timing"]
         require(len(runs) == 6 and len(row["perturbation"]) == 3, "trace perturbation")
         for sample in runs:

@@ -58,6 +58,32 @@ def check_physical(doc: dict, key: tuple, point: dict) -> dict:
     return dict(key=key, drift=drift, **order.compare(doc, doc["streams"]))
 
 
+def pack_populations(lab: Path, path: Path, cases: tuple) -> None:
+    rows = []
+    for key in cases:
+        j = distribution.CASES.index(key)
+        raw = lzma.decompress((lab / f"dist-{j}" / "observations.json.xz").read_bytes())
+        distribution.verify(strict(raw), parent(lab, key), key)
+        rows.append(raw + b"\n")
+    write_once(path, event_codec.pack(b"".join(rows)))
+
+
+def populations(path: Path, points: dict, cases: tuple) -> list:
+    with lzma.open(path, "rb") as source:
+        return [
+            distribution.verify(event_codec.decode(line), points[key], key)
+            for key, line in zip(cases, source, strict=True)
+        ]
+
+
+def smoke_populations(path: Path, smoke: Path, *, lab: Path | None = None) -> list:
+    points = isolation.points(smoke.parent, "smoke", set(), directory=smoke)
+    cases = tuple(k for k in distribution.CASES if k in SMOKE)
+    if lab is not None:
+        pack_populations(lab, path, cases)
+    return populations(path, points, cases)
+
+
 def pack(lab: Path, root: Path, revision: str) -> None:
     diagnostics.projections(lab, root / "dense", revision, dot=True)
     target = root / "order"
@@ -71,12 +97,7 @@ def pack(lab: Path, root: Path, revision: str) -> None:
             check_physical(doc, key, parent(lab, key))
             docs.append(doc)
         write_once(target / (w + ".json.xz"), lzma.compress(serial(docs)))
-    rows = []
-    for j, key in enumerate(distribution.CASES):
-        raw = lzma.decompress((lab / f"dist-{j}" / "observations.json.xz").read_bytes())
-        distribution.verify(strict(raw), parent(lab, key), key)
-        rows.append(raw + b"\n")
-    write_once(root / "distribution.jsonl.xz", event_codec.pack(b"".join(rows)))
+    pack_populations(lab, root / "distribution.jsonl.xz", distribution.CASES)
     for label in ("smoke", "mechanisms"):
         write_once(
             root / (label + ".json.xz"),
@@ -102,7 +123,6 @@ def rebuild(root: Path, revision: str) -> dict:
         isolation.contrasts(base[key], item)
     selected = base | studies["smoke"]
     layers = []
-    population = []
     for w in WORKLOADS:
         keys = [k for k in SUITES["mechanisms"] if k[0] == w]
         records = strict(lzma.decompress((root / "order" / (w + ".json.xz")).read_bytes()))
@@ -112,9 +132,7 @@ def rebuild(root: Path, revision: str) -> dict:
         projection_check.verify(
             root / "dense" / (w + ".jsonl.xz"), w, dot=True, revision=revision, devices=uuids
         )
-    with lzma.open(root / "distribution.jsonl.xz", "rb") as f:
-        for key, line in zip(distribution.CASES, f, strict=True):
-            population.append(distribution.verify(event_codec.decode(line), selected[key], key))
+    population = populations(root / "distribution.jsonl.xz", selected, distribution.CASES)
     return dict(isolation=groups, physical=layers, populations=population)
 
 
@@ -190,5 +208,7 @@ if __name__ == "__main__":
     parser.add_argument("--lab", required=True, type=Path)
     parser.add_argument("--smoke", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--projections", action="store_true")
     args = parser.parse_args()
-    print(six(args.out, args.smoke, lab=args.lab))
+    reader = smoke_populations if args.projections else six
+    print(reader(args.out, args.smoke, lab=args.lab))
