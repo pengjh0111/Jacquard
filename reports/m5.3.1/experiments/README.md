@@ -1079,3 +1079,64 @@ bash "$exp/verify.sh" --catalog --results "$res/qualification-dcaf0d5.json.xz"
 The two calibration-independent router observations use the same device.
 The admission catalog is version-specific. Generate a fresh catalog on
 the build under test before release collection.
+
+### Linking physical execution to measured graphs
+
+Use a separate active native environment for dcaf0d5 and an absolute
+path to the clean experiment checkout in exp. Keep each workload on
+the UUID used for its timing study. The following commands assume that
+smoke and mechanisms have already run at seed 919. Each suite can be
+sharded by workload as above. Allow 12 hours per physical workload,
+two hours per population and scratch space for all weights and traces.
+Run on one idle device at a time per key. The ceiling suites accept
+a separate diagnostic driver and record its revision and file digest.
+Use the registered native driver for the release.
+
+```sh
+export JQ_NATIVE_ROOT=/scratch/qualified
+export CUDA_VISIBLE_DEVICES=0
+exp=/scratch/experiment-checkout/reports/m5.3.1/experiments
+for cap in 160 192; do
+  bash "$exp/run.sh" --suite "ceiling$cap" --seed 919 --out "$LAB/ceiling$cap"
+done
+for i in 0 1 2 3 4 5 6; do
+  bash "$JQ_NATIVE_ROOT/reports/m5.3.1/experiments/timeline/run.sh" --index "$i" --out "$LAB/clocks-$i"
+  bash "$exp/verify.sh" --timeline "$LAB/clocks-$i" > "$LAB/timeline-$i.json"
+done
+mkdir "$LAB/order"
+for w in W1 W2 W3 W4 W5; do
+  bash "$JQ_NATIVE_ROOT/reports/m5.3.1/experiments/levels/run.sh" --dot --workload "$w" --out "$LAB/dense-$w"
+  bash "$exp/order/run.sh" --workload "$w" --lab "$LAB" --out "$LAB/order/$w"
+done
+for i in 0 1 2 3 4 5; do
+  bash "$exp/distribution/run.sh" --lab "$LAB" --case "$i" --out "$LAB/dist-$i"
+done
+```
+
+Population order is W1 natural B=1 and 64, W3 hot:8 B=1024, W4
+and W5 natural B=1024, then W1 external using the captured first
+layer at B=1. The reader rebuilds all graph denominators, task counts
+and per-expert score vectors. The parent digest covers the entire
+original timing point. The physical reader uses the seven timeline
+inputs and observes the remaining 90 keys in separate calls. These
+instrumented replays are excluded from ranking.
+
+The commands below check the retained six-key sample, including
+the known timing disturbance in one separate W4 trace.
+
+```sh
+res="$exp/../results"
+bash "$exp/verify.sh" --paired smoke --results "$res/smoke-interrupted-dcaf0d5"
+bash "$exp/verify.sh" --paired smoke --results "$res/smoke-dcaf0d5"
+bash "$exp/verify.sh" --clock-pairs "$res/physical-dcaf0d5.json.xz" --results "$res/smoke-dcaf0d5"
+bash "$exp/verify.sh" --views --segmented --results "$res/segments-dcaf0d5"
+bash "$exp/verify.sh" --shared dcaf0d5111459ff16c9af849eb1e4129b8ed40a6 --results "$res/segments-dcaf0d5"
+python -O "$exp/gates.py" --lab "$LAB" --smoke "$LAB/results/smoke" --out "$LAB/physical.json.xz"
+bash "$exp/verify.sh" --isolation original --results "$LAB/results"
+bash "$exp/verify.sh" --isolation full --results "$LAB/results"
+```
+
+The complete archive requires the protocol inputs, ceilings, physical
+and population data plus ledger.json and self-test.log at LAB root.
+The ledger must reference the actual packaged artifacts. The current
+historical coverage index is partial and cannot sign a new release.

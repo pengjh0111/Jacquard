@@ -14,10 +14,10 @@ All historical measurements are controls only.
 | A02 | Strong tuned controls | WP1, WP5 | PARTIAL · 240 admission cases at dcaf0d5, release open |
 | A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · shared replay repaired, 71 keys plus 26 bridges at 5840d71 |
 | A04 | Direct and fixed queue | WP5 L4 | PARTIAL · 71 paired keys at 5840d71, local order and resource controls open |
-| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · three physical arms and W1 trace, peer attribution open |
-| A06 | Linked record identity | WP2 D2 | PARTIAL · 410 linked rows across 30 traces at c912339, final repeat pending |
-| A07 | Physical address and layout | WP2 D2 | PARTIAL · offset, pitch and two disjoint panels measured at c912339, aligned panels only |
-| A08 | Coverage and publication | WP2 D1 | PARTIAL · 126 early issues over 9216 Down leases at c912339, lifecycle open |
+| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · 13 rotations and three WG streams per layer at dcaf0d5, drift and peer attribution open |
+| A06 | Linked record identity | WP2 D2 | PARTIAL · 30 traces repeated at dcaf0d5, release linkage pending |
+| A07 | Physical address and layout | WP2 D2 | PARTIAL · offset, pitch and two disjoint panels repeated at dcaf0d5, aligned panels only |
+| A08 | Coverage and publication | WP2 D1 | PARTIAL · 125 early issues over 9216 Down leases at dcaf0d5, lifecycle open |
 | A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and 13 late rejections at f429b6a, reachability open |
 | A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
 | A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 26b0052 on 18 F0/F1/F2 comparisons, automatic service and L5 open |
@@ -138,6 +138,9 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D43 | WP8 Torch Grouped router | Compile projection and softmax together or materialize the declared logit tensor inside the graph | Pass the BF16 projection result to the compiled route and experts. Preserve automatic tuning and the same operations in the timed graph | rounding/observe.py and rounding-c912339.json.xz | Affected peer must qualify again. The change does not alter Jacquard or any installed competitor | dcaf0d5 |
 | M5.3.1-D44 | WP1 and WP8 release statistics | Sign a seed alone or bind input generation, eligibility and reduction to one revision | Bind qualification, source, calibration, policy, tuning files and statistics before generating holdout inputs. Repeat semantic checks before ranking and retain per-key drift and input equivalence | freeze.py, archive.py, release.py | Prior pilot data cannot pass the release gate. An external provenance system would be needed to authenticate coordinated rewrites | dcaf0d5 |
 | M5.3.1-D45 | WP6 X4 repeat linkage | Treat both runs as separate samples or pair each repeated key | Recheck both sweeps, match device, operands, executable SASS, schedules, ticket order and outputs, then resample the 35 paired keys | ack/repeat.py and wide-8e0ca8f.json.xz | Separate compilations retain distinct cubin digests. Natural Direct coverage alone cannot establish automatic promotion | WP6 repeat |
+| M5.3.1-D46 | WP5 observation linkage | Match by shape or by the measured execution | Require the same native revision, UUID, tensors, replay results, generated template and ordinary SASS. Record each physical WG stream apart from the CTA ticket order | gates.py, order/check.py and physical-dcaf0d5.json.xz | Keeps different legal interleavings visible and excludes unmatched clocks from causal use | WP5 linkage |
+| M5.3.1-D47 | WP5 resource controls | Treat a shared flag as a resource match or intervene on the compiler ceiling | Measure two more ceilings across the same six inputs. Require actual allocation and a drift-free pair for each contrast | isolation.py and smoke-dcaf0d5 | Intervention can change instructions. Keep each cap separate from the native estimates | WP5 linkage |
+| M5.3.1-D48 | WP5 projection population | Extrapolate from isolated rows or replay all experts | Reconstruct each layer from the measured graph, verify slot order and compare every complete projection with its reference | distribution/collect.py and distribution/check.py | Removes the one-expert sampling assumption. Separate expert launches and dense input still differ from the worker protocol | WP5 linkage |
 
 
 ## Checks and deviations
@@ -2379,3 +2382,90 @@ The [environment](env.txt) records the GPU inventory and the denied
 hardware counter permission. Earlier WP0 hardware refers to the
 same pinned dependencies. The next checks join same-revision physical
 diagnostics and paired resource interventions before either gate.
+
+### WP1–5 • Same-revision graph and physical evidence at dcaf0d5
+
+The installed package, native workers, compiler and diagnostic library are
+from clean dcaf0d5. The new readers run separately. Reproduction commands
+are in [the experiment guide](experiments/README.md#linking-physical-execution-to-measured-graphs).
+These observations remain exploratory. The gate now derives missing suites,
+unmatched allocations, timing drift and open obligations from evidence.
+The complete positive gate and mandatory releases are still outstanding.
+
+**Counterexamples and deviations.** In the [first six points](results/smoke-interrupted-dcaf0d5)
+the two W5 natural B=1024 native F1 medians differed by a factor of 2.401.
+The W4 hot bounded F0 and F2 runs drifted. GPU use appeared outside
+the visible process lists. This observation cannot identify the source
+or establish the onset. The entire batch is excluded from the following
+estimates. A second W1 mechanism shard was stopped after a discrepancy
+of about 15 GiB between device use and visible processes. Its partial
+records stay outside the formal population. A fresh shard began after idle
+checks on the same UUID. No measured method was substituted.
+
+[New six-key observations](results/smoke-dcaf0d5) use seed 919. Each row
+uses the final full attempt. Peer means the tuned SGLang Triton reference.
+Every arm passed per-layer replay admission. No final pair had directional
+drift. Geometric means give each key one vote.
+
+| Workload | B | F0/peer | F1/F0 | F2/F1 | F1b/F1a | N/peer |
+|---|---:|---:|---:|---:|---:|---:|
+| W1 natural | 1 | 2.291 | 1.222 | 1.099 | 0.999 | 2.802 |
+| W1 natural | 16 | 1.602 | 1.105 | 1.067 | 1.004 | 1.771 |
+| W1 natural | 64 | 1.570 | 1.099 | 1.054 | 1.001 | 1.730 |
+| W4 natural | 1024 | 3.246 | 1.005 | 1.000 | 1.000 | 3.263 |
+| W4 hot:8 | 1024 | 2.894 | 1.005 | 1.002 | 1.000 | 2.908 |
+| W5 natural | 1024 | 4.049 | 1.121 | 1.000 | 1.000 | 4.512 |
+| Geometric mean | | 2.45542 | 1.09022 | 1.03613 | 1.00068 | 2.67618 |
+
+The new W5 F1 ratio is 1.0002. Both W4 points have matched native
+allocations in both pairs. W1 native F0 and F1 use 247 and 255
+registers. W5 uses 253 and 254. A ceiling of 200 yields 200 and 196
+on W1 and 198 and 199 on W5. The common ceiling therefore fails to
+remove these differences. The other four construction comparisons
+remain confounded. Exploratory ptxas scans using compare.descriptors.specialize
+motivated ceilings 160 and 192. These settings carry no deployment claim.
+
+[Physical records](results/physical-dcaf0d5.json.xz) cover all 13
+rotations across six keys. Each ordinary sibling matched its measured
+inputs, executable instructions and lease counts. The three allocation
+orders agreed on all rotations. Neither comparison had an identical
+ordered sequence of physical WG claims on any rotation. The reader
+pairs claim and completion on the originating warp before recording
+the group. Different interleavings remain permissible. W4 natural
+F0 and F2 ordinary and light control times in the separate timeline
+experiment drifted. Keep the affected timeline for structural checks
+only. Recollect it before interpreting perturbation. These timings
+are excluded from the table.
+
+[D1 and D2](results/segments-dcaf0d5/typed) passed the segmented
+reader on 30 traces. Of 9,216 Down leases, 125 issued before the
+last recorded publication for the entire expert. This count does
+not price the wait. [C3](results/segments-dcaf0d5/shared) changed
+22,241 of 47,786 first-layer routed owners and 44,448 of 95,550
+across both layers. Shared placement stayed fixed. The geometric
+proxy/actual ratio across 24 keys was 1.00523 with no drift or
+retries. Four ratios exceeded 1.03 and five fell below 1/1.03.
+Uniform B=1024 fell to 0.93836 and zipf:1.2 B=1024 rose to 1.08401.
+The denominator differs from A1. This control changes the shared price
+in the current implementation and holds the other inputs constant.
+
+Two development runs of the distribution driver checked W4 and W5
+natural B=1024 including every rotation. Each rejected eight mutations.
+One initial pilot used the wrong lab path and exited before collection.
+W4 had substantial directional drift. The driver now repeats the entire
+bidirectional menu once on drift. Neither pilot enters an estimate.
+Each diagnostic graph uses one launch per active expert per layer,
+including a dense shared group where applicable. It omits worker
+selection, inter-expert overlap and physical scatter. L3 waits for
+the full hidden tile. Costs across levels cannot be subtracted.
+
+The clean scripts/check.sh run on a61dbdd covered the same production,
+test and bench sources as this report change. It passed 32 lit, 37
+CUDA and 382 pytest in 1290.18 seconds with one optional checkpoint
+skip, lint and format. Optimized Python self-test, inventory, paired
+smoke, segmented views, clock linkage and independent service readers
+passed. The ledger snapshot uses clean a61dbdd and precedes these new
+observations. Next collect physical sequence coverage for the other
+mechanism inputs, matched allocation interventions and the complete
+distribution runs. Safety remains FAIL. Implementation acceptance,
+G0, promotion and G1 remain open. A3 stays deferred.

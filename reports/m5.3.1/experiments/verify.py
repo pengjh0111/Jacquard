@@ -10,7 +10,7 @@ from pathlib import Path
 
 from archive import check_suite, strict
 from evidence import Reject, require
-from matrix import GROUPS, SUITES
+from matrix import CEILINGS, GROUPS, SUITES
 from protocols import contracts, fixed, workers
 from relations import verify_views
 from shared_check import describe, shared
@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def gate(root: Path, name: str) -> None:
-    required = ["smoke", "mechanisms"]
+    required = ["smoke", "mechanisms", *CEILINGS]
     if name == "G1":
         required += ["regression", "holdout"]
     missing = [s for s in required if not (root / s).is_dir()]
@@ -60,7 +60,11 @@ def gate(root: Path, name: str) -> None:
     workers(root / "workers", revision)
     fixed(root, revision)
     shared(root / "shared", revision)
-    raise Reject("unverified gate obligations: L0-L5, resource isolation")
+    from gates import accept, obligations
+
+    accept(root, revision)
+    obligations(root, name, revision)
+    print(f"{name} evidence verified at {revision}")
 
 
 def main() -> None:
@@ -68,6 +72,8 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--clock-pairs", type=Path)
+    mode.add_argument("--isolation", choices=("original", "full"))
     mode.add_argument("--storage", metavar="CODE_SHA")
     mode.add_argument("--wide-repeat", metavar="CODE_SHA")
     mode.add_argument("--wide", metavar="CODE_SHA")
@@ -124,7 +130,9 @@ def main() -> None:
         from columns import faults as column_faults
         from event_codec import faults as event_faults
         from inventory import faults as inventory_faults
+        from isolation import faults as isolation_faults
         from loans import faults as loan_faults
+        from order.check import faults as order_faults
         from peers.catalog import faults as catalog_faults
         from regressions import faults as repeat_faults
         from release import faults as release_faults
@@ -132,6 +140,8 @@ def main() -> None:
         from selftest import self_test
         from service.check import faults as service_faults
 
+        order_faults()
+        isolation_faults()
         event_faults()
         release_faults()
         catalog_faults(HERE.parent / "results/qualification-c912339.json.xz")
@@ -143,6 +153,18 @@ def main() -> None:
         faults()
         self_test()
         print("Evidence self-test passed. No milestone gate was requested.")
+    elif args.clock_pairs:
+        from gates import six
+
+        print(json.dumps(six(args.clock_pairs, args.results), allow_nan=False))
+    elif args.isolation:
+        from isolation import evaluate
+
+        print(
+            json.dumps(
+                evaluate(args.results, original=args.isolation == "original"), allow_nan=False
+            )
+        )
     elif args.storage:
         from storage.pack import verify
 

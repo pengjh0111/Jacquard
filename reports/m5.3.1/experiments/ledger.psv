@@ -2,7 +2,7 @@ A33|Preserve dialects and package keys|contracts|jq-compile|Ten default entry sn
 A01|Bind input to each replay|arms|check_admission|All mechanism rotations checked|Release permutations
 A02|Admit and tune strong peers|arms|check_series|97 tuned SGLang comparisons|Complete multi-peer ranking
 A03|Replay only read-only geometry|arms|freeze|Shared F0 replay and descriptor joins|Final revision repeat
-A04|Separate factory and queue costs|arms|paired_plans|Two F1 observations per key|Local order and isolation
+A04|Separate factory and queue costs|six|paired_plans|Two F1 observations per clean smoke key|Matched allocation on only two keys
 A05|Describe physical phase times|trace|Recorder|Seven-key three-arm timelines|Peer overlap and gaps
 A06|Preserve inverse slot map|plans|verify_views|Slot identity across 30 traces including duplicates|Final repeat
 A07|Execute typed address|plans|ColumnMap|Moved one aligned panel in six observations with real pitch and guards|Only whole aligned panels
@@ -34,12 +34,12 @@ D3|Change typed provider|claims|Expert::supplyPage|Delegate and self traces|Owne
 D4|Change independent permissions|claims|Expert::run|Disjoint eligibility and reunion|Starvation stress
 C1|Reject missing service consistently|contracts|RuntimeTables::resolve|Preissue controls|Repeat on final revision
 C2|Reprice provider|contracts|RuntimeTables::resolve|Full and incremental feed controls|Repeat on final revision
-C3|Charge the shared service|shared|Bootstrap::sharedPrice|W5 owner and price controls|Final revision and timing
+C3|Charge the shared service|shared|Bootstrap::sharedPrice|24 full-layer controls with 44448 changed routed owners among 95550|Release interaction
 L0|Compare complete projections|levels|projections.cu|Full K on one expert|Full distribution
 L1|Bound persistent resource overhead|levels|projections.cu|Matched projection in persistent CTA|Specialized budget
 L2|Compare frame and page overlap|levels|projections.cu|Lookahead controls|Matched distributed workload
 L3|Test cross-projection handoff|levels|projections.cu|Hidden producer to consumer|Split and band controls
-L4|Run complete diagnostic layers|arms|paired_plans|F0 F1 F2 paired|Remaining isolation
+L4|Run complete diagnostic layers|six|paired_plans|F0 F1 F2 paired|Remaining isolation
 L5|Verify ordinary auto compilation|arms|check_admission|Automatic N and fixed peer|Pending final selection and withdrawal
 X1|Contrast gather, packed and resident|sources|Expert::supplyPage|12 real source comparisons|Independent layout and orientation
 X2|Isolate paired reuse|pairing|verify|32 matched coupled comparisons|Automatic crossover

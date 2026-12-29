@@ -1,4 +1,4 @@
-{"command":"python -O reports/m5.3.1/experiments/inventory.py --results reports/m5.3.1/results --out /tmp/jqa2/ledger-ee16a08","commit":"ee16a08315175e0836c2fe04df48874088846948","dirty":false,"interpreter":"/tmp/jq53/env-main/bin/python","time":"2026-12-29T08:04:54.820141+00:00"}
+{"command":"python -O reports/m5.3.1/experiments/inventory.py --results reports/m5.3.1/results --out /tmp/jqa2/ledger-a61dbdd","commit":"a61dbddccc228944c6b4f32173626da8cac83a3e","dirty":false,"interpreter":"/tmp/jqa2/venv-main/bin/python","time":"2026-12-29T09:16:05.970969+00:00"}
 P01 ('leases', 0) {'selection_ns': 398, 'issue_ns': 400, 'start_ns': 401, 'publish_ns': 480, 'end_ns': 490} plancheck publication precedes contributor at (0, 0)
 P02 ('leases', 0) {'publish_ns': 0} plancheck lease publication maximum at 0
 P03 ('leases', 0) {'strategy': 99} plancheck unknown strategy at 99

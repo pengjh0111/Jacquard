@@ -8,7 +8,7 @@ import zlib
 from statistics import median
 
 import numpy as np
-from matrix import EXPERIMENTS, R52, R53, REGISTER_CAP, WORKLOADS, patch
+from matrix import CEILINGS, EXPERIMENTS, R52, R53, REGISTER_CAP, WORKLOADS, patch
 
 
 class Reject(ValueError):
@@ -268,9 +268,15 @@ def check_point(point: dict, groups: tuple, captures: set, *, catalog: dict | No
     )
     require(0 < point["layers"] <= 16 and point["uuid"], "layer count or UUID")
     require(set(point["groups"]) == set(groups), "experiment coverage")
+    if point["suite"] in CEILINGS:
+        from driver_stamp import check
+
+        check(point)
     if "construction" in groups and point["kind"] == "measurement":
         require(
-            point["comparison"] == paired_plans(point["groups"], point["layers"]), "arm comparison"
+            point["comparison"]
+            == paired_plans(point["groups"], point["layers"], suite=point["suite"]),
+            "arm comparison",
         )
     common = None
     rows = []
@@ -366,7 +372,7 @@ def check_point(point: dict, groups: tuple, captures: set, *, catalog: dict | No
     return rows
 
 
-def paired_plans(groups: dict, layers: int) -> list:
+def paired_plans(groups: dict, layers: int, *, suite: str = "") -> list:
     """Keep hardware isolation distinct from matching work and ownership."""
     runs = []
     reference = None
@@ -382,12 +388,16 @@ def paired_plans(groups: dict, layers: int) -> list:
             item = groups[name]["admission"][method]
             run = item["run"]
             ceiling = 0
-            if name.startswith("bounded-"):
+            if name.startswith("bounded-") or suite in CEILINGS:
                 doc = run["artifact"]["resolved"]
                 limits = doc["limits"]
                 unit = limits["reg_step"]
                 capacity = limits["registers"] // doc["compile"]["kernel"]["threads"]
-                ceiling = min(capacity, REGISTER_CAP, limits["reg_max"]) // unit * unit
+                ceiling = (
+                    min(capacity, CEILINGS.get(suite, REGISTER_CAP), limits["reg_max"])
+                    // unit
+                    * unit
+                )
                 require(ceiling >= limits["reg_min"], "illegal resource cap")
             require(run["ceiling"] == ceiling, "resource intervention")
             for resource, stats in zip(run["artifact"]["resources"], run["physical"], strict=True):

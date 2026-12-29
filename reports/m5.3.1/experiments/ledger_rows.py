@@ -70,9 +70,9 @@ SOURCES = {
     "baseline": ("9369886", "history/preflight.json", "baseline/run.sh"),
     "slots": ("9369886", "history/slots.jsonl", "baseline/run.sh"),
     "plans": (
-        "c912339",
-        "segments-c912339/typed/records.json.xz",
-        "verify.sh --views --segmented --results results/segments-c912339",
+        "dcaf0d5",
+        "segments-dcaf0d5/typed/records.json.xz",
+        "verify.sh --views --segmented --results results/segments-dcaf0d5",
     ),
     "placement": (
         "717f46f",
@@ -87,16 +87,16 @@ SOURCES = {
         "--results results/layout-f429b6a",
     ),
     "contracts": ("f429b6a", "layout-f429b6a/contracts/contracts.json.gz", "contracts/run.sh"),
-    "shared": ("f429b6a", "layout-f429b6a/shared/records.json.xz", "shared/run.sh"),
+    "shared": ("dcaf0d5", "segments-dcaf0d5/shared/records.json.xz", "shared/run.sh"),
     "arms": (
         "5840d71",
         "mechanisms-5840d71/sha256.json",
         "verify.sh --paired mechanisms --results results/mechanisms-5840d71",
     ),
     "six": (
-        "5840d71",
-        "smoke-5840d71/sha256.json",
-        "verify.sh --paired smoke --results results/smoke-5840d71",
+        "dcaf0d5",
+        "smoke-dcaf0d5/sha256.json",
+        "verify.sh --paired smoke --results results/smoke-dcaf0d5",
     ),
     "trace": ("5840d71", "clocks-5840d71.json.xz", "timeline/run.sh"),
     "levels": (
@@ -163,7 +163,7 @@ def records(root: Path, stamp: dict) -> dict:
     require(rev.startswith(SOURCES["claims"][0]), "ledger protocol revision")
     workers(folder / "workers", rev)
     fixed(folder, rev)
-    shared(folder / "shared", rev)
+    shared((root / SOURCES["shared"][1]).parent, source)
     verify(root / SOURCES["placement"][1], "717f46f96b816afc2671020b4e17ceccd1f1e909")
     result = dict(tasks=[], packages=[], tests=[], contracts=[])
     for line in ITEMS.strip().splitlines():

@@ -11,8 +11,18 @@ from pathlib import Path
 import torch
 from archive import FIELDS, serial, strict, write_once
 from compare import admission, run
+from driver_stamp import check, origin
 from evidence import check_replays, paired_plans, require
-from matrix import BRIDGES, EXPERIMENTS, REGISTER_CAP, SUITES, WORKLOADS, groups_for, patch
+from matrix import (
+    BRIDGES,
+    CEILINGS,
+    EXPERIMENTS,
+    REGISTER_CAP,
+    SUITES,
+    WORKLOADS,
+    groups_for,
+    patch,
+)
 from peers.catalog import classify, methods, verify_run
 from qualification import BACKENDS
 
@@ -29,7 +39,9 @@ def collect(
     point: dict,
     catalog: dict | None,
 ) -> dict:
-    if group.startswith("bounded-"):
+    if point["suite"] in CEILINGS:
+        job = dict(job, register_cap=CEILINGS[point["suite"]])
+    elif group.startswith("bounded-"):
         job = dict(job, register_cap=REGISTER_CAP)
     schedules = {m: patch(m) for m in workers}
     if any(v and v["compile"]["dispatch"] == "queue" for v in schedules.values()):
@@ -123,7 +135,9 @@ def main() -> None:
 
             registration = validate(freeze, args.seed, catalog)
     run.env.require_idle(0)
-    stamp = run.env.stamp()
+    stamp = run.env.stamp() | origin(__file__)
+    check(stamp, pilot=args.pilot)
+    require(args.suite in CEILINGS or stamp["driver"] == stamp["commit"], "foreign suite driver")
     require(args.pilot or not stamp["dirty"], "dirty measurement tree")
     stamp["uuid"] = str(torch.cuda.get_device_properties(0).uuid)
     args.out.mkdir()
@@ -137,9 +151,9 @@ def main() -> None:
         for m, var in BACKENDS.items():
             if var and any(m in methods(catalog, w) for w in WORKLOADS):
                 interpreters[m] = os.environ[var]
-    elif args.suite not in studies:
+    elif args.suite not in studies and args.suite not in CEILINGS:
         interpreters["sglang-triton"] = os.environ["SGLANG_PYTHON"]
-    if args.suite not in ("actions", "tails"):
+    if args.suite not in ("actions", "tails", *CEILINGS):
         interpreters["jq-r53"] = os.environ["R53_PYTHON"]
     if args.suite in ("priority", "history"):
         interpreters["jq-r52"] = os.environ["R52_PYTHON"]
@@ -262,7 +276,9 @@ def main() -> None:
                     raise
             if "construction" in groups:
                 try:
-                    point["comparison"] = paired_plans(point["groups"], point["layers"])
+                    point["comparison"] = paired_plans(
+                        point["groups"], point["layers"], suite=args.suite
+                    )
                 except Exception as exc:
                     point["failure"] = dict(group="plan", message=str(exc))
                     write_once(args.out / f"failed-{index:04d}.json", serial(point))

@@ -182,6 +182,12 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
     return commits
 
 
+def shard(source: Path, w: str) -> Path:
+    split = source / ("shard-" + w)
+    require(split.is_dir() != (source / "summary.csv").is_file(), "ambiguous or missing shard")
+    return split if split.is_dir() else source
+
+
 def pack_suite(source: Path, target: Path, name: str, seed: int) -> set:
     parts = sorted(source.glob("shard-*"))
     if parts:
@@ -306,7 +312,17 @@ def archive(lab: Path, out: Path) -> None:
                 root / (name + ".json.xz"),
                 lzma.compress(serial(summarize(root / name, name, seed))),
             )
+        import gates
+
         protocols(lab, root, next(iter(commits)))
+        gates.pack(lab, root, next(iter(commits)))
+        from inventory import check
+
+        # The same immutable ledger is checked against the packed files, not
+        # just against its original experiment directory.
+        for name in ("ledger.json", "self-test.log"):
+            write_once(root / name, (lab / name).read_bytes())
+        check(root)
         require(
             all(p.stat().st_size <= 5_000_000 for p in root.rglob("*") if p.is_file()),
             "oversized file",

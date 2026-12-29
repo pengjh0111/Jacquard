@@ -85,9 +85,15 @@ def patch(method: str) -> dict | None:
 
 # Diagnostic ceilings cannot be used in release rows.
 REGISTER_CAP = 200
+# Additional interventions are separate from both the original six points
+# and the release. Every ceiling applies to the complete starting set.
+CEILINGS = {"ceiling160": 160, "ceiling192": 192}
+SUITES.update({suite: SMOKE for suite in CEILINGS})
 
 
 def groups_for(suite: str, key: tuple) -> tuple:
+    if suite in CEILINGS:
+        return ("construction", "selection")
     if suite == "smoke":
         return ("release", "construction", "selection", "bounded-construction", "bounded-selection")
     if suite == "mechanisms":

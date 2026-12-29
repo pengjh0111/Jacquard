@@ -100,7 +100,15 @@ def analyze(point: dict, workload: str, m: int, stamp: dict) -> dict:
     )
 
 
-def verify(root: Path, workload: str, *, pilot: bool = False, dot: bool = False) -> list:
+def verify(
+    root: Path,
+    workload: str,
+    *,
+    pilot: bool = False,
+    dot: bool = False,
+    revision: str | None = None,
+    devices: set | None = None,
+) -> list:
     widths = [128, 8, 16, 32] + ([1] if dot else [])
     count = len(widths)
     result = []
@@ -130,6 +138,8 @@ def verify(root: Path, workload: str, *, pilot: bool = False, dot: bool = False)
             stamp = records[0]["stamp"]
             require(
                 (pilot or not stamp["dirty"])
+                and (revision is None or stamp["commit"] == revision)
+                and (devices is None or stamp["uuid"] in devices)
                 and stamp["uuid"]
                 and stamp["seed"] == 919
                 and stamp["commit"]
