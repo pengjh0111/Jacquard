@@ -232,3 +232,35 @@ def verify_views(path: Path, *, padded: bool = False, segmented: bool = False) -
         "typed trace set",
     )
     return count, early, down, next(iter(commits))
+
+
+def segment_faults(path: Path) -> None:
+    """Corrupt an observed panel and renew its payload digest, leaving the IR unchanged."""
+    import json
+    import lzma
+    import tempfile
+
+    from archive import serial
+    from bundle import NAME, member
+    from evidence import Reject
+
+    rows = strict(lzma.decompress((path / NAME).read_bytes()))
+    name = "W1-internal/segmented/native.json.gz"
+    observed = read(path)[path / name]
+    for field, cause in ((0, "D2 segment coordinates"), (1, "D2 segment contents")):
+        obj = strict(observed)
+        segment = obj["physical_segments"][0]
+        if field == 0:
+            segment[field] += 128
+        else:
+            segment[field] = hashlib.sha256(segment[field].encode()).hexdigest()
+        rows[name] = member(json.dumps(obj).encode())
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / NAME).write_bytes(lzma.compress(serial(rows), preset=1))
+            try:
+                verify_views(root, segmented=True)
+            except Reject as exc:
+                require(str(exc) == cause, "unrelated segment rejection")
+            else:
+                raise Reject("accepted altered physical segment")

@@ -2,12 +2,12 @@
 
 import argparse
 import gzip
-import lzma
 import tempfile
 from pathlib import Path
 
 from archive import strict, write_once
 from causality import compare, fault_checks
+from event_codec import pack as encode_events
 from evidence import require
 from matrix import WORKLOADS
 from projection_check import ROWS, verify
@@ -24,7 +24,7 @@ def projections(lab: Path, target: Path, revision: str, *, dot: bool = False) ->
             "projection revision",
         )
         archive = target / f"{workload}.jsonl.xz"
-        write_once(archive, lzma.compress(data, preset=5))
+        write_once(archive, encode_events(data))
         require(verify(archive, workload, dot=dot) == expected, "compressed projection differs")
 
 

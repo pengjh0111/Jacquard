@@ -1,6 +1,7 @@
 """Explicit milestone coverage map. It records open work even in a partial archive."""
 
 import gzip
+import lzma
 from pathlib import Path
 
 from archive import strict
@@ -9,12 +10,63 @@ from protocols import contracts
 
 # Items refer to a concrete observation and its named offline reader.
 SOURCES = {
+    "sources": (
+        "1b87572c50b1246983c3c7b04e1fffcb68002031",
+        "sources-1b87572.json.xz",
+        "verify.sh --sources 1b87572c50b1246983c3c7b04e1fffcb68002031 "
+        "--results results/sources-1b87572.json.xz",
+    ),
+    "edges": (
+        "1b87572c50b1246983c3c7b04e1fffcb68002031",
+        "edges-1b87572.json.xz",
+        "verify.sh --placement 1b87572c50b1246983c3c7b04e1fffcb68002031 "
+        "--results results/edges-1b87572.json.xz",
+    ),
+    "pairing": (
+        "21f6aaafbdfe56c2e9317382451bbbe6e41be62c",
+        "pairing-21f6aaa.json.xz",
+        "verify.sh --pairing 21f6aaafbdfe56c2e9317382451bbbe6e41be62c "
+        "--results results/pairing-21f6aaa.json.xz",
+    ),
+    "ack": (
+        "46f61d5982f2fadb0a163320333e3312cfe604b4",
+        "ack-46f61d5.json.xz",
+        "verify.sh --ack 46f61d5982f2fadb0a163320333e3312cfe604b4 "
+        "--results results/ack-46f61d5.json.xz",
+    ),
+    "ack-repeat": (
+        "46f61d5982f2fadb0a163320333e3312cfe604b4",
+        "ack-repeat-46f61d5.json.xz",
+        "verify.sh --ack 46f61d5982f2fadb0a163320333e3312cfe604b4 "
+        "--results results/ack-repeat-46f61d5.json.xz",
+    ),
+    "storage": (
+        "2acf65e19a5b00306fd7b683406e1d999b8727b1",
+        "storage-2acf65e.json.xz",
+        "verify.sh --storage 2acf65e19a5b00306fd7b683406e1d999b8727b1 "
+        "--results results/storage-2acf65e.json.xz",
+    ),
+    "history-a": (
+        "8bd2a8d",
+        "tails-8bd2a8d/history-a/sha256.json",
+        "verify.sh --tail-summary --results results/tails-8bd2a8d",
+    ),
+    "history-b": (
+        "8bd2a8d",
+        "tails-8bd2a8d/history-b/sha256.json",
+        "verify.sh --tail-summary --results results/tails-8bd2a8d",
+    ),
+    "tails": (
+        "8bd2a8d",
+        "tails-8bd2a8d/tails/sha256.json",
+        "verify.sh --tail-summary --results results/tails-8bd2a8d",
+    ),
     "baseline": ("9369886", "history/preflight.json", "baseline/run.sh"),
     "slots": ("9369886", "history/slots.jsonl", "baseline/run.sh"),
     "plans": (
-        "f429b6a",
-        "layout-f429b6a/typed/records.json.xz",
-        "verify.sh --views --padded --results results/layout-f429b6a",
+        "c912339",
+        "segments-c912339/typed/records.json.xz",
+        "verify.sh --views --segmented --results results/segments-c912339",
     ),
     "placement": (
         "717f46f",
@@ -70,14 +122,37 @@ ITEMS = Path(__file__).with_name("ledger.psv").read_text()
 
 
 def records(root: Path, stamp: dict) -> dict:
+    from ack.pack import verify as ack
+    from pairing.pack import verify as pairing
+    from placement.pack import validate as edges
     from placement.pack import verify
     from protocols import fixed, workers
+    from regressions import dispositions, join, priority
     from relations import verify_views
     from shared_check import shared
+    from sources.pack import verify as sources
+    from storage.pack import verify as storage
 
     folder = root / "layout-f429b6a"
-    n, _, total, rev = verify_views(folder / "typed", padded=True)
-    require(n == 24 and total > 0 and rev.startswith(SOURCES["plans"][0]), "ledger views")
+    n, _, total, source = verify_views((root / SOURCES["plans"][1]).parent, segmented=True)
+    require(n == 30 and total > 0 and source.startswith(SOURCES["plans"][0]), "ledger views")
+    for name, reader in (
+        ("sources", sources),
+        ("edges", edges),
+        ("pairing", pairing),
+        ("ack", ack),
+        ("ack-repeat", ack),
+        ("storage", storage),
+    ):
+        revision, path, _ = SOURCES[name]
+        payload = (root / path).read_bytes()
+        reader(payload if name == "pairing" else strict(lzma.decompress(payload)), revision)
+    tail = root / "tails-8bd2a8d"
+    summary = dispositions(join(tail, interventions=True))
+    require(summary["revision"].startswith(SOURCES["tails"][0]), "tail revision")
+    priority(tail)
+    _, _, _, rev = verify_views(folder / "typed", padded=True)
+    require(rev.startswith(SOURCES["claims"][0]), "ledger protocol revision")
     workers(folder / "workers", rev)
     fixed(folder, rev)
     shared(folder / "shared", rev)

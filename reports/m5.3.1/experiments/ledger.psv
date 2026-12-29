@@ -4,32 +4,32 @@ A02|Admit and tune strong peers|arms|check_series|97 tuned SGLang comparisons|Co
 A03|Replay only read-only geometry|arms|freeze|Shared F0 replay and descriptor joins|Final revision repeat
 A04|Separate factory and queue costs|arms|paired_plans|Two F1 observations per key|Local order and isolation
 A05|Describe physical phase times|trace|Recorder|Seven-key three-arm timelines|Peer overlap and gaps
-A06|Preserve inverse slot map|plans|verify_views|Repeated IDs and distinct weights|General segment coverage
-A07|Execute typed address|plans|routedHiddenLayout|Offset and pitch changed together with storage|General segmented descriptors
+A06|Preserve inverse slot map|plans|verify_views|Slot identity across 30 traces including duplicates|Final repeat
+A07|Execute typed address|plans|ColumnMap|Moved one aligned panel in six observations with real pitch and guards|Only whole aligned panels
 A08|Bind channel dependencies|plans|HiddenReady::covers|Per-part issue and required publications|Last-reader intervention
 A09|Check primitive bindings|contracts|Capabilities::bindWorkers|43 historical and 13 storage cases|Final suffix and resource vetoes
 A10|Lower worker choices|claims|Expert::run|Two disjoint combine domains|Saturation stress
 A11|Connect the same few-row projection|single|WarpDot|Single and mixed-row full layers|Automatic L5
 A12|Resolve charged provider and source|shared|RuntimeTables::resolve|Provider and shared controls|Independent X1 and X2
-A13|Separate mapping from split|placement|Cyclic::lease|Six W1 controls with matched binaries|Automatic threshold sides
-A14|Bind final writer and acknowledgements|plans|plancheck.check|Epoch and winner checked|Ack-granularity withdrawal
-A15|Compare common and specialized budgets|six|inspect|Bounded six-key pairs|Isolate all physical differences
+A13|Separate mapping from split|edges|UnitCuts::point|85 default sizes and split transitions|Additional workloads
+A14|Bind final writer and acknowledgements|ack-repeat|LastArrival|Repeat of three separate withdrawals on ten keys|Large rows and automatic selection
+A15|Compare common and specialized budgets|storage|inspect|15 full layers with identical padded and trimmed cubins|Wider resource scan
 A16|Explain first issue and exit|trace|Recorder|Opening and end markers|Matched full-layer interventions
-A17|Prove ordered reuse|rotation|Dispatch::firstRequest|Ordered frame markers and direct CUDA tests|Long-lived reverse-order blocking
+A17|Prove ordered reuse|tails|Dispatch::firstRequest|Direct and Queue reserve withdrawals on 92 keys|Ordered retirement timing
 A18|Separate continuous issue costs|retry|Dispatch|Two sessions with descriptor reuse|Dispatch racecheck still open
-A19|Separate short work and CTA migration|actions|Expert::run|Eight isolated groups on seed 919|Long-tail replication
-A20|Publish two release matrices|history|tail_check.read|Three priority native comparisons|Remaining regressions and fresh holdout
+A19|Separate short work and CTA migration|actions7301|Expert::run|Migration and independent loans on both development and regression seeds|No attribution from transfers alone
+A20|Publish two release matrices|history-a|regressions.compare|First of two matched 92-key native sessions|Both final 300-key releases
 WP0|Freeze historical failures|baseline|historical|300 keys and 52 prior losses|Historical archive lacks address evidence
 WP1|Reject damaged evidence|arms|check_point|Raw samples tied to admission|Final readers and coverage
-WP2|Derive addresses and waits|plans|visitDependencies|Linked D1 and D2 records|Full lifetime and segment validation
+WP2|Derive addresses and waits|plans|visitDependencies|D1 and D2 through segmented addresses on 30 records|Full lifetime verification
 WP3|Make cooperation executable|claims|Capabilities::bindWorkers|Provider and executor traces|Finite progress and final resource checks
 WP4|Unify service resolution|contracts|RuntimeTables::resolve|Three controlled price changes|Final revision and update safety
 WP5|Attribute G0 costs|arms|paired_plans|71 mechanism keys plus 26 bridges|Dedicated budgets and local order
 WP6|Measure physical optimizations|single|WarpDot|18 full-engine withdrawals|X controls and L5
-WP7|Investigate tail effects|actions7301|contrast|20 regression keys with action evidence|Complete native sessions
+WP7|Investigate tail effects|history-b|regressions.dispositions|43 repeated losses in 52 prior regressions under the primary protocol|Interventions on final code
 WP8|Select and release|history|populations|Historical set fixed|Two release matrices absent
 D1|Change only K intervals|plans|UnitCuts::point|Whole K and equal halves|Final revision and release proof
-D2|Change typed storage|plans|routedHiddenLayout|Shifted and padded rows on both boundaries|Repeat on final revision
+D2|Change typed storage|plans|ColumnMap|Offset pitch and two disjoint hidden segments on both boundaries|Final repeat
 D3|Change typed provider|claims|Expert::supplyPage|Delegate and self traces|Owner freeze where placement differs
 D4|Change independent permissions|claims|Expert::run|Disjoint eligibility and reunion|Starvation stress
 C1|Reject missing service consistently|contracts|RuntimeTables::resolve|Preissue controls|Repeat on final revision
@@ -41,8 +41,8 @@ L2|Compare frame and page overlap|levels|projections.cu|Lookahead controls|Match
 L3|Test cross-projection handoff|levels|projections.cu|Hidden producer to consumer|Split and band controls
 L4|Run complete diagnostic layers|arms|paired_plans|F0 F1 F2 paired|Remaining isolation
 L5|Verify ordinary auto compilation|arms|check_admission|Automatic N and fixed peer|Pending final selection and withdrawal
-X1|Contrast gather, packed and resident|plans|Expert::supplyPage|Packed execution observed|Missing independent source swaps
-X2|Isolate paired reuse|levels|projections.cu|Common single-expert probe only|Paired sharing controls outstanding
+X1|Contrast gather, packed and resident|sources|Expert::supplyPage|12 real source comparisons|Independent layout and orientation
+X2|Isolate paired reuse|pairing|verify|32 matched coupled comparisons|Automatic crossover
 X3|Control split and placement independently|placement|check_layers|Six split and six rotation pairs|Default threshold repeat
-X4|Revoke acknowledgement changes|plans|LastArrival|Merged-band records only|Ack and ticket controls outstanding
-X5|Separate resource cuts from algorithm|six|inspect|Common caps observed|Dedicated specialization outstanding
+X4|Revoke acknowledgement changes|ack|LastArrival|Ten keys with wide tight and joined controls|Large rows and automatic selection
+X5|Separate resource cuts from algorithm|storage|inspect|15 common and specialized resource comparisons|Full resource scan

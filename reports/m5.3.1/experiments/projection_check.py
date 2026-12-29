@@ -7,6 +7,7 @@ from pathlib import Path
 from statistics import median
 
 from archive import strict
+from event_codec import decode
 from evidence import check_error, digest, numeric, require
 from matrix import WORKLOADS
 
@@ -106,7 +107,7 @@ def verify(root: Path, workload: str, *, pilot: bool = False, dot: bool = False)
     stamp = None
     if root.is_file():
         with lzma.open(root, "rb") as f:
-            rows = [strict(line) for line in f]
+            rows = [decode(line) for line in f]
         require(len(rows) == count * len(ROWS), "projection row population")
     else:
         require(

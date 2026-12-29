@@ -926,3 +926,45 @@ limit, equal work and device words, distinct base and trimmed code
 and identical padded and trimmed cubins. Four corruptions exercise
 the resource, work, price table and executable checks. A pilot
 covers B=4 only and cannot pass this reader.
+
+### Segmented views and repeated losses
+
+Collect views from clean c912339 on one idle SM90 device with
+seed 919. Allow 15 minutes and 5 GiB scratch. The segmented reader
+requires 30 records and runs two resealed corruption tests. The
+padded reader remains available for the earlier 24-record audit.
+
+```sh
+exp=reports/m5.3.1/experiments
+export OUT="$LAB/views" CUDA_VISIBLE_DEVICES=2
+bash "$exp/typed/run.sh"
+mkdir "$LAB/segments"
+python -O "$exp/archive.py" --views-only "$(git rev-parse HEAD)" --lab "$LAB" --out "$LAB/segments/typed"
+bash "$exp/verify.sh" --views --segmented --results "$LAB/segments"
+bash "$exp/verify.sh" --native-repeat --interventions --results "$exp/../results/tails-8bd2a8d"
+bash "$exp/verify.sh" --tail-summary --results "$exp/../results/tails-8bd2a8d"
+bash "$exp/verify.sh" --priorities --results "$exp/../results/tails-8bd2a8d"
+```
+
+Follow the priority procedure three times at 8bd2a8d with seed
+7301 on the same device per key. Place the first validated study in
+priority-8bd2a8d and the independent repeats in tails-8bd2a8d under
+priority-a and priority-b. Keep history-a, history-b and tails in
+that same parent. The primary count is unchanged by these repeats.
+All timing files retain the original events. Projection files use
+event_codec.decode to restore the binary32 events and denominators.
+
+### Detector controls
+
+Use a clean 2acf65e native tree with its own installed package and
+built CUDA tests. Select an idle GPU, allow 30 minutes, 2 GiB and
+a 240 second limit per detector invocation. A failed tool returns
+nonzero after all independent probes. Retain the failures for
+analysis. Packaging a failure does not approve a safety check.
+
+```sh
+exp=reports/m5.3.1/experiments
+export OUT="$LAB/barriers" JQ_NATIVE_ROOT="$LAB/storage-clean" CUDA_VISIBLE_DEVICES=2
+bash "$exp/barriers/run.sh"
+PYTHONPATH="$exp" python -O "$exp/barriers/pack.py" --lab "$OUT" --out "$LAB/barriers.json.xz"
+```

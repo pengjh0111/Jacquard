@@ -295,3 +295,151 @@ def describe(data: dict) -> dict:
             bucket[group] = dict(methods=[a, b], ratios=stats, diagnostic=obs)
         result[workload] = bucket
     return result
+
+
+def dispositions(data: dict) -> dict:
+    """Keep repeated losses and one-session interventions as distinct estimates."""
+    from matrix import TAIL
+
+    rows = data["rows"]
+    require([tuple(row["key"]) for row in rows] == list(populations()["tails"]), "tail population")
+    old = historical()
+    groups = ("selection", "migration", "direct-reserve", "queue-reserve", "joint")
+    cohorts = {"historical": [], "tail": [], "union": [], "new_loss": []}
+    details = []
+    for row in rows:
+        key = tuple(row["key"])
+        require(set(row["controls"]) == set(groups), "tail contrasts")
+        native = row["paired"]
+        loss = native["jq-r52/jq-r53"]["status"]
+        increment = native["jq-r53/jq-default"]["status"]
+        residual = native["jq-r52/jq-default"]["status"]
+        require(row["historical"] == old.get(key), "frozen tail membership")
+        controls = {}
+        for name in groups:
+            left, right = EXPERIMENTS[name]
+            a, b = (row["controls"][name][m] for m in (left, right))
+            require(not any(changes(a, b).values()), "within-intervention plan changed")
+            controls[name] = dict(
+                methods=[left, right],
+                first_over_second=a["us"] / b["us"],
+                drift=a["drift"] or b["drift"],
+                resources=a["resources"] == b["resources"],
+                transfers=b["counts"]["transfers"],
+                baseline_matches=not any(row["work_changes"][name].values()),
+            )
+        migration = controls["migration"]
+        require(migration["resources"], "migration changed resource budget")
+        repeated = key in old and loss == "reproduced"
+        opportunity = (
+            migration["transfers"] > 0
+            and migration["baseline_matches"]
+            and not migration["drift"]
+            and migration["first_over_second"] > 1.03
+        )
+        item = dict(
+            key=key,
+            historical=key in old,
+            native_status=loss,
+            incremental_status=increment,
+            residual_status=residual,
+            controls=controls,
+            migration_opportunity=opportunity,
+            decision=(
+                "retest migration against native controls"
+                if repeated and opportunity
+                else "isolate residual on a matched template"
+                if repeated or increment == "reproduced"
+                else "retain both sessions and repeat on release"
+            ),
+        )
+        details.append(item)
+        for name in ("union", key[0]):
+            cohorts.setdefault(name, []).append(item)
+        if key in old:
+            cohorts["historical"].append(item)
+        if key in TAIL:
+            cohorts["tail"].append(item)
+        if increment == "reproduced":
+            cohorts["new_loss"].append(item)
+
+    def summary(selected):
+        from statistics import geometric_mean
+
+        result = {}
+        for name in groups:
+            pairs = [r["controls"][name] for r in selected]
+            ratios = [r["first_over_second"] for r in pairs]
+            clean = [r["first_over_second"] for r in pairs if not r["drift"]]
+            result[name] = dict(
+                n=len(pairs),
+                gm=geometric_mean(ratios) if ratios else None,
+                drift_free=geometric_mean(clean) if clean else None,
+                n_clean=len(clean),
+                matched_resource=sum(p["resources"] for p in pairs),
+                matching_plan=sum(p["baseline_matches"] for p in pairs),
+                transferred=sum(p["transfers"] for p in pairs),
+                wins=sum(v > 1.03 for v in ratios),
+                losses=sum(v < 1 / 1.03 for v in ratios),
+            )
+        return dict(
+            contrasts=result,
+            native=Counter(r["native_status"] for r in selected),
+            incremental=Counter(r["incremental_status"] for r in selected),
+            residual=Counter(r["residual_status"] for r in selected),
+            migration_opportunity=sum(r["migration_opportunity"] for r in selected),
+            repeated_with_opportunity=sum(
+                r["historical"]
+                and r["native_status"] == "reproduced"
+                and r["migration_opportunity"]
+                for r in selected
+            ),
+        )
+
+    return dict(
+        revision=data["revision"],
+        seed=data["seed"],
+        cohorts={k: summary(v) for k, v in cohorts.items()},
+        details=details,
+    )
+
+
+def priority(root: Path) -> dict:
+    """Check supplemental sessions independently of the frozen historical denominator."""
+    keys = populations()["priority"]
+    original = historical()
+    observations = {key: [] for key in keys}
+    captures = set()
+    for folder in (root.parent / "priority-8bd2a8d", root / "priority-a", root / "priority-b"):
+        check_suite(folder, "priority", keys, 7301)
+        for file in sorted(folder.glob("points-*.jsonl.xz")):
+            for line in lzma.decompress(file.read_bytes()).splitlines():
+                point = point_record(line)
+                observations[tuple(point["key"])].append(materialize(point, captures))
+    rows = []
+    for key, samples in observations.items():
+        common(samples)
+        require(len(samples) == 3, "priority session count")
+        entry = compare(*samples[1:], original[key])
+        entry["interventions"] = []
+        for sample in samples:
+            direct = sample["groups"]["native"]["jq-default"]
+            a, b = (sample["groups"]["migration"][m] for m in EXPERIMENTS["migration"])
+            require(
+                a["resources"] == b["resources"] and not any(changes(a, b).values()),
+                "migration plans or physical resources changed",
+            )
+            entry["interventions"].append(
+                dict(
+                    time=sample["time"],
+                    native={m: v["us"] for m, v in sample["groups"]["native"].items()},
+                    drift=[m for m, v in sample["groups"]["native"].items() if v["drift"]],
+                    queue=a["us"],
+                    migrate=b["us"],
+                    drift_migration=a["drift"] or b["drift"],
+                    transfers=b["counts"]["transfers"],
+                    work_difference=changes(direct, a),
+                )
+            )
+        rows.append(entry)
+    return dict(rows=rows)

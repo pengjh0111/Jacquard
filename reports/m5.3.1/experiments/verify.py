@@ -57,6 +57,8 @@ def main() -> None:
     mode.add_argument("--placement", metavar="CODE_SHA")
     mode.add_argument("--placement-history", action="store_true")
     mode.add_argument("--inventory", action="store_true")
+    mode.add_argument("--tail-summary", action="store_true")
+    mode.add_argument("--priorities", action="store_true")
     mode.add_argument("--native-repeat", action="store_true")
     parser.add_argument("--interventions", action="store_true")
     mode.add_argument("--action-summary", action="store_true")
@@ -96,6 +98,7 @@ def main() -> None:
         parser.error("--interventions requires --native-repeat")
     if args.self_test:
         from columns import faults as column_faults
+        from event_codec import faults as event_faults
         from inventory import faults as inventory_faults
         from loans import faults as loan_faults
         from regressions import faults as repeat_faults
@@ -103,6 +106,7 @@ def main() -> None:
         from selftest import self_test
         from service.check import faults as service_faults
 
+        event_faults()
         column_faults()
         inventory_faults()
         repeat_faults()
@@ -163,6 +167,14 @@ def main() -> None:
         from inventory import check
 
         print(json.dumps(check(args.results)))
+    elif args.priorities:
+        from regressions import priority
+
+        print(json.dumps(priority(args.results), allow_nan=False))
+    elif args.tail_summary:
+        from regressions import dispositions, join
+
+        print(json.dumps(dispositions(join(args.results, interventions=True)), allow_nan=False))
     elif args.native_repeat:
         from regressions import join
 
@@ -250,6 +262,10 @@ def main() -> None:
         n, early, total, revision = verify_views(
             args.results / "typed", padded=args.padded, segmented=args.segmented
         )
+        if args.segmented:
+            from relations import segment_faults
+
+            segment_faults(args.results / "typed")
         print(f"D1 and D2: {n} traces, {early}/{total} early issues, {revision}")
     elif args.fixture:
         from selftest import KEYS

@@ -15,9 +15,9 @@ All historical measurements are controls only.
 | A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · shared replay repaired, 71 keys plus 26 bridges at 5840d71 |
 | A04 | Direct and fixed queue | WP5 L4 | PARTIAL · 71 paired keys at 5840d71, local order and resource controls open |
 | A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · three physical arms and W1 trace, peer attribution open |
-| A06 | Linked record identity | WP2 D2 | PARTIAL · 18 clean linked traces at 1d1077e, general segments open |
-| A07 | Physical address and layout | WP2 D2 | PARTIAL · aligned subrange and padded row pitch measured at f429b6a, segmentation open |
-| A08 | Coverage and publication | WP2 D1 | PARTIAL · 134 early issues over 7168 Down leases at f429b6a, lifecycle open |
+| A06 | Linked record identity | WP2 D2 | PARTIAL · 410 linked rows across 30 traces at c912339, final repeat pending |
+| A07 | Physical address and layout | WP2 D2 | PARTIAL · offset, pitch and two disjoint panels measured at c912339, aligned panels only |
+| A08 | Coverage and publication | WP2 D1 | PARTIAL · 126 early issues over 9216 Down leases at c912339, lifecycle open |
 | A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and 13 late rejections at f429b6a, reachability open |
 | A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
 | A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 26b0052 on 18 F0/F1/F2 comparisons, automatic service and L5 open |
@@ -26,10 +26,10 @@ All historical measurements are controls only.
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · 10 X4 keys at 46f61d5, wider validation open |
 | A15 | Reachable resource budget | WP6 X5 | PARTIAL · 15 X5 keys at 2acf65e, broader budget scan open |
 | A16 | First issue and exit | WP7 | PARTIAL · A2 acceptance open |
-| A17 | Window rotation | WP7 | PARTIAL · protected withdrawal in Direct and Queue, full tail trials open |
+| A17 | Window rotation | WP7 | PARTIAL · 92 Direct and Queue reserve withdrawals, retirement stress open |
 | A18 | Continuous work and locks | WP7 | PARTIAL · two clean seven-key sessions at d6f8beb, full racecheck open |
-| A19 | Independent eligible work | WP3 D4, WP7 | PARTIAL · loan claims and rejoin observed on two seeds, tail isolation open |
-| A20 | Release and regression | WP8 | PARTIAL · A2 acceptance open |
+| A19 | Independent eligible work | WP3 D4, WP7 | PARTIAL · loan claims and rejoin on two seeds, 92 migration controls, attribution open |
+| A20 | Release and regression | WP8 | PARTIAL · two 92-key native sessions, final releases open |
 
 Required tests include E01 E02 E03 E04 E05 E06 E07 E08, P01 P02 P03,
 D1 D2 D3 D4, C1 C2 C3, L0 L1 L2 L3 L4 L5 and X1 X2 X3 X4 X5.
@@ -129,7 +129,10 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D34 | WP1 and WP6, archive capacity | Truncate records, split the archive externally or losslessly transpose integer columns | Preserve raw samples and integer histories. Encode reversible differences in each column and check the exact member digest after reconstruction | columns.py, bundle.py and pairing/pack.py | Leaves the per-file and total size limits intact. Wider records use a variable suffix without losing their original field order | 21f6aaa |
 | M5.3.1-D35 | WP6 X4, mixed-width Down publication and retirement | Couple all changes or withdraw each independently | Keep the production queue. Compare per-panel arrival with fused credits, limit outstanding tickets separately and delay release in a third control | CombineUnit::arriveWide, test_combine_unit and ack/check.py | No mode switch or production default change. Wide counters count producer panels including shared. Queue depth, ticket use and the lifetime of each frame are distinct | 46f61d5 |
 | M5.3.1-D36 | WP6 X5, resident activation storage | Infer exclusion from the current strategy or require an explicit build budget | Accept zero bytes only with unreachable resident input and charge positive reservations in full. Compare the trimmed image with and without launch padding | ChooseCapabilities, Capabilities::validate, test_resident_budget and storage/pack.py | Preserves default capacity and v9. A zero allocation gives up future resident updates on this image | 2acf65e |
-| M5.3.1-D37 | WP2 D2, physical segments of routed H | Split the descriptor table or map each aligned panel through the two endpoints | Require identical logical ends and physical bases on the Up and Down contracts. Apply one verified column map at SwiGLU store and at each TMA panel | views.mlir, typed_access.py and relations.py | Preserves K cuts, events, prices, partial layout and shared input. Reject gaps, physical overlap, misalignment and mismatched endpoints | WP2 column map |
+| M5.3.1-D37 | WP2 D2, physical segments of routed H | Split the descriptor table or map each aligned panel through the two endpoints | Require identical logical ends and physical bases on the Up and Down contracts. Apply one verified column map at SwiGLU store and at each TMA panel | views.mlir, typed_access.py and relations.py | Preserves K cuts, events, prices, partial layout and shared input. Reject gaps, physical overlap, misalignment and mismatched endpoints | c912339 |
+| M5.3.1-D38 | WP1 projection event storage | Retain decimal arrays or predict ticks and escape every inexact value | Preserve binary32 CUDA events and call counts, verify the exact canonical record on expansion | event_codec.py and both projection archives | Removes duplicate normalized decimals without changing a sample | WP1 evidence |
+| M5.3.1-D39 | WP7 repeated losses | Replace a drifting session or report supplementary observations separately | Keep the primary denominator fixed. Join two further priority sessions only after checking inputs, rotations, captures, source and UUID | regressions.py and tails-8bd2a8d | A repeated opportunity is insufficient for a causal claim | WP1 evidence |
+| M5.3.1-D40 | WP3 synchronization diagnostics | Modify the worker or isolate initialization and queue access in diagnostic builds | Keep the production protocol unchanged. Compare single-thread initialization and an isolated lock with independent controls | barriers/run.sh and barriers-2acf65e.json.xz | Retains sanitizer failures and their scope. Neither diagnostic supplies a production barrier | WP1 evidence |
 
 
 ## Checks and deviations
@@ -2100,3 +2103,127 @@ self-test and the earlier 24-trace audit passed. The standalone
 typed_access.py oracle changed during this gate. It runs outside
 pytest and was exercised separately on all 30 cases. A second
 independent build started after that oracle correction.
+
+### WP2 follow-up on c912339
+
+The clean [segmented study](results/segments-c912339/typed/records.json.xz)
+ran on device 2 with seed 919 and two independent entry points.
+The 15 W1 traces include 235 inverse records with maximum absolute
+error 0.00390625. The 15 W5 traces include 175 with maximum 0.015625.
+All 30 passed the independent reference checks. Of 9,216 Down
+leases, 126 issued before the last band of the full row. This count
+does not estimate latency saved. Moving one recorded physical panel
+by 128 bytes or changing one panel hash, then regenerating the member
+digest, failed at D2 segment coordinates or contents respectively.
+
+### WP7 • Frozen losses and five controls
+
+The [two native repeats and interventions](results/tails-8bd2a8d)
+used clean 8bd2a8d, seed 7301 and the respective native R52 and R53
+interpreters. Each key retains one UUID across sessions. N here
+means the development build at that revision. The published release
+comparison is still outstanding. Thresholds apply to each key's
+last attempt, after one whole-key retry on drift. A changed binary,
+resource, result, decomposition or retained pair drift between
+sessions blocks classification as a stable loss.
+
+| Population | Keys | R53 slower than R52 twice | N slower than R53 twice | N slower than R52 twice |
+|---|---:|---:|---:|---:|
+| Historical | 52 | 43 | 7 | 48 |
+| B at least 256 | 80 | 33 | 10 | 42 |
+| Union | 92 | 43 | 11 | 53 |
+
+The remaining historical R53 versus R52 results are five unstable,
+three below threshold and one confounded by drift on W3 zipf:1.2
+B=128. No historical loss is certified fixed or fully explained.
+The union covers 40 historical points inside the tail and 12 outside.
+New losses outside this union still require the full release sweep.
+
+| Population | Direct / Queue | Q / Q+migrate | Protected / rotation Direct | Protected / rotation Queue | Direct / joint |
+|---|---:|---:|---:|---:|---:|
+| Historical 52 | 0.96611 | 1.12385 | 0.94750 | 0.95563 | 1.08866 |
+| Tail 80 | 0.97218 | 1.05462 | 0.98692 | 0.99870 | 1.03216 |
+| Union 92 | 0.97002 | 1.06938 | 0.97980 | 0.99178 | 1.04384 |
+
+These are geometric means of paired full-layer latencies. All
+five interventions passed the recorded work checks without retained
+drift. Physical allocations matched for only 32 of 92 Direct versus
+Queue keys, including seven of the historical 52. All migration
+pairs matched allocations. The 52 historical diagnostic plans had
+5,734 transfers in the enabled arm. On 44 keys Q / Q+migrate exceeded
+1.03 with observed transfers. Of these, 36 also had a repeated
+historical loss. Ratios by W1–W5 in the union were 1.12702, 1.12962,
+1.08499, 0.97990 and 1.00228. W4 has the opposite direction. This
+intervention identifies an opportunity for CTA migration. It cannot
+identify the effect of a warp loan or the cause of the native gap.
+
+The two [supplemental](results/tails-8bd2a8d/priority-a)
+[priority repeats](results/tails-8bd2a8d/priority-b) join the
+[original](results/priority-8bd2a8d) using the same controls. These
+pairs did not retain drift and preserve the confounded primary record.
+
+| Key | Repeat | R52 µs | R53 µs | N µs | Q µs | Q+migrate µs | Transfers |
+|---|---|---:|---:|---:|---:|---:|---:|
+| W3 hot:8 1024 | a | 1642.640 | 2067.472 | 2090.464 | 2140.932 | 1752.784 | 139 |
+| W3 hot:8 1024 | b | 1647.784 | 2072.868 | 2101.864 | 2142.880 | 1760.568 | 140 |
+| W2 hot:8 1024 | a | 3940.076 | 4852.760 | 4859.744 | 5017.112 | 4091.008 | 263 |
+| W2 hot:8 1024 | b | 3938.760 | 4868.480 | 4864.948 | 5016.948 | 4090.668 | 268 |
+| W3 zipf:1.2 128 | a | 726.504 | 932.612 | 975.268 | 995.532 | 755.060 | 40 |
+| W3 zipf:1.2 128 | b | 730.584 | 940.164 | 985.248 | 998.012 | 760.704 | 42 |
+
+All three keys again exceeded 3% for R53 versus R52. Only W3
+zipf:1.2 also repeated the incremental N loss. Migration did not
+close the gap to R52 on any of these six sessions.
+
+### WP3 • Sanitizer isolation and deviations
+
+[Raw diagnostics](results/barriers-2acf65e.json.xz) retain all
+39 statuses, logs and the include overlay diff. The clean native
+2acf65e tests used Compute Sanitizer 2025.1.0.0. The main suite
+ran on device 2. Supplementary line-info racecheck and the queue
+fixture ran on device 1, with the same checkout. The script collects
+both stages consecutively on a single selected device for reproduction.
+The detector returned nonzero in 15 observations. Safety remains FAIL.
+
+- Combine passed all four modes. Dispatch passed memcheck, initcheck
+  and synccheck. Racecheck reported 456 errors. Expert passed
+  memcheck and initcheck, with 64 sync errors and 668 race errors
+  plus 56 warnings. Counts vary across launches.
+- Gather, fragment and page pool failed synccheck. TMA rows passed.
+  All five plain one-warp probes verified payloads. Initializing two
+  objects on distinct lanes triggered 32 missing-initialization
+  reports for both ordinary and asynchronous arrival. One initializer
+  passed. With line info and a 128-barrier detector limit, page pool,
+  fragment and expert had 1, 32 and 32 errors. Changing only the
+  initialization loop in a temporary include overlay reduced these
+  to zero. This sensitivity limits interpretation of the detector.
+- Native and serial line-info expert racecheck still reported
+  647 and 652 errors. Sites include async page writes and Ready
+  items. A two-warp Ready-only FIFO test verified all 16 items and
+  reproduced four reported races across push and take. The diagnostic
+  rendezvous control had zero. The queue uses a block acquire CAS
+  and release store around those fields. This observation cannot
+  distinguish all real races from detector limitations or establish
+  ordering for the other expert sites. No barrier or lock change was
+  introduced in production.
+- An earlier diagnostic build used a generic PTX pass that could
+  not resolve regs_dec. Using the repository's native SM90a image
+  flags fixed that build. Earlier exploratory logs are separate
+  from the scripted run reported here.
+
+### WP1 • Archive integrity and gate
+
+The ten projection files expand to exactly the same canonical bytes
+as the preceding commit. 540 records contain 486,000 events. The
+files shrank from 2,587,484 to 602,772 bytes. Each off-grid binary32
+value is retained exactly. The 32 ns encoding has no timing semantics.
+The inventory will be regenerated on a clean commit after repacking.
+
+The second independent scripts/check.sh matched c912339 across
+compiler, runtime, library, Python, bench and tests. It passed 32 lit,
+37 CUDA and 382 pytest with one optional skip in 1366.42 seconds,
+plus lint and format. This check covers the report update. See
+[reproduction commands](experiments/README.md#segmented-views-and-repeated-losses).
+Remaining work includes multi-peer release admission, matched
+resource intervention, synchronization safety, automatic selection
+and independent final releases. G0 and G1 remain open.
