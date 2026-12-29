@@ -64,7 +64,7 @@ def invoke(parts, index):
         op.run(*row["menu"][index][2:])
 
 
-def replay(layers):
+def replay(layers, out: Path, stamp: dict, attempt: int):
     menu = layers[0][0][2]["menu"]
     baseline = {}
     rows = []
@@ -94,10 +94,41 @@ def replay(layers):
                             ]
                         targets.append(target.flatten())
                     expected = torch.cat(targets)
+                    try:
+                        checked = error_record(actual, expected)
+                    except (AssertionError, ValueError) as exc:
+                        import json
+
+                        from distribution.diagnose import discrepancies
+
+                        report = dict(
+                            stamp=stamp,
+                            layer=layer,
+                            attempt=attempt,
+                            level=level,
+                            phase=name,
+                            reason=str(exc),
+                            **discrepancies(parts, name, actual, expected),
+                        )
+                        # A nonfinite value is evidence of failure. Preserve it
+                        # as text in the failure archive rather than JSON NaN.
+                        import math
+
+                        for row in report["rows"]:
+                            for field, values in row.items():
+                                if isinstance(values, list):
+                                    row[field] = [v if math.isfinite(v) else str(v) for v in values]
+                        write_once(out / "failure.json", serial(report))
+                        print(
+                            json.dumps(
+                                {k: report[k] for k in ("layer", "level", "phase", "outside")}
+                            )
+                        )
+                        raise
                     baseline[layer, name] = dict(
                         output=tensor(actual)["sha256"],
                         reference=tensor(expected)["sha256"],
-                        **error_record(actual, expected),
+                        **checked,
                     )
                 digest = tensor(actual)["sha256"]
                 require(
@@ -240,13 +271,13 @@ def main():
         )
         print(key, layer, len(parts), sum(row["m"] for _, _, row in parts))
     del engine
-    rows, checks = replay(layers)
+    rows, checks = replay(layers, out, stamp, 0)
     half = len(rows) // 2
     if any(
         abs(median(b["timing"]["samples_us"]) / median(a["timing"]["samples_us"]) - 1) > 0.03
         for a, b in zip(rows[:half], reversed(rows[half:]), strict=True)
     ):
-        retry, observed = replay(layers)
+        retry, observed = replay(layers, out, stamp, 1)
         require(checks == observed, "different projection retry output")
         rows.extend(retry)
     doc = dict(

@@ -81,12 +81,12 @@ SOURCES = {
         "--results results/placement-717f46f.json.xz",
     ),
     "claims": (
-        "f429b6a",
-        "layout-f429b6a/workers/records.json.xz",
-        "verify.sh --protocols f429b6a2fdb9bbfffd3b52ac09c8b94ce39ec8da "
-        "--results results/layout-f429b6a",
+        "dcaf0d5",
+        "segments-dcaf0d5/workers/records.json.xz",
+        "verify.sh --protocols dcaf0d5111459ff16c9af849eb1e4129b8ed40a6 "
+        "--results results/segments-dcaf0d5",
     ),
-    "contracts": ("f429b6a", "layout-f429b6a/contracts/contracts.json.gz", "contracts/run.sh"),
+    "contracts": ("dcaf0d5", "segments-dcaf0d5/contracts/contracts.json.gz", "contracts/run.sh"),
     "shared": ("dcaf0d5", "segments-dcaf0d5/shared/records.json.xz", "shared/run.sh"),
     "arms": (
         "5840d71",
@@ -140,7 +140,7 @@ def records(root: Path, stamp: dict) -> dict:
     from sources.pack import verify as sources
     from storage.pack import verify as storage
 
-    folder = root / "layout-f429b6a"
+    folder = root / "segments-dcaf0d5"
     n, _, total, source = verify_views((root / SOURCES["plans"][1]).parent, segmented=True)
     require(n == 30 and total > 0 and source.startswith(SOURCES["plans"][0]), "ledger views")
     for name, reader in (
@@ -159,7 +159,7 @@ def records(root: Path, stamp: dict) -> dict:
     summary = dispositions(join(tail, interventions=True))
     require(summary["revision"].startswith(SOURCES["tails"][0]), "tail revision")
     priority(tail)
-    _, _, _, rev = verify_views(folder / "typed", padded=True)
+    rev = source
     require(rev.startswith(SOURCES["claims"][0]), "ledger protocol revision")
     workers(folder / "workers", rev)
     fixed(folder, rev)

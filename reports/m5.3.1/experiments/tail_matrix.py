@@ -49,6 +49,8 @@ def populations() -> dict:
 
 
 def study_groups(name: str) -> tuple:
+    if name == "followup":
+        return ("native", *study_groups("tails"))
     if name == "priority":
         return ("native", "selection", "migration")
     if name == "history":

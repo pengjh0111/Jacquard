@@ -14,12 +14,19 @@ from evidence import require
 NAME = "records.json.xz"
 
 
-def member(data: bytes) -> dict:
-    raw = data.decode()
+def member(data: bytes, *, binary: bool = False) -> dict:
     info = dict(sha256=hashlib.sha256(data).hexdigest())
+    if binary:
+        return dict(info, binary=data.hex())
+    raw = data.decode()
     if not raw.startswith("{"):
         return dict(info, text=raw)
     obj = strict(data)
+    if "runs" in obj and "images" in obj and json.dumps(obj) == raw:
+        groups = [encode(run["events"]) for run in obj["runs"]]
+        for run in obj["runs"]:
+            run["events"] = []
+        return dict(info, text=json.dumps(obj), columns=dict(events=groups))
     if "plan" not in obj or json.dumps(obj) != raw:
         return dict(info, text=raw)
     parts = {}
@@ -45,11 +52,18 @@ def member(data: bytes) -> dict:
 
 
 def expand(value: dict) -> bytes:
+    if "binary" in value:
+        require(value.keys() == {"binary", "sha256"}, "ambiguous binary bundle")
+        return bytes.fromhex(value["binary"])
     if "columns" not in value:
         return value["text"].encode()
     obj = strict(value["text"].encode())
     for name, part in value["columns"].items():
-        if name == "trace":
+        if name == "events":
+            for run, group in zip(obj["runs"], part, strict=True):
+                require(run["events"] == [], "fixed events placeholder")
+                run["events"] = decode(group)
+        elif name == "trace":
             require(obj["trace"] == [], "trace placeholder")
             obj["trace"] = decode(part)
         else:
@@ -97,7 +111,10 @@ def pack(root: Path, out: Path) -> None:
         root.is_dir() and not out.exists() and not (root / NAME).exists(), "expected fresh bundle"
     )
     original = read(root)
-    rows = {p.relative_to(root).as_posix(): member(value) for p, value in original.items()}
+    rows = {
+        p.relative_to(root).as_posix(): member(value, binary=p.name.endswith(".bin.gz"))
+        for p, value in original.items()
+    }
     payload = lzma.compress(serial(rows), preset=6)
     require(rows and len(payload) <= 5_000_000, "diagnostic bundle size")
     out.mkdir()

@@ -89,7 +89,7 @@ def collect(
 def main() -> None:
     from tail_matrix import populations, study_groups
 
-    studies = ("priority", "actions", "history", "tails")
+    studies = ("priority", "actions", "history", "tails", "followup")
     parser = argparse.ArgumentParser()
     parser.add_argument("--suite", choices=(*SUITES, *studies), required=True)
     parser.add_argument("--seed", type=int, required=True)
@@ -100,6 +100,12 @@ def main() -> None:
     args = parser.parse_args()
     parent = args.out.parent.parent if args.workload else args.out.parent
     domains = populations() if args.suite in studies else SUITES
+    if args.suite == "followup":
+        from followup import domain
+
+        require(not args.pilot, "followup requires an entire release")
+        domains["followup"] = domain(parent, args.seed, run.env.git_state()["commit"])
+        require(domains["followup"], "no additional regressions in this release")
     require(
         (not args.pilot_index or args.pilot) and 0 <= args.pilot_index < len(domains[args.suite]),
         "pilot index",
@@ -111,7 +117,7 @@ def main() -> None:
     )
     require(args.out.is_absolute() and not args.out.exists(), "need a fresh absolute --out")
     require(not args.out.resolve().is_relative_to(run.ROOT), "output must be outside source")
-    if args.suite in studies:
+    if args.suite in studies and args.suite != "followup":
         require(
             args.seed == 7301 or (args.seed == 919 and args.suite == "actions"), "intervention seed"
         )
@@ -124,7 +130,7 @@ def main() -> None:
             and not args.pilot,
             "holdout must match frozen source and unused seed",
         )
-    else:
+    elif args.suite != "followup":
         require(args.seed == (7301 if args.suite == "regression" else 919), "suite seed")
     catalog = None
     if args.suite in ("regression", "holdout"):
@@ -155,7 +161,7 @@ def main() -> None:
         interpreters["sglang-triton"] = os.environ["SGLANG_PYTHON"]
     if args.suite not in ("actions", "tails", *CEILINGS):
         interpreters["jq-r53"] = os.environ["R53_PYTHON"]
-    if args.suite in ("priority", "history"):
+    if args.suite in ("priority", "history", "followup"):
         interpreters["jq-r52"] = os.environ["R52_PYTHON"]
     require(
         len({sys.executable, *(v for k, v in interpreters.items() if k.startswith("jq-"))})

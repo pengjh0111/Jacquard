@@ -257,15 +257,15 @@ def fixed(path: Path, revision: str) -> None:
     import hashlib
 
     files = read(path / "workers")
+    controls = read(path / "fixed")
     for w in ("W1", "W5"):
-        record = get(path / "fixed" / (w + ".json.gz"), revision)
+        record = get(path / "fixed" / (w + ".json.gz"), revision, controls)
         artifacts = [
             get(path / "workers" / w / (m + ".json.gz"), revision, files)
             for m in ("self", "delegate")
         ]
         tables = [
-            gzip.decompress((path / "fixed" / (w + "-" + m + ".bin.gz")).read_bytes())
-            for m in ("self", "delegate")
+            controls[path / "fixed" / (w + "-" + m + ".bin.gz")] for m in ("self", "delegate")
         ]
         require(
             record["images"]

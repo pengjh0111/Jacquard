@@ -10,13 +10,14 @@ from statistics import median
 from ack.check import read
 from archive import serial, strict, write_once
 from clock_index import identity
-from evidence import Reject, check_replays, digest, numeric, require
-from matrix import WORKLOADS
+from evidence import Reject, check_replays, check_schedule, digest, numeric, require
+from matrix import ROUTES, WORKLOADS, patch
 from placement.check import paired
 
 KINDS = ("normal", "wide", "tight", "joined")
 SIZES = (1, 8, 16, 64, 256)
 EXTENDED = (*SIZES, 512, 1024)
+CROSS = (1, 64, 1024)
 
 
 def verify_layer(detail: dict, layer: dict, key: tuple, kind: str, capacity: int) -> None:
@@ -60,7 +61,17 @@ def verify_layer(detail: dict, layer: dict, key: tuple, kind: str, capacity: int
     )
 
 
-def point(doc: dict, revision: str, *, pilot: bool = False, broad: bool = False) -> dict:
+def point(
+    doc: dict,
+    revision: str,
+    *,
+    pilot: bool = False,
+    broad: bool = False,
+    dispatch: str = "direct",
+    route: str = "natural",
+) -> dict:
+    require(dispatch in ("queue", "direct") and route in ROUTES, "retirement control")
+    method = "jq-f1" if dispatch == "direct" else "jq-f2"
     kinds = KINDS[:2] if broad else KINDS
     stamp = doc["comparisons"]["wide"]["stamp"]
     key = stamp["key"]
@@ -71,7 +82,7 @@ def point(doc: dict, revision: str, *, pilot: bool = False, broad: bool = False)
         and stamp["uuid"]
         and not stamp["gpu"]["other_processes"]
         and stamp["seed"] == 919
-        and key[1] == "natural",
+        and key[1] == route,
         "retirement provenance",
     )
     require(
@@ -83,7 +94,7 @@ def point(doc: dict, revision: str, *, pilot: bool = False, broad: bool = False)
     schedule = base["meta"]["artifacts"][0]["record"]["resolved"]
     cfg = schedule["compile"]
     capacity = cfg["fragments"]["capacity"]
-    require(cfg["dispatch"] == "direct" and capacity > 0, "retirement dispatch")
+    require(cfg["dispatch"] == dispatch and capacity > 0, "retirement dispatch")
     n = len(reference["layers"])
     stats = {}
     for kind in kinds:
@@ -98,10 +109,22 @@ def point(doc: dict, revision: str, *, pilot: bool = False, broad: bool = False)
             and info["uuid"] == stamp["uuid"]
             and info["valid"] == key[2]
             and (pilot or not info["dirty"])
-            and meta["method"] == summary["method"] == "jq-f1",
+            and meta["method"] == summary["method"] == method,
             "retirement input",
         )
         check_replays(meta["errors"], info, key)
+        require(("ids" in info["inputs"]) == (route != "natural"), "acknowledgement boundary")
+        if "request" in stamp:
+            require(stamp["request"] == patch(method), "retirement request")
+        for artifact in meta["artifacts"]:
+            check_schedule(
+                dict(
+                    artifact=artifact["record"],
+                    patch=stamp.get("request", patch(method)),
+                    source="manual",
+                ),
+                method,
+            )
         require(
             identity(info, meta["errors"]) == reference["identity"] == summary["identity"]
             and len(info["weights"])
@@ -231,10 +254,10 @@ def verify(doc: list, revision: str, *, pilot: bool = False, broad: bool = False
     return results
 
 
-def collect(root: Path, *, pilot: bool = False, broad: bool = False) -> dict:
+def collect(root: Path, *, pilot: bool = False, broad: bool = False, method: str = "jq-f1") -> dict:
     kinds = KINDS[:2] if broad else KINDS
     return dict(
-        arms={k: read(root / k / "jq-f1", pilot=pilot) for k in kinds},
+        arms={k: read(root / k / method, pilot=pilot) for k in kinds},
         comparisons={k: strict((root / (k + ".json")).read_bytes()) for k in kinds[1:]},
     )
 

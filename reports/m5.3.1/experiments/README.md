@@ -1165,3 +1165,164 @@ status, truncation or a missing exit record as an incomplete trial.
 Keep such directories separate and start a new trial in a fresh
 directory. Sampling can miss a short external job or reject a client
 which exited during inspection.
+
+### Crossed X4 and safety diagnostics
+
+Set CUDA_VISIBLE_DEVICES to one idle UUID. Use the same UUID for both
+directions of each workload. JQ_NATIVE_ROOT identifies the clean build
+corresponding to the active interpreter. Allow two hours per invocation
+and external scratch for weights and full event traces. The supervisor
+above can wrap each invocation.
+
+```bash
+exp=$PWD/reports/m5.3.1/experiments
+export PYTHONPATH="$exp" JQ_NATIVE_ROOT
+sha=$(git -C "$JQ_NATIVE_ROOT" rev-parse HEAD)
+for model in W1 W2 W3 W4 W5; do
+  mkdir -p "$LAB/cross/$model"
+  for dispatch in direct queue; do
+    bash "$exp/ack/run.sh" --workload "$model" --cross "$dispatch" --out "$LAB/cross/$model/$dispatch"
+  done
+done
+python -O "$exp/ack/cross.py" --lab "$LAB/cross" --revision "$sha" --out "$LAB/wide-cross.json.xz"
+bash "$exp/verify.sh" --wide-cross "$sha" --results "$LAB/wide-cross.json.xz"
+```
+
+The detector runner returns a failure after collecting all available
+observations. Preserve the failure and package the observations even
+if the detector reports a native hazard. A failed compile or timeout
+does not qualify as a detector finding.
+
+```bash
+OUT="$LAB/detector-run" bash "$exp/barriers/run.sh"
+python -O "$exp/barriers/pack.py" --lab "$LAB/detector-run" --out "$LAB/detectors.json.xz"
+bash "$exp/verify.sh" --detectors "$sha" --results "$LAB/detectors.json.xz"
+```
+
+### Additional regression controls
+
+Use the normal native and peer environments. Keep the release UUID
+for the matching key across every session. Each suite below also
+accepts --workload with a separate shard-W1 through shard-W5 directory.
+Run the two actions suites and the two independent native sessions
+before aggregating. Allow a day per suite on a single idle GPU.
+The action suites isolate eight changes. The tails suite repeats
+five of them on the union of the historical losses and the tail.
+
+```bash
+for seed in 919 7301; do
+  bash "$exp/run.sh" --suite actions --seed "$seed" --out "$LAB/actions-$seed"
+done
+for session in a b; do
+  bash "$exp/run.sh" --suite history --seed 7301 --out "$LAB/history-$session"
+done
+bash "$exp/run.sh" --suite tails --seed 7301 --out "$LAB/tails"
+```
+
+Once a release is complete, revalidate the raw release to derive the
+additional cases. The following command prints those keys. For the
+holdout use its registered seed only after the freeze and complete
+release. The 92 regression controls never cover a holdout observation.
+
+```bash
+python -O -c 'import sys,pathlib,followup;print(followup.domain(pathlib.Path(sys.argv[1]),int(sys.argv[2]),sys.argv[3]))' "$LAB" "$seed" "$sha"
+```
+
+When the set is nonempty run both sessions, with label equal to
+regression or holdout for the corresponding seed. The driver and
+archive independently reconstruct the domain. Store only workloads
+which contain additional keys when sharding. No followup directory
+is accepted for an empty set.
+
+```bash
+for session in a b; do
+  bash "$exp/run.sh" --suite followup --seed "$seed" --out "$LAB/followup-$label-$session"
+done
+```
+
+Archive and G1 derive regressions.json.xz from the checked studies.
+The signed direction of a change, actual transfers and whether work
+matched are observations. These records cannot establish a cause by
+themselves.
+
+### Additional release evidence and troubleshooting
+
+For vLLM 0.11 launches under the monitor, place the ordinal adapter
+between the monitor and the suite. The adapter checks both device
+count and the UUID with the active interpreter before the suite
+loads a workload. Preserve the original device order if the caller
+already provides a verified numeric selector outside the monitor.
+
+```bash
+python bench/jqbench/guard.py --gpu 0 --wait 21600 --slack-mib 64 \
+  --out "$LAB/run.jsonl.gz" -- bash "$exp/ordinal.sh" bash "$exp/run.sh" \
+  --suite regression --seed 7301 --out "$LAB/regression"
+bash "$exp/visibility/run.sh" --out "$LAB/exchange.json.xz"
+bash "$exp/verify.sh" --visibility "$sha" --results "$LAB/exchange.json.xz"
+```
+
+The visibility study runs one two-warp exchange at a time with
+a 240-second process timeout. Check ordinary payloads and detector
+summaries separately. The archive is written before propagating a
+detector finding. Pilot results are ineligible for the formal reader.
+The distribution driver similarly writes failure.json on an oracle
+mismatch. CPU dot products help distinguish a failed output from a
+bad reference or a bad concatenation. An exception remains fatal.
+
+Use a separate `$LAB/withdrawals` directory for the compact studies
+below. All filenames have the suffix .json.xz. Use the named readers
+above to check each file separately before archive.sh. The archive
+does its own recomputation. Physical clocks used for rotation come
+from the same seven raw captures as the corresponding timing study.
+
+| Basename | Producer |
+|---|---|
+| sources, pairing | sources/pack.py, pairing/pack.py |
+| placement, edges | placement/pack.py with the original six sizes and separately with --edges |
+| ack, wide, wide-cross | ack/pack.py, ack/repeat.py, ack/cross.py |
+| storage | storage/pack.py |
+| clocks, rotation | clock_index.py, rotation/read.py |
+| retry-a, retry-b | retries/index.py on the two independent sessions |
+| W1-natural, W1-mixed, W4-natural, W4-mixed, W5-natural, W5-mixed | diagnostics.py --single-row |
+
+For the early 91908a8 per-warp capture, --timeline expands the
+checked files in a temporary directory. Use the following for direct
+inspection. The original NPZ digests survive the transformation.
+The restore operation refuses a change in binary representation.
+
+```bash
+PYTHONPATH="$exp" python "$exp/timeline/records.py" unpack \
+  "$res/timeline-91908a8" "$LAB/unpacked"
+PYTHONPATH="$exp" python "$exp/timeline/records.py" pack \
+  "$LAB/unpacked" "$LAB/repacked"
+bash "$exp/verify.sh" --timeline "$LAB/repacked"
+```
+
+### Recompute the matched resource groups at dcaf0d5
+
+Use a fresh scratch root and keep the three populations separate.
+The ordinary six points include the earlier 200-register request.
+The other two requests are additional full-layer measurements. Each
+diagnostic pair has its own F1 capture. The original and repeated
+physical observations remain separate.
+
+```bash
+exp=reports/m5.3.1/experiments
+res=reports/m5.3.1/results
+compare=$(mktemp -d)
+for study in smoke ceiling160 ceiling192; do
+  cp -R "$res/$study-dcaf0d5" "$compare/$study"
+done
+bash "$exp/verify.sh" --isolation full --results "$compare"
+bash "$exp/verify.sh" --clock-pairs "$res/physical-repeat-dcaf0d5.json.xz" \
+  --results "$res/smoke-dcaf0d5"
+native=$(git rev-parse dcaf0d5)
+bash "$exp/verify.sh" --protocols "$native" --results "$res/segments-dcaf0d5"
+bash "$exp/verify.sh" --shared "$native" --results "$res/segments-dcaf0d5"
+bash "$exp/verify.sh" --detectors "$(git rev-parse 2acf65e)" \
+  --results "$res/barriers-2acf65e.json.xz"
+```
+
+The last invocation must fail with native sanitizer findings. The
+intermediate directories have neither the full matrix nor release
+authority. Do not rename them in place to satisfy a gate.

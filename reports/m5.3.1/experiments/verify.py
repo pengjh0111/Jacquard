@@ -63,6 +63,15 @@ def gate(root: Path, name: str) -> None:
     from gates import accept, obligations
 
     accept(root, revision)
+    if name == "G1":
+        from barriers.check import read
+        from followup import reconcile
+        from withdrawals import check as check_withdrawals
+
+        reconcile(root, revision, freeze["seed"])
+        check_withdrawals(root, revision)
+        evidence = read(root / "detectors.json.xz", revision)
+        require(not evidence["native"], "native sanitizer failures")
     obligations(root, name, revision)
     print(f"{name} evidence verified at {revision}")
 
@@ -74,7 +83,10 @@ def main() -> None:
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--clock-pairs", type=Path)
     mode.add_argument("--isolation", choices=("original", "full"))
+    mode.add_argument("--visibility", metavar="CODE_SHA")
+    mode.add_argument("--detectors", metavar="CODE_SHA")
     mode.add_argument("--storage", metavar="CODE_SHA")
+    mode.add_argument("--wide-cross", metavar="CODE_SHA")
     mode.add_argument("--wide-repeat", metavar="CODE_SHA")
     mode.add_argument("--wide", metavar="CODE_SHA")
     mode.add_argument("--ack", metavar="CODE_SHA")
@@ -127,8 +139,11 @@ def main() -> None:
     if args.interventions and not args.native_repeat:
         parser.error("--interventions requires --native-repeat")
     if args.self_test:
+        from ack.cross import faults as withdrawal_faults
+        from barriers.check import faults as detector_faults
         from columns import faults as column_faults
         from event_codec import faults as event_faults
+        from followup import faults as followup_faults
         from inventory import faults as inventory_faults
         from isolation import faults as isolation_faults
         from loans import faults as loan_faults
@@ -140,6 +155,8 @@ def main() -> None:
         from selftest import self_test
         from service.check import faults as service_faults
 
+        withdrawal_faults(HERE.parent / "results/wide-8e0ca8f.json.xz")
+        detector_faults(HERE.parent / "results/barriers-2acf65e.json.xz")
         order_faults()
         isolation_faults()
         event_faults()
@@ -147,6 +164,7 @@ def main() -> None:
         catalog_faults(HERE.parent / "results/qualification-c912339.json.xz")
         column_faults()
         inventory_faults()
+        followup_faults()
         repeat_faults()
         service_faults()
         loan_faults()
@@ -165,6 +183,18 @@ def main() -> None:
                 evaluate(args.results, original=args.isolation == "original"), allow_nan=False
             )
         )
+    elif args.visibility:
+        from visibility.observe import verify
+
+        failures = verify(strict(lzma.decompress(args.results.read_bytes())), args.visibility)
+        print(json.dumps(failures))
+        require(not failures, "visibility detector failures")
+    elif args.detectors:
+        from barriers.check import read
+
+        report = read(args.results, args.detectors)
+        print(json.dumps(report))
+        require(not report["native"], "native sanitizer failures")
     elif args.storage:
         from storage.pack import verify
 
@@ -174,6 +204,10 @@ def main() -> None:
                 allow_nan=False,
             )
         )
+    elif args.wide_cross:
+        from ack.cross import read
+
+        print(json.dumps(read(args.results, args.wide_cross), allow_nan=False))
     elif args.wide_repeat:
         from ack.repeat import read
 
@@ -320,9 +354,11 @@ def main() -> None:
         print(json.dumps(verify(args.results), allow_nan=False))
     elif args.timeline:
         from causality import compare, fault_checks
+        from timeline.records import opened
 
-        observations = compare(args.timeline)
-        fault_checks(args.timeline / "jq-f1")
+        with opened(args.timeline) as folder:
+            observations = compare(folder)
+            fault_checks(folder / "jq-f1")
         print(json.dumps(observations, allow_nan=False))
     elif args.protocols:
         contracts(args.results / "contracts", args.protocols)

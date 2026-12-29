@@ -188,7 +188,9 @@ def shard(source: Path, w: str) -> Path:
     return split if split.is_dir() else source
 
 
-def pack_suite(source: Path, target: Path, name: str, seed: int) -> set:
+def pack_suite(
+    source: Path, target: Path, name: str, seed: int, *, keys: tuple | None = None
+) -> set:
     parts = sorted(source.glob("shard-*"))
     if parts:
         require(
@@ -225,7 +227,10 @@ def pack_suite(source: Path, target: Path, name: str, seed: int) -> set:
         freeze = freezes.pop()
     documents = (encode(loans_only(doc)) for doc in documents)
     pack(target, documents, bytes(summary), qualification, freeze)
-    if name in SUITES:
+    require((keys is not None) == (name == "followup"), "unexpected study domain")
+    if name == "followup":
+        domain = keys
+    elif name in SUITES:
         domain = SUITES[name]
     else:
         from tail_matrix import populations
@@ -255,6 +260,7 @@ def pack_views(source: Path, target: Path, revision: str) -> None:
 
 
 def protocols(lab: Path, root: Path, sha: str) -> None:
+    from bundle import pack as bundle
     from protocols import contracts, fixed, workers
     from shared_check import shared
 
@@ -276,6 +282,11 @@ def protocols(lab: Path, root: Path, sha: str) -> None:
                 root / "fixed" / f"{w}-{m}.bin.gz",
                 gzip.compress((lab / "claims" / w / m / "runtime.bin").read_bytes(), mtime=0),
             )
+    with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
+        for name in ("workers", "fixed", "shared"):
+            loose = Path(tmp) / name
+            (root / name).rename(loose)
+            bundle(loose, root / name)
     workers(root / "workers", sha)
     fixed(root, sha)
     contracts(root / "contracts", sha, layout=True)
@@ -313,14 +324,21 @@ def archive(lab: Path, out: Path) -> None:
                 lzma.compress(serial(summarize(root / name, name, seed))),
             )
         import gates
+        from followup import reconcile
+        from withdrawals import check as check_withdrawals
 
+        reconcile(
+            root, next(iter(commits)), strict((root / "freeze.json").read_bytes())["seed"], lab=lab
+        )
+
+        check_withdrawals(root, next(iter(commits)), lab=lab)
         protocols(lab, root, next(iter(commits)))
         gates.pack(lab, root, next(iter(commits)))
         from inventory import check
 
         # The same immutable ledger is checked against the packed files, not
         # just against its original experiment directory.
-        for name in ("ledger.json", "self-test.log"):
+        for name in ("ledger.json", "self-test.log", "detectors.json.xz"):
             write_once(root / name, (lab / name).read_bytes())
         check(root)
         require(
