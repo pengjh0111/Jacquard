@@ -1140,3 +1140,28 @@ The complete archive requires the protocol inputs, ceilings, physical
 and population data plus ledger.json and self-test.log at LAB root.
 The ledger must reference the actual packaged artifacts. The current
 historical coverage index is partial and cannot sign a new release.
+
+### Isolation during long runs
+
+On a shared host use a new log for each invocation. The supervisor
+samples the selected UUID with NVML and never initializes CUDA.
+The program it starts still performs its own admission. For example,
+with the normal Python environment and a new absolute LAB directory:
+
+```bash
+exp=reports/m5.3.1/experiments
+python bench/jqbench/guard.py --gpu 0 --wait 21600 --slack-mib 64 \
+  --out "$LAB/guard.jsonl.gz" -- bash "$exp/run.sh" --suite smoke --seed 919 --out "$LAB/smoke"
+```
+
+Here the device must stay idle over five one-second observations.
+The 64 MiB tolerance covers background allocations on the test host.
+It is a supervisor parameter and has no effect on the schedule.
+During a run an external compute client or excess device memory on
+both sides of the client query invalidates the run. For excess memory
+only, a second sample 20 ms later confirms the mismatch and both
+samples remain in the log. Treat nonzero
+status, truncation or a missing exit record as an incomplete trial.
+Keep such directories separate and start a new trial in a fresh
+directory. Sampling can miss a short external job or reject a client
+which exited during inspection.

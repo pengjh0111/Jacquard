@@ -141,6 +141,7 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D46 | WP5 observation linkage | Match by shape or by the measured execution | Require the same native revision, UUID, tensors, replay results, generated template and ordinary SASS. Record each physical WG stream apart from the CTA ticket order | gates.py, order/check.py and physical-dcaf0d5.json.xz | Keeps different legal interleavings visible and excludes unmatched clocks from causal use | WP5 linkage |
 | M5.3.1-D47 | WP5 resource controls | Treat a shared flag as a resource match or intervene on the compiler ceiling | Measure two more ceilings across the same six inputs. Require actual allocation and a drift-free pair for each contrast | isolation.py and smoke-dcaf0d5 | Intervention can change instructions. Keep each cap separate from the native estimates | WP5 linkage |
 | M5.3.1-D48 | WP5 projection population | Extrapolate from isolated rows or replay all experts | Reconstruct each layer from the measured graph, verify slot order and compare every complete projection with its reference | distribution/collect.py and distribution/check.py | Removes the one-expert sampling assumption. Separate expert launches and dense input still differ from the worker protocol | WP5 linkage |
+| M5.3.1-D49 | WP1 and WP8, competing GPU work | Inspect PIDs only or also account for invisible allocations | Observe NVML before and during each command. Require five clean samples, pin the UUID and stop the measurement on foreign clients or unexplained memory | jqbench.guard, test_guard and the interrupted W5 shard | Adds no operations to a graph. Polling cannot prove uninterrupted exclusivity between observations | WP1 device monitor |
 
 
 ## Checks and deviations
@@ -2469,3 +2470,46 @@ observations. Next collect physical sequence coverage for the other
 mechanism inputs, matched allocation interventions and the complete
 distribution runs. Safety remains FAIL. Implementation acceptance,
 G0, promotion and G1 remain open. A3 stays deferred.
+
+### WP1 and WP8 • Isolation on a shared host
+
+The native comparison and the observer use separate processes. Run
+`python bench/jqbench/guard.py --gpu 0 --slack-mib 64 --wait 21600 --out "$LAB/guard.jsonl.gz" -- bash "$exp/run.sh" --suite smoke --seed 919 --out "$LAB/smoke"`.
+The supervisor pins the selected UUID, starts its child in a new session,
+polls during execution and records the child's status. It does not
+load CUDA or replace the runner's require_idle check. It signals only
+the launched process group. A short-lived external workload between
+samples may escape observation. The 64 MiB accounting tolerance is
+a laboratory setting.
+
+An unlisted allocation with no visible client blocked the six-second
+development probe before child launch. All four devices later had
+unexplained allocations during a reattempt. Incomplete shards and
+monitor logs were quarantined. A test executable also triggered one
+transient allocation discrepancy. NVML exposes the allocation and
+client totals in separate calls. The monitor now preserves that first
+observation and confirms excess memory after 20 ms. Visible foreign
+clients still cause immediate rejection. A scratch queue script used
+an unavailable interpreter for its first cleanup. These trials were
+set aside manually before restarting from new directories. No aborted
+shard enters timing estimates. These are development observations with
+an uncommitted supervisor. The measured native binaries remain pinned
+to their independent checkouts.
+
+A separate CPU-visible build with CUDA_VISIBLE_DEVICES empty passed
+32 lit tests and seven selected Python tests before the confirmation
+change. The four guard tests subsequently passed in isolation. Full
+GPU validation is recorded separately. Device availability and the
+visibility of foreign allocations are distinct limitations.
+
+The independent guard-gate checkout at 7c92843 with the two new
+bench and test files passed scripts/check.sh. It passed 32 lit,
+37 CUDA and 386 pytest in 1562.91 seconds with one optional skip.
+Lint and both format checks passed. The monitor recorded child
+exit 0. The surrounding scratch shell, modified while the child ran,
+reported a parse error after completion. A fresh shell was used for
+the next invocation. A separate W5 trial exposed an incompatibility
+with UUID strings in the vLLM worker's device selector. That release
+attempt failed at admission, before any ranked graph samples.
+Use a verified numeric ordinal for this installation. No alternative
+backend was admitted.
