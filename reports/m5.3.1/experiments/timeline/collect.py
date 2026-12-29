@@ -99,7 +99,7 @@ def capture(path, ds, job, method, mode, base, stamp):
         ]
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         output = Path(tmp) / "graph.pt"
-        nodes = [] if {"probe", "retain", "release"} & stamp.keys() else None
+        nodes = [] if {"probe", "retain", "release", "storage"} & stamp.keys() else None
         obs.graph_outputs(normal, data, str(output), change, node_log=nodes)
         if nodes is not None:
             meta["nodes"] = nodes

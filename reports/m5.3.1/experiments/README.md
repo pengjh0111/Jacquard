@@ -890,3 +890,36 @@ enqueue, combine start, last sum marker, completion marker and
 frame release marker. Marker times bound the corresponding device
 operations. Counters inferred from geometry do not measure cache
 traffic. The 96-column case runs in test_combine_unit.
+
+## X5 • Remove unreachable resident storage
+
+Use a clean native build, one idle SM90 device and 12 GiB of
+scratch per workload. Each workload has a two-hour timeout.
+The base is the fixed Direct build. Padded and trimmed use the
+same smaller binary. Only the diagnostic padded image launches
+that binary with the base dynamic shared memory request. Do not
+install the padded artifact. Both pairs retain ordinary Graph calls
+and separate trace replays. The archive records full event samples
+and per-layer trace summaries and digests. Regenerate the raw
+packets with the collector for a new ordering analysis.
+
+```sh
+exp=reports/m5.3.1/experiments
+rev=$(git rev-parse HEAD)
+export CUDA_VISIBLE_DEVICES=0
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+mkdir "$LAB/storage"
+for w in W1 W4 W5
+do
+  bash "$exp/storage/run.sh" --workload "$w" --out "$LAB/storage/$w"
+done
+python -O "$exp/storage/pack.py" --lab "$LAB/storage" --revision "$rev" --out "$LAB/storage.json.xz"
+bash "$exp/verify.sh" --storage "$rev" --results "$LAB/storage.json.xz"
+```
+
+The verifier expects all 15 natural keys on seed 919. It checks
+launch bytes at individual captured nodes, the physical occupancy
+limit, equal work and device words, distinct base and trimmed code
+and identical padded and trimmed cubins. Four corruptions exercise
+the resource, work, price table and executable checks. A pilot
+covers B=4 only and cannot pass this reader.

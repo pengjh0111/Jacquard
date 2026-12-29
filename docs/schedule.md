@@ -152,6 +152,16 @@ A mode has per-group `caps` in registers per thread and
 higher `mma` and lower `warp` caps. Both use `slots`,
 `activation_bytes`, `resident_bytes`, `reserved_slots`,
 `reserved_activation` in slots and `mma_inflight` of one or two.
+The default resident allocation holds the smallest row tile at full
+hidden width. An explicit zero `resident_bytes` in all modes removes
+the allocation and its load path at compile time. Each strategy entry
+must then specify zero `resident_width` and exclude the resident kind.
+Forcing resident input or enabling it via a runtime patch requires
+recompilation. A positive allocation must fit at least the smallest
+tile, align to 1024 bytes and fit the launch budget together with the
+remaining shared storage. Partial trailing rows count against the
+budget and cannot be selected as a tile.
+
 The router array covers 1 through max_tokens exactly once. Each CTA
 uses the same device count. Zero uses the first entry with no valid
 logit rows. Equal choices on consecutive lengths form a single range.

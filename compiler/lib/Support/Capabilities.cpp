@@ -577,7 +577,9 @@ llvm::Error Capabilities::validate() {
   // also asserts that the C++ storage fits this layout.
   auto fixed = metadataBytes(experts, workers, threads, active, depth, slots, actSlots,
                              active * depth * ((slotBytes + actBytes) / unitBytes));
-  residentBytes = mode.number("resident_bytes", widths.front() * hidden * 2, smemLimit);
+  residentBytes = mode.number("resident_bytes", 0, smemLimit);
+  if (residentBytes && residentBytes < widths.front() * hidden * 2)
+    mode.fail("resident_bytes", "reservation smaller than the minimum resident width");
   if (residentBytes % 1024)
     mode.fail("resident_bytes", "expected a multiple of 1024");
   auto opening = routeMma ? groups * 2 * (64 + 8) * panelBytes : 0;

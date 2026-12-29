@@ -21,10 +21,10 @@ All historical measurements are controls only.
 | A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and 13 late rejections at f429b6a, reachability open |
 | A10 | Executable binding | WP3 D3–4 | PARTIAL · disjoint combine groups measured, progress stress open |
 | A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 26b0052 on 18 F0/F1/F2 comparisons, automatic service and L5 open |
-| A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 and repeated controls, 12 X1 keys, full X2 open |
+| A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 and repeated controls, 12 X1 keys, 32 X2 pairs, automatic crossover open |
 | A13 | Split and placement | WP6 X3 | PARTIAL · six controls and five default endpoints, wider scope open |
-| A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · A2 acceptance open |
-| A15 | Reachable resource budget | WP6 X5 | PARTIAL · A2 acceptance open |
+| A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · 10 X4 keys at 46f61d5, wider validation open |
+| A15 | Reachable resource budget | WP6 X5 | PARTIAL · Explicit zero storage and W1 rollback, full X5 open |
 | A16 | First issue and exit | WP7 | PARTIAL · A2 acceptance open |
 | A17 | Window rotation | WP7 | PARTIAL · protected withdrawal in Direct and Queue, full tail trials open |
 | A18 | Continuous work and locks | WP7 | PARTIAL · two clean seven-key sessions at d6f8beb, full racecheck open |
@@ -127,7 +127,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D32 | WP4, service changes with explicit runtime controls | Infer intent by a value difference or use the request's field set | Preserve each explicitly supplied control for this update. Validate every declared price against the new grid. Derive omitted controls on a grid change | test_service_transaction, test_pairs and the rejected X2 development comparison | Same schedule schema and device layout. A stale price equal to the active table now fails on an incompatible grid. No persistent override state | 6bd55b9 |
 | M5.3.1-D33 | WP6 X2, coupled fragments | Select independent prices by copying the pair or use real prices for each legal family | Hold self supply, one frame and unit target in the first comparison. Keep compiled supply and the resolved split rules in the second. Compare the paired Up and the independent Down separately | pairing/check.py, test_pairs and test_service_transaction | Keeps prices, placement and actual participation visible. Does not authorize automatic coupling | 21f6aaa |
 | M5.3.1-D34 | WP1 and WP6, archive capacity | Truncate records, split the archive externally or losslessly transpose integer columns | Preserve raw samples and integer histories. Encode reversible differences in each column and check the exact member digest after reconstruction | columns.py, bundle.py and pairing/pack.py | Leaves the per-file and total size limits intact. Wider records use a variable suffix without losing their original field order | 21f6aaa |
-| M5.3.1-D35 | WP6 X4, mixed-width Down publication and retirement | Couple all changes or withdraw each independently | Keep the production queue. Compare per-panel arrival with fused credits, limit outstanding tickets separately and delay release in a third control | CombineUnit::arriveWide, test_combine_unit and ack/check.py | No mode switch or production default change. Wide counters count producer panels including shared. Queue depth, ticket use and the lifetime of each frame are distinct | WP6 acknowledgement |
+| M5.3.1-D35 | WP6 X4, mixed-width Down publication and retirement | Couple all changes or withdraw each independently | Keep the production queue. Compare per-panel arrival with fused credits, limit outstanding tickets separately and delay release in a third control | CombineUnit::arriveWide, test_combine_unit and ack/check.py | No mode switch or production default change. Wide counters count producer panels including shared. Queue depth, ticket use and the lifetime of each frame are distinct | 46f61d5 |
+| M5.3.1-D36 | WP6 X5, resident activation storage | Infer exclusion from the current strategy or require an explicit build budget | Accept zero bytes only with unreachable resident input and charge positive reservations in full. Compare the trimmed image with and without launch padding | ChooseCapabilities, Capabilities::validate, test_resident_budget and storage/pack.py | Preserves default capacity and v9. A zero allocation gives up future resident updates on this image | WP6 storage |
 
 
 ## Checks and deviations
@@ -1943,3 +1944,90 @@ The acknowledgement diagnostic passed scripts/check.sh with
 passed. The independent build used the compiler, library and tests
 corresponding to 21f6aaa plus this patch. The difference from the
 preceding gate includes the mixed-width CUDA assertion.
+
+## WP6 • Physical reuse and retirement measurements
+
+The W1 external hot:8 pairing experiment ran on clean 21f6aaa with
+seed 919 at B=1, 7, 8, 9, 16, 17, 65 and 200. The X2 commands in
+the experiment README used CUDA_VISIBLE_DEVICES=0. Read
+[the raw comparisons](results/pairing-21f6aaa.json.xz) with
+`verify.sh --pairing 21f6aaafbdfe56c2e9317382451bbbe6e41be62c`
+and the file as --results. All 32 ABBA pairs had matching work
+and no final drift. Each row below covers eight pairs. Ratios are
+geometric means of independent time divided by coupled time.
+
+| Frames | Shared operand | Ratio | Matched chains | Coupled chains | Split chains per arm | Owner changes |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | weight | 0.94258 | 60368 | 60368 | 0 | 2 |
+| 1 | activation | 0.99604 | 56056 | 15288 | 0 | 0 |
+| 2 | weight | 0.66642 | 61712 | 61712 | 2688 | 5 |
+| 2 | activation | 0.83177 | 61240 | 19704 | 10368 | 0 |
+
+The paired runs used the additional group on every weight chain
+and only on Up for activation sharing. No feed delegation occurred.
+Both arms visited the same 1,241,856 logical weight-case pages or
+978,432 activation-case pages in each frame configuration. This is
+a count of page work, not measured HBM traffic. The weight owner
+exceptions were B=9 with one frame and B=1 and 9 with two frames.
+The strongest one-frame weight ratio was 1.019 at B=1 and fell to
+0.882 at B=200. Both two-frame changes lost at every size. The
+second frame and the native cuts change together across rows.
+There is no basis for enabling these options by default. Retain
+the selectable implementation for a future measured crossover.
+
+The X4 commands ran on clean 46f61d5, GPU 2, seed 919, with W1 and
+W5 internal natural at B=1, 8, 16, 64 and 256. Use
+`verify.sh --ack 46f61d5982f2fadb0a163320333e3312cfe604b4`
+with [the retirement data](results/ack-46f61d5.json.xz). These are
+ordinary full-graph ratios of normal over each treatment. None of
+the 30 pairs retained drift.
+
+| Workload | Wide | Tight | Joined | Baseline arrivals | Wide arrivals | Last credit uses |
+|---|---:|---:|---:|---:|---:|---:|
+| W1 | 1.03144 | 0.99117 | 1.01043 | 176896 | 88448 | 40 |
+| W5 | 1.02536 | 0.99537 | 0.98846 | 154560 | 88320 | 75 |
+
+Wide reduced 44,192 sum tiles to 22,096. W5 still had 22,080
+shared single-panel arrivals. All variants retained the 4,976 split
+winners and the same output. Tight eliminated the last credit use
+out of 50,658 tickets. Joined reduced 4,382 early release markers
+to zero. The narrow and joined controls do not isolate every
+instruction change. Wide merits replication and broader testing.
+No change to automatic selection has been made.
+
+## WP6 • Explicit storage budget
+
+A compile request that set resident_bytes to zero originally failed
+the minimum-width check even after all strategies dropped resident
+input. The chooser charged the smallest row tile independently of
+the request. D36 now charges the exact allocation in resource search
+and only complete rows in the cost model. Zero selects an empty C++
+storage specialization. The unavailable source has no implementation
+in that image. The default request retains its previous allocation.
+The v9 table and ordinary entry ABI are unchanged. This choice
+removes a dynamic option and requires a new compile to re-enable it.
+
+The W1 test in tests/e2e/test_resident_budget.py passed on hardware.
+It checks the exact dynamic byte delta, equal runtime.bin and the
+three invalid runtime updates. It also checks the original device
+table and replays the captured graph after failure with a numerical
+and bitwise output check. The X5 commands in the experiment README
+separate code removal at the original launch size from changing
+the reservation on identical compiled code. This does not change
+the compiled page depth or measure a new scan or issue policy.
+
+A second X4 session at 46f61d5 repeated the same ten keys in
+reverse workload order on the same device. The [second archive](results/ack-repeat-46f61d5.json.xz)
+passed the same reader. Normal over wide was 1.03093 on W1 and
+1.02418 on W5. All ten ratios exceeded one in both sessions with
+zero retained drift. Tight yielded 0.99326 and 0.99457. Joined
+yielded 1.01237 and 0.98878. Broad automatic selection and the
+large-batch consequences of changing the arrival protocol remain
+open.
+
+The D36 build passed scripts/check.sh in an independent tree with
+byte-identical compiler, Python, library, runtime, bench and test
+sources. Lit passed 32, CUDA passed 37 and pytest passed 382 with
+one optional skip in 1332.05 s. Lint, formatting and the optimized
+evidence self-test passed. W1, W4 and W5 development pilots all
+passed the storage reader at B=4. No pilot timing is included.

@@ -100,7 +100,8 @@ struct Search {
   const CostModel &model;
   const TargetSpec &target;
   const DeviceInfo &device;
-  int64_t h, inner, experts, k, maxTokens, shared, window, requestedUp, requestedDown;
+  int64_t h, inner, experts, k, maxTokens, shared, window, requestedUp, requestedDown,
+      residentBytes;
   std::array<int64_t, 3> weights;
   int64_t codeBudget;
   std::optional<bool> tokenMenu;
@@ -197,7 +198,7 @@ struct Search {
                                               slots, active * depth * bytes / unit);
               auto opening =
                   mmaRoute ? groups * 2 * (target.mma.m + target.mma.n.min) * panelBytes : 0;
-              if (fixed + slots * bytes + widths.front() * h * 2 + opening >
+              if (fixed + slots * bytes + residentBytes + opening >
                   std::min(target.smemPerCtaMax, device.smemPerBlockOptin))
                 continue;
               auto options = Array(menu);
@@ -243,7 +244,7 @@ struct Search {
                 Pricing params{h,        inner,     shared,        experts,
                                k,        maxTokens, device.numSms, device.numSms,
                                inflight, slots,     depth,         prime,
-                               page,     down,      outer,         widths.front(),
+                               page,     down,      outer,         residentBytes / (2 * h),
                                mmaRoute, mixed,     supply};
                 params.frames = active;
                 RuntimeTables trial;
@@ -420,8 +421,19 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     if (widths.empty() || !outerWidth)
       return llvm::createStringError("missing calibrated row and outer variants");
     int64_t inflight = 1;
-    if (auto *m = requested.getArray("modes"); m && !m->empty() && m->front().getAsObject())
-      inflight = m->front().getAsObject()->getInteger("mma_inflight").value_or(1);
+    int64_t residentBytes = widths.front() * h * 2;
+    if (auto *m = requested.getArray("modes"); m && !m->empty() && m->front().getAsObject()) {
+      auto &mode = *m->front().getAsObject();
+      inflight = mode.getInteger("mma_inflight").value_or(1);
+      if (auto bytes = mode.getInteger("resident_bytes")) {
+        if (*bytes < 0 || *bytes % 1024 ||
+            *bytes > std::min(target->smemPerCtaMax, device->smemPerBlockOptin) ||
+            (*bytes && *bytes < widths.front() * h * 2))
+          return llvm::createStringError(
+              "compile.modes[0].resident_bytes: unsupported reservation %lld", (long long)*bytes);
+        residentBytes = *bytes;
+      }
+    }
     int64_t forceUp = 0, forceDown = 0;
     if (auto *pool = requested.getObject("pool")) {
       if (auto *pages = pool->getArray("page_k")) {
@@ -454,6 +466,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                        constraint("pool", "window"),
                        forceUp,
                        forceDown,
+                       residentBytes,
                        {num(policy, "uniform_weight"), num(policy, "zipf_weight"),
                         num(policy, "hot_weight")},
                        budget,
@@ -468,7 +481,6 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
     auto cap = regs / threads / range.step * range.step;
     int64_t mma = groups - 1, depth = plan->depth, slots = active == 1 ? depth + 1 : active * depth;
     auto largest = std::max(pageK, downK);
-    auto residentWidth = widths.front();
     auto mask = ((1LL << mma) - 1) << (groups - mma);
     auto maxParts = std::max<int64_t>(2, std::min<int64_t>(8, active));
     int64_t sigma = 0, prefix = 0;
@@ -565,7 +577,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                 {"slots", slots},
                 {"activation_bytes",
                  slots * (plan->tokenRows ? target->mma.m : widths.back()) * largest * 2},
-                {"resident_bytes", residentWidth * h * 2},
+                {"resident_bytes", residentBytes},
                 {"reserved_slots", depth},
                 {"reserved_activation", depth},
                 {"mma_inflight", inflight}};
@@ -607,7 +619,7 @@ struct ChooseCapabilities : impl::ChooseCapabilitiesBase<ChooseCapabilities> {
                            pageK,
                            downK,
                            outerWidth,
-                           residentWidth,
+                           residentBytes / (2 * h),
                            layer.getMode() == heddle::dynamic_graph::Mode::internal,
                            dual,
                            plan->supply};

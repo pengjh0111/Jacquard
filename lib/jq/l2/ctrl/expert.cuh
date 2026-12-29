@@ -75,6 +75,14 @@ template <class T> struct ExpertData {
   const CUtensorMap *sharedUp = nullptr, *sharedDown = nullptr, *sharedHidden = nullptr;
 };
 
+template <unsigned Bytes> struct ResidentBuffer {
+  alignas(1024) uint8_t data[Bytes];
+  __device__ uint8_t *get() { return data; }
+};
+template <> struct ResidentBuffer<0> {
+  __device__ uint8_t *get() { return nullptr; }
+};
+
 template <class Config> struct ExpertStorage {
   static constexpr unsigned bytes =
       Config::capacity * Config::depth * (Config::weightBytes + Config::actBytes);
@@ -86,7 +94,7 @@ template <class Config> struct ExpertStorage {
   unsigned winners[Config::threads / threadsPerGroup];
   unsigned long long firstPage, firstChain, lastFragment;
   alignas(1024) uint8_t pages[bytes];
-  alignas(1024) uint8_t resident[Config::residentBytes];
+  [[no_unique_address]] ResidentBuffer<Config::residentBytes> resident;
   __device__ void init(const DispatchContext &context) {
     dispatch.pool
         .template init<Config::fullArrivals, Config::emptyArrivals, Config::initialPhase>();
@@ -195,9 +203,12 @@ template <class C> struct Expert {
     };
     if (l.projection || l.variant.strategy == Strategy::packed)
       emit.template operator()<mma::Input::dense>(Dense{0});
-    else if (l.variant.strategy == Strategy::resident)
-      emit.template operator()<mma::Input::resident>(Dense{0});
-    else if (isShared)
+    else if (l.variant.strategy == Strategy::resident) {
+      if constexpr (C::residentBytes)
+        emit.template operator()<mma::Input::resident>(Dense{0});
+      else
+        __trap();
+    } else if (isShared)
       emit.template operator()<mma::Input::gather>(Dense{int(l.offset)});
     else
       emit.template operator()<mma::Input::gather>(CsrTokens{pairs(l)});
@@ -419,7 +430,8 @@ template <class C> struct Expert {
     mma::Pipe<C::depth> pipe{w,         pool.full, pool.empty, sm.pages, C::unitBytes,
                              item.page, item.pages};
     bool isShared = shared(l);
-    bool resident = !Token && Shape::groups == 1 && l.variant.strategy == Strategy::resident;
+    bool resident = C::residentBytes && !Token && Shape::groups == 1 &&
+                    l.variant.strategy == Strategy::resident;
     if (resident) {
       if (threadIdx.x % participants < warpSize) {
         unsigned claim = 0;
@@ -435,7 +447,7 @@ template <class C> struct Expert {
 #endif
           for (unsigned page = 0; page < l.pages; ++page)
             mem::GatherRows<T, N, bk>::template issue<panels>(
-                sm.resident + page * N * C::pageK * sizeof(T), data.x, C::hidden,
+                sm.resident.get() + page * N * C::pageK * sizeof(T), data.x, C::hidden,
                 CsrTokens{pairs(l)}, l.count, page, &sm.dispatch.residentFull);
         }
       }
@@ -468,13 +480,13 @@ template <class C> struct Expert {
     auto runPages = [&]<bool Delegate, bool Dot>() {
 #ifdef JQ_KERNEL_TRACE
       pipe.template run<Shape, C::inflight, Delegate, true, Dot>(
-          math, supply, issued, half, resident ? sm.resident : nullptr, &wait);
+          math, supply, issued, half, resident ? sm.resident.get() : nullptr, &wait);
 #else
-      pipe.template run<Shape, C::inflight, Delegate, false, Dot>(math, supply, issued, half,
-                                                                  resident ? sm.resident : nullptr
+      pipe.template run<Shape, C::inflight, Delegate, false, Dot>(
+          math, supply, issued, half, resident ? sm.resident.get() : nullptr
 #ifdef JQ_KERNEL_TIMING
-                                                                  ,
-                                                                  &sample
+          ,
+          &sample
 #endif
       );
 #endif
