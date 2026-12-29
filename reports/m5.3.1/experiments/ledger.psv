@@ -12,7 +12,7 @@ A10|Lower worker choices|claims|Expert::run|Two disjoint combine domains|Saturat
 A11|Connect the same few-row projection|single|WarpDot|Single and mixed-row full layers|Automatic L5
 A12|Resolve charged provider and source|shared|RuntimeTables::resolve|Provider and shared controls|Independent X1 and X2
 A13|Separate mapping from split|edges|UnitCuts::point|85 default sizes and split transitions|Additional workloads
-A14|Bind final writer and acknowledgements|ack-repeat|LastArrival|Repeat of three separate withdrawals on ten keys|Large rows and automatic selection
+A14|Bind final writer and acknowledgements|wide|CombineUnit::arriveWide|Two paired 35-key Direct sweeps including large batches|External and automatic selection
 A15|Compare common and specialized budgets|storage|inspect|15 full layers with identical padded and trimmed cubins|Wider resource scan
 A16|Explain first issue and exit|trace|Recorder|Opening and end markers|Matched full-layer interventions
 A17|Prove ordered reuse|tails|Dispatch::firstRequest|Direct and Queue reserve withdrawals on 92 keys|Ordered retirement timing

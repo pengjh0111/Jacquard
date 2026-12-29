@@ -1055,3 +1055,27 @@ exp=reports/m5.3.1/experiments
 JQ_NATIVE_ROOT="$NATIVE" OUT="$LAB/rounding-$label" bash "$exp/rounding/run.sh"
 bash "$exp/verify.sh" --rounding "$LAB/rounding-original/observation.json.xz" --results "$LAB/rounding-fixed/observation.json.xz"
 ```
+
+### X4 repeats and independent peer qualification
+
+Repeat the broad sweep from 8e0ca8f under separate absolute roots
+for sessions a and b. Preserve each workload's UUID. The following
+reader takes the two original compressed sweeps, reconstructs all events
+and requires byte equality before storing the pair. It also runs three
+negative controls for a duplicated session, changed SASS and changed
+ticket order. Allow 1 GiB of host RAM. Verification needs no GPU.
+
+```sh
+exp=reports/m5.3.1/experiments
+res=reports/m5.3.1/results
+sha=$(git rev-parse 8e0ca8f)
+PYTHONPATH="$exp" python -O "$exp/ack/repeat.py" --revision "$sha" \
+    --sessions "$LAB/a/wide.json.xz" "$LAB/b/wide.json.xz" --out "$LAB/pair.json.xz"
+bash "$exp/verify.sh" --wide-repeat "$sha" --results "$res/wide-8e0ca8f.json.xz"
+bash "$exp/verify.sh" --rounding "$res/rounding-c912339.json.xz" --results "$res/rounding-dcaf0d5.json.xz"
+bash "$exp/verify.sh" --catalog --results "$res/qualification-dcaf0d5.json.xz"
+```
+
+The two calibration-independent router observations use the same device.
+The admission catalog is version-specific. Generate a fresh catalog on
+the build under test before release collection.

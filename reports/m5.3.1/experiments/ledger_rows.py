@@ -34,6 +34,12 @@ SOURCES = {
         "verify.sh --ack 46f61d5982f2fadb0a163320333e3312cfe604b4 "
         "--results results/ack-46f61d5.json.xz",
     ),
+    "wide": (
+        "8e0ca8f3835358dbfdf26879a26f97a0bf74bad1",
+        "wide-8e0ca8f.json.xz",
+        "verify.sh --wide-repeat 8e0ca8f3835358dbfdf26879a26f97a0bf74bad1 "
+        "--results results/wide-8e0ca8f.json.xz",
+    ),
     "ack-repeat": (
         "46f61d5982f2fadb0a163320333e3312cfe604b4",
         "ack-repeat-46f61d5.json.xz",
@@ -123,6 +129,7 @@ ITEMS = Path(__file__).with_name("ledger.psv").read_text()
 
 def records(root: Path, stamp: dict) -> dict:
     from ack.pack import verify as ack
+    from ack.repeat import read as wide
     from pairing.pack import verify as pairing
     from placement.pack import validate as edges
     from placement.pack import verify
@@ -147,6 +154,7 @@ def records(root: Path, stamp: dict) -> dict:
         revision, path, _ = SOURCES[name]
         payload = (root / path).read_bytes()
         reader(payload if name == "pairing" else strict(lzma.decompress(payload)), revision)
+    wide(root / SOURCES["wide"][1], SOURCES["wide"][0])
     tail = root / "tails-8bd2a8d"
     summary = dispositions(join(tail, interventions=True))
     require(summary["revision"].startswith(SOURCES["tails"][0]), "tail revision")

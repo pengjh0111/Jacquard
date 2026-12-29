@@ -11,7 +11,7 @@ All historical measurements are controls only.
 |---|---|---|---|
 | A33 | Equivalent dialects and installed keys | WP0, WP8 | PARTIAL · A1 rename retained, final regression pending |
 | A01 | Input identity and graph boundary | WP0, WP1 | PARTIAL · per-call weights and replay checks, release pending |
-| A02 | Strong tuned controls | WP1, WP5 | PARTIAL · 97 tuned SGLang pairs at 5840d71, peer release open |
+| A02 | Strong tuned controls | WP1, WP5 | PARTIAL · 240 admission cases at dcaf0d5, release open |
 | A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · shared replay repaired, 71 keys plus 26 bridges at 5840d71 |
 | A04 | Direct and fixed queue | WP5 L4 | PARTIAL · 71 paired keys at 5840d71, local order and resource controls open |
 | A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · three physical arms and W1 trace, peer attribution open |
@@ -23,7 +23,7 @@ All historical measurements are controls only.
 | A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 26b0052 on 18 F0/F1/F2 comparisons, automatic service and L5 open |
 | A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 and repeated controls, 12 X1 keys, 32 X2 pairs, automatic crossover open |
 | A13 | Split and placement | WP6 X3 | PARTIAL · six controls and five default endpoints, wider scope open |
-| A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · 10 X4 keys at 46f61d5, wider validation open |
+| A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · 10 four-arm keys, 35 repeated Direct keys at 8e0ca8f, automatic selection open |
 | A15 | Reachable resource budget | WP6 X5 | PARTIAL · 15 X5 keys at 2acf65e, broader budget scan open |
 | A16 | First issue and exit | WP7 | PARTIAL · A2 acceptance open |
 | A17 | Window rotation | WP7 | PARTIAL · 92 Direct and Queue reserve withdrawals, retirement stress open |
@@ -134,9 +134,10 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D39 | WP7 repeated losses | Replace a drifting session or report supplementary observations separately | Keep the primary denominator fixed. Join two further priority sessions only after checking inputs, rotations, captures, source and UUID | regressions.py and tails-8bd2a8d | A repeated opportunity is insufficient for a causal claim | ee16a08 |
 | M5.3.1-D40 | WP3 synchronization diagnostics | Modify the worker or isolate initialization and queue access in diagnostic builds | Keep the production protocol unchanged. Compare single-thread initialization and an isolated lock with independent controls | barriers/run.sh and barriers-2acf65e.json.xz | Retains sanitizer failures and their scope. Neither diagnostic supplies a production barrier | ee16a08 |
 | M5.3.1-D41 | WP6 X4 wider validation | Repeat all three withdrawals or isolate normal versus wide over all five workloads | Retain the original four-arm evidence and add a separate seven-size two-arm sweep including 512 and 1024 | ack/collect.py and ack/pack.py | Measures sensitivity to large shapes before any automatic selection. No change to the default | 8e0ca8f |
-| M5.3.1-D42 | WP8 peer eligibility | Assume a single tuned peer or derive candidates from independent admission | Qualify each workload on both routing boundaries. Preserve successful native libraries, exclude explicitly disabled tuners from ranking and require all eligible methods in both directions | peers/catalog.py and qualification-c912339.json.xz | Adds per-call node checks to release admission. Mechanism contrasts retain their fixed reference | WP8 release |
-| M5.3.1-D43 | WP8 Torch Grouped router | Compile projection and softmax together or materialize the declared logit tensor inside the graph | Pass the BF16 projection result to the compiled route and experts. Preserve automatic tuning and the same operations in the timed graph | rounding/observe.py and rounding-c912339.json.xz | Affected peer must qualify again. The change does not alter Jacquard or any installed competitor | WP8 release |
-| M5.3.1-D44 | WP1 and WP8 release statistics | Sign a seed alone or bind input generation, eligibility and reduction to one revision | Bind qualification, source, calibration, policy, tuning files and statistics before generating holdout inputs. Repeat semantic checks before ranking and retain per-key drift and input equivalence | freeze.py, archive.py, release.py | Prior pilot data cannot pass the release gate. An external provenance system would be needed to authenticate coordinated rewrites | WP8 release |
+| M5.3.1-D42 | WP8 peer eligibility | Assume a single tuned peer or derive candidates from independent admission | Qualify each workload on both routing boundaries. Preserve successful native libraries, exclude explicitly disabled tuners from ranking and require all eligible methods in both directions | peers/catalog.py and qualification-c912339.json.xz | Adds per-call node checks to release admission. Mechanism contrasts retain their fixed reference | dcaf0d5 |
+| M5.3.1-D43 | WP8 Torch Grouped router | Compile projection and softmax together or materialize the declared logit tensor inside the graph | Pass the BF16 projection result to the compiled route and experts. Preserve automatic tuning and the same operations in the timed graph | rounding/observe.py and rounding-c912339.json.xz | Affected peer must qualify again. The change does not alter Jacquard or any installed competitor | dcaf0d5 |
+| M5.3.1-D44 | WP1 and WP8 release statistics | Sign a seed alone or bind input generation, eligibility and reduction to one revision | Bind qualification, source, calibration, policy, tuning files and statistics before generating holdout inputs. Repeat semantic checks before ranking and retain per-key drift and input equivalence | freeze.py, archive.py, release.py | Prior pilot data cannot pass the release gate. An external provenance system would be needed to authenticate coordinated rewrites | dcaf0d5 |
+| M5.3.1-D45 | WP6 X4 repeat linkage | Treat both runs as separate samples or pair each repeated key | Recheck both sweeps, match device, operands, executable SASS, schedules, ticket order and outputs, then resample the 35 paired keys | ack/repeat.py and wide-8e0ca8f.json.xz | Separate compilations retain distinct cubin digests. Natural Direct coverage alone cannot establish automatic promotion | WP6 repeat |
 
 
 ## Checks and deviations
@@ -2321,3 +2322,60 @@ matrix removes a peer, a case, changes a key, reuses a capture,
 changes a tuned config or adds an extra launch node. The release
 faults cover a diagnostic entrant, disabled Graph and untuned fixed
 reference. All were rejected at the expected check.
+
+### WP6 and WP8 • Independent repeats on 8e0ca8f and dcaf0d5
+
+[Reproduction](experiments/README.md#x4-repeats-and-independent-peer-qualification)
+covers the [two X4 sessions](results/wide-8e0ca8f.json.xz).
+Each session used seed 919, natural internal routing, Direct and
+B=1,8,16,64,256,512,1024. W1 and W5 ran on 5b5e235a, W2 and W3
+on 73c1a37e and W4 on 344fa712. Repeated inputs, outputs and
+allocation ticket order matched on 72 rotations. The two sessions
+had different cubin file hashes. Their corresponding ordinary and
+observed instruction hashes, CUDA sources and runtime files matched.
+Ordinary register, barrier, shared, local and residency measurements
+also matched between arms. The wide image was 28,672 to 81,920
+bytes larger. Each ratio divides ordinary 64-column time by
+128-column time. No final attempt retained directional drift.
+
+| Workload | Session a | Session b | Both above 1.03 / 7 |
+|---|---:|---:|---:|
+| W1 | 1.04541 | 1.04649 | 5 |
+| W2 | 1.03091 | 1.02988 | 3 |
+| W3 | 1.04896 | 1.04847 | 5 |
+| W4 | 1.01430 | 1.01310 | 2 |
+| W5 | 1.04137 | 1.04194 | 6 |
+| All 35 | 1.03611 | 1.03589 | 21 / 35 |
+
+The estimate first averages the two log ratios per key. Resampling
+the 35 keys 10,000 times gives 1.03600 with a 95% interval of
+1.02909 to 1.04312. The B=1 and B=1024 estimates are 1.01724 and
+1.04933. W4 B=8 lost slightly in both sessions, with ratios
+0.99680 and 0.99532. No key exceeded a 3% slowdown. The first
+session's ticket traces imply 5,177,024 versus 2,648,704 arrivals
+and record 842,752 versus 421,376 winning sums. These counts
+measure different work. They cannot isolate the latency of an atomic.
+External routes, Queue and automatic selection remain open. Keep
+the existing default pending those checks and the safety investigation.
+
+[The independent precision replay](results/rounding-dcaf0d5.json.xz)
+on 5b5e235a passed all 14 retained output indices including the
+previous failure at (0,0,2). For that case the maximum BF16
+probability residual fell from 0.0005077601 to 0.0000000180.
+[Requalification](results/qualification-dcaf0d5.json.xz) kept
+164 of 240 Graph cases. All 20 Torch Grouped cases passed. The
+76 excluded cases were the four W5 Triton Kernels cases, 16 each
+from FlashInfer and TensorRT-LLM CUTLASS, and all 20 each from
+Torch Eager and TensorRT-LLM Vanilla. The catalog permits 7,7,7,9,6
+implementations including R53 and N across W1–W5. Each release input
+still requires per-layer admission. No holdout result is claimed.
+
+The [isolated check](check.log) for dcaf0d5 started without a build
+directory. scripts/check.sh passed 32 lit, 37 CUDA, 382 pytest in
+1385.86 seconds, Ruff and clang-format. The optional checkpoint case
+skipped because JQ_QWEN3_30B_A3B_PATH was unset. This gate also covers
+this report-only change, which leaves the checked sources untouched.
+The [environment](env.txt) records the GPU inventory and the denied
+hardware counter permission. Earlier WP0 hardware refers to the
+same pinned dependencies. The next checks join same-revision physical
+diagnostics and paired resource interventions before either gate.
