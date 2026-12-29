@@ -27,7 +27,8 @@ struct Engine {
   ~Engine();
 
   int64_t activationMaps = 0;
-  void encodeMap(int64_t slot, void *ptr, int64_t rows, int64_t columns, int bk, int bm);
+  void encodeMap(CUtensorMap &map, void *ptr, int64_t rows, int64_t columns, int bk, int bm) const;
+  void upload(void *dest, const void *source, size_t bytes) const;
   void setWeight(int layer, int index, const at::Tensor &tensor, int bk, int bm);
   Outputs forward(int64_t layer, const at::Tensor &x, const at::Tensor &valid,
                   const at::Tensor &ids = {}, const at::Tensor &weights = {},

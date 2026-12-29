@@ -76,7 +76,7 @@ class Projection:
     def __init__(self, library: Path, data: dict, width: int):
         lib = ct.CDLL(str(library))
         ptr, uint = ct.c_void_p, ct.c_uint
-        lib.encode.argtypes = [ptr, ptr, uint, uint, uint, uint]
+        lib.encode_host.argtypes = [ptr, ptr, uint, uint, uint, uint]
         lib.launch.argtypes = [ptr] * 6 + [uint] * 6 + [ptr]
         self.data = data
         self.lib = lib
@@ -86,11 +86,12 @@ class Projection:
         self.m, self.h = data["x"].shape
         self.i = data["hidden"].shape[1]
         self.blocks = math.ceil(self.m / self.tokens)
-        self.maps = torch.empty((6, 128), device="cuda", dtype=torch.uint8)
-        self.counters = torch.zeros((self.blocks, 2), device="cuda", dtype=torch.int32)
+        self.maps = torch.empty((6, 128), device=data["x"].device, dtype=torch.uint8)
+        host = torch.empty_like(self.maps, device="cpu")
+        self.counters = torch.zeros((self.blocks, 2), device=self.maps.device, dtype=torch.int32)
 
         def encode(tensor, idx, height):
-            status = lib.encode(tensor.data_ptr(), self.maps.data_ptr(), idx, *tensor.shape, height)
+            status = lib.encode_host(tensor.data_ptr(), host.data_ptr(), idx, *tensor.shape, height)
             if status:
                 raise RuntimeError(f"TMA slot {idx}: {status}")
 
@@ -99,6 +100,9 @@ class Projection:
         for idx, matrix in enumerate(("x", "hidden")):
             encode(data[matrix], 2 + idx * 2, self.tokens)
             encode(data[matrix], 3 + idx * 2, self.m % self.tokens or self.tokens)
+        # The allocator can reuse a buffer still being read on this stream.
+        # Upload the whole table in stream order, before any graph capture.
+        self.maps.copy_(host)
         self.pointers = [
             v.data_ptr()
             for v in (self.maps, data["hidden"], data["slots"], data["scores"], self.counters)

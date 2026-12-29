@@ -1,5 +1,6 @@
 // Isolated projection diagnostics. All levels use the installed tile and page protocol.
 #include "jq/l2/ctrl/expert.cuh"
+#include <cstring>
 #include <cuda/atomic>
 
 namespace {
@@ -176,8 +177,8 @@ int configure(Problem &d, unsigned grid, int *info, cudaStream_t stream) {
 }
 } // namespace
 
-extern "C" int encode(void *ptr, CUtensorMap *maps, unsigned index, unsigned rows, unsigned k,
-                      unsigned height) {
+extern "C" int encode_host(void *ptr, unsigned char *maps, unsigned index, unsigned rows,
+                           unsigned k, unsigned height) {
   alignas(64) CUtensorMap map;
   cuuint64_t dimensions[]{k, rows}, strides[]{k * sizeof(T)};
   cuuint32_t box[]{64, height}, step[]{1, 1};
@@ -187,7 +188,9 @@ extern "C" int encode(void *ptr, CUtensorMap *maps, unsigned index, unsigned row
                              CU_TENSOR_MAP_L2_PROMOTION_L2_256B, CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE);
   if (code != CUDA_SUCCESS)
     return int(code);
-  return cudaMemcpy(maps + index, &map, sizeof(map), cudaMemcpyHostToDevice);
+  static_assert(sizeof(map) == 128);
+  std::memcpy(maps + index * sizeof(map), &map, sizeof(map));
+  return 0;
 }
 
 extern "C" int launch(const CUtensorMap *maps, T *hidden, T *slots, const float *scores,

@@ -138,18 +138,19 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D43 | WP8 Torch Grouped router | Compile projection and softmax together or materialize the declared logit tensor inside the graph | Pass the BF16 projection result to the compiled route and experts. Preserve automatic tuning and the same operations in the timed graph | rounding/observe.py and rounding-c912339.json.xz | Affected peer must qualify again. The change does not alter Jacquard or any installed competitor | dcaf0d5 |
 | M5.3.1-D44 | WP1 and WP8 release statistics | Sign a seed alone or bind input generation, eligibility and reduction to one revision | Bind qualification, source, calibration, policy, tuning files and statistics before generating holdout inputs. Repeat semantic checks before ranking and retain per-key drift and input equivalence | freeze.py, archive.py, release.py | Prior pilot data cannot pass the release gate. An external provenance system would be needed to authenticate coordinated rewrites | dcaf0d5 |
 | M5.3.1-D45 | WP6 X4 repeat linkage | Treat both runs as separate samples or pair each repeated key | Recheck both sweeps, match device, operands, executable SASS, schedules, ticket order and outputs, then resample the 35 paired keys | ack/repeat.py and wide-8e0ca8f.json.xz | Separate compilations retain distinct cubin digests. Natural Direct coverage alone cannot establish automatic promotion | WP6 repeat |
-| M5.3.1-D46 | WP5 observation linkage | Match by shape or by the measured execution | Require the same native revision, UUID, tensors, replay results, generated template and ordinary SASS. Record each physical WG stream apart from the CTA ticket order | gates.py, order/check.py and physical-dcaf0d5.json.xz | Keeps different legal interleavings visible and excludes unmatched clocks from causal use | WP5 linkage |
-| M5.3.1-D47 | WP5 resource controls | Treat a shared flag as a resource match or intervene on the compiler ceiling | Measure two more ceilings across the same six inputs. Require actual allocation and a drift-free pair for each contrast | isolation.py and smoke-dcaf0d5 | Intervention can change instructions. Keep each cap separate from the native estimates | WP5 linkage |
-| M5.3.1-D48 | WP5 projection population | Extrapolate from isolated rows or replay all experts | Reconstruct each layer from the measured graph, verify slot order and compare every complete projection with its reference | distribution/collect.py and distribution/check.py | Removes the one-expert sampling assumption. Separate expert launches and dense input still differ from the worker protocol | WP5 linkage |
+| M5.3.1-D46 | WP5 observation linkage | Match by shape or by the measured execution | Require the same native revision, UUID, tensors, replay results, generated template and ordinary SASS. Record each physical WG stream apart from the CTA ticket order | gates.py, order/check.py and physical-dcaf0d5.json.xz | Keeps different legal interleavings visible and excludes unmatched clocks from causal use | 7c92843 |
+| M5.3.1-D47 | WP5 resource controls | Treat a shared flag as a resource match or intervene on the compiler ceiling | Measure two more ceilings across the same six inputs. Require actual allocation and a drift-free pair for each contrast | isolation.py and smoke-dcaf0d5 | Intervention can change instructions. Keep each cap separate from the native estimates | 7c92843 |
+| M5.3.1-D48 | WP5 projection population | Extrapolate from isolated rows or replay all experts | Reconstruct each layer from the measured graph, verify slot order and compare every complete projection with its reference | distribution/collect.py and distribution/check.py | Removes the one-expert sampling assumption. Separate expert launches and dense input still differ from the worker protocol | 7c92843 |
 | M5.3.1-D49 | WP1 and WP8, competing GPU work | Inspect PIDs only or also account for invisible allocations | Observe NVML before and during each command. Require five clean samples, pin the UUID and stop the measurement on foreign clients or unexplained memory | jqbench.guard, test_guard and the interrupted W5 shard | Adds no operations to a graph. Polling cannot prove uninterrupted exclusivity between observations | a172809 |
-| M5.3.1-D50 | WP6 X4, external and Queue coverage | Extrapolate from natural Direct or repeat each withdrawal within each dispatch | Pair normal and wide at three sizes on all four routes with independent Direct and Queue builds. Check matched work and count actual acknowledgements | ack/cross.py and ack/pack.py | Estimates each within-dispatch change separately. No automatic selection or causal dispatch claim | WP6 cross checks |
-| M5.3.1-D51 | WP3 and WP8, detector results | Trust a status or read each original summary and exit | Require the exact native and control populations with source and fixture checks. Reject native failures in G1 even if the ledger reports success | barriers/check.py and barriers-2acf65e.json.xz | Retains positive controls and unresolved failures separately from the ordinary test suite | WP3 detector checks |
-| M5.3.1-D52 | WP7 and WP8, regressions outside the frozen 92 | Use only a historical list or discover new losses per release | Recheck both full releases and repeat the native and five intervention groups on each additional loss twice. Join the original 92 to the regression seed alone | followup.py and regressions.py | Keeps drift and resource flags and enforces matching UUID, input and rotation. No new performance rule | WP8 regression joins |
-| M5.3.1-D53 | WP3 detector isolation | Infer that every race report is a lock error or vary the publication protocol outside the worker | Check 65 generations with block-scope release and acquire, ordinary arrivals, asynchronous arrivals and a block control | visibility/exchange.cu and visibility/observe.py | Diagnostic only. Neither a successful payload nor a detector limitation establishes safety of the full worker | WP3 detector checks |
-| M5.3.1-D54 | WP1 storage of complete diagnostics | Discard old packets or encode clock and event columns separately | Retain all values and require byte equality after rebuilding each original array file and fixed-provider record | timeline/records.py, bundle.py and the 91908a8 capture | Archival NPZ reconstruction requires a compatible NumPy and zlib writer. Mismatched bytes are rejected | WP1 archive |
-| M5.3.1-D55 | WP8 mixed peers | Pass a UUID directly to every installed backend or verify the ordinal first | Resolve the monitored UUID to one ordinal in a separate process and check enumeration before worker creation | ordinal.sh and the W5 graph admission failure | Preserves the peer environment, device and method list. A disagreeing mapping aborts the invocation | WP8 device selection |
-| M5.3.1-D56 | WP6 and WP7 evidence | Accept a coverage state or recompute the withdrawals | Bind the X1 through X5, rotation, retry and single-row contrasts to the native revision and check exact study membership | withdrawals.py and the individual study readers | Missing or stale interventions invalidate G1. Different historical revisions remain separate | WP8 regression joins |
-| M5.3.1-D57 | WP5 projection mismatch | Keep only flat indices or recover the individual grouped operands | Preserve the failing record, invert the original concatenation and recompute only failed rows on CPU for localization | distribution/diagnose.py and distribution-failure-dcaf0d5.json.xz | No corrected value enters admission. A failing call still raises the original error | WP5 distribution diagnostics |
+| M5.3.1-D50 | WP6 X4, external and Queue coverage | Extrapolate from natural Direct or repeat each withdrawal within each dispatch | Pair normal and wide at three sizes on all four routes with independent Direct and Queue builds. Check matched work and count actual acknowledgements | ack/cross.py and ack/pack.py | Estimates each within-dispatch change separately. No automatic selection or causal dispatch claim | 71fbe1c |
+| M5.3.1-D51 | WP3 and WP8, detector results | Trust a status or read each original summary and exit | Require the exact native and control populations with source and fixture checks. Reject native failures in G1 even if the ledger reports success | barriers/check.py and barriers-2acf65e.json.xz | Retains positive controls and unresolved failures separately from the ordinary test suite | 71fbe1c |
+| M5.3.1-D52 | WP7 and WP8, regressions outside the frozen 92 | Use only a historical list or discover new losses per release | Recheck both full releases and repeat the native and five intervention groups on each additional loss twice. Join the original 92 to the regression seed alone | followup.py and regressions.py | Keeps drift and resource flags and enforces matching UUID, input and rotation. No new performance rule | 71fbe1c |
+| M5.3.1-D53 | WP3 detector isolation | Infer that every race report is a lock error or vary the publication protocol outside the worker | Check 65 generations with block-scope release and acquire, ordinary arrivals, asynchronous arrivals and a block control | visibility/exchange.cu and visibility/observe.py | Diagnostic only. Neither a successful payload nor a detector limitation establishes safety of the full worker | 71fbe1c |
+| M5.3.1-D54 | WP1 storage of complete diagnostics | Discard old packets or encode clock and event columns separately | Retain all values and require byte equality after rebuilding each original array file and fixed-provider record | timeline/records.py, bundle.py and the 91908a8 capture | Archival NPZ reconstruction requires a compatible NumPy and zlib writer. Mismatched bytes are rejected | 71fbe1c |
+| M5.3.1-D55 | WP8 mixed peers | Pass a UUID directly to every installed backend or verify the ordinal first | Resolve the monitored UUID to one ordinal in a separate process and check enumeration before worker creation | ordinal.sh and the W5 graph admission failure | Preserves the peer environment, device and method list. A disagreeing mapping aborts the invocation | 71fbe1c |
+| M5.3.1-D56 | WP6 and WP7 evidence | Accept a coverage state or recompute the withdrawals | Bind the X1 through X5, rotation, retry and single-row contrasts to the native revision and check exact study membership | withdrawals.py and the individual study readers | Missing or stale interventions invalidate G1. Different historical revisions remain separate | 71fbe1c |
+| M5.3.1-D57 | WP5 projection mismatch | Keep only flat indices or recover the individual grouped operands | Preserve the failing record, invert the original concatenation and recompute only failed rows on CPU for localization | distribution/diagnose.py and distribution-failure-dcaf0d5.json.xz | No corrected value enters admission. A failing call still raises the original error | 71fbe1c |
+| M5.3.1-D58 | WP1 and WP5, descriptor setup | Copy each map on the default stream or upload a host table on the allocation stream | Batch activation maps in the native constructor and all six maps in the projection harness. Complete weight pointer and map writes on the current PyTorch stream during setup | test_projection_descriptor_order, test_native_descriptor_reuse and streams/measure.py | Preserves graph addresses and submission order. No extra launch, device barrier or copy in forward. Repeat affected diagnostics | Descriptor ordering |
 
 
 ## Checks and deviations
@@ -2648,3 +2649,72 @@ git diff --check. These checks exclude the supplementary detector
 failures. The ledger in this snapshot is an earlier clean generation
 at 7c92843. Regenerate it from the committed packet before using
 the latest coverage map.
+
+### WP1 and WP5 • Stream-ordered descriptor setup
+
+71fbe1c was pushed after the independent full check above. The
+inventory generated from that clean revision now indexes the repeated
+worker and protocol evidence. The new implementation changes setup in
+Engine::Engine, Engine::encodeMap, Engine::setWeight and
+compare.diagnostics.projections. It leaves the plan, schedule, weight
+layout, tolerance, reference arithmetic and graph kernel untouched.
+
+On a PyTorch nonblocking stream, a released allocation may be reused
+before a previously submitted read completes. A synchronous H2D copy
+on the legacy default stream does not establish the required order
+with that reader. In the population diagnostic, the six copies followed
+construction of a GPU FP64 reference. The earlier block-sized errors
+were consistent with damage to a temporary. A diagnostic rerun found
+a failure on layer zero, L0 Up. Comparing each failing output against
+an independent CPU dot localized the discrepancy to the reference.
+This pilot used an uncommitted harness. It cannot determine the layer
+of the earlier archived failure or prove which allocation was reused
+in that original process.
+
+The two new tests deliberately delay a read ahead of the setup writes.
+The projection test fixes the next destination and checks both the
+previous contents and the new table. The runtime test supplies a
+private allocator pool and verifies the address was actually reused.
+It injects the reader immediately before the native constructor. In
+the ordinary Python call a blocking schedule upload precedes this
+point. A control with the reader before that upload showed no
+corruption. No incorrect public layer output was observed in this
+investigation. The native extension still has to respect current
+stream ordering independently of the Python upload.
+
+The fix stages maps in host storage and finishes the upload on the
+current device stream before returning to the caller. The existing
+reader drain in setWeight remains in place. No new synchronization
+is added to forward or graph replay. The graph regression captures
+once and checks results after two weight replacements. The new
+[paired control](experiments/README.md#descriptor-write-ordering)
+requires the expected failure on the old binary and success on the
+new binary, with the same tests.
+
+A W1 natural 64 development rerun with the modified diagnostic and
+unchanged native dcaf0d5 on the original UUID passed both rotations
+and every projection level. The two rotations contained 125 and 124
+active experts. The original failure remains in the archive. The
+pilot is excluded from timing, release and attribution. A clean
+rerun of the affected levels and parent graphs remains mandatory.
+
+The W1 multi-peer regression attempts stopped on unlisted memory at
+the transition to eight clients. The raw observations showed about
+21.25 MiB before any clients, 60.375 MiB with seven and 65–66 MiB
+with eight. Four interrupted attempts were quarantined. Subsequent
+exploratory multi-peer runs used 80 MiB total accounting tolerance,
+with immediate rejection of every foreign PID and the same initial
+idle and utilization tests. The 64 MiB setting remains in use for
+smaller timed groups. This is an experimental supervision difference
+from the earlier W5 shard. It does not change method admission, the
+number of samples or drift handling. A final release needs consistent
+monitor settings.
+
+The pre-commit stream-fix worktree passed scripts/check.sh with
+32 lit, 37 CUDA, 388 pytest and one optional checkpoint skip in
+1,192.36 seconds of pytest. Both new delayed-read regressions passed.
+The monitor returned zero. All runtime, diagnostic and test files
+compared byte-for-byte with the checked worktree. Lint and format,
+the optimized-Python self-test and --inventory passed. A separate
+parser test rejected unrelated pytest failures for each delayed
+reader. Final clean build and archived control results are pending.

@@ -52,10 +52,13 @@ Engine::Engine(const std::string &cubin, std::vector<LaunchSpec> specs, int sms,
   }
   descriptors = at::empty(
       {(activationMaps + int64_t(layers) * weights) * int64_t(sizeof(CUtensorMap))}, options);
+  std::vector<CUtensorMap> activation(activationMaps);
   int slot = 0;
   for (const auto &[offset, rows, cols, bk, n] : maps)
     for (int height = 1; height <= n; ++height)
-      encodeMap(slot++, workspace.data_ptr<uint8_t>() + offset, rows, cols, bk, height);
+      encodeMap(activation[slot++], workspace.data_ptr<uint8_t>() + offset, rows, cols, bk, height);
+  if (!activation.empty())
+    upload(descriptors.data_ptr(), activation.data(), activation.size() * sizeof(CUtensorMap));
   addresses = at::empty({int64_t(layers) * weights}, options.dtype(at::kLong));
   owners.resize(static_cast<size_t>(layers) * weights);
   try {

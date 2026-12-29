@@ -1326,3 +1326,30 @@ bash "$exp/verify.sh" --detectors "$(git rev-parse 2acf65e)" \
 The last invocation must fail with native sanitizer findings. The
 intermediate directories have neither the full matrix nor release
 authority. Do not rename them in place to satisfy a gate.
+
+### Descriptor write ordering
+
+Use two clean native installations on the same idle UUID, with the
+same test driver containing the fix. The native root must match the
+interpreter and its packaged extension. A negative control passes only
+when both delayed snapshots report a positive overwritten byte count.
+An import error, a failed address-reuse check or a timeout is invalid.
+The Python constructor uploads a schedule before calling the native
+constructor. The runtime test deliberately schedules the preceding
+read at this latter boundary and checks the reused allocation.
+Allow 20 minutes for both compilations and the synthetic graph.
+
+```bash
+driver="$FIXED_ROOT/reports/m5.3.1/experiments"
+JQ_NATIVE_ROOT="$OLD_ROOT" PATH="$OLD_ENV/bin:$PATH" \
+  bash "$driver/streams/run.sh" --expect-overwrite --out "$LAB/before.json.xz"
+JQ_NATIVE_ROOT="$FIXED_ROOT" PATH="$FIXED_ENV/bin:$PATH" \
+  bash "$driver/streams/run.sh" --out "$LAB/after.json.xz"
+bash "$driver/verify.sh" --stream-pair "$LAB/before.json.xz" \
+  --results "$LAB/after.json.xz"
+```
+
+Use dcaf0d5 as the old native installation. The paired check requires
+matching device, harness, tensor framework and toolkit. It checks two
+fresh native processes per installation. These are setup correctness
+probes. No delayed operation is part of a timed graph.

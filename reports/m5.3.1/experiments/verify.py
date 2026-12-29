@@ -82,6 +82,7 @@ def main() -> None:
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--clock-pairs", type=Path)
+    mode.add_argument("--stream-pair", type=Path)
     mode.add_argument("--isolation", choices=("original", "full"))
     mode.add_argument("--visibility", metavar="CODE_SHA")
     mode.add_argument("--detectors", metavar="CODE_SHA")
@@ -183,6 +184,10 @@ def main() -> None:
                 evaluate(args.results, original=args.isolation == "original"), allow_nan=False
             )
         )
+    elif args.stream_pair:
+        from streams.measure import pair
+
+        print(json.dumps(pair(args.stream_pair, args.results)))
     elif args.visibility:
         from visibility.observe import verify
 
