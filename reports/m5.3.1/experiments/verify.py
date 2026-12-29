@@ -83,6 +83,8 @@ def main() -> None:
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--clock-pairs", type=Path)
     mode.add_argument("--stream-pair", type=Path)
+    mode.add_argument("--frame-handoff", metavar="CODE_SHA")
+    mode.add_argument("--regression-shard", metavar="WORKLOAD")
     mode.add_argument("--isolation", choices=("original", "full"))
     mode.add_argument("--visibility", metavar="CODE_SHA")
     mode.add_argument("--detectors", metavar="CODE_SHA")
@@ -184,6 +186,18 @@ def main() -> None:
                 evaluate(args.results, original=args.isolation == "original"), allow_nan=False
             )
         )
+    elif args.frame_handoff:
+        from frames.observe import verify
+
+        print(
+            json.dumps(
+                verify(strict(lzma.decompress(args.results.read_bytes())), args.frame_handoff)
+            )
+        )
+    elif args.regression_shard:
+        from release import regression_shard
+
+        print(json.dumps(regression_shard(args.results, args.regression_shard), allow_nan=False))
     elif args.stream_pair:
         from streams.measure import pair
 

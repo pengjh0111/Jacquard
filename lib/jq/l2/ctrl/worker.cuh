@@ -29,6 +29,15 @@ struct Selection {
   }
 };
 
+// The elected lane writes the frame and window in shared memory. Shuffle
+// broadcasts only the index. Order those writes before any lane can prime.
+__device__ __forceinline__ unsigned shareFrame(unsigned index) {
+  index = __shfl_sync(fullWarpMask, index, 0);
+  if (index != UINT_MAX)
+    __syncwarp(fullWarpMask);
+  return index;
+}
+
 // One elected thread chooses for an executor. The broadcast is also a
 // rendezvous before reusing the mailbox for the next decision.
 template <int Threads, class Choose>

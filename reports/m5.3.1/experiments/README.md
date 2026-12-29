@@ -1353,3 +1353,28 @@ Use dcaf0d5 as the old native installation. The paired check requires
 matching device, harness, tensor framework and toolkit. It checks two
 fresh native processes per installation. These are setup correctness
 probes. No delayed operation is part of a timed graph.
+
+### Intra-warp publication and partial regression evidence
+
+Use the tested checkout as JQ_NATIVE_ROOT. The frame study compiles
+the actual worker test twice, then removes the publication sync in an
+external include overlay for the negative control. It neither patches
+the checkout nor changes a production build. It requires the original
+read/write warning at the fixture for that one withdrawal. Set aside
+one idle GPU and ten minutes. The partial W5 command verifies the exact
+60-key stratum and labels the result partial. The full --release and
+--gate commands still require every workload.
+
+```bash
+exp=reports/m5.3.1/experiments
+res=reports/m5.3.1/results
+bash "$exp/verify.sh" --stream-pair "$res/stream-order/qualified.json.xz" \
+  --results "$res/stream-order/stream-clean.json.xz"
+bash "$exp/frames/run.sh" --out "$LAB/frame.json.xz"
+bash "$exp/verify.sh" --frame-handoff "$(git rev-parse HEAD)" --results "$LAB/frame.json.xz"
+bash "$exp/verify.sh" --regression-shard W5 --results "$res/regression-W5-dcaf0d5"
+bash "$exp/verify.sh" --visibility "$(git rev-parse dcaf0d5)" \
+  --results "$res/visibility-dcaf0d5.json.xz"
+```
+
+The last command returns 2 for the unresolved visibility finding.

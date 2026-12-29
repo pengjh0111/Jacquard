@@ -174,13 +174,24 @@ def summarize(root: Path, suite: str, seed: int) -> dict:
     require(
         seed == 7301 if suite == "regression" else seed not in (919, 7301, 15913), "release seed"
     )
-    (revision,) = check_suite(root, suite, RELEASE, seed)
+    return _population(root, suite, seed, RELEASE)
+
+
+def regression_shard(root: Path, workload: str) -> dict:
+    """Read one complete seed-7301 stratum without granting a release gate."""
+    require(workload in WORKLOADS, "regression workload")
+    keys = tuple(key for key in RELEASE if key[0] == workload)
+    return _population(root, "regression", 7301, keys) | dict(scope="partial", workload=workload)
+
+
+def _population(root: Path, suite: str, seed: int, keys: tuple) -> dict:
+    (revision,) = check_suite(root, suite, keys, seed)
     result = {}
     for shard in sorted(root.glob("points-*.jsonl.xz")):
         for line in lzma.decompress(shard.read_bytes()).splitlines():
             row = point_row(point_record(line))
             result[tuple(row["key"])] = row
-    rows = [result[key] for key in RELEASE]
+    rows = [result[key] for key in keys]
     distinct = {}
     for row in rows:
         distinct.setdefault(row["content"], row)

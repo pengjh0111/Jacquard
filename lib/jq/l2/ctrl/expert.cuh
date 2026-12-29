@@ -276,7 +276,7 @@ template <class C> struct Expert {
 #endif
         lock.store(0, cuda::memory_order_release);
       }
-      index = __shfl_sync(fullWarpMask, index, 0);
+      index = shareFrame(index);
       if (index != UINT_MAX)
         prime(index, context.preissue);
     }
@@ -323,7 +323,7 @@ template <class C> struct Expert {
         index = d.tail - 1;
       progress = index != UINT_MAX || before != d.head;
     }
-    index = __shfl_sync(fullWarpMask, index, 0);
+    index = shareFrame(index);
     if (index != UINT_MAX) {
       if (d.tail - d.head <= context.successors)
         prime(index, context.preissue);

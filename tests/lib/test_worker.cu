@@ -2,6 +2,28 @@
 #include "jq/l2/ctrl/worker.cuh"
 namespace {
 using namespace jq::l2::ctrl;
+__global__ void frameHandoff() {
+  __shared__ uint4 frames[2];
+  for (unsigned generation = 1; generation <= 65; ++generation) {
+    unsigned index = UINT_MAX;
+    if (!threadIdx.x && generation % 5) {
+      index = generation % 2;
+      frames[index] = make_uint4(generation, 2 * generation, 3 * generation, 4 * generation);
+    }
+    index = shareFrame(index);
+    if (index != (generation % 5 ? generation % 2 : UINT_MAX))
+      __trap();
+    if (index != UINT_MAX) {
+      auto frame = frames[index];
+      if (frame.x != generation || frame.y != 2 * generation || frame.z != 3 * generation ||
+          frame.w != 4 * generation)
+        __trap();
+    }
+    // Close the read before this test reuses a slot.
+    __syncwarp();
+  }
+}
+
 __global__ void claims() {
   __shared__ Selection mail;
   for (unsigned key = 0; key < 4; ++key) {
@@ -70,6 +92,7 @@ __global__ void priority() {
 } // namespace
 int main() {
   selectDevice();
+  frameHandoff<<<1, jq::warpSize>>>();
   claims<<<1, 128>>>();
   priority<<<1, 1>>>();
   check(cudaDeviceSynchronize());

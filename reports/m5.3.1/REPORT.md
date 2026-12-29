@@ -150,7 +150,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D55 | WP8 mixed peers | Pass a UUID directly to every installed backend or verify the ordinal first | Resolve the monitored UUID to one ordinal in a separate process and check enumeration before worker creation | ordinal.sh and the W5 graph admission failure | Preserves the peer environment, device and method list. A disagreeing mapping aborts the invocation | 71fbe1c |
 | M5.3.1-D56 | WP6 and WP7 evidence | Accept a coverage state or recompute the withdrawals | Bind the X1 through X5, rotation, retry and single-row contrasts to the native revision and check exact study membership | withdrawals.py and the individual study readers | Missing or stale interventions invalidate G1. Different historical revisions remain separate | 71fbe1c |
 | M5.3.1-D57 | WP5 projection mismatch | Keep only flat indices or recover the individual grouped operands | Preserve the failing record, invert the original concatenation and recompute only failed rows on CPU for localization | distribution/diagnose.py and distribution-failure-dcaf0d5.json.xz | No corrected value enters admission. A failing call still raises the original error | 71fbe1c |
-| M5.3.1-D58 | WP1 and WP5, descriptor setup | Copy each map on the default stream or upload a host table on the allocation stream | Batch activation maps in the native constructor and all six maps in the projection harness. Complete weight pointer and map writes on the current PyTorch stream during setup | test_projection_descriptor_order, test_native_descriptor_reuse and streams/measure.py | Preserves graph addresses and submission order. No extra launch, device barrier or copy in forward. Repeat affected diagnostics | Descriptor ordering |
+| M5.3.1-D58 | WP1 and WP5, descriptor setup | Copy each map on the default stream or upload a host table on the allocation stream | Batch activation maps in the native constructor and all six maps in the projection harness. Complete weight pointer and map writes on the current PyTorch stream during setup | test_projection_descriptor_order, test_native_descriptor_reuse and streams/measure.py | Preserves graph addresses and submission order. No extra launch, device barrier or copy in forward. Repeat affected diagnostics | 373a43e |
+| M5.3.1-D59 | WP3 and WP7, frame publication to the priming warp | Transfer just the index or also order the frame stores | Use one common shareFrame helper to synchronize only the participating warp on a successful allocation, before the first read in opening and steady-state control | test_worker.cu and frames/observe.py | Establishes intra-warp memory order. Affects worker instructions and requires new graph, resource and timing evidence. Does not resolve the inter-warp detector reports | Frame publication |
 
 
 ## Checks and deviations
@@ -2718,3 +2719,89 @@ compared byte-for-byte with the checked worktree. Lint and format,
 the optimized-Python self-test and --inventory passed. A separate
 parser test rejected unrelated pytest failures for each delayed
 reader. Final clean build and archived control results are pending.
+
+### WP3, WP5 and WP7 • Descriptor control and frame publication
+
+The clean comparison on one UUID used driver 373a43e. Its two
+[old tests](results/stream-order/qualified.json.xz) loaded dcaf0d5.
+They reported 768 bytes overwritten in diagnostic construction and
+16,384 in native activation map construction. The [fixed runs](results/stream-order/stream-clean.json.xz)
+used 373a43e in a separate environment. Both reported zero and passed
+the corresponding downstream checks. The delayed-read fixture forces
+address reuse. This observation cannot establish a public API failure
+rate or a change in forward latency. The --stream-pair command passed.
+
+The clean two-warp [visibility control](results/visibility-dcaf0d5.json.xz)
+with driver 71fbe1c verified the payload in all 12 executions. Synccheck
+was clear. Racecheck reported two errors for the block-scope atomic
+flag case and zero for the other three protocols. The process and
+--visibility both returned nonzero as required. This narrow control
+does not establish that every native hazard is a false positive.
+
+The opening and steady-state control paths both let an elected lane
+write a frame, window and cursors before broadcasting the frame index.
+A shuffle transfers register data without ordering shared-memory
+accesses. The subsequent warp may inspect the cursor and issue pages
+from that frame. The previous intra-warp relation was incomplete.
+An isolated development probe retained correct output with and without
+a warp sync but detected conflicting frame reads and writes in the
+shuffle-only case. This issue is independent of CPU upload ordering.
+
+Both consumers now use shareFrame. The warp synchronizes on successful
+publication only. Empty decisions have no frame to consume. The opening
+lock is released first. Every participant executes the same shuffle and
+observes the same successful index, so this wait cannot depend on a
+different claim, consumer group, CTA or future page grant. The change
+preserves the preissue depth, page waits, control ownership and
+controller protocol. The new test covers 65 generations including
+unsuccessful grants and alternating frame reuse. The isolated withdrawal
+and the full native detector run are separate requirements. Safety
+remains FAIL pending resolution of outstanding hazards.
+
+### WP8 • W5 regression stratum before the two setup and frame changes
+
+The [seed 7301 W5 shard](results/regression-W5-dcaf0d5) contains
+60 distinct inputs and 120 rotating layer instances per method.
+Native dcaf0d5 used the verified ordinal on one monitored UUID.
+The partial reader recomputed the samples, ordering, qualifications,
+admission identities, CSV and winners. It rejected the same packet
+as W4 and as a complete release. An exploratory scratch reduction
+initially tried to read records after dictionary encoding had mutated
+them. Decoding fresh records and comparing them with freshly read
+source rows gave identical per-key counts, ratios and aggregates.
+Neither the original measurements nor the archive were rewritten.
+
+| Population | Keys | R53/N | N/fastest eligible peer | R53 regressions |
+|---|---:|---:|---:|---:|
+| All | 60 | 1.00963 | 2.32080 | 8 |
+| B 1–4 | 16 | 1.0162 | 2.2586 | 0 |
+| B 8 | 4 | 0.9966 | 2.1170 | 0 |
+| B 16–256 | 28 | 1.0069 | 1.9644 | 4 |
+| B 512–1024 | 12 | 1.0117 | 3.6613 | 4 |
+| No final drift in any method | 39 | 1.00823 | 2.38392 | 8 |
+
+The all-key 95% paired bootstrap intervals were [1.00056, 1.01868]
+for R53/N and [2.17240, 2.48421] for N/peer. The resampling units
+are keys. SGLang Triton won 58 keys and vLLM Triton two. The initial
+attempt triggered 23 retries. All 21 final drift flags came from
+DeepGEMM. Removing only drift in the compared methods or winner
+kept all 60 pairs. All 16 small keys lose coverage under the strict
+all-method filter. The worst loss was natural 1024 with R53/N 0.93853
+and N/peer 4.60868. Additional losses occurred on natural 256,
+uniform 1024, zipf:1.2 at 64, 128, 200 and 512, and hot:8 at 700.
+These are observations on one earlier stratum. They do not replace
+the 52-key investigation, the full release or the reserved holdout.
+No default setting was changed in response to these outcomes.
+
+### D59 pre-commit checks
+
+The independent frame-fix build passed scripts/check.sh with 32 lit
+tests, 37 CUDA tests and 388 Python tests in 1438.09 seconds of pytest.
+The optional local Qwen3 checkpoint test was skipped because its path
+was unset. Ruff, format and clang-format passed. The ten changed native,
+bench and test files since 71fbe1c matched the candidate byte for byte.
+The monitored process returned zero. Separate commands were
+`python -O reports/m5.3.1/experiments/verify.py --self-test`,
+`ruff check reports/m5.3.1/experiments`, the matching Ruff format check
+and `git diff --check`. The post-commit detector, independent clean
+build and fresh measurements remain separate obligations.
