@@ -5,13 +5,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import torch
+from ack.pack import EXTENDED, SIZES
 from archive import serial, write_once
 from compare import run
 from compare.descriptors import specialize
 from evidence import require
 from jacquard import driver
 from jqbench.engines import routed
-from matrix import patch
+from matrix import WORKLOADS, patch
 from single_row.collect import paired
 from timeline.collect import capture
 
@@ -19,9 +20,11 @@ from timeline.collect import capture
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--workload", choices=["W1", "W5"], required=True)
+    parser.add_argument("--workload", choices=WORKLOADS, required=True)
+    parser.add_argument("--broad", action="store_true")
     parser.add_argument("--pilot", action="store_true")
     args = parser.parse_args()
+    require(args.broad or args.workload in ("W1", "W5"), "other workloads require --broad")
     root = args.out
     require(root.is_absolute() and not root.resolve().is_relative_to(run.ROOT), "external output")
     run.env.require_idle(0)
@@ -36,7 +39,7 @@ def main() -> None:
     base = driver.compile(
         program, buckets=spec.buckets, schedule=patch("jq-f1"), out_dir=str(root / "base")
     )
-    treatments = ("normal", "wide", "tight", "joined")
+    treatments = ("normal", "wide") if args.broad else ("normal", "wide", "tight", "joined")
     with ThreadPoolExecutor(max_workers=6) as pool:
         jobs = [
             pool.submit(specialize, base.dir, None, timeline=trace, release=kind)
@@ -45,7 +48,10 @@ def main() -> None:
         ]
         for task in jobs:
             task.result()
-    for b in [1, 16] if args.pilot else [1, 8, 16, 64, 256]:
+    sizes = EXTENDED if args.broad else SIZES
+    if args.pilot:
+        sizes = (1, 1024) if args.broad else (1, 16)
+    for b in sizes:
         job, _ = ds.job(b, "natural")
         point = stamp | dict(key=[args.workload, "natural", b])
         folder = root / str(b)

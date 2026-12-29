@@ -968,3 +968,28 @@ export OUT="$LAB/barriers" JQ_NATIVE_ROOT="$LAB/storage-clean" CUDA_VISIBLE_DEVI
 bash "$exp/barriers/run.sh"
 PYTHONPATH="$exp" python -O "$exp/barriers/pack.py" --lab "$OUT" --out "$LAB/barriers.json.xz"
 ```
+
+### X4 • Wider acknowledgement sweep
+
+Use the X4 environment, one independent directory per session and one idle
+GPU per workload. Keep a key on the same UUID across sessions. The
+additional mode covers all five models with natural routing at B=1, 8,
+16, 64, 256, 512 and 1024. It withdraws wide acknowledgements only.
+Plan for up to two hours and 15 GiB per workload. The pilot subset at
+B=1 and 1024 checks the small and large trace envelopes.
+
+```sh
+exp=reports/m5.3.1/experiments
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+mkdir "$LAB/broad"
+for w in W1 W2 W3 W4 W5
+do
+    bash "$exp/ack/run.sh" --broad --workload "$w" --out "$LAB/broad/$w"
+done
+python -O "$exp/ack/pack.py" --broad --revision "$(git rev-parse HEAD)" --lab "$LAB/broad" --out "$LAB/wide.json.xz"
+bash "$exp/verify.sh" --wide "$(git rev-parse HEAD)" --results "$LAB/wide.json.xz"
+```
+
+The 35-key and ten-key readers have disjoint required populations.
+Both reject missing or premature completion, damaged occupancy, wrong
+counts and a changed work domain.

@@ -50,6 +50,7 @@ def main() -> None:
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--storage", metavar="CODE_SHA")
+    mode.add_argument("--wide", metavar="CODE_SHA")
     mode.add_argument("--ack", metavar="CODE_SHA")
     mode.add_argument("--pairing", metavar="CODE_SHA")
     mode.add_argument("--sources", metavar="CODE_SHA")
@@ -124,12 +125,16 @@ def main() -> None:
                 allow_nan=False,
             )
         )
-    elif args.ack:
+    elif args.ack or args.wide:
         from ack.pack import verify
 
         print(
             json.dumps(
-                verify(strict(lzma.decompress(args.results.read_bytes())), args.ack),
+                verify(
+                    strict(lzma.decompress(args.results.read_bytes())),
+                    args.ack or args.wide,
+                    broad=bool(args.wide),
+                ),
                 allow_nan=False,
             )
         )

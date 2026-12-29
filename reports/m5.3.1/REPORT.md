@@ -130,9 +130,10 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D35 | WP6 X4, mixed-width Down publication and retirement | Couple all changes or withdraw each independently | Keep the production queue. Compare per-panel arrival with fused credits, limit outstanding tickets separately and delay release in a third control | CombineUnit::arriveWide, test_combine_unit and ack/check.py | No mode switch or production default change. Wide counters count producer panels including shared. Queue depth, ticket use and the lifetime of each frame are distinct | 46f61d5 |
 | M5.3.1-D36 | WP6 X5, resident activation storage | Infer exclusion from the current strategy or require an explicit build budget | Accept zero bytes only with unreachable resident input and charge positive reservations in full. Compare the trimmed image with and without launch padding | ChooseCapabilities, Capabilities::validate, test_resident_budget and storage/pack.py | Preserves default capacity and v9. A zero allocation gives up future resident updates on this image | 2acf65e |
 | M5.3.1-D37 | WP2 D2, physical segments of routed H | Split the descriptor table or map each aligned panel through the two endpoints | Require identical logical ends and physical bases on the Up and Down contracts. Apply one verified column map at SwiGLU store and at each TMA panel | views.mlir, typed_access.py and relations.py | Preserves K cuts, events, prices, partial layout and shared input. Reject gaps, physical overlap, misalignment and mismatched endpoints | c912339 |
-| M5.3.1-D38 | WP1 projection event storage | Retain decimal arrays or predict ticks and escape every inexact value | Preserve binary32 CUDA events and call counts, verify the exact canonical record on expansion | event_codec.py and both projection archives | Removes duplicate normalized decimals without changing a sample | WP1 evidence |
-| M5.3.1-D39 | WP7 repeated losses | Replace a drifting session or report supplementary observations separately | Keep the primary denominator fixed. Join two further priority sessions only after checking inputs, rotations, captures, source and UUID | regressions.py and tails-8bd2a8d | A repeated opportunity is insufficient for a causal claim | WP1 evidence |
-| M5.3.1-D40 | WP3 synchronization diagnostics | Modify the worker or isolate initialization and queue access in diagnostic builds | Keep the production protocol unchanged. Compare single-thread initialization and an isolated lock with independent controls | barriers/run.sh and barriers-2acf65e.json.xz | Retains sanitizer failures and their scope. Neither diagnostic supplies a production barrier | WP1 evidence |
+| M5.3.1-D38 | WP1 projection event storage | Retain decimal arrays or predict ticks and escape every inexact value | Preserve binary32 CUDA events and call counts, verify the exact canonical record on expansion | event_codec.py and both projection archives | Removes duplicate normalized decimals without changing a sample | ee16a08 |
+| M5.3.1-D39 | WP7 repeated losses | Replace a drifting session or report supplementary observations separately | Keep the primary denominator fixed. Join two further priority sessions only after checking inputs, rotations, captures, source and UUID | regressions.py and tails-8bd2a8d | A repeated opportunity is insufficient for a causal claim | ee16a08 |
+| M5.3.1-D40 | WP3 synchronization diagnostics | Modify the worker or isolate initialization and queue access in diagnostic builds | Keep the production protocol unchanged. Compare single-thread initialization and an isolated lock with independent controls | barriers/run.sh and barriers-2acf65e.json.xz | Retains sanitizer failures and their scope. Neither diagnostic supplies a production barrier | ee16a08 |
+| M5.3.1-D41 | WP6 X4 wider validation | Repeat all three withdrawals or isolate normal versus wide over all five workloads | Retain the original four-arm evidence and add a separate seven-size two-arm sweep including 512 and 1024 | ack/collect.py and ack/pack.py | Measures sensitivity to large shapes before any automatic selection. No change to the default | WP6 broad acknowledgement |
 
 
 ## Checks and deviations
@@ -2227,3 +2228,20 @@ plus lint and format. This check covers the report update. See
 Remaining work includes multi-peer release admission, matched
 resource intervention, synchronization safety, automatic selection
 and independent final releases. G0 and G1 remain open.
+
+### WP6 • Extend the X4 withdrawal
+
+The new [broad experiment](experiments/README.md#x4--wider-acknowledgement-sweep)
+compares the same two ordinary direct implementations over 35 natural
+keys. The original 10-key experiment still requires tight and joined as
+independent arms. A W4 development pilot covered both endpoints, including
+the maximum batch, and passed frame, output, ticket and panel checks.
+It cannot establish promotion. No default was changed. This driver
+uses the same admission, ABBA, physical launch and detailed timeline
+paths as the original X4 experiment.
+
+The D41 gate used an independent ee16a08 worktree with identical
+production and test code. scripts/check.sh passed 32 lit, 37 CUDA,
+382 pytest with one optional skip in 1317.54 seconds, lint and
+format. Both original acknowledgement archives passed the updated
+reader. The broader collection remains a separate evidence step.

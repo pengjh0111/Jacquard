@@ -16,6 +16,7 @@ from placement.check import paired
 
 KINDS = ("normal", "wide", "tight", "joined")
 SIZES = (1, 8, 16, 64, 256)
+EXTENDED = (*SIZES, 512, 1024)
 
 
 def verify_layer(detail: dict, layer: dict, key: tuple, kind: str, capacity: int) -> None:
@@ -59,7 +60,8 @@ def verify_layer(detail: dict, layer: dict, key: tuple, kind: str, capacity: int
     )
 
 
-def point(doc: dict, revision: str, *, pilot: bool = False) -> dict:
+def point(doc: dict, revision: str, *, pilot: bool = False, broad: bool = False) -> dict:
+    kinds = KINDS[:2] if broad else KINDS
     stamp = doc["comparisons"]["wide"]["stamp"]
     key = stamp["key"]
     require(
@@ -73,7 +75,7 @@ def point(doc: dict, revision: str, *, pilot: bool = False) -> dict:
         "retirement provenance",
     )
     require(
-        set(doc["arms"]) == set(KINDS) and set(doc["comparisons"]) == set(KINDS[1:]),
+        set(doc["arms"]) == set(kinds) and set(doc["comparisons"]) == set(kinds[1:]),
         "retirement arms",
     )
     base = doc["arms"]["normal"]
@@ -84,7 +86,7 @@ def point(doc: dict, revision: str, *, pilot: bool = False) -> dict:
     require(cfg["dispatch"] == "direct" and capacity > 0, "retirement dispatch")
     n = len(reference["layers"])
     stats = {}
-    for kind in KINDS:
+    for kind in kinds:
         arm = doc["arms"][kind]
         meta = arm["meta"]
         summary = arm["summary"]
@@ -192,13 +194,17 @@ def point(doc: dict, revision: str, *, pilot: bool = False) -> dict:
     return dict(key=key, arms=stats, comparisons=pairs)
 
 
-def verify(doc: list, revision: str, *, pilot: bool = False) -> list:
-    expected = [(w, "natural", b) for w in ("W1", "W5") for b in SIZES]
+def verify(doc: list, revision: str, *, pilot: bool = False, broad: bool = False) -> list:
+    expected = [
+        (w, "natural", b)
+        for w in (WORKLOADS if broad else ("W1", "W5"))
+        for b in (EXTENDED if broad else SIZES)
+    ]
     require(
         [tuple(r["comparisons"]["wide"]["stamp"]["key"]) for r in doc] == expected,
         "retirement population",
     )
-    results = [point(r, revision, pilot=pilot) for r in doc]
+    results = [point(r, revision, pilot=pilot, broad=broad) for r in doc]
     for message in (
         "premature release",
         "acknowledgement counts",
@@ -206,10 +212,10 @@ def verify(doc: list, revision: str, *, pilot: bool = False) -> list:
         "retirement domain",
     ):
         bad = copy.deepcopy(doc[0])
-        arm = bad["arms"]["joined"]
+        arm = bad["arms"]["wide" if broad else "joined"]
         detail = arm["traces"][0]
         if message == "premature release":
-            detail["counts"]["released_before_done"] = 1
+            detail["counts"]["released_before_done"] = detail["sums"] + 1 if broad else 1
         elif message == "acknowledgement counts":
             detail["counts"]["sum_tiles"] += 1
         elif message == "ticket distribution":
@@ -217,7 +223,7 @@ def verify(doc: list, revision: str, *, pilot: bool = False) -> list:
         else:
             arm["summary"]["layers"][0]["domain"] = "invalid"
         try:
-            point(bad, revision, pilot=pilot)
+            point(bad, revision, pilot=pilot, broad=broad)
         except Reject as exc:
             require(str(exc) == message, "retirement diagnostic")
         else:
@@ -225,10 +231,11 @@ def verify(doc: list, revision: str, *, pilot: bool = False) -> list:
     return results
 
 
-def collect(root: Path, *, pilot: bool = False) -> dict:
+def collect(root: Path, *, pilot: bool = False, broad: bool = False) -> dict:
+    kinds = KINDS[:2] if broad else KINDS
     return dict(
-        arms={k: read(root / k / "jq-f1", pilot=pilot) for k in KINDS},
-        comparisons={k: strict((root / (k + ".json")).read_bytes()) for k in KINDS[1:]},
+        arms={k: read(root / k / "jq-f1", pilot=pilot) for k in kinds},
+        comparisons={k: strict((root / (k + ".json")).read_bytes()) for k in kinds[1:]},
     )
 
 
@@ -237,11 +244,14 @@ def main() -> None:
     p.add_argument("--lab", type=Path, required=True)
     p.add_argument("--revision", required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--broad", action="store_true")
     args = p.parse_args()
-    doc = [collect(args.lab / w / str(b)) for w in ("W1", "W5") for b in SIZES]
+    workloads = WORKLOADS if args.broad else ("W1", "W5")
+    sizes = EXTENDED if args.broad else SIZES
+    doc = [collect(args.lab / w / str(b), broad=args.broad) for w in workloads for b in sizes]
     payload = lzma.compress(serial(doc))
     require(len(payload) <= 5_000_000, "retirement size")
-    verify(strict(lzma.decompress(payload)), args.revision)
+    verify(strict(lzma.decompress(payload)), args.revision, broad=args.broad)
     write_once(args.out, payload)
 
 
