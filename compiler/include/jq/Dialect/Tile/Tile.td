@@ -36,7 +36,8 @@ def Tile_Contract : TileOp<"contract", [Symbol]> {
     I64Attr:$rows, I64Attr:$depth, Tile_View:$input_view, Tile_View:$output_view,
     Tile_View:$weight_view, OptionalAttr<FlatSymbolRefAttr>:$records, OptionalAttr<ArrayAttr>:$menu, OptionalAttr<TypedArrayAttrBase<Tile_TransferAttr,"transfer scopes">>:$channels,
     OptionalAttr<TypedArrayAttrBase<Tile_OrderAttr,"block orders">>:$orders,
-    OptionalAttr<TypedArrayAttrBase<Tile_PrefixAttr,"static prefixes">>:$prefixes);
+    OptionalAttr<TypedArrayAttrBase<Tile_PrefixAttr,"static prefixes">>:$prefixes,
+    OptionalAttr<DenseI64ArrayAttr>:$hidden_segments);
   let assemblyFormat = "$sym_name $weights `,` $acts `->` $dest `experts` $experts `tokens` $tokens `index` $acts_index `finish` $epilogue `rows` $rows `depth` $depth attr-dict";
   let hasVerifier = 1;
 }

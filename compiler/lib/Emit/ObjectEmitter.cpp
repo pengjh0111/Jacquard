@@ -139,6 +139,9 @@ struct Generator {
       constant("hidden", dim(schema::H));
       constant("intermediate", dim(schema::I));
       constant("hiddenPitch", matrix->pitch);
+      out << "using HiddenColumns = jq::ColumnMap<";
+      llvm::interleaveComma(matrix->segments, out);
+      out << ">;\n";
       constant("experts", dim(schema::E));
       constant("topK", dim(schema::K));
       constant("upRows", 2 * dim(schema::I) / 64);

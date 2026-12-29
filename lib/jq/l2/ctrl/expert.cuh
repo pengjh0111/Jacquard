@@ -182,9 +182,9 @@ template <class C> struct Expert {
     unsigned row = ((isShared ? 0u : unsigned(item.expert)) * l.rows + item.row) * Shape::rows;
 
     auto emit = [&]<mma::Input I, class List>(List list) {
-      typename Shape::template Supply<I, List> src{
-          weight,  data.x,   dense ? dense + l.count - 1 : nullptr, list, row, l.offset,
-          l.count, C::hidden};
+      typename Shape::template Supply<I, List, typename C::HiddenColumns> src{
+          weight,  data.x,    dense ? dense + l.count - 1 : nullptr, list, row, l.offset,
+          l.count, C::hidden, {bool(l.projection && !isShared)}};
 #ifdef JQ_DIAG_INPUT
       if (!(threadIdx.x % warpSize)) {
         timing::mark(124, item.key);
@@ -564,16 +564,18 @@ template <class C> struct Expert {
       unsigned localRow = Sharing == mma::Share::activation ? 2 * item.row + half : item.row;
       unsigned len = min(unsigned(Shape::width), l.count - min(skip, l.count));
       if (!l.projection) {
+        typename C::HiddenColumns columns{!shared(l)};
         int ld = C::hiddenPitch;
         if constexpr (C::sharedIntermediate)
           if (shared(l))
             ld = C::sharedIntermediate;
         if constexpr (Token)
           xform::TokenM<T, N>::finish(math.acc[0], data.h, ld, Dense{int(l.offset)}, l.count,
-                                      item.row);
+                                      item.row, columns);
         else
           xform::EpiSwiGLUStore<T, rows, N>::finish(math.acc, shared(l) ? data.sharedH : data.h, ld,
-                                                    Dense{int(l.offset + skip)}, len, localRow);
+                                                    Dense{int(l.offset + skip)}, len, localRow,
+                                                    columns);
         // Publish ordinary stores to the async proxy before the h event.
         asm volatile("fence.proxy.async.global;" ::: "memory");
         l0::named_bar_sync(barrier, participants);

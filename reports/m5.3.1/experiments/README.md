@@ -89,7 +89,7 @@ directory. It records snapshots and slot observations for W1 and W5.
 ## Typed access
 
 On an idle GPU with a fresh native build, use the following command.
-The driver builds four defaults and four complete suffixes per entry.
+The driver builds four defaults and five complete suffixes per entry.
 Its output needs about 100 MiB plus compiler caches. The snapshots, compiled
 kernels, manifests, hashes and per-call compressed evidence stay under OUT.
 
@@ -111,14 +111,17 @@ within an expert is permitted. The verifier requires one device and seed.
 
 To archive a new run, create a fresh parent directory and use the code
 revision recorded by the clean installation. The archive requires all
-24 observations. The unqualified historical command below remains
-limited to the earlier 18 traces.
+30 observations. The final variant, segmented, has the same pitch
+and base as padded. The first 64 columns move to the end of the
+row and the others move down by 64. The unused 128-byte guard is
+between the two physical intervals. The --padded and unqualified
+readers remain available for the 24 and 18 observation archives.
 
 ```sh
 exp=reports/m5.3.1/experiments
 mkdir "$LAB/typed-index"
 python "$exp/archive.py" --views-only "$(git rev-parse HEAD)" --lab "$LAB" --out "$LAB/typed-index/typed"
-bash "$exp/verify.sh" --views --padded --results "$LAB/typed-index"
+bash "$exp/verify.sh" --views --segmented --results "$LAB/typed-index"
 ```
 
 ## Worker claims and views

@@ -13,7 +13,7 @@ from matrix import WORKLOADS
 HERE = Path(__file__).resolve().parent
 
 
-def verify_views(path: Path, *, padded: bool = False) -> tuple:
+def verify_views(path: Path, *, padded: bool = False, segmented: bool = False) -> tuple:
     spec = importlib.util.spec_from_file_location(
         "checker", HERE.parents[2] / "python/jacquard/tools/plancheck.py"
     )
@@ -27,8 +27,12 @@ def verify_views(path: Path, *, padded: bool = False) -> tuple:
     devices = set()
     expected = set()
     variants = [("cut1", 1, 0, 0), ("cut2", 2, 0, 0), ("shifted", 2, 64, 0)]
+    panels = {}
+    padded = padded or segmented
     if padded:
         variants.append(("padded", 2, 64, 64))
+    if segmented:
+        variants.append(("segmented", 2, 64, 64))
     for w in ("W1", "W5"):
         _, inner, experts, k, shared = WORKLOADS[w]
         for mode, case in (
@@ -85,6 +89,19 @@ def verify_views(path: Path, *, padded: bool = False) -> tuple:
                     ),
                     "D2 views",
                 )
+                moved = name == "segmented"
+                if segmented:
+                    bounds = f"64, {inner}, {inner}, 0" if moved else ""
+                    relation = f"hidden_segments = array<i64: {bounds}>"
+                    for code in (tiles, final):
+                        require(
+                            code.count("hidden_segments") == code.count(relation) == 2 * moved,
+                            "D2 segmented view",
+                        )
+                    require(
+                        source.count(f"using HiddenColumns = jq::ColumnMap<{bounds}>;") == 1,
+                        "D2 segmented lowering",
+                    )
                 address = data["layout"][0][0]
                 require(data["layout"][0][2] == pitch, "D2 descriptor pitch")
                 if padded:
@@ -95,7 +112,7 @@ def verify_views(path: Path, *, padded: bool = False) -> tuple:
                     )
                     expected_guards = [
                         [
-                            address + 2 * (j * pitch + inner),
+                            address + 2 * (j * pitch + inner - 64 * moved),
                             2 * pad,
                             hashlib.sha256(bytes(2 * pad)).hexdigest(),
                         ]
@@ -138,6 +155,25 @@ def verify_views(path: Path, *, padded: bool = False) -> tuple:
                     content_by_slot.setdefault(key, signature) == signature,
                     "D2 changed logical slot, probability or hidden value",
                 )
+                if segmented and pad:
+                    slices = data["physical_segments"]
+                    require(len(records) == len(slices), "D2 segment population")
+                    for row, span in zip(records, slices, strict=True):
+                        expert, _, token, slot, _, pos, _ = row
+                        first, left, second, right = span
+                        require(
+                            first == pos + (2 * inner if moved else 0)
+                            and second == pos + (0 if moved else 128)
+                            and digest(left)
+                            and digest(right)
+                            and left != right,
+                            "D2 segment coordinates",
+                        )
+                        identity = key, token, slot, expert
+                        require(
+                            panels.setdefault(identity, (left, right)) == (left, right),
+                            "D2 segment contents",
+                        )
                 base = {}
                 for i, (e, q, _t, _j, _weight, location, content) in enumerate(records):
                     first = base.setdefault(e, i)

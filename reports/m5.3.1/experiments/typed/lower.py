@@ -118,6 +118,15 @@ def compile_case(path: Path, w: str, mode: str) -> None:
     if n != 2:
         raise ValueError(f"padded view count {n}")
     variants["padded"] = padded
+    # Move the first complete TMA panel to the unused end of each row.
+    segmented, n = re.subn(
+        r"(tileview.contract [^\n]*?experts routed [^\n]*?\{)",
+        lambda m: m[1] + f"hidden_segments = array<i64: 64, {i}, {i}, 0>, ",
+        padded,
+    )
+    if n != 2:
+        raise ValueError(f"segmented view count {n}")
+    variants["segmented"] = segmented
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [pool.submit(lower, path / name, text) for name, text in variants.items()]
         for job in jobs:

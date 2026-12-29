@@ -27,12 +27,13 @@ struct Tile {
   static constexpr unsigned pageBytes = weightBytes + actBytes;
   using Math = MmaStep<T, 64, S, N>;
 
-  template <Input Source, class Rows> struct Supply {
+  template <Input Source, class Rows, class Columns = ColumnMap<>> struct Supply {
     const CUtensorMap *weight;
     const T *x;
     const CUtensorMap *dense;
     Rows list;
     unsigned row, offset, len, ld;
+    Columns columns{};
 
     __device__ __forceinline__ void operator()(uint8_t *dst, uint64_t *full, unsigned page) const {
       if (!(threadIdx.x % warpSize)) {
@@ -43,7 +44,8 @@ struct Tile {
         mem::GatherRows<T, tokens, swizzleSpanBytes / sizeof(T)>::template issue<panels>(
             dst + weightBytes, x, ld, list, len, page, full);
       else if constexpr (Source == Input::dense)
-        mem::TmaRows<T, tokens, K>::issue(dst + weightBytes, dense, full, offset, page * K, len);
+        mem::TmaRows<T, tokens, K>::issue(dst + weightBytes, dense, full, offset, page * K, len, 0,
+                                          columns);
       else if (!(threadIdx.x % warpSize))
         l0::mbar_arrive_count<warpSize>(full);
     }

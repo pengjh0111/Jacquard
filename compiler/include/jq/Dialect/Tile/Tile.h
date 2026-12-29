@@ -18,6 +18,7 @@
 namespace heddle::tileview {
 struct HiddenLayout {
   int64_t pitch, elementBytes, prefixBytes;
+  llvm::ArrayRef<int64_t> segments;
   int64_t bytes(int64_t rows) const { return prefixBytes + rows * pitch * elementBytes; }
 };
 mlir::FailureOr<HiddenLayout> routedHiddenLayout(Layer layer);

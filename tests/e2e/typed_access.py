@@ -25,7 +25,9 @@ def require(test: bool, detail: object) -> None:
         raise ValueError(f"typed access: {detail}")
 
 
-def observe(folder: Path, mode: str, block, x, external, parts: int, shift: int, pad: int) -> tuple:
+def observe(
+    folder: Path, mode: str, block, x, external, parts: int, shift: int, pad: int, segmented: bool
+) -> tuple:
     spec = block.spec
     i, k = spec.intermediate, spec.routing.top_k
     manifest = json.loads((folder / "manifest.json").read_text())
@@ -62,6 +64,7 @@ def observe(folder: Path, mode: str, block, x, external, parts: int, shift: int,
         "descriptor row extent",
     )
     guards = []
+    segments = []
     require(address == root + shift * 2, "descriptor offset")
     if shift:
         require(not read(root, 2 * shift).any(), "written prefix guard")
@@ -79,18 +82,38 @@ def observe(folder: Path, mode: str, block, x, external, parts: int, shift: int,
             seen.add(slot)
             position = address + (grouped + q) * (i + pad) * 2
             if pad:
-                gap = read(position + 2 * i, 2 * pad)
+                gap_at = position + 2 * (i - 64 if segmented else i)
+                gap = read(gap_at, 2 * pad)
                 require(not gap.any(), "written inter-row padding")
-                guards.append([position + 2 * i, 2 * pad, digest(gap)])
-            actual = read(position, 2 * i).view(torch.bfloat16)
+                guards.append([gap_at, 2 * pad, digest(gap)])
+            physical = read(position, 2 * pitch).view(torch.bfloat16)
+            if segmented:
+                # Independently index each logical column of the two-piece view.
+                cols = [i + c if c < 64 else c - 64 for c in range(i)]
+                actual = physical[cols]
+                require(
+                    not torch.equal(actual, physical[:i]), "identity read was indistinguishable"
+                )
+            else:
+                actual = physical[:i]
+            if pad:
+                segments.append(
+                    [
+                        position + (2 * i if segmented else 0),
+                        digest(actual[:64]),
+                        position + (0 if segmented else 128),
+                        digest(actual[64:]),
+                    ]
+                )
             gate, up = (x[t].double() @ state["jq_w13"][e].double().T).chunk(2)
             expected = (torch.nn.functional.silu(gate) * up).to(x.dtype).cpu()
             assert_close_to_reference(actual, expected, spec.dtype)
             if shift:
-                require(
-                    not torch.equal(read(position - 2 * shift, 2 * i).view(torch.bfloat16), actual),
-                    "wrong layout was indistinguishable",
-                )
+                # Perturb only the base. Reading contiguous columns as well
+                # can accidentally restore the first panel from a duplicate slot.
+                wrong = read(position - 2 * shift, 2 * pitch).view(torch.bfloat16)
+                wrong = wrong[cols] if segmented else wrong[:i]
+                require(not torch.equal(wrong, actual), "wrong base was indistinguishable")
             records.append([e, q, t, j, float(probs[t, j]), position, digest(actual)])
         up_leases = [
             entry for entry in plan["leases"] if not entry["projection"] and entry["expert"] == e
@@ -125,6 +148,7 @@ def observe(folder: Path, mode: str, block, x, external, parts: int, shift: int,
         parts=parts,
         offset=shift,
         row_padding=guards,
+        physical_segments=segments,
         layout=manifest["activation_maps"],
         records=records,
         plan=plan,
@@ -164,11 +188,14 @@ def main(root: Path) -> None:
                     ("cut2", 2, 0, 0),
                     ("shifted", 2, 64, 0),
                     ("padded", 2, 64, 64),
+                    ("segmented", 2, 64, 64),
                 ]:
                     path = root / f"{w}-{mode}" / variant
                     if label == "replay":
                         route = native[variant][1:]
-                    result, evidence = observe(path, mode, block, x, route, parts, shift, pad)
+                    result, evidence = observe(
+                        path, mode, block, x, route, parts, shift, pad, variant == "segmented"
+                    )
                     if mode == "internal":
                         native[variant] = result
                     if label == "replay":

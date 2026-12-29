@@ -217,6 +217,33 @@ LogicalResult Contract::verify() {
     return emitOpError("incompatible view map, stride, version, alias or access effect")
            << " for input " << getInputView() << ", output " << getOutputView() << ", weight "
            << getWeightView();
+  // A segment is (exclusive logical end, physical first column). Both
+  // coordinates are in elements. Each 128-byte TMA panel must stay intact.
+  if (auto segments = getHiddenSegments()) {
+    if (!routed || segments->empty() || segments->size() % 2)
+      return emitOpError("hidden_segments requires routed end/base pairs, got ")
+             << getHiddenSegmentsAttr();
+    int64_t extent = down ? getDepth() : outputRows;
+    auto view = down ? getInputView() : getOutputView();
+    int64_t span = 128 * 8 / layer.getDtype().getIntOrFloatBitWidth();
+    SmallVector<std::pair<int64_t, int64_t>> intervals;
+    int64_t start = 0;
+    for (unsigned i = 0; i < segments->size(); i += 2) {
+      int64_t end = (*segments)[i], base = (*segments)[i + 1];
+      if (end <= start || end > extent || base < 0 || base > view.getStride() - (end - start) ||
+          base % span || end % span)
+        return emitOpError("hidden_segments invalid panel or bounds at end ")
+               << end << ", base " << base;
+      intervals.emplace_back(base, base + (end - start));
+      start = end;
+    }
+    if (start != extent)
+      return emitOpError("hidden_segments incomplete through ") << start << " of " << extent;
+    llvm::sort(intervals);
+    for (unsigned i = 1; i < intervals.size(); ++i)
+      if (intervals[i].first < intervals[i - 1].second)
+        return emitOpError("hidden_segments overlapping writes at column ") << intervals[i].first;
+  }
   if (w.getLayout().value().getKind() != (getEpilogue() == Finish::swiglu
                                               ? dynamic_graph::LayoutKind::gate_up_interleave
                                               : dynamic_graph::LayoutKind::row_major))
@@ -358,7 +385,8 @@ FailureOr<HiddenLayout> routedHiddenLayout(Layer layer) {
         return failure();
       auto view = sink.getInputView();
       int64_t elementBytes = layer.getDtype().getIntOrFloatBitWidth() / 8;
-      return HiddenLayout{view.getStride(), elementBytes, view.getOffset() * elementBytes};
+      return HiddenLayout{view.getStride(), elementBytes, view.getOffset() * elementBytes,
+                          sink.getHiddenSegments().value_or(ArrayRef<int64_t>{})};
     }
   return failure();
 }
@@ -421,6 +449,9 @@ LogicalResult Dep::verify() {
     if (!source || !sink || source.getOutputView().getOffset() != sink.getInputView().getOffset() ||
         source.getOutputView().getStride() != sink.getInputView().getStride())
       return emitOpError("producer and consumer disagree on activation subrange");
+    if (source.getHiddenSegmentsAttr() != sink.getHiddenSegmentsAttr())
+      return emitOpError("producer and consumer disagree on hidden_segments ")
+             << source.getHiddenSegmentsAttr() << " vs " << sink.getHiddenSegmentsAttr();
   }
   if (auto ranges = getReadRanges()) {
     if (getGoal() != Goal::expert_rows || ranges->empty() || ranges->size() % 2)

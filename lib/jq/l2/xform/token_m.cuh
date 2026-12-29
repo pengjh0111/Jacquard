@@ -7,22 +7,24 @@ namespace jq::l2::xform {
 // from every eight-column slice and the same two token positions.
 template <class T, int N> struct TokenM {
   static_assert(N % 16 == 0);
-  template <class Rows>
+  template <class Rows, class Columns = ColumnMap<>>
   __device__ __forceinline__ static void finish(const float (&acc)[N / 2], T *out, int ld,
-                                                Rows rows, unsigned len, unsigned tile) {
+                                                Rows rows, unsigned len, unsigned tile,
+                                                Columns columns = {}) {
     auto lane = AccumulatorLane::get();
 #pragma unroll
     for (unsigned r = 0; r < 2; ++r) {
       unsigned t = lane.row + 8 * r;
       if (t < len) {
-        auto *dst = out + int64_t(rows.row(t)) * ld + tile * (N / 2) + lane.token;
+        auto *dst = out + int64_t(rows.row(t)) * ld;
 #pragma unroll
         for (unsigned f = 0; f < N / 16; ++f)
 #pragma unroll
           for (unsigned j = 0; j < 2; ++j) {
             unsigned index = f * 8 + r * 2 + j;
             float gate = acc[index];
-            dst[f * 8 + j] = T(gate / (1.f + expf(-gate)) * acc[index + 4]);
+            dst[columns(tile * (N / 2) + lane.token + f * 8 + j)] =
+                T(gate / (1.f + expf(-gate)) * acc[index + 4]);
           }
       }
     }

@@ -193,7 +193,7 @@ def pack_views(source: Path, target: Path, revision: str) -> None:
                 member = dest.parent / (file + ".gz")
                 if not member.exists():
                     write_once(member, gzip.compress((path.parent / file).read_bytes(), mtime=0))
-        require(verify_views(base, padded=True)[-1] == revision, "typed revision")
+        require(verify_views(base, segmented=True)[-1] == revision, "typed revision")
         bundle(base, Path(tmp) / "bundle")
         (Path(tmp) / "bundle").rename(target)
 

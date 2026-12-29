@@ -1,5 +1,6 @@
 #pragma once
 
+#include "jq/l1/rows.cuh"
 #include "jq/l2/xform/epi_store_f32.cuh"
 #include "jq/registry/traits.h"
 #include <cmath>
@@ -16,16 +17,18 @@ template <class T, int BMw, int N> struct EpiSwiGLUStore {
       .implements = "warp.finish.swiglu",
       .templ = "T,BMw,N"};
 
-  template <int S, class Rows>
+  template <int S, class Rows, class Columns = ColumnMap<>>
   __device__ __forceinline__ static void finish(const float (&acc)[S][BMw * N / threadsPerGroup],
-                                                T *dst, int ld, Rows rows, int len, int tile) {
+                                                T *dst, int ld, Rows rows, int len, int tile,
+                                                Columns columns = {}) {
 #pragma unroll
     for (int i = 0; i < S; ++i)
-      run(acc[i], i, dst, ld, rows, len, tile * S * (BMw / 2));
+      run(acc[i], i, dst, ld, rows, len, tile * S * (BMw / 2), columns);
   }
-  template <class Rows>
+  template <class Rows, class Columns = ColumnMap<>>
   __device__ __forceinline__ static void run(const float (&acc)[BMw * N / threadsPerGroup], int wg,
-                                             T *dst, int ld, Rows rows, int len, int col0) {
+                                             T *dst, int ld, Rows rows, int len, int col0,
+                                             Columns columns = {}) {
     auto lane = AccumulatorLane::get();
     int row = col0 + wg * BMw / 2 + lane.row - lane.row / 16 * 8;
 #pragma unroll
@@ -37,7 +40,7 @@ template <class T, int BMw, int N> struct EpiSwiGLUStore {
           int offset = frag * AccumulatorLane::valuesPerFragment + tokenInPair;
           float gate = acc[offset];
           float up = acc[offset + 2];
-          dst[static_cast<int64_t>(rows.row(token)) * ld + row] =
+          dst[static_cast<int64_t>(rows.row(token)) * ld + columns(row)] =
               T(gate / (1.0f + expf(-gate)) * up);
         }
       }

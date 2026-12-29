@@ -24,7 +24,7 @@ All historical measurements are controls only.
 | A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9 and repeated controls, 12 X1 keys, 32 X2 pairs, automatic crossover open |
 | A13 | Split and placement | WP6 X3 | PARTIAL · six controls and five default endpoints, wider scope open |
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · 10 X4 keys at 46f61d5, wider validation open |
-| A15 | Reachable resource budget | WP6 X5 | PARTIAL · Explicit zero storage and W1 rollback, full X5 open |
+| A15 | Reachable resource budget | WP6 X5 | PARTIAL · 15 X5 keys at 2acf65e, broader budget scan open |
 | A16 | First issue and exit | WP7 | PARTIAL · A2 acceptance open |
 | A17 | Window rotation | WP7 | PARTIAL · protected withdrawal in Direct and Queue, full tail trials open |
 | A18 | Continuous work and locks | WP7 | PARTIAL · two clean seven-key sessions at d6f8beb, full racecheck open |
@@ -128,7 +128,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D33 | WP6 X2, coupled fragments | Select independent prices by copying the pair or use real prices for each legal family | Hold self supply, one frame and unit target in the first comparison. Keep compiled supply and the resolved split rules in the second. Compare the paired Up and the independent Down separately | pairing/check.py, test_pairs and test_service_transaction | Keeps prices, placement and actual participation visible. Does not authorize automatic coupling | 21f6aaa |
 | M5.3.1-D34 | WP1 and WP6, archive capacity | Truncate records, split the archive externally or losslessly transpose integer columns | Preserve raw samples and integer histories. Encode reversible differences in each column and check the exact member digest after reconstruction | columns.py, bundle.py and pairing/pack.py | Leaves the per-file and total size limits intact. Wider records use a variable suffix without losing their original field order | 21f6aaa |
 | M5.3.1-D35 | WP6 X4, mixed-width Down publication and retirement | Couple all changes or withdraw each independently | Keep the production queue. Compare per-panel arrival with fused credits, limit outstanding tickets separately and delay release in a third control | CombineUnit::arriveWide, test_combine_unit and ack/check.py | No mode switch or production default change. Wide counters count producer panels including shared. Queue depth, ticket use and the lifetime of each frame are distinct | 46f61d5 |
-| M5.3.1-D36 | WP6 X5, resident activation storage | Infer exclusion from the current strategy or require an explicit build budget | Accept zero bytes only with unreachable resident input and charge positive reservations in full. Compare the trimmed image with and without launch padding | ChooseCapabilities, Capabilities::validate, test_resident_budget and storage/pack.py | Preserves default capacity and v9. A zero allocation gives up future resident updates on this image | WP6 storage |
+| M5.3.1-D36 | WP6 X5, resident activation storage | Infer exclusion from the current strategy or require an explicit build budget | Accept zero bytes only with unreachable resident input and charge positive reservations in full. Compare the trimmed image with and without launch padding | ChooseCapabilities, Capabilities::validate, test_resident_budget and storage/pack.py | Preserves default capacity and v9. A zero allocation gives up future resident updates on this image | 2acf65e |
+| M5.3.1-D37 | WP2 D2, physical segments of routed H | Split the descriptor table or map each aligned panel through the two endpoints | Require identical logical ends and physical bases on the Up and Down contracts. Apply one verified column map at SwiGLU store and at each TMA panel | views.mlir, typed_access.py and relations.py | Preserves K cuts, events, prices, partial layout and shared input. Reject gaps, physical overlap, misalignment and mismatched endpoints | WP2 column map |
 
 
 ## Checks and deviations
@@ -2031,3 +2032,71 @@ sources. Lit passed 32, CUDA passed 37 and pytest passed 382 with
 one optional skip in 1332.05 s. Lint, formatting and the optimized
 evidence self-test passed. W1, W4 and W5 development pilots all
 passed the storage reader at B=4. No pilot timing is included.
+
+## WP6 • X5 resource separation at 2acf65e
+
+The X5 commands ran in a new worktree on GPU 0. The
+[raw records](results/storage-2acf65e.json.xz) can be checked with
+`verify.sh --storage 2acf65e19a5b00306fd7b683406e1d999b8727b1`.
+Natural B=1, 4, 16, 64, 256 gave 15 keys and 30 paired comparisons
+with no final drift. Each row reports geometric means over five keys.
+Base/padded holds dynamic launch bytes fixed. Padded/trimmed holds
+the actual smaller cubin fixed.
+
+| Shape | Launch bytes before/after | Cubin bytes before/after | Registers | Base/padded | Padded/trimmed |
+|---|---|---|---:|---:|---:|
+| W1 | 229376 / 196608 | 2492936 / 2397704 | 255 | 1.01514 | 0.99775 |
+| W4 | 173056 / 107520 | 4345352 / 4133384 | 168 | 1.01204 | 0.99837 |
+| W5 | 227328 / 194560 | 3014152 / 2909704 | 254 | 1.01042 | 0.99754 |
+
+The overall ratios were 1.01253 and 0.99789. Active CTA capacity
+remained one. Each ordinary arm had 16 barriers and no local memory,
+stack or spill. The generated instructions changed for the smaller
+build, so this does not identify an instruction-cache mechanism.
+Removing the reservation alone provided no consistent improvement.
+The default continues to allow future resident updates.
+
+## WP2 • Segment the routed hidden columns
+
+The old parser accepted a user-defined hidden_segments array on the
+two routed contracts. Even two intervals both starting at physical
+zero produced identical CUDA. This is a counterexample for the new
+extension. The earlier interface supported a contiguous axis only.
+The new typed attribute stores ordered pairs of exclusive logical
+end and physical start in elements. Each end extends the previous
+logical interval, the last end equals logical K, and every physical
+interval fits the declared pitch. A sorted copy checks exclusive
+writes. Both views must agree before a hidden dependency can lower.
+A 128-byte panel stays intact. The active span remains contiguous
+within each TMA transaction even across a multi-panel page.
+
+The column map reaches both TokenM and weight-major epilogues and
+the TMA load coordinate in the common self, delegated and preissue
+path. Packed X and shared H use identity coordinates. No extra
+allocation or event is needed. Logical split pages and their ready
+bands remain unchanged. The two-segment fixture moves a 64-element
+panel past the guard with an unchanged descriptor, schedule and
+runtime.bin. Negative lit inputs cover bounds, overlap, incomplete
+coverage, half-panel alignment, a one-sided change and shared use.
+
+The first development attempt collided with editable package
+reinstallation and produced no measurement. The second exposed a
+test error on W1 external duplicate IDs. Reading contiguous data
+from the wrong base could recover the leading panel of the same
+token from the previous slot. The corrected oracle perturbs the
+base alone and then the column map alone. It still requires both
+incorrect reads to differ from the observed row. The 30 hardware
+checks then passed in development, including W5 shared and the
+external replay of each actual internal route. Formal counts await
+a clean source repeat. The reader now requires the chip-visible
+addresses of both segments, independent content hashes joined by
+slot, and every displaced guard. Arbitrary unaligned or overlapping
+writes and a segmented user tensor ABI remain unsupported.
+
+The D37 build in the independent segments tree passed scripts/check.sh
+on device 2. Lit passed 32 and CUDA passed 37. Pytest passed 382
+with one optional skip in 1254.71 s. Lint, format, the optimized
+self-test and the earlier 24-trace audit passed. The standalone
+typed_access.py oracle changed during this gate. It runs outside
+pytest and was exercised separately on all 30 cases. A second
+independent build started after that oracle correction.

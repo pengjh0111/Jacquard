@@ -81,3 +81,19 @@
 // RUN: sed 's/64, 320, 16>/64, 192, 16>/g' %t.padded | not jq-opt 2>&1 | FileCheck %s --check-prefix=ALIAS
 // RUN: sed 's/64, 320, 16>/64, 321, 16>/g' %t.padded | not jq-opt 2>&1 | FileCheck %s --check-prefix=ALIAS
 // RUN: sed 's/64, 320, 16>/64, 2147483648, 16>/g' %t.padded | not jq-opt 2>&1 | FileCheck %s --check-prefix=ALIAS
+// A segment maps [previous end, end) to [base, base + length).
+// RUN: sed -E '/tileview.contract .*experts routed/s/\{/{hidden_segments = array<i64: 64, 256, 256, 0>, /' %t.padded >%t.segments
+// RUN: jq-opt %t.segments --jq-choose-capabilities --jq-tile-to-warp --jq-warp-workers --jq-warp-to-sched --jq-emit-cuda="out-dir=%t.segment" -o /dev/null
+// RUN: grep 'using HiddenColumns = jq::ColumnMap<64, 256, 256, 0>;' %t.segment/kernel.cu
+// RUN: cmp %t.segment/runtime.bin %t.slice/runtime.bin
+// RUN: sed 's/64, 256, 256, 0/64, 128, 256, 0/' %t.segments | not jq-opt 2>&1 | FileCheck %s --check-prefix=OVERLAP
+// OVERLAP: hidden_segments overlapping writes at column 128
+// RUN: sed 's/64, 256, 256, 0/64, 320, 256, 0/' %t.segments | not jq-opt 2>&1 | FileCheck %s --check-prefix=BOUNDS
+// RUN: sed 's/64, 256, 256, 0/32, 256, 256, 0/' %t.segments | not jq-opt 2>&1 | FileCheck %s --check-prefix=BOUNDS
+// BOUNDS: hidden_segments invalid panel or bounds
+// RUN: sed 's/64, 256, 256, 0/64, 256, 192, 0/' %t.segments | not jq-opt 2>&1 | FileCheck %s --check-prefix=PARTIAL
+// PARTIAL: hidden_segments incomplete through 192 of 256
+// RUN: sed '/tileview.contract @up /s/hidden_segments = array<i64: 64, 256, 256, 0>, //' %t.segments | not jq-opt 2>&1 | FileCheck %s --check-prefix=MISMATCH
+// MISMATCH: producer and consumer disagree on hidden_segments
+// RUN: sed '/tileview.contract .*experts none/s/{/{hidden_segments = array<i64: 64, 0>, /' %t | not jq-opt 2>&1 | FileCheck %s --check-prefix=PRIVATE
+// PRIVATE: hidden_segments requires routed end/base pairs

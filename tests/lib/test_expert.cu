@@ -8,6 +8,7 @@ using namespace jq::l2::ctrl;
 using T = cutlass::bfloat16_t;
 constexpr unsigned B = 17, K = 2, E = 5, H = 256, I = 128, W = 4, N = 8;
 struct Config {
+  using HiddenColumns = jq::ColumnMap<>;
   static constexpr int singleRowPhases = 0;
   static constexpr bool direct = false;
   static constexpr unsigned fullArrivals = 33, emptyArrivals = 8, initialPhase = 0;
