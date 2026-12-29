@@ -257,12 +257,12 @@ def baseline(doc: dict) -> str:
     )
 
 
-def observations(root: Path, revision: str, shared: list) -> dict:
+def observations(folder: Path, revision: str, shared: list) -> dict:
     from protocols import get
 
     values = {}
     for key in ("C1", "C2", "C3"):
-        trace = get(root / "segments-8f61210/contracts" / (key + ".json.gz"), revision)
+        trace = get(folder / "contracts" / (key + ".json.gz"), revision)
         values[key] = (
             f"{trace['owner_changes']} of {trace['owner_denominator']} routed owners changed"
         )
@@ -276,7 +276,8 @@ def records(root: Path, stamp: dict) -> dict:
     from ack.repeat import read as wide
     from attribution import summarize
     from barriers.check import read as detectors
-    from gates import additional, six, smoke_populations
+    from gates import additional, graph_coverage, six, smoke_populations
+    from isolation import evaluate, points
     from monitors import check as monitor
     from order.streams import read as streams
     from pairing.pack import verify as pairing
@@ -315,19 +316,23 @@ def records(root: Path, stamp: dict) -> dict:
     workers(folder / "workers", rev)
     fixed(folder, rev)
     shared_rows = shared((root / SOURCES["shared"][1]).parent, source)
-    actual = observations(root, rev, shared_rows)
+    actual = observations(folder, rev, shared_rows)
     actual["WP0"] = baseline(strict((root / SOURCES["baseline"][1]).read_bytes()))
     actual["A08"] = f"{early} early issues over {total} Down observations in {n} typed traces"
-    physical = streams(
-        root / SOURCES["orders"][1], root / "smoke-8f61210", root / "mechanisms-W1-8f61210", "W1"
-    )
-    physical.extend(
-        streams(
-            root / "streams-W3-8f61210.json.xz",
-            root / "smoke-8f61210",
-            root / "mechanisms-W3-8f61210",
-            "W3",
+    physical = []
+    for w in ("W1", "W2", "W3"):
+        physical.extend(
+            streams(
+                root / f"streams-{w}-8f61210.json.xz",
+                root / "smoke-8f61210",
+                root / f"mechanisms-{w}-8f61210",
+                w,
+            )
         )
+    budget = evaluate(root, ref="8f61210")
+    actual["A04"] = (
+        f"{budget['isolated']} of {len(budget['rows'])} smoke keys "
+        "with matched allocations in both contrasts"
     )
     supplement = additional(root, "8f61210")
     monitor(root, "8f61210", root / "windows-8f61210.json.xz")
@@ -339,7 +344,7 @@ def records(root: Path, stamp: dict) -> dict:
     count = sum(row["layers"] for row in physical)
     exact = [sum(row["pairs"][j]["exact"] for row in physical) for j in range(2)]
     actual["A05"] = (
-        f"{len(physical)} W1/W3 keys with {exact[0]} and {exact[1]} WG matches in {count} layers"
+        f"{len(physical)} W1/W2/W3 keys with {exact[0]} and {exact[1]} WG matches in {count} layers"
     )
     smoke = root / SOURCES["six"][1]
     require(summarize(smoke.parent, "smoke")["revision"] == rev, "ledger smoke revision")
@@ -349,10 +354,14 @@ def records(root: Path, stamp: dict) -> dict:
     levels.extend(supplement["levels"])
     rows = hot(root / "W1-projections-8f61210.jsonl.xz", "W1", revision=rev, dot=True)
     missing = sorted({row["m"] for row in rows if row["missing_retry"]})
+    strict_rows = hot(
+        root / "W1-strict-8f61210.jsonl.xz", "W1", revision=rev, dot=True, complete=True
+    )
+    retries = sorted({r["m"] for r in strict_rows if len(r["attempts"]) == 2})
     for level in ("L0", "L1", "L2", "L3"):
         actual[level] = (
             f"{len(levels)} distributed cases and {sum(i['layers'] for i in levels)} rotations. "
-            f"Separate W1 sweep missing whole-row retries at {missing}"
+            f"Initial W1 sweep missing retries at {missing}. Clean repeat retried {retries}"
         )
     detector = detectors(root / SOURCES["safety"][1], rev)
     actual["A18"] = (
@@ -363,7 +372,18 @@ def records(root: Path, stamp: dict) -> dict:
     require(catalog["commit"] == rev, "ledger peer revision")
     tests = sum(map(len, strict(lzma.decompress(raw)).values()))
     rejected = sum(len(keys) for w in catalog["rejected"].values() for keys in w.values())
-    actual["A02"] = f"{tests} qualification cases with {rejected} individual rejections"
+    coverage = []
+    captures = set()
+    for w in ("W1", "W2", "W3", "W5"):
+        shard = points(
+            root, "mechanisms", captures, directory=root / f"mechanisms-{w}-8f61210", workload=w
+        )
+        coverage.extend(graph_coverage(point, catalog) for point in shard.values())
+    absent = sum(len(row["missing"]) for row in coverage)
+    actual["A02"] = (
+        f"{tests} qualification cases with {rejected} individual rejections. "
+        f"{absent} missing node logs over {len(coverage)} mechanism keys"
+    )
     verify(root / SOURCES["placement"][1], "717f46f96b816afc2671020b4e17ceccd1f1e909")
     result = dict(tasks=[], packages=[], tests=[], contracts=[])
     for line in ITEMS.strip().splitlines():
@@ -390,6 +410,10 @@ def records(root: Path, stamp: dict) -> dict:
                 revision=revision,
             )
         )
+    return add_checks(root, result, stamp, SOURCES["contracts"][1])
+
+
+def add_checks(root: Path, result: dict, stamp: dict, path: str) -> dict:
     log = (root / "self-test.log").read_text().splitlines()
     for name, diagnostic in DIAGNOSTICS.items():
         lines = [line for line in log if line.startswith(name + " ")]
@@ -408,7 +432,6 @@ def records(root: Path, stamp: dict) -> dict:
                 revision=stamp["commit"],
             )
         )
-    path = SOURCES["contracts"][1]
     probes = strict(gzip.decompress((root / path).read_bytes()))
     revision = probes["stamp"]["commit"]
     contracts((root / path).parent, revision, layout=True)

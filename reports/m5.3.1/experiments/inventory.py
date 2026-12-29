@@ -47,10 +47,16 @@ def index(rows: list, keys: set, name: str) -> dict:
 COMPANIONS = {
     "bridge_inputs": "mechanisms-W1-8f61210/sha256.json",
     "extra_claims": "streams-W3-8f61210.json.xz",
+    "w2_claims": "streams-W2-8f61210.json.xz",
+    "w2_inputs": "mechanisms-W2-8f61210/sha256.json",
+    "w5_inputs": "mechanisms-W5-8f61210/sha256.json",
+    "low_cap": "ceiling160-8f61210/sha256.json",
+    "high_cap": "ceiling192-8f61210/sha256.json",
     "extra_inputs": "mechanisms-W3-8f61210/sha256.json",
     "projection_levels": "extra-populations-8f61210.jsonl.xz",
     "clocks": "extra-physical-8f61210.json.xz",
     "row_sweep": "W1-projections-8f61210.jsonl.xz",
+    "strict_sweep": "W1-strict-8f61210.jsonl.xz",
     "windows": "windows-8f61210.json.xz",
     "fixed": "segments-8f61210/fixed/records.json.xz",
     "shared_price": "segments-8f61210/contracts/C3.json.gz",
@@ -173,10 +179,7 @@ def required(gate: str) -> set:
     )
 
 
-def release_links(doc: dict, revision: str, gate: str = "G1") -> None:
-    """Require the same native records checked by the suite and protocol readers."""
-    need = required(gate)
-    require(doc["run"]["commit"] == revision, "ledger test revision")
+def study_files() -> dict:
     contracts = "contracts/contracts.json.gz"
     workers = "workers/records.json.xz"
     typed = "typed/records.json.xz"
@@ -194,7 +197,7 @@ def release_links(doc: dict, revision: str, gate: str = "G1") -> None:
         "trace": "g0.json.xz",
         "levels": "distribution.jsonl.xz",
         "safety": "detectors.json.xz",
-        "admission": "regression/qualification.json.xz",
+        "admission": "qualification.json.xz",
         "baseline": "history/preflight.json",
         "edges": "withdrawals/edges.json.xz",
         "wide": "withdrawals/wide.json.xz",
@@ -207,37 +210,147 @@ def release_links(doc: dict, revision: str, gate: str = "G1") -> None:
     }
     for name in ("history", "history-a", "history-b", "tails", "actions7301"):
         studies[name] = "regressions.json.xz"
-    rules = {}
+    return studies
+
+
+def native_rows(root: Path, revision: str, gate: str, stamp: dict) -> dict:
+    """Index the packet after the protocol and suite readers have checked the inputs."""
+    import lzma
+
+    from barriers.check import read as detectors
+    from clock_index import CASES
+    from ledger_rows import add_checks, observations
+    from matrix import ATTRIBUTION, BRIDGES, MECHANISMS, SUITES, WORKLOADS
+    from relations import verify_views
+    from shared_check import shared
+
+    def packed(name):
+        return strict(lzma.decompress((root / name).read_bytes()))
+
+    files = study_files()
+    need = required(gate)
+    safety = detectors(root / files["safety"], revision)
+    n, early, down, sha = verify_views(root / "typed", segmented=True)
+    require(sha == revision and n and down, "ledger typed revision")
+    pricing = shared(root / "shared", revision)
+    prices = observations(root, revision, pricing)
+    protocols = strict(gzip.decompress((root / files["contracts"]).read_bytes()))
+    g0 = packed("g0.json.xz")
+    mechanisms = packed("mechanisms.json.xz")
+    require(
+        mechanisms["revision"] == g0["isolation"]["revision"] == revision, "ledger study revision"
+    )
+    graphs = g0["graphs"]
+    require(
+        [tuple(row["key"]) for row in mechanisms["rows"]] == list(MECHANISMS)
+        and [tuple(row["key"]) for row in mechanisms["bridges"]] == list(BRIDGES)
+        and [tuple(row["key"]) for row in g0["physical"]]
+        == [key for w in WORKLOADS for key in SUITES["mechanisms"] if key[0] == w]
+        and [(row["suite"], tuple(row["key"])) for row in graphs]
+        == [(name, key) for name in ATTRIBUTION for key in SUITES[name]],
+        "ledger attribution coverage",
+    )
+    missing = sum(len(row["missing"]) for row in graphs)
+    physical = g0["physical"]
+    clocks = [r for r in physical if tuple(r["key"]) in CASES]
+    drift = sum(any(r["drift"].values()) for r in clocks)
+    require(len(clocks) == len(CASES), "ledger timeline population")
+    budgets = g0["isolation"]
+    clean = budgets["isolated"] == len(budgets["rows"]) > 0
+    peers = packed(files["admission"])
+    levels = g0["populations"]
+    results = {
+        "plans": f"{n} typed traces with {early} early issues among {down} routed Down leases",
+        "claims": f"{len(protocols['defaults'])} defaults with worker and fixed-owner traces",
+        "contracts": f"{len(protocols['cases'])} probes, {len(protocols['storage'])} layout checks",
+        "shared": prices["C3"],
+        "price1": prices["C1"],
+        "price2": prices["C2"],
+        "arms": f"{len(mechanisms['rows'])} regular keys and {len(mechanisms['bridges'])} bridges",
+        "six": f"{budgets['isolated']} of {len(budgets['rows'])} clean resource matches",
+        "orders": f"{len(physical)} orders over {sum(r['layers'] for r in physical)} layers",
+        "trace": f"{len(clocks)} timelines with {drift} drifting keys",
+        "levels": f"{len(levels)} cases covering {sum(r['layers'] for r in levels)} rotations",
+        "admission": f"{sum(map(len, peers.values()))} qualification cases, "
+        f"{sum(r['calls'] for r in graphs)} observed calls, {missing} missing node logs",
+        "baseline": baseline(strict((root / files["baseline"]).read_bytes())),
+        "safety": f"{len(safety['native'])} native failures in {safety['cases']} checks",
+    }
+    incomplete = set()
+    unsafe = set()
+    if safety["native"]:
+        unsafe.update(("A10", "A18", "WP3", "WP8"))
+    if missing:
+        incomplete.update(("A01", "A02", "A33", "WP1", "L4", "L5", "WP5", "WP8"))
+    if drift:
+        incomplete.update(("A05", "A16", "WP5"))
+    if not clean:
+        incomplete.update(("A04", "WP5", "L4"))
+    if not early:
+        incomplete.update(("A08", "D1", "WP2"))
+    if gate == "G1":
+        data = packed("regressions.json.xz")
+        details = data["outcomes"]["details"]
+        repeated = [r for r in details if r["historical"] and r["native_status"] == "reproduced"]
+        residuals = [
+            r
+            for name in ("regression", "holdout")
+            for r in data[name]["checked"]
+            if r["status"]["status"] == "reproduced"
+        ]
+        # Repeating an effect or a transfer does not establish its cause.
+        if repeated or residuals:
+            incomplete.update(("A20", "WP7", "WP8"))
+        for group, path in files.items():
+            if path == "regressions.json.xz":
+                results[group] = (
+                    f"{len(details)} historical and tail keys, {len(repeated)} "
+                    f"repeated historic losses and {len(residuals)} repeated incremental losses"
+                )
+        counts = strict((root / "withdrawals.json").read_bytes())["counts"]
+        for group, path in files.items():
+            if path.startswith("withdrawals/"):
+                results[group] = (
+                    f"{counts[Path(path).name.removesuffix('.json.xz')]} records in {path}"
+                )
+    rows = dict(tasks=[], packages=[], tests=[], contracts=[])
     for line in ITEMS.strip().splitlines():
         key, expected, group, symbol, _, _ = line.split("|")
-        rules[key] = (expected, symbol, studies[group])
-    require(set(rules) == TASKS | PACKAGES | (TESTS - DIAGNOSTICS.keys()), "release rule coverage")
-    for group in SETS:
-        for row in doc[group]:
-            name = row["id"]
-            if name not in need:
-                require(
-                    row["status"] != "PASS" or row["revision"] == revision,
-                    "unrelated extra pass " + name,
-                )
-                continue
-            if group == "contracts":
-                require(
-                    row["evidence"] == contracts and row["revision"] == revision,
-                    "ledger contract link " + name,
-                )
-            elif name in rules:
-                expected, symbol, evidence = rules[name]
-                require(
-                    row["expected"] == expected
-                    and row["symbol"] == symbol
-                    and row["evidence"] == evidence
-                    and (name == "WP0" or row["revision"] == revision),
-                    "ledger release link " + name,
-                )
+        category = next(k for k, keys in SETS.items() if key in keys)
+        pending = key not in need
+        status = (
+            "BLOCKED"
+            if pending
+            else "FAIL"
+            if key in unsafe
+            else "PARTIAL"
+            if key in incomplete
+            else "PASS"
+        )
+        rows[category].append(
+            dict(
+                id=key,
+                expected=expected,
+                symbol=symbol,
+                test=group,
+                evidence="g0.json.xz" if pending else files[group],
+                revision=R53 if key == "WP0" else revision,
+                command=f"bash experiments/verify.sh --gate {gate} --results results",
+                observed="Outside the attribution packet" if pending else results[group],
+                limitation="Requires release evidence"
+                if pending
+                else "Native synchronization failures"
+                if key in unsafe
+                else "Unresolved observations in this packet"
+                if key in incomplete
+                else f"{gate} evidence coverage only. No automatic performance promotion",
+                status=status,
+            )
+        )
+    return add_checks(root, rows, stamp, files["contracts"])
 
 
-def check(root: Path, *, revision: str | None = None) -> dict:
+def check(root: Path, *, revision: str | None = None, gate: str = "G1") -> dict:
     doc = strict((root / "ledger.json").read_bytes())
     validate(doc, root, progress=revision is None)
     if revision is None:
@@ -245,7 +358,10 @@ def check(root: Path, *, revision: str | None = None) -> dict:
 
         compare_rows(doc, records(root, doc["run"]))
     else:
-        release_links(doc, revision)
+        # G0 is also readable in a complete packet. Its required subset
+        # stays fixed even when additional release observations exist.
+        scope = "G1" if (root / "freeze.json").exists() else gate
+        compare_rows(doc, native_rows(root, revision, scope, doc["run"]))
     return {k: len(doc[k]) for k in SETS}
 
 
@@ -253,6 +369,9 @@ def faults() -> None:
     from copy import deepcopy
 
     results = Path(__file__).resolve().parent.parent / "results"
+    from gates import graph_faults
+
+    graph_faults(results)
     before = strict((results / "history/preflight.json").read_bytes())
     baseline(before)
     before["regressions52"][0] = before["regressions52"][1]
@@ -302,18 +421,22 @@ def generate(root: Path, stamp: dict) -> bytes:
     from ledger_rows import records
 
     rows = records(root, stamp)
+    return document(root, stamp, rows, progress=True)
+
+
+def document(root: Path, stamp: dict, rows: dict, *, progress: bool = False) -> bytes:
     paths = {entry["evidence"] for items in rows.values() for entry in items}
-    paths.update(COMPANIONS.values())
+    if progress:
+        paths.update(COMPANIONS.values())
     catalog = {p: hashlib.sha256((root / p).read_bytes()).hexdigest() for p in paths}
     doc = dict(run=stamp, sources=catalog, **rows)
-    validate(doc, root, progress=True)
+    validate(doc, root, progress=progress)
     return serial(doc)
 
 
-def collect(source: Path, target: Path, log_path: Path | None = None) -> None:
-    """Run faults on the clean installation and create a separate immutable index copy."""
+def fault_log() -> bytes:
+    """Keep the reader identity distinct from the native binaries it checks."""
     import shlex
-    import shutil
     import subprocess
     import sys
     from datetime import datetime, timezone
@@ -330,6 +453,20 @@ def collect(source: Path, target: Path, log_path: Path | None = None) -> None:
         time=datetime.now(timezone.utc).isoformat(),
         interpreter=sys.executable,
     )
+    require(not stamp["dirty"], "clean self-test checkout")
+    log = subprocess.run(
+        [sys.executable, "-O", str(Path(__file__).with_name("verify.py")), "--self-test"],
+        check=True,
+        capture_output=True,
+        timeout=300,
+    )
+    return serial(stamp) + b"\n" + log.stdout
+
+
+def collect(source: Path, target: Path, log_path: Path | None = None) -> None:
+    """Run faults on the clean installation and create a separate immutable index copy."""
+    import shutil
+
     require(not target.exists(), "fresh ledger destination")
     require(
         source.resolve() == Path(__file__).resolve().parent.parent / "results",
@@ -340,21 +477,9 @@ def collect(source: Path, target: Path, log_path: Path | None = None) -> None:
         "external ledger copy",
     )
 
-    if log_path is None:
-        require(not stamp["dirty"], "clean self-test checkout")
-        log = subprocess.run(
-            [sys.executable, "-O", str(Path(__file__).with_name("verify.py")), "--self-test"],
-            check=True,
-            capture_output=True,
-            timeout=300,
-        )
-        raw = serial(stamp) + b"\n" + log.stdout
-    else:
-        # Re-indexing is a pure reduction. Preserve the original self-test
-        # command and revision even when newer records have been added.
-        raw = log_path.read_bytes()
-        stamp = strict(raw.splitlines()[0])
-        require(stamp["dirty"] is False, "dirty self-test log")
+    raw = fault_log() if log_path is None else log_path.read_bytes()
+    stamp = strict(raw.splitlines()[0])
+    require(stamp["dirty"] is False, "dirty self-test log")
     shutil.copytree(source, target, ignore=shutil.ignore_patterns("ledger.json", "self-test.log"))
     (target / "self-test.log").write_bytes(raw)
     (target / "ledger.json").write_bytes(generate(target, stamp))

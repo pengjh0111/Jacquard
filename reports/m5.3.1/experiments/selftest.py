@@ -363,6 +363,40 @@ def protocol_faults() -> None:
         invoke(current, ["--smoke-projections", str(missing)], "projection population count")
         for gate in ("G0", "G1"):
             invoke(folder, ["--gate", gate], "missing suites")
+        # G0 must not read the release folders. Make the shared inputs present
+        # but deliberately incomplete so that the next exact error is observable.
+        from matrix import ATTRIBUTION
+
+        source = folder / "collect"
+        dest = folder / "packet"
+        for label in ATTRIBUTION:
+            (source / label).mkdir(parents=True)
+        for gate, reason in (
+            ("G0", "missing summary smoke"),
+            ("G1", "missing suites regression, holdout"),
+        ):
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-O",
+                    str(HERE / "archive.py"),
+                    "--gate",
+                    gate,
+                    "--lab",
+                    str(source),
+                    "--out",
+                    str(dest),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            if (
+                result.returncode != 1
+                or result.stderr.strip() != "archive rejected: " + reason
+                or dest.exists()
+            ):
+                raise RuntimeError(f"{gate} archive rejection: {result.stderr}")
+            print(gate, reason)
 
 
 def schedule_faults() -> None:

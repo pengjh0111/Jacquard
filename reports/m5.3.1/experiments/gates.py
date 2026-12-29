@@ -15,7 +15,7 @@ from archive import shard as source_shard
 from causality import compare
 from distribution import check as distribution
 from evidence import require
-from matrix import SMOKE, SUITES, WORKLOADS
+from matrix import ATTRIBUTION, SMOKE, SUITES, WORKLOADS
 from order import check as order
 
 
@@ -115,7 +115,105 @@ def additional(root: Path, ref: str, *, lab: Path | None = None) -> dict:
     return dict(physical=comparisons, levels=result)
 
 
+def graph_coverage(point: dict, catalog: dict) -> dict:
+    """Do not infer a call's actual children from a separate qualifying graph."""
+    from peers.catalog import identities
+    from qualification import graph_nodes, tuning
+
+    require(
+        point["commit"] == catalog["commit"]
+        and (point["gpu"]["name"], point["gpu"]["driver_version"]) == catalog["hardware"],
+        "attribution admission hardware or revision",
+    )
+    missing = []
+    calls = 0
+    w, _, b = point["key"]
+    for group, trial in point["groups"].items():
+        for method, record in trial["admission"].items():
+            run = record["run"]
+            binding = "jq-default" if method.startswith("jq-") and method != "jq-r53" else method
+            require(
+                run["method"] == method
+                and not catalog["rejected"][w][binding]
+                and identities(run["identity"]) == catalog["bindings"][binding],
+                "attribution admission binding",
+            )
+            if not method.startswith("jq-"):
+                require(tuning(run, point["key"], method, point), "attribution tuning")
+                if WORKLOADS[w][-1]:
+                    require(run["shared"] == "sequential torch MLP", "attribution shared peer")
+            if "nodes" not in run:
+                missing.append([group, method])
+            else:
+                graph_nodes(run, method, b)
+                calls += run["calls"]
+    return dict(suite=point["suite"], key=point["key"], calls=calls, missing=missing)
+
+
+def graph_faults(root: Path) -> None:
+    from copy import deepcopy
+
+    from archive import point_record
+    from evidence import Reject
+    from peers.catalog import classify
+
+    catalog = classify((root / "qualification-8f61210.json.xz").read_bytes())
+    with lzma.open(root / "smoke-8f61210/points-0000.jsonl.xz", "rb") as source:
+        point = point_record(next(source))
+    summary = graph_coverage(point, catalog)
+    require(
+        summary["calls"] == 0
+        and len(summary["missing"]) == sum(len(g["admission"]) for g in point["groups"].values()),
+        "missing graph observation count",
+    )
+    # Use a real successful release-admission capture as a node witness.
+    # It belongs to its own graph and cannot repair a missing smoke call.
+    raw = strict(lzma.decompress((root / "qualification-8f61210.json.xz").read_bytes()))
+    observed = raw["jq-default"][0]
+    stamp = observed["stamp"]
+    probe = dict(
+        suite="qualification",
+        key=observed["key"],
+        gpu=stamp["gpu"],
+        commit=stamp["commit"],
+        groups={"release": {"admission": {"jq-default": observed}}},
+    )
+    positive = graph_coverage(probe, catalog)
+    require(positive["calls"] > 0 and not positive["missing"], "graph admission witness")
+    extra = deepcopy(probe)
+    nodes = extra["groups"]["release"]["admission"]["jq-default"]["run"]["nodes"]
+    nodes[0].append(dict(type=2))
+    try:
+        graph_coverage(extra, catalog)
+    except Reject as exc:
+        require(
+            str(exc) == "unexpected kernel, copy, memset or launch shape", "extra node diagnostic"
+        )
+    else:
+        raise Reject("accepted extra admission node")
+    for case, expected in (
+        ("revision", "attribution admission hardware or revision"),
+        ("identity", "attribution admission binding"),
+        ("nodes", "graph node coverage"),
+    ):
+        trial = deepcopy(point)
+        arm = trial["groups"]["construction"]["admission"]["jq-f0"]["run"]
+        if case == "revision":
+            trial["commit"] = "f" * 40
+        elif case == "identity":
+            arm["identity"]["extension"] = "0" * 64
+        else:
+            arm["nodes"] = []
+        try:
+            graph_coverage(trial, catalog)
+        except Reject as exc:
+            require(str(exc) == expected, "wrong graph admission diagnostic")
+        else:
+            raise Reject("accepted attribution mutation " + case)
+
+
 def pack(lab: Path, root: Path, revision: str) -> None:
+    write_once(root / "qualification.json.xz", (lab / "qualification.json.xz").read_bytes())
     diagnostics.projections(lab, root / "dense", revision, dot=True)
     target = root / "order"
     target.mkdir()
@@ -141,8 +239,22 @@ def rebuild(root: Path, revision: str) -> dict:
     groups = isolation.evaluate(root)
     require(groups["revision"] == revision, "different isolation source")
     seen = set()
-    studies = {label: isolation.points(root, label, seen) for label in ("smoke", "mechanisms")}
-    for label in studies:
+    from peers.catalog import classify
+
+    raw = (root / "qualification.json.xz").read_bytes()
+    catalog = classify(raw)
+    if (root / "regression").exists():
+        require(
+            raw == (root / "regression/qualification.json.xz").read_bytes(),
+            "different admission catalog",
+        )
+    studies = {label: isolation.points(root, label, seen) for label in ATTRIBUTION}
+    coverage = [
+        graph_coverage(studies[label][key], catalog)
+        for label in ATTRIBUTION
+        for key in SUITES[label]
+    ]
+    for label in ("smoke", "mechanisms"):
         report = attribution.summarize(root / label, label)
         require(
             report["revision"] == revision
@@ -169,10 +281,10 @@ def rebuild(root: Path, revision: str) -> dict:
             complete=True,
         )
     population = populations(root / "distribution.jsonl.xz", selected, distribution.CASES)
-    return dict(isolation=groups, physical=layers, populations=population)
+    return dict(isolation=groups, physical=layers, populations=population, graphs=coverage)
 
 
-def accept(root: Path, revision: str) -> None:
+def accept(root: Path, revision: str) -> dict:
     result = rebuild(root, revision)
     require(
         serial(result) == lzma.decompress((root / "g0.json.xz").read_bytes()), "stale G0 reduction"
@@ -190,14 +302,16 @@ def accept(root: Path, revision: str) -> None:
         if tuple(row["key"]) in clock_index.CASES and any(row["drift"].values())
     ]
     require(not unstable, f"unresolved timeline drift {unstable}")
+    absent = [(r["suite"], r["key"], r["missing"]) for r in result["graphs"] if r["missing"]]
+    require(not absent, f"missing admission nodes in {len(absent)} points, first {absent[:1]}")
+    return result
 
 
 def obligations(root: Path, name: str, revision: str) -> None:
-    from inventory import release_links, required, validate
+    from inventory import check, required
 
     ledger = strict((root / "ledger.json").read_bytes())
-    validate(ledger, root)
-    release_links(ledger, revision, name)
+    check(root, revision=revision, gate=name)
     need = required(name)
     missing = [
         item["id"]

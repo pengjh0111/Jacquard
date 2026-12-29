@@ -14,6 +14,7 @@ from compare import admission, run
 from driver_stamp import check, origin
 from evidence import check_replays, paired_plans, require
 from matrix import (
+    ATTRIBUTION,
     BRIDGES,
     CEILINGS,
     EXPERIMENTS,
@@ -24,7 +25,7 @@ from matrix import (
     patch,
 )
 from peers.catalog import classify, methods, verify_run
-from qualification import BACKENDS
+from qualification import BACKENDS, graph_nodes
 
 
 def collect(
@@ -56,7 +57,8 @@ def collect(
                     method=method,
                     schedule=config,
                     graph_outputs=str(output),
-                    capture_nodes=catalog is not None and group == "release",
+                    capture_nodes=point["suite"] in ATTRIBUTION
+                    or (catalog is not None and group == "release"),
                     observe_loans=group == "borrowing",
                 )
             )
@@ -77,6 +79,8 @@ def collect(
                 x = torch.load(job["data"], map_location="cpu", weights_only=True)["x"]
                 with open(job["capture_routing"], "xb") as file:
                     torch.save(dict(x=x, ids=ids, weights=weights), file)
+            if point["suite"] in ATTRIBUTION:
+                graph_nodes(response, method, point["key"][2])
             checks[method] = dict(run=response, errors=errors)
             if catalog is not None and group == "release":
                 verify_run(catalog, point, response)

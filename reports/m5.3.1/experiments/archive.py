@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 from evidence import Reject, check_point, require
-from matrix import BRIDGES, SUITES, WORKLOADS, groups_for
+from matrix import ATTRIBUTION, BRIDGES, SUITES, WORKLOADS, groups_for
 
 FIELDS = (
     "workload route batch seed group attempt method p10 median p90 forward reverse drift".split()
@@ -315,57 +315,66 @@ def protocols(lab: Path, root: Path, sha: str) -> None:
     shared(root / "shared", sha)
 
 
-def archive(lab: Path, out: Path) -> None:
+def archive(lab: Path, out: Path, gate: str = "G1") -> None:
     require(lab.is_absolute() and lab.is_dir(), "expected absolute lab directory")
-    require(not out.exists(), "output already exists")
+    require(not out.exists() and not out.is_symlink(), "output already exists")
+    require(gate in ("G0", "G1"), "unknown archive gate")
+    suites = ATTRIBUTION if gate == "G0" else tuple(SUITES)
+    absent = [name for name in suites if not (lab / name).is_dir()]
+    require(not absent, "missing suites " + ", ".join(absent))
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         root = Path(tmp) / "results"
         root.mkdir()
         commits = set()
-        for name in SUITES:
+        for name in suites:
             seed = {"holdout": None, "regression": 7301}.get(name, 919)
             if seed is None:
                 seed = strict((lab / "freeze.json").read_bytes())["seed"]
                 require(seed not in (919, 7301, 15913), "used seed")
                 write_once(root / "freeze.json", (lab / "freeze.json").read_bytes())
             commits.update(pack_suite(lab / name, root / name, name, seed))
-        require(commits == {strict((root / "freeze.json").read_bytes())["commit"]}, "frozen source")
-        require(
-            (root / "regression/qualification.json.xz").read_bytes()
-            == (root / "holdout/qualification.json.xz").read_bytes(),
-            "qualification changed",
-        )
-        from release import summarize
-
-        for name, seed in (
-            ("regression", 7301),
-            ("holdout", strict((root / "freeze.json").read_bytes())["seed"]),
-        ):
-            write_once(
-                root / (name + ".json.xz"),
-                lzma.compress(serial(summarize(root / name, name, seed))),
-            )
+        require(len(commits) == 1, "mixed archive revisions")
+        revision = next(iter(commits))
         import gates
-        from followup import reconcile
-        from withdrawals import check as check_withdrawals
+        from inventory import check, document, fault_log, native_rows
 
-        reconcile(
-            root, next(iter(commits)), strict((root / "freeze.json").read_bytes())["seed"], lab=lab
-        )
+        if gate == "G1":
+            require(
+                commits == {strict((root / "freeze.json").read_bytes())["commit"]}, "frozen source"
+            )
+            require(
+                (root / "regression/qualification.json.xz").read_bytes()
+                == (root / "holdout/qualification.json.xz").read_bytes(),
+                "qualification changed",
+            )
+            from release import summarize
 
-        check_withdrawals(root, next(iter(commits)), lab=lab)
-        protocols(lab, root, next(iter(commits)))
-        gates.pack(lab, root, next(iter(commits)))
-        from inventory import check
+            for name, seed in (
+                ("regression", 7301),
+                ("holdout", strict((root / "freeze.json").read_bytes())["seed"]),
+            ):
+                write_once(
+                    root / (name + ".json.xz"),
+                    lzma.compress(serial(summarize(root / name, name, seed))),
+                )
+            from followup import reconcile
+            from withdrawals import check as check_withdrawals
 
+            reconcile(root, revision, strict((root / "freeze.json").read_bytes())["seed"], lab=lab)
+
+            check_withdrawals(root, revision, lab=lab)
+        protocols(lab, root, revision)
+        gates.pack(lab, root, revision)
         (root / "history").mkdir()
         preflight = Path(__file__).resolve().parent.parent / "results/history/preflight.json"
         write_once(root / "history/preflight.json", preflight.read_bytes())
-        # The same immutable ledger is checked against the packed files, not
-        # just against its original experiment directory.
-        for name in ("ledger.json", "self-test.log", "detectors.json.xz"):
-            write_once(root / name, (lab / name).read_bytes())
-        check(root, revision=next(iter(commits)))
+        write_once(root / "detectors.json.xz", (lab / "detectors.json.xz").read_bytes())
+        raw = fault_log()
+        write_once(root / "self-test.log", raw)
+        stamp = strict(raw.splitlines()[0])
+        rows = native_rows(root, revision, gate, stamp)
+        write_once(root / "ledger.json", document(root, stamp, rows))
+        check(root, revision=revision, gate=gate)
         require(
             all(p.stat().st_size <= 5_000_000 for p in root.rglob("*") if p.is_file()),
             "oversized file",
@@ -382,6 +391,7 @@ if __name__ == "__main__":
     parser.add_argument("--lab", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--mechanism-shard", choices=WORKLOADS)
     mode.add_argument("--views-only", metavar="REVISION")
     mode.add_argument("--study", choices=("history", "priority", "actions", "tails"))
@@ -412,6 +422,6 @@ if __name__ == "__main__":
         elif args.views_only:
             pack_views(args.lab / "views", args.out, args.views_only)
         else:
-            archive(args.lab, args.out)
+            archive(args.lab, args.out, args.gate)
     except (OSError, Reject, KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"archive rejected: {exc}") from exc

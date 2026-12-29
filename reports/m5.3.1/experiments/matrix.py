@@ -89,6 +89,7 @@ REGISTER_CAP = 200
 # and the release. Every ceiling applies to the complete starting set.
 CEILINGS = {"ceiling160": 160, "ceiling192": 192}
 SUITES.update({suite: SMOKE for suite in CEILINGS})
+ATTRIBUTION = ("smoke", "mechanisms", *CEILINGS)
 
 
 def groups_for(suite: str, key: tuple) -> tuple:

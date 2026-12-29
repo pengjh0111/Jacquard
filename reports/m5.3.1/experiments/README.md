@@ -1143,8 +1143,8 @@ bash "$exp/verify.sh" --isolation full --results "$LAB/results"
 ```
 
 The complete archive requires the protocol inputs, ceilings, physical
-and population data plus ledger.json and self-test.log at LAB root.
-The ledger must reference the actual packaged artifacts. The current
+and population data, peer qualification and the detector packet.
+The archive command generates the ledger and the fault log itself. The current
 historical coverage index is partial and cannot sign a new release.
 
 ### Isolation during long runs
@@ -1444,7 +1444,7 @@ These commands operate on the checked-in development observations.
 Set `r` to a fresh absolute scratch directory outside this tree.
 The reindex command preserves the origin of the clean E/P fault run
 and reconstructs the progress rows from source records. It does not
-create a native release ledger. The two shard checks below cannot
+create a native release ledger. The four shard checks below cannot
 satisfy the 97-key test. G0 and G1 still reject this partial root.
 
 ```bash
@@ -1463,13 +1463,17 @@ bash "$exp/verify.sh" --paired smoke --results "$res/smoke-$ref"
 bash "$exp/verify.sh" --clock-pairs "$res/physical-$ref.json.xz" --results "$res/smoke-$ref"
 bash "$exp/verify.sh" --smoke-projections "$res/distribution-$ref.jsonl.xz" --results "$res/smoke-$ref"
 bash "$exp/verify.sh" --extra-diagnostics "$ref" --results "$res"
-for w in W1 W3; do
+bash "$exp/verify.sh" --isolation full --isolation-ref "$ref" --results "$res"
+for w in W1 W2 W3 W5; do
   bash "$exp/verify.sh" --mechanism-shard "$w" --results "$res/mechanisms-$w-$ref"
+done
+for w in W1 W2 W3; do
   bash "$exp/verify.sh" --claim-streams "$res/streams-$w-$ref.json.xz" "$res/smoke-$ref" \
     --workload "$w" --results "$res/mechanisms-$w-$ref"
 done
 bash "$exp/verify.sh" --capture-windows "$ref" --results "$res"
 bash "$exp/verify.sh" --projections W1 --dot --results "$res/W1-projections-$ref.jsonl.xz"
+bash "$exp/verify.sh" --projections W1 --dot --complete-projections --results "$res/W1-strict-$ref.jsonl.xz"
 status=0
 bash "$exp/verify.sh" --projections W1 --dot --complete-projections \
   --results "$res/W1-projections-$ref.jsonl.xz" 2>"$r/incomplete" || status=$?
@@ -1500,7 +1504,7 @@ the individual clock and population indices. Here `LAB` holds the
 uncompressed native results, `LAB/guards` holds the successful logs
 and `LAB/quarantined` holds interrupted runs. Use a new destination.
 The following commands package the subset after the peer qualification
-packet has been collected. The W1 hot sweep at the native revision can
+packet has been collected. The monitor also reads the strict W1 rerun from LAB/strict-W1 and its strict-W1 guard log. The W1 hot sweep at the native revision can
 only provide exploratory data. To collect strict shape data run the
 current clean measurement checkout's `levels/run.sh` with `JQ_NATIVE_ROOT`
 pointing to the native installation's clean checkout, its interpreter
@@ -1519,13 +1523,18 @@ from event_codec import pack
 from projection_check import ROWS
 lab, out = map(Path, sys.argv[1:3])
 ref = sys.argv[3]
-pack_suite(lab / "smoke", out / f"smoke-{ref}", "smoke", 919)
+for name in ("smoke", "ceiling160", "ceiling192"):
+    pack_suite(lab / name, out / f"{name}-{ref}", name, 919)
 raw = b"".join(gzip.decompress((lab / "dense-W1" / f"rows-{m}.jsonl.gz").read_bytes()) for m in ROWS)
 write_once(out / f"W1-projections-{ref}.jsonl.xz", pack(raw))
+retry = b"".join(gzip.decompress((lab / "strict-W1" / f"rows-{m}.jsonl.gz").read_bytes()) for m in ROWS)
+write_once(out / f"W1-strict-{ref}.jsonl.xz", pack(retry))
 PY
-for w in W1 W3; do
+for w in W1 W2 W3 W5; do
   python -O "$exp/archive.py" --mechanism-shard "$w" --lab "$LAB/mechanisms/shard-$w" \
     --out "$out/mechanisms-$w-$ref"
+done
+for w in W1 W2 W3; do
   python -O "$exp/order/streams.py" --lab "$LAB" --workload "$w" --out "$out/streams-$w-$ref.json.xz"
 done
 python -O "$exp/gates.py" --lab "$LAB" --smoke "$out/smoke-$ref" --out "$out/physical-$ref.json.xz"
@@ -1538,4 +1547,81 @@ from gates import additional
 additional(Path(sys.argv[2]), sys.argv[3], lab=Path(sys.argv[1]))
 PY
 python -O "$exp/monitors.py" --lab "$LAB" --results "$out" --ref "$ref" --out "$out/windows-$ref.json.xz"
+```
+
+## Independent attribution archive
+
+Use a clean reader checkout with its progress fixtures available for
+the optimized self-test. A fresh destination is required. Build the
+native protocols, qualification packet, detector logs, smoke,
+mechanisms, ceiling160 and ceiling192 first. Collect all seven clock
+diagnostics, the other order cases, six distributed projections and
+five strict shape sweeps as described above. Each shape sweep must use
+the native workload UUID. Put its output under `LAB/dense-Wn`. The
+pre-retry sweeps in the development packet cannot be used here.
+Run the detector packer even when a detector reports a failure.
+The native results remain visible and will prevent sign-off.
+
+```bash
+exp=reports/m5.3.1/experiments
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+bash "$exp/archive.sh" --gate G0 --lab "$LAB" --out "$LAB/attribution"
+bash "$exp/verify.sh" --gate G0 --results "$LAB/attribution"
+```
+
+The first command is a lossless collection and consistency check.
+The second reopens the trials, checks the derived tables, requires
+the actual ordinary graph boundaries on every admission, and tests
+the gate obligations. No holdout or release results are needed for
+these two commands. G1 remains the archive default and uses a
+different fresh output directory. It additionally reads both release
+suites, the frozen registration, the two native tail sessions, action
+studies, followups and withdrawals. Both archives create their own
+`ledger.json` and `self-test.log` from validated observations. Their
+self-test stamp records the clean reader checkout. A native measurement
+keeps its own revision. A manual progress ledger is never a release
+input.
+
+For the partial comparison published here, use the four mechanism
+shards above. Group regular keys and captured bridges separately.
+The following script checks identification against the same admission
+catalog and recomputes the matched allocation panel. The first clean
+common budget follows the order in the study definition, independently
+of the measured ratios. This statistic is descriptive.
+
+```bash
+exp=reports/m5.3.1/experiments
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+python -O - <<'PY'
+from pathlib import Path
+from statistics import geometric_mean
+import attribution, gates, isolation
+from peers.catalog import classify
+root = Path("reports/m5.3.1/results")
+ref = "8f61210"
+catalog = classify((root / f"qualification-{ref}.json.xz").read_bytes())
+seen, studies = set(), []
+for label in ("smoke", "ceiling160", "ceiling192", "W1", "W2", "W3", "W5"):
+    w = label if label.startswith("W") else None
+    suite = "mechanisms" if w else label
+    path = root / (f"mechanisms-{w}-{ref}" if w else f"{label}-{ref}")
+    points = isolation.points(root, suite, seen, directory=path, workload=w)
+    views = [gates.graph_coverage(p, catalog) for p in points.values()]
+    print(label, len(views), sum(len(item["missing"]) for item in views))
+    if w:
+        studies.append(attribution.summarize(path, suite, workload=w))
+for key in ("rows", "bridges"):
+    rows = [r for study in studies for r in study[key]]
+    print(key, len(rows), sum(r["layers"] for r in rows), sum(bool(r["drift"]) for r in rows))
+    for metric in ("F0/peer", "F1/F0", "F1b/F1a", "F2/F1", "N/peer", "R53/N"):
+        print(metric, geometric_mean(r["last"][metric] for r in rows))
+triples = []
+for row in isolation.evaluate(root, ref=ref)["rows"]:
+    clean = row["clean_matches"]
+    label = next(k for k in row["arms"] if all(k in choices for choices in clean.values()))
+    budget = row["arms"][label]
+    triples.append((budget["construction"]["ratio"], budget["F1b/F1a"], budget["selection"]["ratio"]))
+    print(row["key"], label, triples[-1])
+print(list(map(geometric_mean, zip(*triples))))
+PY
 ```

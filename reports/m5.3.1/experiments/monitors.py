@@ -11,7 +11,7 @@ import event_codec
 from archive import point_record, serial, strict, write_once
 from distribution.check import CASES
 from evidence import Reject, require
-from matrix import SMOKE
+from matrix import CEILINGS, SMOKE
 
 SCRIPT = Path(__file__).resolve().parents[3] / "bench/jqbench/guard.py"
 
@@ -74,6 +74,8 @@ def validate(rows: list, stamps: list, *, slack_mib: int, rejected: bool = False
             "monitor completion",
         )
         for stamp in stamps:
+            if "first" in stamp and "last" in stamp:
+                require(start <= stamp["first"] < stamp["last"] <= finish, "monitor time bounds")
             t = datetime.fromisoformat(stamp["time"])
             require(
                 t.utcoffset() is not None
@@ -92,8 +94,8 @@ def bindings(root: Path, ref: str) -> dict:
     stamps = {}
     for suite, folder in (
         ("smoke", "smoke"),
-        ("mechanisms", "mechanisms-W1"),
-        ("mechanisms", "mechanisms-W3"),
+        *((name, name) for name in CEILINGS),
+        *(("mechanisms", f"mechanisms-{w}") for w in ("W1", "W2", "W3", "W5")),
     ):
         for file in (root / f"{folder}-{ref}").glob("points-*.jsonl.xz"):
             with lzma.open(file, "rb") as records:
@@ -103,7 +105,7 @@ def bindings(root: Path, ref: str) -> dict:
                     stamps.setdefault(suite + "-" + point["key"][0], []).append(point)
     from clock_index import CASES as clocks_for
 
-    for w in ("W1", "W3"):
+    for w in ("W1", "W2", "W3"):
         entries = strict(lzma.decompress((root / f"streams-{w}-{ref}.json.xz").read_bytes()))
         stamps[f"order-{w}"] = [
             r["stamp"] for r in entries if tuple(r["stamp"]["key"]) not in clocks_for
@@ -128,6 +130,19 @@ def bindings(root: Path, ref: str) -> dict:
         stamps[f"clocks-{clocks_for.index(case)}"] = [arm["stamp"] for arm in doc["arms"]]
     with lzma.open(root / f"W1-projections-{ref}.jsonl.xz", "rb") as stream:
         stamps["dense-W1"] = [event_codec.decode(line)["stamp"] for line in stream]
+    with lzma.open(root / f"W1-strict-{ref}.jsonl.xz", "rb") as stream:
+        stamps["strict-W1"] = []
+        for line in stream:
+            point = event_codec.decode(line)
+            stamp = point["stamp"]
+            records = point["records"]
+            stamps["strict-W1"].append(
+                stamp
+                | dict(
+                    first=min(r["started"] for r in records),
+                    last=max(r["finished"] for r in records),
+                )
+            )
     peers = strict(lzma.decompress((root / f"qualification-{ref}.json.xz").read_bytes()))
     stamps["peers"] = [case["stamp"] for rows in peers.values() for case in rows]
     return stamps
@@ -143,7 +158,11 @@ def check(root: Path, ref: str, path: Path, *, lab: Path | None = None) -> dict:
 
         data = dict(
             jobs={k: load(lab / "guards" / (k + ".gz")) for k in stamps},
-            rejected=[load(f) for f in sorted(lab.glob("quarantined/dist-*/dist-*.gz"))],
+            rejected=[
+                load(f)
+                for job in sorted(stamps)
+                for f in sorted(lab.glob(f"quarantined/{job}-*/{job}.gz"))
+            ],
         )
     else:
         data = strict(lzma.decompress(path.read_bytes()))

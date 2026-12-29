@@ -13,8 +13,8 @@ All historical measurements are controls only.
 | A01 | Input identity and graph boundary | WP0, WP1 | PARTIAL · per-call weights and replay checks, release pending |
 | A02 | Strong tuned controls | WP1, WP5 | PARTIAL · 240 admission cases at 8f61210, 76 rejected, release open |
 | A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · shared replay repaired, 71 keys plus 26 bridges repeated at dcaf0d5 |
-| A04 | Direct and fixed queue | WP5 L4 | PARTIAL · six smoke keys and W1/W3 mechanism slices at 8f61210, allocation controls incomplete |
-| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · 90 W1 and W3 rotations and seven linked clocks at 8f61210, peer attribution open |
+| A04 | Direct and fixed queue | WP5 L4 | PARTIAL · six matched budgets at 8f61210 and 88 mechanism keys, call-level records missing |
+| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · 105 W1, W2 and W3 rotations and seven linked clocks at 8f61210, peer attribution open |
 | A06 | Linked record identity | WP2 D2 | PARTIAL · 30 traces repeated at 8f61210, release linkage pending |
 | A07 | Physical address and layout | WP2 D2 | PARTIAL · offset, pitch and two disjoint panels repeated at 8f61210, aligned panels only |
 | A08 | Coverage and publication | WP2 D1 | PARTIAL · 120 early issues over 9216 Down leases at 8f61210, lifecycle open |
@@ -156,11 +156,14 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D61 | WP1 and WP8, intermediate evidence | Keep all iterations in the current results directory or retain superseded runs at a fixed Git tree | Keep older layout, segmented, worker and fixed controls at 8f61210 with member digests in earlier.json. Keep active gate inputs local | Byte comparison after git archive and the offline self-test | Preserves the previous runs for historical reproduction within the current report size budget. No acceptance depends on an external checkout | 1287448 |
 | M5.3.1-D62 | WP5, partial diagnostic coverage | Wait for 97 keys or independently test the projection cases with parents in smoke | Share the population decoder between four smoke overlaps and the complete six population requirement | gates.smoke_populations, distribution.check and verify.sh | Intermediate checks cannot satisfy G0. Each retained population still needs its own parent capture | 1287448 |
 | M5.3.1-D63 | WP5, logical and physical order | Compare only the CTA ticket order or preserve every per-group sequence | Store group assignments per CTA ticket, plus explicit permutations for nonmonotone streams. Compare both exact and group-renamed sequences | order/streams.py and the 174 rotations of dcaf0d5 | Shows the confound even with matching allocation order. Structural timing checks cannot replace raw trace replay | 1287448 |
-| M5.3.1-D64 | WP0 and WP1, progress reconstruction | Trust the indexed status or rebuild the progress ledger | Reopen native inputs, layer domains, tests and all referenced studies. Compare each field and the companion captures. Keep the original fault-run stamp during reindexing | inventory.py, ledger_rows.py and four changed ledger rows | A reproducible progress report can still contain failures. Release checks have separate evidence paths and do not inherit progress status | Graph evidence repeat |
-| M5.3.1-D65 | WP1 and WP5, partial mechanism coverage | Infer coverage from available folders or freeze a workload slice | Derive each slice from the full matrix. Require the natural parent for every external bridge. Bind supplemental clocks and projections to their own parent graphs | archive.mechanism_keys, gates.additional and order.streams | Early repeats are independently inspectable. The full gate still requires 97 keys. Superseded protocol evidence is retained by the D61 method | Graph evidence repeat |
-| M5.3.1-D66 | WP1 and WP4, runtime identity | Check selected switches or reconstruct every device word | Independently decode schema 9 ranges, active and unused variants, shared and routed prices, gains, providers and controller fields from the resolved schedule | schedule_words.check and 21 mutations on W1 and W5 | Detects an inconsistent payload after a digest update. Does not by itself establish the origin of the calibration or prove a GPU read | Graph evidence repeat |
-| M5.3.1-D67 | WP5 and WP6, projection drift | Repeat a drifting phase or repeat every width for that row count | Record the entire second sweep once, in original order, with state snapshots outside timing. Reconstruct the trigger from the raw events and retain both attempts | levels/measure.py, projection_check.py and two W1 counterexamples | The earlier shape sweep is exploratory. The complete gate requires the observation metadata and any necessary retry | Graph evidence repeat |
-| M5.3.1-D68 | WP1, independent device observation | Keep only the final exit or retain every monitor sample | Bind each accepted native observation to a successful interval by source, UUID and UTC time. Require disjoint intervals per device and recheck isolated attempts separately | monitors.py and windows-8f61210.json.xz | Exposes attribution failures between admission and timing. Monitoring is sampled and cannot establish continuous exclusive access | Graph evidence repeat |
+| M5.3.1-D64 | WP0 and WP1, progress reconstruction | Trust the indexed status or rebuild the progress ledger | Reopen native inputs, layer domains, tests and all referenced studies. Compare each field and the companion captures. Keep the original fault-run stamp during reindexing | inventory.py, ledger_rows.py and four changed ledger rows | A reproducible progress report can still contain failures. Release checks have separate evidence paths and do not inherit progress status | bc4f34d |
+| M5.3.1-D65 | WP1 and WP5, partial mechanism coverage | Infer coverage from available folders or freeze a workload slice | Derive each slice from the full matrix. Require the natural parent for every external bridge. Bind supplemental clocks and projections to their own parent graphs | archive.mechanism_keys, gates.additional and order.streams | Early repeats are independently inspectable. The full gate still requires 97 keys. Superseded protocol evidence is retained by the D61 method | bc4f34d |
+| M5.3.1-D66 | WP1 and WP4, runtime identity | Check selected switches or reconstruct every device word | Independently decode schema 9 ranges, active and unused variants, shared and routed prices, gains, providers and controller fields from the resolved schedule | schedule_words.check and 21 mutations on W1 and W5 | Detects an inconsistent payload after a digest update. Does not by itself establish the origin of the calibration or prove a GPU read | bc4f34d |
+| M5.3.1-D67 | WP5 and WP6, projection drift | Repeat a drifting phase or repeat every width for that row count | Record the entire second sweep once, in original order, with state snapshots outside timing. Reconstruct the trigger from the raw events and retain both attempts | levels/measure.py, projection_check.py and two W1 counterexamples | The earlier shape sweep is exploratory. The complete gate requires the observation metadata and any necessary retry | bc4f34d |
+| M5.3.1-D68 | WP1, independent device observation | Keep only the final exit or retain every monitor sample | Bind each accepted native observation to a successful interval by source, UUID and UTC time. Require disjoint intervals per device and recheck isolated attempts separately | monitors.py and windows-8f61210.json.xz | Exposes attribution failures between admission and timing. Monitoring is sampled and cannot establish continuous exclusive access | bc4f34d |
+| M5.3.1-D69 | WP1 and WP5, staging | Require a completed holdout to inspect G0 or isolate the shared evidence | Package the four attribution suites and their native protocols independently. Rebuild the task ledger from the verified records and bind the fault run to its actual reader revision | archive.py, inventory.py and the missing release dependencies of an earlier G0 invocation | A partial attribution packet can expose failures before selection or registration. G1 still requires both releases and every intervention | Attribution archive |
+| M5.3.1-D70 | WP1 and WP5, graph identity | Infer graph nodes from qualification or observe the actual diagnostic graph | Collect call boundaries during independent admission of every attribution arm. Check library identity and tuning against the native qualification. Recount missing observations separately | measure.py and the 8f61210 smoke archive | Earlier mechanism timing is usable for diagnosis. A linked peer catalog cannot substitute for missing call boundaries | Attribution archive |
+| M5.3.1-D71 | WP5, reporting matched resources | Take an arm's fastest measurement or follow the suite definition order | Inspect native, bounded, ceiling160, ceiling192 in order and use the first budget with clean matching allocations in both pairs. Publish every alternative | isolation.evaluate, six matched keys and the W1 width difference | A descriptive diagnostic after inspection. Different SASS and physical schedules remain confounders. No production rule or winner selection | Attribution archive |
 
 
 ## Checks and deviations
@@ -3163,3 +3166,133 @@ and isolate the outstanding synchronization reports. The full native
 evidence ledger, the safety pass, two complete release suites and
 withdrawals are still missing. Implementation acceptance, attribution,
 performance promotion and G1 remain open. A3 is blocked.
+
+### WP1 and WP5 • Independent attribution archive
+
+**Changes since bc4f34d.** The previous archive command tried to read
+the release suites before finishing a G0 packet. It also copied an
+externally prepared ledger. These dependencies prevented independent
+inspection before registration. The new [commands](experiments/README.md#independent-attribution-archive)
+share the native protocol, projection, graph and isolation checks.
+G0 takes the smoke, mechanisms and two ceiling suites. G1 additionally
+takes the registration, releases, repeated regressions and withdrawals.
+`inventory.native_rows` derives both indexes from their own records.
+The clean fault run records its reader revision separately. The verifier
+recomputes the source catalog and each row. Out-of-scope entries in a
+G0 packet are blocked. An entry's coverage status cannot waive a failed
+native test, establish an optimization gain or authorize A3.
+
+**Graph identity deviation.** The old admission call set `capture_nodes`
+only for release campaigns with a qualification catalog. Its diagnostic
+groups recorded results on both replay graphs but omitted ordinary graph
+node lists. Across the archived six smoke keys, the four model shards
+and two six-key resource interventions the missing counts are 66, 616
+and 48 method admissions respectively. Each observation still has an
+independent output check. The new collector inspects every call of the
+ordinary graph in these groups. It checks the JQ node type, name, grid,
+block and dynamic shared bytes. A graph containing a copy or a second
+kernel fails. Timing still runs outside this inspection. The archive
+also joins actual native library identity, peer version, shared work
+and tuning to the same qualification catalog. Missing nodes remain
+visible in staging and fail the formal gate. The earlier graph
+qualification and planning logs do not repair these gaps.
+
+**Mechanism repeat at 8f61210.** The [W2](results/mechanisms-W2-8f61210)
+and [W5](results/mechanisms-W5-8f61210) additions used the same source
+and seed 919 as the two preceding shards. W2 ran on device 2 and W5 on
+device 0. The four models cover 65 of 71 regular keys and 23 of 26
+bridges. W4 remains missing from this breakdown. The fixed peer is
+tuned SGLang Triton. Ratios use the last attempt, including any residual
+drift. A and B are separate F1 observations. Captured bridges use their
+own external controls. No two rows are subtracted.
+
+| Population | Keys | Layers | Keys with drift | F0/peer | A/F0 | B/A | F2/B | N/peer | R53/N |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| W2 regular | 6 | 12 | 0 | 1.84562 | 1.05470 | 0.99942 | 1.03470 | 1.94831 | 0.99642 |
+| W5 regular | 24 | 48 | 5 | 2.09277 | 1.12952 | 1.00017 | 1.05924 | 2.36314 | 1.00806 |
+| Four models, regular | 65 | 136 | 9 | 2.13500 | 1.11706 | 1.00014 | 1.05901 | 2.38537 | 0.99525 |
+| Four models, captured | 23 | 23 | 2 | 1.91964 | 1.12558 | 0.99991 | 1.05755 | 2.16030 | 0.99409 |
+
+[W2 physical sequences](results/streams-W2-8f61210.json.xz) add 15
+layers on nine keys. Neither paired comparison had a single identical
+layer, including under local WG relabeling. Locally permuted matches
+were 49 and 51 of 1,965 CTA instances. This brings W1, W2 and W3 to
+58 keys and 105 diagnostic layers. A changed stream is an observation
+of execution order. It does not establish different logical work.
+
+**Matched resource controls.** The [160](results/ceiling160-8f61210)
+and [192](results/ceiling192-8f61210) interventions supply clean matches
+for the three W1 construction pairs and the W5 construction pair. For
+each key the table follows D71. This is a descriptive budget comparison,
+chosen after examining the study. No latency value enters the filter.
+For example, the W1 192 ceiling gave 192, 189, 189 and 191 registers in
+F0, A, B and F2. The W5 160 ceiling gave 159, 160, 160 and 160. Neither
+is an equal construction budget. The two W4 cases match in all four
+budgets. The alternative measurements remain in the original records.
+
+| Key | Budget | Registers per thread | A/F0 | B/A | F2/B |
+|---|---|---:|---:|---:|---:|
+| W1 natural 1 | 160 | 160 | 1.21141 | 1.00049 | 1.11275 |
+| W1 natural 16 | 160 | 160 | 1.11652 | 0.99819 | 1.08774 |
+| W1 natural 64 | 160 | 160 | 1.09957 | 0.99938 | 1.06125 |
+| W4 natural 1024 | Native | 168 | 1.00682 | 0.99799 | 0.99919 |
+| W4 hot:8 1024 | Native | 168 | 1.00469 | 1.00008 | 1.00222 |
+| W5 natural 1024 | 192 | 191 | 1.06428 | 0.99869 | 1.02948 |
+| Geometric mean | | | 1.08161 | 0.99914 | 1.04792 |
+
+The two overheads vary with workload even at matched allocations.
+Allocation equality includes local and shared storage, spill, stack,
+barriers, grid, worker count and residency. SASS and physical order
+can still differ. These are observed whole-layer effects, with no
+separate estimate for the cost of a descriptor read or a cross-chain
+handoff.
+
+**Strict W1 repeat.** The [new sweep](results/W1-strict-8f61210.jsonl.xz)
+used reader bc4f34d and native 8f61210 on device 2. It covers all
+60 row and width combinations. The five complete retry groups at
+2, 4, 16, 63 and 64 rows are retained. L0 Down retained drift at
+2 rows with width 8, at 63 with width 16 and at 64 with width 8.
+L1 Down retained drift at 63 with width 16 and 64 with width 32.
+No retained L3 phase drifted. The single-row dot path took 25.008 µs
+at L3 for one row, versus 24.560 for width 8 and 39.288 for TokenM.
+For two rows those values were 25.088, 24.736 and 39.360. For 38 rows
+they were 170.008, 31.584 and 37.648. Width 16 took 28.448 at 38 rows.
+The dot path repeats weight requests as row count rises. These hot
+projections cannot demonstrate an L5 gain or set a firing threshold.
+
+**Device windows.** The expanded [packet](results/windows-8f61210.json.xz)
+now has 32 accepted windows with 31,448 observations and no secondary
+readings inside the accepted windows. Seven rejected attempts are kept
+separately, including one W2 mechanism attempt, two W4 ceiling192
+attempts and the four W4 population attempts. The W1 strict scan's
+first and last event brackets must lie inside its own guard interval.
+The new W4 mechanism run, W5 order run, W3 shape scan and W3 regression
+also experienced guard interruptions outside this packet. Only complete
+new attempts are eligible. No interrupted timing or partial point enters
+the table.
+
+**Checks.** The clean `scripts/check.sh` run at bc4f34d covered the
+same compiler, runtime, library, bench and tests as this reports-only
+change. It passed 32 lit tests, 37 CUDA tests and 388 pytest tests
+in 1,406.03 seconds for pytest. One optional checkpoint test skipped
+with the same unset environment variable. Lint and formatting passed.
+The report-specific checks use `ruff check` and `ruff format --check`
+on the experiments directory and `python -O` on the self-test.
+The self-test now requires the exact stage-specific failure on incomplete
+archives and checks an extra copy node on a real positive graph. A
+temporary W1-only mechanism packet failed full coverage, and the native
+index now independently checks the complete ordered key sets as well.
+The complete positive attribution and release packets remain untested.
+
+**Call capture pilot and next work.** A development invocation of
+`bash "$exp/run.sh" --suite smoke --pilot --seed 919 --out "$LAB/nodes-smoke3"`
+used the in-progress report driver with a clean bc4f34d installation.
+It exercised W1 natural B=1 in all five groups. Each of the eleven
+method records had six call intervals. Each Jacquard interval contained
+one kernel, and each tuned SGLang interval contained eight. This is a
+functional check of the collector only. No timing from this run is
+used. The independent archive commands in the README reproduced the
+progress packets byte for byte. The next steps are to complete all 97
+mechanism keys, repeat the affected groups with call capture, isolate
+the native synchronization findings and rerun attribution. Regression
+and a separately frozen holdout remain open. Neither gate passed.

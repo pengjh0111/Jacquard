@@ -152,10 +152,12 @@ def matches(arms: dict) -> dict:
     }
 
 
-def evaluate(root: Path, *, original: bool = False) -> dict:
+def evaluate(root: Path, *, original: bool = False, ref: str | None = None) -> dict:
     captures = set()
     names = ("smoke",) if original else ("smoke", *CEILINGS)
-    data = {n: points(root, n, captures) for n in names}
+    data = {
+        n: points(root, n, captures, directory=root / f"{n}-{ref}" if ref else None) for n in names
+    }
     records = []
     revisions = set()
     for key in SMOKE:
@@ -175,6 +177,8 @@ def evaluate(root: Path, *, original: bool = False) -> dict:
             )
         )
     require(len(revisions) == 1, "mixed smoke revisions")
+    if ref:
+        require(next(iter(revisions)).startswith(ref), "resource study revision")
     return dict(
         revision=revisions.pop(), rows=records, isolated=sum(r["isolated"] for r in records)
     )

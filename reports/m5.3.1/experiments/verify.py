@@ -10,7 +10,7 @@ from pathlib import Path
 
 from archive import check_suite, strict
 from evidence import Reject, require
-from matrix import CEILINGS, GROUPS, SUITES
+from matrix import ATTRIBUTION, GROUPS, SUITES
 from protocols import contracts, fixed, workers
 from relations import verify_views
 from shared_check import describe, shared
@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def gate(root: Path, name: str) -> None:
-    required = ["smoke", "mechanisms", *CEILINGS]
+    required = list(ATTRIBUTION)
     if name == "G1":
         required += ["regression", "holdout"]
     missing = [s for s in required if not (root / s).is_dir()]
@@ -130,6 +130,7 @@ def main() -> None:
     mode.add_argument("--qualification", metavar="METHOD")
     mode.add_argument("--tuning", metavar="CODE_SHA")
     parser.add_argument("--workload")
+    parser.add_argument("--isolation-ref")
     parser.add_argument("--complete-projections", action="store_true")
     parser.add_argument("--dot", action="store_true")
     mode.add_argument("--views", action="store_true")
@@ -139,6 +140,8 @@ def main() -> None:
     mode.add_argument("--fixture", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--results", type=Path, default=HERE.parent / "results")
     args = parser.parse_args()
+    if args.isolation_ref and not args.isolation:
+        parser.error("--isolation-ref requires --isolation")
     if args.segmented and not args.views:
         parser.error("--segmented requires --views")
     if args.padded and not args.views:
@@ -207,7 +210,10 @@ def main() -> None:
 
         print(
             json.dumps(
-                evaluate(args.results, original=args.isolation == "original"), allow_nan=False
+                evaluate(
+                    args.results, original=args.isolation == "original", ref=args.isolation_ref
+                ),
+                allow_nan=False,
             )
         )
     elif args.frame_handoff:
