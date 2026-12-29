@@ -235,7 +235,9 @@ def rounds(workers, job, schedules, traffic, bw):
                 sol_ratio=mid * bw / 1e6 / traffic["sol_bytes"],
             )
         ranked = {
-            k: v["median"] for k, v in table.items() if v.get("graph") and v["source"] != "untuned"
+            k: v["median"]
+            for k, v in table.items()
+            if v.get("graph") and v["source"] != "untuned" and v.get("autotune") is not False
         }
         baselines = {
             k: t
@@ -339,7 +341,13 @@ def benchmark(args, key, workers, stamp):
                         for row in rows
                         if row["dist"] == dist
                     ]
-                    ranked = [r for r in values if r.get("graph") and r["source"] != "untuned"]
+                    ranked = [
+                        r
+                        for r in values
+                        if r.get("graph")
+                        and r["source"] != "untuned"
+                        and r.get("autotune") is not False
+                    ]
                     if ranked:
                         means[method] = dict(
                             median_us=geometric_mean(r["median"] for r in ranked),

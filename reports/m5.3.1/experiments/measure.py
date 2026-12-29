@@ -11,16 +11,27 @@ from pathlib import Path
 import torch
 from archive import FIELDS, serial, strict, write_once
 from compare import admission, run
-from evidence import paired_plans, require
+from evidence import check_replays, paired_plans, require
 from matrix import BRIDGES, EXPERIMENTS, REGISTER_CAP, SUITES, WORKLOADS, groups_for, patch
+from peers.catalog import classify, methods, verify_run
+from qualification import BACKENDS
 
 
 def collect(
-    job: dict, spec, workers: dict, group: str, directory: Path, traffic: dict, bw: float
+    job: dict,
+    spec,
+    workers: dict,
+    group: str,
+    directory: Path,
+    traffic: dict,
+    bw: float,
+    *,
+    point: dict,
+    catalog: dict | None,
 ) -> dict:
     if group.startswith("bounded-"):
         job = dict(job, register_cap=REGISTER_CAP)
-    schedules = {m: patch(m) for m in EXPERIMENTS[group]}
+    schedules = {m: patch(m) for m in workers}
     if any(v and v["compile"]["dispatch"] == "queue" for v in schedules.values()):
         job = dict(job, queue_control=patch("jq-f2"))
     checks = {}
@@ -33,12 +44,18 @@ def collect(
                     method=method,
                     schedule=config,
                     graph_outputs=str(output),
+                    capture_nodes=catalog is not None and group == "release",
                     observe_loans=group == "borrowing",
                 )
             )
             if "error" in response:
                 raise RuntimeError(f"{method} graph admission: {response['error']}")
-            errors = admission.evaluate(job, spec, response, output)
+            try:
+                errors = admission.evaluate(job, spec, response, output)
+                check_replays(errors, response["identity"], point["key"])
+            except (AssertionError, ValueError) as exc:
+                point["failed_admission"] = dict(method=method, run=response, message=str(exc))
+                raise RuntimeError(f"{method} failed independent admission: {exc}") from exc
             if method == "jq-default" and "capture_routing" in job:
                 # Use the first real replay, after admission has inspected all
                 # layers and replay indices. Never recompute a peer's top-k.
@@ -49,7 +66,9 @@ def collect(
                 with open(job["capture_routing"], "xb") as file:
                     torch.save(dict(x=x, ids=ids, weights=weights), file)
             checks[method] = dict(run=response, errors=errors)
-            if not method.startswith("jq-"):
+            if catalog is not None and group == "release":
+                verify_run(catalog, point, response)
+            elif not method.startswith("jq-"):
                 require(response["source"] in ("tuned", "bundled"), "unqualified baseline")
     attempts = run.rounds(workers, job, schedules, traffic, bw)
     return dict(admission=checks, attempts=attempts, worker_pids=job["worker_pids"])
@@ -67,6 +86,7 @@ def main() -> None:
     parser.add_argument("--workload", choices=WORKLOADS, help="collect a disjoint workload shard")
     parser.add_argument("--pilot-index", type=int, default=0)
     args = parser.parse_args()
+    parent = args.out.parent.parent if args.workload else args.out.parent
     domains = populations() if args.suite in studies else SUITES
     require(
         (not args.pilot_index or args.pilot) and 0 <= args.pilot_index < len(domains[args.suite]),
@@ -84,7 +104,7 @@ def main() -> None:
             args.seed == 7301 or (args.seed == 919 and args.suite == "actions"), "intervention seed"
         )
     elif args.suite == "holdout":
-        freeze = strict((args.out.parent / "freeze.json").read_bytes())
+        freeze = strict((parent / "freeze.json").read_bytes())
         require(
             freeze["seed"] == args.seed
             and args.seed not in (919, 7301, 15913)
@@ -94,6 +114,14 @@ def main() -> None:
         )
     else:
         require(args.seed == (7301 if args.suite == "regression" else 919), "suite seed")
+    catalog = None
+    if args.suite in ("regression", "holdout"):
+        payload = (parent / "qualification.json.xz").read_bytes()
+        catalog = classify(payload)
+        if args.suite == "holdout":
+            from freeze import validate
+
+            registration = validate(freeze, args.seed, catalog)
     run.env.require_idle(0)
     stamp = run.env.stamp()
     require(args.pilot or not stamp["dirty"], "dirty measurement tree")
@@ -101,14 +129,23 @@ def main() -> None:
     args.out.mkdir()
     write_once(args.out / "env.json", serial(stamp))
     interpreters = {}
-    if args.suite not in studies:
+    if catalog is not None:
+        require(stamp["commit"] == catalog["commit"], "stale qualification source")
+        write_once(args.out / "qualification.json.xz", payload)
+        if args.suite == "holdout":
+            write_once(args.out / "freeze.json", serial(freeze))
+        for m, var in BACKENDS.items():
+            if var and any(m in methods(catalog, w) for w in WORKLOADS):
+                interpreters[m] = os.environ[var]
+    elif args.suite not in studies:
         interpreters["sglang-triton"] = os.environ["SGLANG_PYTHON"]
     if args.suite not in ("actions", "tails"):
         interpreters["jq-r53"] = os.environ["R53_PYTHON"]
     if args.suite in ("priority", "history"):
         interpreters["jq-r52"] = os.environ["R52_PYTHON"]
     require(
-        len({sys.executable, *interpreters.values()}) == 1 + len(interpreters),
+        len({sys.executable, *(v for k, v in interpreters.items() if k.startswith("jq-"))})
+        == 1 + sum(k.startswith("jq-") for k in interpreters),
         "separate native interpreters required",
     )
     bw = run.bandwidth.measure(0)
@@ -161,6 +198,10 @@ def main() -> None:
                 bandwidth_Bps=bw,
                 **stamp,
             )
+            if catalog is not None:
+                point["qualification"] = catalog["digest"]
+                if args.suite == "holdout":
+                    point["registration"] = registration
             if args.suite in studies:
                 job["observe_actions"] = True
                 groups = study_groups(args.suite)
@@ -168,17 +209,33 @@ def main() -> None:
                 groups = groups_for(args.suite, key)
             for group in groups:
                 workers = {}
-                for m in EXPERIMENTS[group]:
+                names = (
+                    methods(catalog, w)
+                    if catalog is not None and group == "release"
+                    else EXPERIMENTS[group]
+                )
+                for m in names:
                     python = interpreters.get(m, sys.executable)
-                    if python not in pool:
+                    process = (python, m if catalog and not m.startswith("jq-") else None)
+                    if process not in pool:
                         worker = run.Worker(python, "", cache=args.out / f"cache-{len(pool)}")
                         stack.callback(worker.close)
-                        pool[python] = worker
-                    workers[m] = pool[python]
+                        pool[process] = worker
+                    workers[m] = pool[process]
                 job["worker_pids"] = sorted(worker.proc.pid for worker in pool.values())
                 print(index, key, group, flush=True)
                 try:
-                    session = collect(job, ds.spec, workers, group, args.out, traffic, bw)
+                    session = collect(
+                        job,
+                        ds.spec,
+                        workers,
+                        group,
+                        args.out,
+                        traffic,
+                        bw,
+                        point=point,
+                        catalog=catalog,
+                    )
                     point["groups"][group] = session
                     for attempt_no, attempt in enumerate(session["attempts"]):
                         for method, record in attempt["results"].items():

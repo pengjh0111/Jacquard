@@ -166,7 +166,11 @@ def check_admission(item: dict, method: str, point: dict, captures: set) -> tupl
         check_schedule(run, method)
     else:
         require(
-            run["source"] in ("tuned", "bundled") and run["config"] and info["version"],
+            info["version"]
+            and (
+                (run["source"] in ("tuned", "bundled") and run["config"])
+                or (point["suite"] in ("regression", "holdout") and run["source"] == "native")
+            ),
             "tuning provenance",
         )
     check_replays(item["errors"], info, point["key"])
@@ -231,7 +235,7 @@ def check_series(table: dict, admission: dict, captures: set) -> list:
             == {
                 k: v
                 for k, v in admission.items()
-                if k not in ("capture", "preparation", "plans", "loans")
+                if k not in ("capture", "preparation", "plans", "loans", "nodes")
             },
             "admission and timing identity",
         )
@@ -253,7 +257,11 @@ def check_series(table: dict, admission: dict, captures: set) -> list:
     return medians
 
 
-def check_point(point: dict, groups: tuple, captures: set) -> list:
+def check_point(point: dict, groups: tuple, captures: set, *, catalog: dict | None = None) -> list:
+    require(
+        (point["suite"] in ("regression", "holdout")) == (catalog is not None),
+        "missing or unexpected qualification",
+    )
     require(
         not point["dirty"] and re.fullmatch("[a-f0-9]{40}", point["commit"]),
         "dirty or unknown code",
@@ -269,6 +277,14 @@ def check_point(point: dict, groups: tuple, captures: set) -> list:
     for group in groups:
         session = point["groups"][group]
         methods = EXPERIMENTS[group]
+        if group == "release" and catalog is not None:
+            from peers.catalog import methods as admitted
+            from peers.catalog import verify_run
+
+            methods = admitted(catalog, point["key"][0])
+            for method in methods:
+                require(method in session["admission"], "missing qualified method " + method)
+                verify_run(catalog, point, session["admission"][method]["run"])
         require(set(session["admission"]) == set(methods), "admission coverage")
         for method in methods:
             observed = check_admission(session["admission"][method], method, point, captures)

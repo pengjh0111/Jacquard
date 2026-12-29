@@ -29,6 +29,55 @@ def domain(w: str, method: str) -> list:
     return [(w, route, b) for b in sizes for route in ("uniform", "natural")]
 
 
+def tuning(run: dict, key: tuple, method: str, stamp: dict) -> bool:
+    w, _, b = key
+    _, i, e, _, _ = WORKLOADS[w]
+    info = run["identity"]
+    require(
+        info["version"] and run["source"] in ("tuned", "bundled", "untuned"),
+        "unknown tuning source",
+    )
+    folder = (
+        Path(__file__).resolve().parents[3] / "bench" / "compare" / "configs" / method.split("-")[0]
+    )
+    filename = f"E={e},N={i},device_name={stamp['gpu']['name'].replace(' ', '_')}.json"
+    path = folder / filename
+    config = json.loads(path.read_text()).get(str(b)) if path.exists() else None
+    if config or run["source"] == "tuned":
+        require(config and run["source"] == "tuned" and run["config"] == config, "tuning mismatch")
+    if run["source"] == "untuned":
+        return False
+    return True
+
+
+def graph_nodes(run: dict, method: str, b: int) -> None:
+    calls = run["nodes"]
+    require(
+        len(calls) == run["calls"] > 0
+        and all(
+            any(n["type"] == 0 and n["name"] and min(n["grid"] + n["block"]) > 0 for n in call)
+            for call in calls
+        ),
+        "graph node coverage",
+    )
+    if method.startswith("jq-"):
+        rows = [
+            r for r in run["artifact"]["resources"] if r["interval"][0] <= b <= r["interval"][1]
+        ]
+        require(len(rows) == 1, "ambiguous entry")
+        kernel = rows[0]
+        expected = dict(
+            type=0,
+            name=kernel["name"],
+            grid=[kernel["grid"], 1, 1],
+            block=[kernel["threads"], 1, 1],
+            dynamic=kernel["smem_bytes"],
+        )
+        require(
+            calls == [[expected]] * run["calls"], "unexpected kernel, copy, memset or launch shape"
+        )
+
+
 def check_result(row: dict, key: tuple, method: str, stamp: dict, *, pilot: bool = False) -> bool:
     require(
         tuple(row["key"]) == key
@@ -53,7 +102,7 @@ def check_result(row: dict, key: tuple, method: str, stamp: dict, *, pilot: bool
         return False
     w, route, b = key
     info = run["identity"]
-    h, i, e, k, shared = WORKLOADS[w]
+    h, *_ = WORKLOADS[w]
     require(
         run["graph"]
         and run["calls"] == 2
@@ -74,15 +123,7 @@ def check_result(row: dict, key: tuple, method: str, stamp: dict, *, pilot: bool
     require(
         row.get("failure") == (rejection if changes else None), "qualification replay disposition"
     )
-    calls = run["nodes"]
-    require(
-        len(calls) == 2
-        and all(
-            any(n["type"] == 0 and n["name"] and min(n["grid"] + n["block"]) > 0 for n in call)
-            for call in calls
-        ),
-        "graph node coverage",
-    )
+    graph_nodes(run, method, b)
     if method.startswith("jq-"):
         require(
             info["commit"] == (R53 if method == "jq-r53" else stamp["commit"])
@@ -90,41 +131,8 @@ def check_result(row: dict, key: tuple, method: str, stamp: dict, *, pilot: bool
             "native revision",
         )
         check_schedule(run, method)
-        rows = [
-            r for r in run["artifact"]["resources"] if r["interval"][0] <= b <= r["interval"][1]
-        ]
-        require(len(rows) == 1, "ambiguous entry")
-        kernel = rows[0]
-        expected = dict(
-            type=0,
-            name=kernel["name"],
-            grid=[kernel["grid"], 1, 1],
-            block=[kernel["threads"], 1, 1],
-            dynamic=kernel["smem_bytes"],
-        )
-        require(
-            calls == [[expected], [expected]], "unexpected kernel, copy, memset or launch shape"
-        )
     elif method.endswith("-triton"):
-        require(
-            info["version"] and run["source"] in ("tuned", "bundled", "untuned"),
-            "unknown tuning source",
-        )
-        folder = (
-            Path(__file__).resolve().parents[3]
-            / "bench"
-            / "compare"
-            / "configs"
-            / method.split("-")[0]
-        )
-        filename = f"E={e},N={i},device_name={stamp['gpu']['name'].replace(' ', '_')}.json"
-        path = folder / filename
-        config = json.loads(path.read_text()).get(str(b)) if path.exists() else None
-        if config or run["source"] == "tuned":
-            require(
-                config and run["source"] == "tuned" and run["config"] == config, "tuning mismatch"
-            )
-        if run["source"] == "untuned":
+        if not tuning(run, key, method, stamp):
             return False
     return not changes
 

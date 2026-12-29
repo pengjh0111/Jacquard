@@ -34,6 +34,25 @@ def gate(root: Path, name: str) -> None:
                 seed not in (919, 7301, 15913) and freeze["commit"] in commits, "holdout freeze"
             )
         commits.update(check_suite(root / suite, suite, SUITES[suite], seed))
+    if name == "G1":
+        from archive import serial
+        from release import summarize
+
+        require(
+            (root / "freeze.json").read_bytes() == (root / "holdout/freeze.json").read_bytes(),
+            "registration changed",
+        )
+        require(
+            (root / "regression/qualification.json.xz").read_bytes()
+            == (root / "holdout/qualification.json.xz").read_bytes(),
+            "qualification changed",
+        )
+        for label, run_seed in (("regression", 7301), ("holdout", freeze["seed"])):
+            observed = lzma.decompress((root / (label + ".json.xz")).read_bytes())
+            require(
+                observed == serial(summarize(root / label, label, run_seed)),
+                "release table mismatch",
+            )
     require(len(commits) == 1, "mixed source revisions")
     _, _, _, revision = verify_views(root / "typed", segmented=True)
     require(revision in commits, "stale typed traces")
@@ -71,6 +90,9 @@ def main() -> None:
     mode.add_argument("--shared", metavar="CODE_SHA")
     mode.add_argument("--shared-tail", metavar="CODE_SHA")
     mode.add_argument("--projections", metavar="WORKLOAD")
+    mode.add_argument("--release", choices=("regression", "holdout"))
+    mode.add_argument("--catalog", action="store_true")
+    mode.add_argument("--rounding", type=Path, metavar="ORIGINAL")
     mode.add_argument("--paired", choices=("smoke", "mechanisms"))
     parser.add_argument("--summary", type=Path)
     mode.add_argument("--timeline", type=Path)
@@ -102,12 +124,16 @@ def main() -> None:
         from event_codec import faults as event_faults
         from inventory import faults as inventory_faults
         from loans import faults as loan_faults
+        from peers.catalog import faults as catalog_faults
         from regressions import faults as repeat_faults
+        from release import faults as release_faults
         from retries.check import faults
         from selftest import self_test
         from service.check import faults as service_faults
 
         event_faults()
+        release_faults()
+        catalog_faults(HERE.parent / "results/qualification-c912339.json.xz")
         column_faults()
         inventory_faults()
         repeat_faults()
@@ -219,6 +245,25 @@ def main() -> None:
         from projection_check import verify
 
         print(json.dumps(verify(args.results, args.projections, dot=args.dot), allow_nan=False))
+    elif args.rounding:
+        from rounding.check import verify
+
+        print(json.dumps(verify(args.rounding, args.results), allow_nan=False))
+    elif args.catalog:
+        from peers.catalog import classify
+
+        print(json.dumps(classify(args.results.read_bytes()), allow_nan=False))
+    elif args.release:
+        from release import verify
+
+        print(
+            json.dumps(
+                verify(args.results, args.release, args.seed, args.summary),
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
     elif args.paired:
         from attribution import verify
 

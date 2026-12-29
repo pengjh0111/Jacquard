@@ -133,7 +133,10 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D38 | WP1 projection event storage | Retain decimal arrays or predict ticks and escape every inexact value | Preserve binary32 CUDA events and call counts, verify the exact canonical record on expansion | event_codec.py and both projection archives | Removes duplicate normalized decimals without changing a sample | ee16a08 |
 | M5.3.1-D39 | WP7 repeated losses | Replace a drifting session or report supplementary observations separately | Keep the primary denominator fixed. Join two further priority sessions only after checking inputs, rotations, captures, source and UUID | regressions.py and tails-8bd2a8d | A repeated opportunity is insufficient for a causal claim | ee16a08 |
 | M5.3.1-D40 | WP3 synchronization diagnostics | Modify the worker or isolate initialization and queue access in diagnostic builds | Keep the production protocol unchanged. Compare single-thread initialization and an isolated lock with independent controls | barriers/run.sh and barriers-2acf65e.json.xz | Retains sanitizer failures and their scope. Neither diagnostic supplies a production barrier | ee16a08 |
-| M5.3.1-D41 | WP6 X4 wider validation | Repeat all three withdrawals or isolate normal versus wide over all five workloads | Retain the original four-arm evidence and add a separate seven-size two-arm sweep including 512 and 1024 | ack/collect.py and ack/pack.py | Measures sensitivity to large shapes before any automatic selection. No change to the default | WP6 broad acknowledgement |
+| M5.3.1-D41 | WP6 X4 wider validation | Repeat all three withdrawals or isolate normal versus wide over all five workloads | Retain the original four-arm evidence and add a separate seven-size two-arm sweep including 512 and 1024 | ack/collect.py and ack/pack.py | Measures sensitivity to large shapes before any automatic selection. No change to the default | 8e0ca8f |
+| M5.3.1-D42 | WP8 peer eligibility | Assume a single tuned peer or derive candidates from independent admission | Qualify each workload on both routing boundaries. Preserve successful native libraries, exclude explicitly disabled tuners from ranking and require all eligible methods in both directions | peers/catalog.py and qualification-c912339.json.xz | Adds per-call node checks to release admission. Mechanism contrasts retain their fixed reference | WP8 release |
+| M5.3.1-D43 | WP8 Torch Grouped router | Compile projection and softmax together or materialize the declared logit tensor inside the graph | Pass the BF16 projection result to the compiled route and experts. Preserve automatic tuning and the same operations in the timed graph | rounding/observe.py and rounding-c912339.json.xz | Affected peer must qualify again. The change does not alter Jacquard or any installed competitor | WP8 release |
+| M5.3.1-D44 | WP1 and WP8 release statistics | Sign a seed alone or bind input generation, eligibility and reduction to one revision | Bind qualification, source, calibration, policy, tuning files and statistics before generating holdout inputs. Repeat semantic checks before ranking and retain per-key drift and input equivalence | freeze.py, archive.py, release.py | Prior pilot data cannot pass the release gate. An external provenance system would be needed to authenticate coordinated rewrites | WP8 release |
 
 
 ## Checks and deviations
@@ -2245,3 +2248,76 @@ production and test code. scripts/check.sh passed 32 lit, 37 CUDA,
 382 pytest with one optional skip in 1317.54 seconds, lint and
 format. Both original acknowledgement archives passed the updated
 reader. The broader collection remains a separate evidence step.
+
+### WP8 • Release qualification and a router precision counterexample
+
+The release group had been restricted to two Jacquard versions and
+SGLang Triton. The reader rejected even admissible peers reporting
+native provenance. The new driver derives the workload-specific
+order from the entire qualification catalog and uses one isolated
+process per peer. The fixed mechanism comparison still has one
+reference. The reader checks raw graph observations, the identities
+of both installations, calls and node lists for every rotation, tuning
+entries, drift, peer membership, winner and table reconstruction.
+No F0 or eager execution is admitted into a release ranking.
+FlashInfer's explicitly disabled autotuner excludes that row from
+the strongest-peer statistic.
+
+The [pre-repair catalog](results/qualification-c912339.json.xz)
+was captured on clean c912339. Device 0 ran SGLang Triton, vLLM
+Triton, SGLang Triton Kernels and DeepGEMM. Device 2 ran FlashInfer,
+TensorRT-LLM and Torch Eager. Device 3 ran Torch Grouped, R53 and N.
+Each invocation checked one model at a time. The extra small and large
+N samples bring the total to 240 Graph admissions.
+
+| Implementation | Passed / required | Limitation |
+|---|---:|---|
+| N | 40/40 | Pre-repair installation |
+| R53 | 20/20 | Historic control |
+| SGLang Triton, vLLM Triton | 20/20 each | Tuned files checked by expert count and output dimension |
+| Torch Grouped, DeepGEMM | 20/20 each | Additional W1 rotating input invalidated the old Torch Grouped adapter |
+| SGLang Triton Kernels | 16/20 | W5 failed |
+| FlashInfer, TensorRT-LLM CUTLASS | 4/20 each | Only W4 was stable |
+| Torch Eager, TensorRT-LLM Vanilla | 0/20 each | No admitted Graph |
+
+On seed 7301, W1 natural B=1, a three-layer diagnostic graph failed
+on the first replay of layer 2 despite passing independent B=8 and
+64 checks. The [clean counterexample](results/rounding-c912339.json.xz)
+repeats the failure on device 3. The expert set is legal. Comparing
+selected probabilities with softmax over the same high-precision
+dot products rounded at different boundaries gives maximum errors
+4.58e-8 for FP32 and 5.08e-4 for BF16. This demonstrates a mismatch
+in evaluated precision. A development attempt using Inductor's
+emulate_precision_casts option also failed. The repaired adapter
+materializes F.linear inside the CUDA graph and passes that tensor
+into the compiled routing and grouped projections. No external
+installation, numerical threshold or Jacquard invocation changed.
+
+The new adapter passed all 20 development checks. Separate multi-peer
+pilots exercised W1 natural B=1, W4 natural B=8 and W5 hot:8 B=1024
+including graph nodes, 7/9/6 measured methods and the additional W5
+selection and migration groups. The W1 repeat retained DeepGEMM drift.
+These pilots used a development collector against the pre-fix native
+build. They cannot enter release statistics. Full clean requalification,
+the formal paired release and fresh holdout remain open. No seed was
+registered. See [commands](experiments/README.md#release-qualification-and-router-precision).
+
+The two complete 5840d71 suites and 91908a8 smoke suite now share
+the lossless paired-event encoding. All 109 original points and
+three CSVs were compared byte for byte after decoding, followed
+by independent equality of paired summaries. Total file size
+fell from 1,955,507 to 834,995 bytes. The older incomplete smoke
+suite remains unchanged and still fails full-population verification.
+The ledger was generated on clean ee16a08. Its two affected source
+digests track the repacked data. All 21 tasks, nine packages, 29
+test groups and 43 named contracts remain indexed.
+
+The independent adapter scripts/check.sh gate passed 32 lit tests,
+37 CUDA tests and 382 pytest cases with one optional skip in
+1393.81 seconds. Production, tests and bench matched the candidate.
+Ruff passed on all 88 experiment and comparison files. Optimized
+self-test, inventory and diff checks passed. The catalog fault
+matrix removes a peer, a case, changes a key, reuses a capture,
+changes a tuned config or adds an extra launch node. The release
+faults cover a diagnostic entrant, disabled Graph and untuned fixed
+reference. All were rejected at the expected check.

@@ -44,7 +44,13 @@ def write_once(path: Path, data: bytes) -> None:
         f.write(data)
 
 
-def pack(out: Path, documents, summary: bytes) -> None:
+def pack(
+    out: Path,
+    documents,
+    summary: bytes,
+    qualification: bytes | None = None,
+    freeze: bytes | None = None,
+) -> None:
     out.mkdir()
     files = {}
 
@@ -65,6 +71,10 @@ def pack(out: Path, documents, summary: bytes) -> None:
             chunk.clear()
     if chunk:
         save(f"points-{index:04d}.jsonl.xz", lzma.compress(chunk, preset=5))
+    if qualification is not None:
+        save("qualification.json.xz", qualification)
+    if freeze is not None:
+        save("freeze.json", freeze)
     save("summary.csv", summary)
     write_once(out / "sha256.json", serial(files))
     require(sum(f.stat().st_size for f in out.iterdir()) <= 20_000_000, "archive size")
@@ -85,6 +95,18 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
     files = strict((path / "sha256.json").read_bytes())
     require("summary.csv" in files, "missing summary")
     require(set(files) | {"sha256.json"} == {f.name for f in path.iterdir()}, "file inventory")
+    catalog = None
+    if suite in ("regression", "holdout"):
+        from peers.catalog import classify
+
+        require("qualification.json.xz" in files, "missing qualification")
+        catalog = classify((path / "qualification.json.xz").read_bytes())
+    if suite == "holdout":
+        from freeze import validate
+
+        require("freeze.json" in files, "missing registration")
+        freeze = strict((path / "freeze.json").read_bytes())
+        registration = validate(freeze, seed, catalog)
     seen = set()
     captures = set()
     expected = set(keys)
@@ -96,7 +118,11 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
         require(f.name == name and f.is_file() and not f.is_symlink(), "invalid file")
         raw = f.read_bytes()
         require(hashlib.sha256(raw).hexdigest() == files[name], "file digest")
-        if name == "summary.csv":
+        if (
+            name == "summary.csv"
+            or (catalog is not None and name == "qualification.json.xz")
+            or (suite == "holdout" and name == "freeze.json")
+        ):
             continue
         require(name.endswith(".jsonl.xz") and len(raw) <= 5_000_000, "point shard")
         try:
@@ -118,7 +144,20 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
                 from tail_matrix import study_groups
 
                 required = study_groups(suite)
-            rows.extend(check_point(point, required, captures))
+            rows.extend(check_point(point, required, captures, catalog=catalog))
+            if suite == "holdout":
+                from datetime import datetime
+
+                require(
+                    point["registration"] == registration
+                    and datetime.fromisoformat(point["time"])
+                    > datetime.fromisoformat(freeze["time"]),
+                    "unregistered holdout",
+                )
+            if catalog is not None:
+                from release import point_row
+
+                point_row(point)
             if suite == "mechanisms" and key[1] in ("natural", "captured"):
                 src = point["groups"]["release"]["admission"]["jq-default"]
                 info = src["run"]["identity"]
@@ -164,11 +203,22 @@ def pack_suite(source: Path, target: Path, name: str, seed: int) -> set:
             summary.extend(header + b"\n")
         summary.extend(rest)
     documents = (strict(p.read_bytes()) for p in paths)
-    if name not in SUITES:
-        from compact import encode, loans_only
+    from compact import encode, loans_only
 
-        documents = (encode(loans_only(doc)) for doc in documents)
-    pack(target, documents, bytes(summary))
+    qualification = None
+    if name in ("regression", "holdout"):
+        catalogs = {(part / "qualification.json.xz").read_bytes() for part in parts}
+        require(len(catalogs) == 1, "mixed qualification shards")
+        qualification = catalogs.pop()
+    freeze = None
+    if name == "holdout":
+        freezes = {(part / "freeze.json").read_bytes() for part in parts}
+        require(
+            freezes == {(source.parent / "freeze.json").read_bytes()}, "different registrations"
+        )
+        freeze = freezes.pop()
+    documents = (encode(loans_only(doc)) for doc in documents)
+    pack(target, documents, bytes(summary), qualification, freeze)
     if name in SUITES:
         domain = SUITES[name]
     else:
@@ -241,6 +291,21 @@ def archive(lab: Path, out: Path) -> None:
                 write_once(root / "freeze.json", (lab / "freeze.json").read_bytes())
             commits.update(pack_suite(lab / name, root / name, name, seed))
         require(commits == {strict((root / "freeze.json").read_bytes())["commit"]}, "frozen source")
+        require(
+            (root / "regression/qualification.json.xz").read_bytes()
+            == (root / "holdout/qualification.json.xz").read_bytes(),
+            "qualification changed",
+        )
+        from release import summarize
+
+        for name, seed in (
+            ("regression", 7301),
+            ("holdout", strict((root / "freeze.json").read_bytes())["seed"]),
+        ):
+            write_once(
+                root / (name + ".json.xz"),
+                lzma.compress(serial(summarize(root / name, name, seed))),
+            )
         protocols(lab, root, next(iter(commits)))
         require(
             all(p.stat().st_size <= 5_000_000 for p in root.rglob("*") if p.is_file()),

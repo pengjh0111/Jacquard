@@ -69,8 +69,8 @@ def prepare(method, x, ids, weights, state, routing, meta):
     def logits():
         return F.linear(x, state["jq_w_router"])
 
-    def route():
-        probs = logits().float().softmax(-1)
+    def route(scores):
+        probs = scores.float().softmax(-1)
         p, i = probs.topk(k)
         if renorm:
             p = p / p.sum(1, keepdim=True)
@@ -82,8 +82,8 @@ def prepare(method, x, ids, weights, state, routing, meta):
         meta["source"], config = config_for(name, w2, len(x))
         meta["config"] = config
 
-        def route():
-            p, i, *_ = select(x, logits(), k, renorm)
+        def route(scores):
+            p, i, *_ = select(x, scores, k, renorm)
             return i, p
 
         def experts(x, i, p, w13, w2):
@@ -164,13 +164,13 @@ def prepare(method, x, ids, weights, state, routing, meta):
     else:
         raise ValueError(method)
 
-    def call():
+    def call(scores=None):
         if method.startswith("trtllm-"):
             y = layer(x, logits() if full else weights)
             i, p = router.selected
             del router.selected
         else:
-            i, p = route() if full else (ids, weights)
+            i, p = route(logits() if scores is None else scores) if full else (ids, weights)
             y = experts(x, i, p, w13, w2)
         if shared is not None:
             g, u = F.linear(x, shared).chunk(2, -1)
@@ -178,6 +178,18 @@ def prepare(method, x, ids, weights, state, routing, meta):
         return y, i, p
 
     if method == "torch-grouped":
-        call = torch.compile(call, mode="max-autotune-no-cudagraphs", fullgraph=True)
+        meta["autotune"] = True
+        compiled = torch.compile(call, mode="max-autotune-no-cudagraphs", fullgraph=True)
+        if full:
+            # Keep the router inside the measured graph. Passing a tensor across
+            # the Inductor boundary preserves the declared logit rounding before
+            # the FP32 softmax even when Inductor would fuse both operations.
+            meta["router_output"] = str(x.dtype)
+
+            def grouped():
+                return compiled(logits())
+
+            return grouped, grouped
+        return compiled, compiled
 
     return call, call

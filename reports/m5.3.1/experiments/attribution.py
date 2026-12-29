@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import geometric_mean
 
 import numpy as np
-from archive import check_suite, serial, strict
+from archive import check_suite, point_record, serial
 from evidence import require
 from matrix import GROUPS, SUITES, WORKLOADS
 
@@ -115,7 +115,7 @@ def summarize(root: Path, suite: str) -> dict:
     rows = {}
     for path in sorted(root.glob("points-*.jsonl.xz")):
         for line in lzma.decompress(path.read_bytes()).splitlines():
-            item = matched(strict(line))
+            item = matched(point_record(line))
             rows[tuple(item["key"])] = item
     all_rows = [rows[k] for k in keys if k[1] != "captured"]
     bridges = [rows[k] for k in keys if k[1] == "captured"]

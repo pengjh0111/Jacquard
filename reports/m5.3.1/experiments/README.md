@@ -34,13 +34,19 @@ Do not overlap jobs on one UUID.
 export CUDA_VISIBLE_DEVICES=0
 export R53_PYTHON=/scratch/r53-env/bin/python
 export SGLANG_PYTHON=/workspace/llm-stack/envs/sglang/bin/python
+export VLLM_PYTHON=/workspace/llm-stack/envs/vllm/bin/python
+export TRTLLM_PYTHON=/workspace/llm-stack/envs/trtllm/bin/python
+export DEEPGEMM_PYTHON="$SGLANG_PYTHON"
 export LAB=/scratch/jacquard-a2
 mkdir "$LAB"
 exp=reports/m5.3.1/experiments
 bash "$exp/run.sh" --suite smoke --seed 919 --out "$LAB/pilot" --pilot
 bash "$exp/run.sh" --suite smoke --seed 919 --out "$LAB/smoke"
 bash "$exp/run.sh" --suite mechanisms --seed 919 --out "$LAB/mechanisms"
+bash "$exp/peers/qualify.sh"
 bash "$exp/run.sh" --suite regression --seed 7301 --out "$LAB/regression"
+# Only after final selection and registration of a previously unused seed
+python -O "$exp/freeze.py" --lab "$LAB" --seed "$FRESH_SEED"
 bash "$exp/run.sh" --suite holdout --seed "$FRESH_SEED" --out "$LAB/holdout"
 bash "$exp/archive.sh" --lab "$LAB" --out "$LAB/results"
 ```
@@ -993,3 +999,59 @@ bash "$exp/verify.sh" --wide "$(git rev-parse HEAD)" --results "$LAB/wide.json.x
 The 35-key and ten-key readers have disjoint required populations.
 Both reject missing or premature completion, damaged occupancy, wrong
 counts and a changed work domain.
+
+### Release qualification and router precision
+
+The 240 independent cases in the qualification catalog cover 11
+implementations. Rebuild them on the actual release revision. Allow
+up to 12 hours per backend and 12 GiB per method if all generated
+weights are kept. The qualification wrapper runs methods sequentially
+on one idle GPU. Independent method directories may also be collected
+with peers/run.sh on separate idle devices before catalog creation.
+The pre-fix catalog is a counterexample and only supplies offline
+verifier tests. Its revision does not authorize a subsequent build.
+
+```sh
+exp=reports/m5.3.1/experiments
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+python -O "$exp/peers/catalog.py" --lab "$LAB/peers" --out "$LAB/qualification.json.xz"
+bash "$exp/verify.sh" --catalog --results "$LAB/qualification.json.xz"
+bash "$exp/verify.sh" --release regression --seed 7301 --results "$LAB/results/regression"
+bash "$exp/verify.sh" --release holdout --seed "$FRESH_SEED" --results "$LAB/results/holdout"
+```
+
+The single catalog command is an alternative to the wrapper's
+last two steps. Never overwrite an existing catalog. For workload
+shards place the registration and catalog at LAB, above the suite
+directory. The holdout registration records the clean source, seed,
+time, policy, calibration, input and analysis sources, tuning tables
+and qualifying runs. Do not inspect or generate holdout tensors
+before registration. The registration cannot certify that an operator
+has never used an unrecorded seed.
+
+A release comparison uses all implementations passing every required
+case for that workload. The two Jacquard methods are R53 and the
+ordinary automatic entry. The measured native rows with explicitly
+disabled automatic tuning are descriptive only. The reader checks
+captured nodes separately from the uninstrumented timing observations.
+Every authorized method must still pass rotation-specific numerical
+admission on the actual release input. A failed group prevents a
+publication and is retained for diagnosis. Tables include a sensitivity
+estimate retaining the first canonical key in each content group,
+and 10,000 paired key resamples stratified by workload within each
+reported population. Each replicate preserves stratum counts.
+Selection and migration on the regression tail remain separate.
+
+To reproduce the router counterexample run the following commands
+from the new driver with the corresponding native environment active
+for each revision. Use one fixed idle UUID, 5 GiB scratch per run
+and 20 minutes per invocation. The negative control uses the c912339
+checkout. The positive control uses the repaired adapter. The reader
+checks the exact same graph input, router, weights and logits before
+comparing the two precision hypotheses.
+
+```sh
+exp=reports/m5.3.1/experiments
+JQ_NATIVE_ROOT="$NATIVE" OUT="$LAB/rounding-$label" bash "$exp/rounding/run.sh"
+bash "$exp/verify.sh" --rounding "$LAB/rounding-original/observation.json.xz" --results "$LAB/rounding-fixed/observation.json.xz"
+```
