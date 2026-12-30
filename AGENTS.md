@@ -7,8 +7,9 @@ Read docs/design.md before changing an interface.
 
 ## How to work
 
-1. Order: pipeline, FP8 and multi-GPU, scheduling, serving and paper runs. Stay inside the active
-   prompt.
+1. docs/plan.md holds the goal, the approach, the status and the tasks. Read it before anything else
+   and update status and tasks in the commit that closes a step. Only the owner changes the goal and
+   the approach. Stay inside the active prompt.
 2. Each step has one deliverable and one check. Stop when the check passes.
 3. A task is DONE or OPEN. The closing report is one page in the chat, not a file in the repo.
 4. Do not create ledgers, audits, probes, witnesses, replay archives or extra benchmarks.
@@ -26,9 +27,10 @@ Read docs/design.md before changing an interface.
    No GPU product name appears in compiler/, lib/, python/ or runtime/.
 3. No name-based logic. Passes and the emitter act on types and attributes, never on the names of
    buffers, actions, roles or ops.
-4. Layering. The emitter writes loops over tiles and pages and calls leaf ops. It holds no kernel
-   template string. jq-lib knows nothing about the IR. The compiler learns about leaf ops only
-   from ops.json.
+4. The IR decides the code. Views give addresses and dependencies, the warp schedule gives roles and
+   order, execplan is the program. Every loop, wait, signal, fence and leaf call in a kernel is an
+   execplan op. The emitter prints these ops one by one and includes neither Tile.h nor Warp.h.
+   jq-lib knows nothing about the IR. The compiler learns about leaf ops only from ops.json.
 5. Warp roles are fixed inside a phase. A warp changes role only at a phase boundary that
    jq-check-schedule accepted.
 6. WGMMA code never crosses a non-inlined call. The driver fails on C7509, C7510, spills and
@@ -36,6 +38,8 @@ Read docs/design.md before changing an interface.
 7. One implementation per behavior. No dead code, compatibility shims, unused options or
    placeholder branches.
 8. Never modify third_party sources.
+9. A new layer structure, encoding or GPU never needs a change in the emitter. If it does, fix the IR
+   or the lowering.
 
 ## Style
 
@@ -59,4 +63,4 @@ Read docs/design.md before changing an interface.
 
 ## Precedence
 
-The active prompt, then this file, then docs/design.md, then the code.
+The active prompt, then this file, then docs/plan.md, then docs/design.md, then the code.
