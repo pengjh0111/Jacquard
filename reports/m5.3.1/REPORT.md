@@ -161,9 +161,10 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D66 | WP1 and WP4, runtime identity | Check selected switches or reconstruct every device word | Independently decode schema 9 ranges, active and unused variants, shared and routed prices, gains, providers and controller fields from the resolved schedule | schedule_words.check and 21 mutations on W1 and W5 | Detects an inconsistent payload after a digest update. Does not by itself establish the origin of the calibration or prove a GPU read | bc4f34d |
 | M5.3.1-D67 | WP5 and WP6, projection drift | Repeat a drifting phase or repeat every width for that row count | Record the entire second sweep once, in original order, with state snapshots outside timing. Reconstruct the trigger from the raw events and retain both attempts | levels/measure.py, projection_check.py and two W1 counterexamples | The earlier shape sweep is exploratory. The complete gate requires the observation metadata and any necessary retry | bc4f34d |
 | M5.3.1-D68 | WP1, independent device observation | Keep only the final exit or retain every monitor sample | Bind each accepted native observation to a successful interval by source, UUID and UTC time. Require disjoint intervals per device and recheck isolated attempts separately | monitors.py and windows-8f61210.json.xz | Exposes attribution failures between admission and timing. Monitoring is sampled and cannot establish continuous exclusive access | bc4f34d |
-| M5.3.1-D69 | WP1 and WP5, staging | Require a completed holdout to inspect G0 or isolate the shared evidence | Package the four attribution suites and their native protocols independently. Rebuild the task ledger from the verified records and bind the fault run to its actual reader revision | archive.py, inventory.py and the missing release dependencies of an earlier G0 invocation | A partial attribution packet can expose failures before selection or registration. G1 still requires both releases and every intervention | Attribution archive |
-| M5.3.1-D70 | WP1 and WP5, graph identity | Infer graph nodes from qualification or observe the actual diagnostic graph | Collect call boundaries during independent admission of every attribution arm. Check library identity and tuning against the native qualification. Recount missing observations separately | measure.py and the 8f61210 smoke archive | Earlier mechanism timing is usable for diagnosis. A linked peer catalog cannot substitute for missing call boundaries | Attribution archive |
-| M5.3.1-D71 | WP5, reporting matched resources | Take an arm's fastest measurement or follow the suite definition order | Inspect native, bounded, ceiling160, ceiling192 in order and use the first budget with clean matching allocations in both pairs. Publish every alternative | isolation.evaluate, six matched keys and the W1 width difference | A descriptive diagnostic after inspection. Different SASS and physical schedules remain confounders. No production rule or winner selection | Attribution archive |
+| M5.3.1-D69 | WP1 and WP5, staging | Require a completed holdout to inspect G0 or isolate the shared evidence | Package the four attribution suites and their native protocols independently. Rebuild the task ledger from the verified records and bind the fault run to its actual reader revision | archive.py, inventory.py and the missing release dependencies of an earlier G0 invocation | A partial attribution packet can expose failures before selection or registration. G1 still requires both releases and every intervention | 951b7f1 |
+| M5.3.1-D70 | WP1 and WP5, graph identity | Infer graph nodes from qualification or observe the actual diagnostic graph | Collect call boundaries during independent admission of every attribution arm. Check library identity and tuning against the native qualification. Recount missing observations separately | measure.py and the 8f61210 smoke archive | Earlier mechanism timing is usable for diagnosis. A linked peer catalog cannot substitute for missing call boundaries | 951b7f1 |
+| M5.3.1-D71 | WP5, reporting matched resources | Take an arm's fastest measurement or follow the suite definition order | Inspect native, bounded, ceiling160, ceiling192 in order and use the first budget with clean matching allocations in both pairs. Publish every alternative | isolation.evaluate, six matched keys and the W1 width difference | A descriptive diagnostic after inspection. Different SASS and physical schedules remain confounders. No production rule or winner selection | 951b7f1 |
+| M5.3.1-D72 | WP3 and WP7, last reader | Infer page safety from outputs or inspect the empty barrier before the final credit | Rotate the last reader across all participating warps in a standalone test. Compare copy and initialization independently in temporary includes | test_page_reuse.cu and page_reuse/observe.py | A one-page run excludes cyclic overwrite. The full detector results remain binding. No production synchronization or dispatch changes | Page reuse test |
 
 
 ## Checks and deviations
@@ -3296,3 +3297,44 @@ progress packets byte for byte. The next steps are to complete all 97
 mechanism keys, repeat the affected groups with call capture, isolate
 the native synchronization findings and rerun attribution. Regression
 and a separately frozen holdout remain open. Neither gate passed.
+
+### WP3 and WP7 • Last reader and delegation
+
+**Failure model.** With one warp's credit removed from the expected
+empty count, the page may appear reusable while one reader still has
+its loads outstanding. A later overwrite is unnecessary to expose this
+fault. [The test](../../tests/lib/test_page_reuse.cu) elects a different
+last reader for each successive page. It samples the actual empty
+predicate after every other warp has retired and before that reader
+accesses the page. It independently checks a position-coded payload,
+zero-filled rows, partial final windows and the phase on reacquisition.
+Preissue and feed use distinct warps. The reader rendezvous is confined
+to this test. Neither issuer participates in it.
+
+**Scope.** Depth 2 and 3, one and two groups, preissue 0, 1 and full
+depth, one and 257 pages give 24 native cases. The fixture uses actual
+GatherRows copies, Pipe credit and PagePool storage. It substitutes a
+single arrival for the weight transfer and ordinary loads for WGMMA.
+A development withdrawal failed with one early credit and no payload
+or phase difference in the first case. The diagnostic also isolates
+a single page, ordinary stores and single-thread initialization.
+Two development detector runs lost device isolation and were excluded.
+The next step is a clean run of all controls at the test commit.
+Even a successful narrow test cannot clear Dispatch or Expert.
+
+**Checks.** A detached worktree at 951b7f1 with both test changes
+applied used an empty build directory. The initial build ran while
+waiting for an idle device. Then `scripts/check.sh` passed 32 lit,
+38 CUDA tests including test_page_reuse and 388 pytest tests in
+1,347.82 seconds for pytest. One optional checkpoint test skipped
+because JQ_QWEN3_30B_A3B_PATH was unset. Lint and format passed.
+The previous production image is unchanged.
+
+**Other observations pending archive.** The 8f61210 experiment
+completed all five shape sweeps and the complete mechanism and
+claim populations. The W4 regression failed at natural B=32 with
+CUDA allocation errors in the comparison processes. The other
+four 60-key shards finished. No external method was dropped or
+switched. The new call-capture run at 951b7f1 lost its initial W1
+slot because the idle check timed out before the run. The full W1
+workload was assigned a new idle UUID. Results remain exploratory.

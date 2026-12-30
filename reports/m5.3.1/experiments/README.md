@@ -1625,3 +1625,23 @@ for row in isolation.evaluate(root, ref=ref)["rows"]:
 print(list(map(geometric_mean, zip(*triples))))
 PY
 ```
+
+## Last-reader control
+
+Use one idle GPU, the native test build and a fresh absolute output.
+The test needs the selected SM90a toolkit, CUTLASS and Compute Sanitizer.
+Allow twenty minutes. The driver recompiles temporary executables and
+writes the record before checking detector results. A native finding must
+produce nonzero exits from both the driver and the offline reader. The
+negative control must report only an early credit, with intact data.
+
+```bash
+exp=reports/m5.3.1/experiments
+ctest --test-dir build/tests/lib -R '^test_page_reuse$' --output-on-failure
+bash "$exp/page_reuse/run.sh" --out "$LAB/page-reuse.json.xz"
+bash "$exp/verify.sh" --page-reuse "$(git rev-parse HEAD)" --results "$LAB/page-reuse.json.xz"
+```
+
+The first racecheck launch has one page and no preissue. The full
+racecheck repeats all 24 launches. The ordinary store and serial init
+controls are diagnostic and never participate in timing or selection.

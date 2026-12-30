@@ -86,6 +86,7 @@ def main() -> None:
     mode.add_argument("--extra-diagnostics", metavar="CODE_PREFIX")
     mode.add_argument("--smoke-projections", type=Path)
     mode.add_argument("--stream-pair", type=Path)
+    mode.add_argument("--page-reuse", metavar="CODE_SHA")
     mode.add_argument("--frame-handoff", metavar="CODE_SHA")
     mode.add_argument("--mechanism-shard", metavar="WORKLOAD")
     mode.add_argument("--regression-shard", metavar="WORKLOAD")
@@ -216,6 +217,12 @@ def main() -> None:
                 allow_nan=False,
             )
         )
+    elif args.page_reuse:
+        from page_reuse.observe import require_clean, verify
+
+        report = verify(strict(lzma.decompress(args.results.read_bytes())), args.page_reuse)
+        print(json.dumps(report))
+        require_clean(report)
     elif args.frame_handoff:
         from frames.observe import verify
 
