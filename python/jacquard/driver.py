@@ -45,6 +45,14 @@ def compile(
     if device is None:
         device = torch.cuda.current_device()
     major, minor, sms, smem, regs = _C.properties(device)
+    target = yaml.safe_load(desc.read_text())
+    for field, expected, actual in (
+        ("compute_capability", target["compute_capability"], [major, minor]),
+        ("memory.smem", target["memory"]["smem"], smem),
+        ("registers.per_block", target["registers"]["per_block"], regs),
+    ):
+        if expected != actual:
+            raise ValueError(f"{desc}: {field}={expected}, device {device} has {actual}")
     with TemporaryDirectory(prefix="jacquard-") as tmp:
         layer = Path(tmp) / "layer.mlir"
         source = layer.with_suffix(".cu")
@@ -71,14 +79,6 @@ def compile(
         if tile:
             args.extend(["--tile", tile])
         layout = json.loads(_run(args))
-        target = yaml.safe_load(desc.read_text())
-        for field, expected, actual in (
-            ("compute_capability", target["compute_capability"], [major, minor]),
-            ("memory.smem", target["memory"]["smem"], smem),
-            ("registers.per_block", target["registers"]["per_block"], regs),
-        ):
-            if expected != actual:
-                raise ValueError(f"{desc}: {field}={expected}, device {device} has {actual}")
         cuda = os.environ.get("CUDA_HOME")
         log = _run(
             [

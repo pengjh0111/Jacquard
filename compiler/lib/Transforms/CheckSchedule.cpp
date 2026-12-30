@@ -9,7 +9,7 @@ namespace jq {
 #include "jq/Transforms/Passes.h.inc"
 namespace {
 struct Assignment {
-  int phase, order;
+  int phase, order, position;
   ArrayAttr roles;
 };
 class CheckSchedule : public impl::CheckScheduleBase<CheckSchedule> {
@@ -74,7 +74,7 @@ public:
       if (!actions.try_emplace(a.getId(), a).second)
         return a.emitError("R5 duplicate action ") << a.getId();
     }
-    int phase = 0;
+    int phase = 0, position = 0;
     for (auto p : s.getBody().getOps<Phase>()) {
       if ((phase == 1) != bool(p.getOverAttr()))
         return p.emitError("R5 invalid iteration domain for ") << p.getIdAttr();
@@ -107,7 +107,7 @@ public:
             if (!index)
               return d.emitError("R5 missing tile order for ") << id;
           }
-          assigned[id] = {phase, index, d.getRoles()};
+          assigned[id] = {phase, index, ++position, d.getRoles()};
           DenseSet<Attribute> unique;
           for (auto rid : d.getRoles()) {
             auto r = roles.lookup(rid);
@@ -156,6 +156,11 @@ public:
           if (v.getPlace() == Place::acc && !gpu.tmem() && def.roles != use.roles)
             return a.emitError("R2 ") << a.getId() << " needs accumulator from " << def.roles
                                       << ", visible only there, assigned " << use.roles;
+          if (def.phase == use.phase && def.order == use.order && def.position >= use.position &&
+              llvm::any_of(def.roles,
+                           [&](Attribute role) { return llvm::is_contained(use.roles, role); }))
+            return a.emitError("R5 ") << a.getId() << " needs " << id << " before position "
+                                      << use.position << ", got " << def.position;
           bool local = v.getPlace() == Place::smem || v.getPlace() == Place::acc;
           if (!(def.phase < use.phase ||
                 (def.phase == use.phase &&

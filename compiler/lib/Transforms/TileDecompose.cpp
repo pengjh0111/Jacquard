@@ -62,7 +62,8 @@ public:
               legal = false;
             smem = std::max(smem, stages * page * (rows * x + cols * w));
           }
-        if (!legal || !smem || smem > gpu.get("memory", "smem"))
+        if (!legal || !smem ||
+            smem + stages * 2 * int64_t(sizeof(uint64_t)) > gpu.get("memory", "smem"))
           continue;
         for (bool direct : {false, true}) {
           if ((direct && !pull) || (!path.empty() && direct != (path == "direct")))

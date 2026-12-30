@@ -14,7 +14,8 @@ int main(int argc, char **argv) {
     file << separator << R"({"arch":"sm_90a","tile":[64,128],"groups":2,"action":")" << op.action
          << R"(","input":")" << op.input << R"(","output":")" << op.output << R"(","from":")"
          << op.from << R"(","to":")" << op.to << R"(","header":")" << op.header << R"(","cpp":")"
-         << op.cpp << R"(","registers":)" << op.regs << R"(,"split":)" << op.split << "}";
+         << op.cpp << R"(","registers":)" << op.regs << R"(,"split":)" << op.split << R"(,"copy":")"
+         << op.copy << R"(","shared":)" << std::boolalpha << op.shared << "}";
     separator = ",\n";
   }
   file << "\n]}\n";

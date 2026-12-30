@@ -14,6 +14,13 @@ StringRef encoding(Type t) {
     return "e4m3";
   return "unsupported";
 }
+static bool sharedProjection(Action a) {
+  if (a.getKind() == Kind::combine)
+    return a.getReads().size() > 3;
+  if (a.getKind() == Kind::finish)
+    return view(a.getWrites()).getRows() == Rows::token;
+  return false;
+}
 LogicalResult bindLeaves(ModuleOp m, StringRef path) {
   auto manifest = readJson(m.getContext(), path);
   if (!manifest)
@@ -32,7 +39,7 @@ LogicalResult bindLeaves(ModuleOp m, StringRef path) {
       auto shape = d ? d.getAs<ArrayAttr>("tile") : ArrayAttr{};
       if (!shape || shape.size() != 2 || !isa<IntegerAttr>(shape[0]) || !isa<IntegerAttr>(shape[1]))
         return m.emitError("jq-check-schedule: invalid tile in ") << path;
-      for (auto k : {"action", "input", "output", "arch", "from", "to", "header", "cpp"})
+      for (auto k : {"action", "input", "output", "arch", "from", "to", "header", "cpp", "copy"})
         if (!d.getAs<StringAttr>(k))
           return m.emitError("jq-check-schedule: invalid field ") << k << " in " << path;
       for (auto k : {"registers", "groups", "split"})
@@ -49,9 +56,11 @@ LogicalResult bindLeaves(ModuleOp m, StringRef path) {
           cast<IntegerAttr>(shape[0]).getInt() != integer(tile, "rows") ||
           cast<IntegerAttr>(shape[1]).getInt() != integer(tile, "cols"))
         continue;
-      if (a.getKind() == Kind::copy &&
-          !llvm::is_contained(gpu.gpu.getAs<ArrayAttr>("copy"),
-                              StringAttr::get(m.getContext(), "cp_async")))
+      if (!d.getAs<BoolAttr>("shared") ||
+          d.getAs<BoolAttr>("shared").getValue() != sharedProjection(a))
+        continue;
+      if (!string(d, "copy").empty() &&
+          !llvm::is_contained(gpu.gpu.getAs<ArrayAttr>("copy"), d.get("copy")))
         continue;
       if (a.getKind() == Kind::mma && view(a.getReads(), 1).getElement() != x.getElement())
         continue;
@@ -73,6 +82,8 @@ std::string missingLeaf(Action a) {
     msg += place(x.getPlace()) + " to " + place(y.getPlace()) + " ";
   msg += encoding((a.getKind() == Kind::encode || a.getKind() == Kind::finish) ? y.getElement()
                                                                                : x.getElement());
+  if (sharedProjection(a))
+    msg += " shared";
   if (auto scale = a->getAttrOfType<StringAttr>("scale"))
     if (scale.getValue() != "none")
       msg += " " + scale.str() + " scale";
