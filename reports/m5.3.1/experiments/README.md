@@ -25,7 +25,9 @@ bash "$exp/verify.sh"
 
 The superseded peer, regression, retry, layout and projection packets are
 in the immutable Git tree 907f334. Earlier smoke, price and physical
-observations are pinned to c269e11. Restore these and the earlier
+observations are pinned to c269e11. The 919 action slice, the
+W4 and W5 single-row packets and the dcaf0d5 limits and admission
+catalog are also available from the verified d5522b0 tree. Restore these and the earlier
 per-model mechanism slices and 91908a8 controls outside the checkout. The current aggregate
 contains the same 8f61210 mechanism and stream records. The archive
 reader and self-test use only local files. This command is only for
@@ -38,6 +40,7 @@ import hashlib, json, pathlib, subprocess, sys
 root = pathlib.Path("reports/m5.3.1/results")
 anchors = {
     "earlier-attribution.json": "907f33465945d9297b14f2f1ef8c19896b0780de",
+    "earlier-windows.json": "d5522b0bbb42a5702d3c49e5dd475d547f2b8181",
     "earlier-calls.json": "c269e11cea11b5254473531e53e5694fe954c48d",
 }
 for index, anchor in anchors.items():
@@ -448,7 +451,8 @@ bash "$exp/verify.sh" --projections W1 --dot --results "$LAB/dense-index/W1.json
 ```
 
 Set revision to the checkout SHA for a new study. The archived versions
-are in $previous/dense-26b0052 and results/single-row-26b0052.
+are in $previous/dense-26b0052, results/single-row-26b0052 for W1
+and $previous/single-row-26b0052 for W4 and W5.
 
 ## Paired mechanism archive
 
@@ -698,7 +702,7 @@ do
     python -O "$exp/archive.py" --study "$suite" --seed "$seed" --lab "$LAB/$name" --out "$LAB/index/$name"
 done
 bash "$exp/verify.sh" --native-repeat --interventions --results "$LAB/index"
-bash "$exp/verify.sh" --action-summary --seed 919 --results "$exp/../results/actions-919-8bd2a8d"
+bash "$exp/verify.sh" --action-summary --seed 919 --results "$previous/actions-919-8bd2a8d"
 ```
 
 For exact experimental provenance use the 8bd2a8d clean worktree
@@ -1110,7 +1114,7 @@ PYTHONPATH="$exp" python -O "$exp/ack/repeat.py" --revision "$sha" \
     --sessions "$LAB/a/wide.json.xz" "$LAB/b/wide.json.xz" --out "$LAB/pair.json.xz"
 bash "$exp/verify.sh" --wide-repeat "$sha" --results "$res/wide-8e0ca8f.json.xz"
 bash "$exp/verify.sh" --rounding "$res/rounding-c912339.json.xz" --results "$res/rounding-dcaf0d5.json.xz"
-bash "$exp/verify.sh" --catalog --results "$res/qualification-dcaf0d5.json.xz"
+bash "$exp/verify.sh" --catalog --results "$previous/qualification-dcaf0d5.json.xz"
 ```
 
 The two calibration-independent router observations use the same device.
@@ -1998,3 +2002,151 @@ for graceful cancellation and up to five more seconds for forced
 termination. A rejection remains excluded. Do not append to or reuse
 the rejected experiment directory. The historical windows use the
 original script hash pinned to their acquisition commits.
+
+## Cutoff packet
+
+The extension under `results/calls-951b7f1/supplement` contains completed
+parts of the same study. The full comparison has no passing gate.
+Run the following from the repository root for the archived measurements.
+The command verifies the worker records, population parent links, physical
+orders, capture windows for the listed diagnostics and both width sweeps.
+The detector summary reports findings. It is excluded from the passing
+test counts. The separate guard interruption records indicate excluded
+acquisition attempts.
+
+```bash
+exp=reports/m5.3.1/experiments
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+python -O - <<'PY'
+from pathlib import Path
+import lzma
+from archive import strict
+from barriers.check import read as detectors
+from bundle import read
+from distribution.check import CASES
+from evidence import require
+from event_codec import decode
+from monitors import validate
+from order import streams
+from protocols import workers
+import clock_index, gates, isolation, projection_check
+
+rev = "951b7f1f522e2fac388a6ac9040f56092b2a0388"
+root = Path("reports/m5.3.1/results/calls-951b7f1")
+supp = root / "supplement"
+def doc(path):
+    return strict(lzma.decompress(path.read_bytes()))
+
+logs = doc(supp / "windows.json.xz")
+captures = set()
+points = {}
+for suite in ("mechanisms", "smoke"):
+    points.update(isolation.points(root, suite, captures))
+require({p["commit"] for p in points.values()} == {rev}, "wrong parent revision")
+def window(name, stamps):
+    return validate(logs["windows"][name], stamps, slack_mib=64)
+
+workers(supp / "workers", rev)
+records = [strict(v) for v in read(supp / "workers").values()]
+window("workers", [v["stamp"] for v in records])
+for r in records:
+    print(r["w"], r["arm"], r["counts"])
+for name, rows in logs["isolated"].items():
+    if name.startswith("workers-"):
+        validate(rows, [], slack_mib=64, rejected=True)
+for name, rows in logs["qualification"].items():
+    if name != "peers-interrupted":
+        validate(rows, [], slack_mib=80, rejected=True)
+for rows in (logs["qualification"]["peers-interrupted"],
+             logs["windows"]["typed"], logs["windows"]["order-W3"]):
+    require(rows[-1]["stage"] == "rejected" and
+            rows[-1]["reason"] == "monitor interrupted", "interrupted capture")
+print(detectors(supp / "detectors.json.xz", rev))
+rows = gates.populations(supp / "distribution.jsonl.xz", points, CASES)
+with lzma.open(supp / "distribution.jsonl.xz") as f:
+    for i, line in enumerate(f):
+        window(f"dist-{i}", [decode(line)["stamp"]])
+print("population", len(rows), sum(r["layers"] for r in rows),
+      [r["attempts"][-1]["drift"] for r in rows])
+for k, row in zip(clock_index.CASES, doc(root / "physical.json.xz") +
+                  doc(supp / "additional.json.xz"), strict=True):
+    check = gates.check_physical(row, k, points[k])
+    window(f"clocks-{clock_index.CASES.index(k)}", [a["stamp"] for a in row["arms"]])
+    print("clock", check)
+for w in ("W1", "W2", "W4", "W5"):
+    entries = doc(supp / f"order-{w}.json.xz")
+    rows = [streams.compare(r, points[k]) for k, r in
+            zip(streams.keys(w), entries, strict=True)]
+    window("order-" + w, [r["stamp"] for r in entries
+                          if tuple(r["stamp"]["key"]) not in clock_index.CASES])
+    print(w, len(rows), sum(r["layers"] for r in rows),
+          [sum(r["pairs"][j]["exact"] for r in rows) for j in (0, 1)])
+for w in ("W4", "W5"):
+    path = supp / f"{w}.jsonl.xz"
+    rows = projection_check.verify(path, w, dot=True, revision=rev, complete=True)
+    with lzma.open(path) as records:
+        window("dense-" + w, [decode(line)["stamp"] for line in records])
+    print(w, len(rows), sorted({r["m"] for r in rows if len(r["attempts"]) == 2}),
+          sum(bool(r["drift"]) for r in rows))
+PY
+sha=951b7f1f522e2fac388a6ac9040f56092b2a0388
+res=reports/m5.3.1/results/calls-951b7f1/supplement
+status=0
+log=$(mktemp)
+bash "$exp/verify.sh" --detectors "$sha" --results "$res/detectors.json.xz" 2>"$log" || status=$?
+test "$status" = 2 && grep -Fx 'rejected: native sanitizer failures' "$log"
+```
+
+To repackage those closed subsets from the original lab layout, use
+the 951b7f1 measurement checkout, its native interpreter and an empty
+external destination. The clock, order, distribution, worker, barrier
+and hot projection drivers above define the original inputs. The
+isolated monitor windows are records of historical interruptions. A
+new experiment has its own admission and supervision outcomes.
+
+```bash
+exp=reports/m5.3.1/experiments
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+out=$(mktemp -d)
+python -O - "$LAB" "$out" <<'PY'
+import gzip,lzma,sys
+from pathlib import Path
+from archive import serial, strict, write_once
+from event_codec import pack
+from projection_check import ROWS, verify
+from bundle import pack as bundle
+from protocols import workers
+from order.streams import extract
+import gates,clock_index
+from barriers.check import read
+lab,out=map(Path,sys.argv[1:])
+revision=(lab/'built').read_text().strip()
+workers(lab/'claims',revision)
+bundle(lab/'claims',out/'workers')
+workers(out/'workers',revision)
+print("workers checked")
+write_once(out/'detectors.json.xz',(lab/'detectors.json.xz').read_bytes())
+print("detectors",read(out/'detectors.json.xz',revision))
+for w in ('W4','W5'):
+ raw=b''.join(gzip.decompress((lab/f"dense-{w}"/f"rows-{m}.jsonl.gz").read_bytes()) for m in ROWS)
+ file=out/f"{w}.jsonl.xz"
+ write_once(file,pack(raw))
+ points=verify(file,w,dot=True,revision=revision,complete=True)
+ print(w,len(points),sum(len(r["attempts"])>1 for r in points))
+gates.pack_populations(lab,out/'distribution.jsonl.xz',gates.distribution.CASES)
+extra=[gates.physical(lab,k) for k in clock_index.CASES if k not in gates.SMOKE]
+write_once(out/'additional.json.xz',lzma.compress(serial(extra)))
+for w in ('W1','W2','W4','W5'):
+ extract(lab,out/f"order-{w}.json.xz",w)
+ print(w,'stream extracted')
+PY
+```
+
+The windows file uses XZ-compressed canonical JSON. Each value is the
+complete list of JSON records decoded from a gzip stream. The `windows`
+map uses guard job stems at 951b7f1. The `isolated` map uses the original
+quarantine directory names at that revision. The `qualification` map
+uses f2db639 peer quarantine names plus the final `peers-interrupted`
+capture. There are 38, five and four entries respectively. Only the
+completed studies have corresponding measurement records. No new
+numbers can be inferred from a rejected or interrupted guard window.

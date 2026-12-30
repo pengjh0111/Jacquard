@@ -1,13 +1,19 @@
 # M5.3.1 • EP1 BF16 acceptance ledger
 
-Strict G0 attribution and G1 release remain open. A3 is deferred.
+**Partial handoff at the requested stopping point.** See the
+[cutoff summary](#cutoff-summary) and [reproduction commands](experiments/README.md#cutoff-packet).
+Implementation safety failed the detector gate. G0 attribution, performance
+promotion and G1 remain open. A3 is deferred. The latest changes affect
+diagnostics, process supervision and reporting. They do not change the
+automatic production choice. No new holdout seed was registered.
 The starting tree was clean at R53, 4b6cd998b714e8811beabb1af2ebc9f89146fbad.
 There was no source delta. R52 is 7043f769e26fe49626d0b33e9bd4ccf0764aa5ac.
 All historical measurements are controls only.
 
 To read earlier M5.3.1 sections offline, use the [recovery commands](experiments/README.md#earlier-observations)
-for the [64 earlier members](results/earlier-attribution.json) and
-[30 additional controls](results/earlier-calls.json). The current
+for the [64 earlier members](results/earlier-attribution.json),
+[30 additional controls](results/earlier-calls.json) and
+[15 historical members](results/earlier-windows.json). The current
 negative G0 packet, partial regression and their offline checks need no
 historical checkout. The two completed comparisons with R52 and R53
 remain separate from any incremental experiment.
@@ -21,20 +27,20 @@ remain separate from any incremental experiment.
 | A02 | Strong tuned controls | WP1, WP5 | PARTIAL · 240 admission cases at 8f61210, 76 rejected, release open |
 | A03 | Read-only descriptor replay | WP5 L4 | PARTIAL · shared replay repaired, 71 keys plus 26 bridges repeated at 8f61210 |
 | A04 | Direct and fixed queue | WP5 L4 | PARTIAL · six matched budgets and 97 mechanism keys with call records at 951b7f1, physical attribution open |
-| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · 13 smoke rotations at 951b7f1, 174 prior rotations at 8f61210, peer attribution open |
+| A05 | Physical timeline | WP1 P01–03, WP5 | PARTIAL · 15 clock rotations and 157 order comparisons at 951b7f1 with overlap, peer attribution open |
 | A06 | Linked record identity | WP2 D2 | PARTIAL · 30 traces repeated at 8f61210, release linkage pending |
 | A07 | Physical address and layout | WP2 D2 | PARTIAL · offset, pitch and two disjoint panels repeated at 8f61210, aligned panels only |
 | A08 | Coverage and publication | WP2 D1 | PARTIAL · 120 early issues over 9216 Down leases at 8f61210, lifecycle open |
 | A09 | Primitive contracts | WP3 D3 | PARTIAL · 43 probes and 13 late rejections repeated at 8f61210, reachability open |
-| A10 | Executable binding | WP3 D3–4 | FAIL · disjoint combine groups repeated at 8f61210, unresolved synchronization |
-| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 18 earlier full-layer controls, 300 hot projection points at 8f61210, automatic L5 open |
+| A10 | Executable binding | WP3 D3–4 | FAIL · disjoint combine groups repeated at 951b7f1, unresolved synchronization |
+| A11 | Same few-row algorithm | WP5–6 L0–5 | PARTIAL · 18 earlier full-layer controls, 300 hot projection points at 8f61210, independent CTA body tested, automatic L5 open |
 | A12 | Service resolution and sharing | WP4 C1–3, WP6 X1–2 | PARTIAL · v9, 24 W5 repeats at 8f61210, 12 X1 keys, 32 X2 pairs, automatic crossover open |
 | A13 | Split and placement | WP6 X3 | PARTIAL · six controls and five default endpoints, wider scope open |
 | A14 | Last arrival and acknowledgements | WP6 X4 | PARTIAL · 10 four-arm keys, 35 repeated Direct keys at 8e0ca8f, automatic selection open |
 | A15 | Reachable resource budget | WP6 X5 | PARTIAL · 15 X5 keys at 2acf65e, broader budget scan open |
 | A16 | First issue and exit | WP7 | PARTIAL · six start and departure traces at 8f61210, controlled withdrawal pending |
 | A17 | Window rotation | WP7 | PARTIAL · 92 reserve withdrawals and 24 page controls, detector failure open |
-| A18 | Continuous work and locks | WP7 | FAIL · earlier retry controls, unresolved native racecheck at 8f61210 |
+| A18 | Continuous work and locks | WP7 | FAIL · earlier retry controls, unresolved native racecheck repeated at 951b7f1 |
 | A19 | Independent eligible work | WP3 D4, WP7 | PARTIAL · loan claims and rejoin on two seeds, 92 migration controls, attribution open |
 | A20 | Release and regression | WP8 | PARTIAL · two 92-key native sessions, 240 complete keys and an interrupted W4 stratum at 8f61210, final releases open |
 
@@ -177,7 +183,7 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D75 | WP1 and WP8, provenance | Trust acquisition alone or enforce suite identity when reading the archive | Require a clean measurement driver, matching invocation, one script digest per driver revision and globally distinct captures across formal studies. Bind holdout to the registered script. Preserve the explicit ceiling exception | Resealed smoke, mechanism and regression faults in selftest.py | Standalone historical reductions can still display unstamped data. No formal gate accepts it. Coherent forgery of the entire collection cannot be excluded by internal checks | f933148 |
 | M5.3.1-D76 | WP3 and WP7, empty page credits | Change production, dismiss the findings or isolate the reporting thread and tool version | Compile each probe once. Move the representative between lanes, then count the same readers individually in a diagnostic build. Keep the native detector failure | retirement/check.py, the four-version logs and matching instructions at c269e11 | Distinguishes version sensitivity, isolated refill and full executor findings. No production credit, policy or acceptance change | d5522b0 |
 | M5.3.1-D77 | WP5 L0 and L1, projection boundary | Treat a capped grid as persistence or compare distinct bodies on the same tasks | Share one full reduction and epilogue. Run one tile per CTA at one and two frame allocations in the same standalone image. Run the loop at the same grid and two frames before applying the grid cap. Check captured launch parameters and matrix instructions | test_projection_stream.py, distribution/check.py and the W1 task counts | Separates allocation from grid changes. Register use and loop code still vary together. No production change or timing claim | 9495646 |
-| M5.3.1-D78 | WP1 and WP8, process supervision | Terminate the first group or supervise every live member of the experimental session | Before accepting the leader exit check for live descendants. On rejection signal session members individually through Linux PID descriptors, then check for termination. Pin digests of previous acquisition revisions | test_guard.py and the three isolated qualification attempts | Prevents subsequent captures from overlapping abandoned workers in a separate timeout process group. Retains the original device accounting and rejection rules | Staged session cleanup |
+| M5.3.1-D78 | WP1 and WP8, process supervision | Terminate the first group or supervise every live member of the experimental session | Before accepting the leader exit check for live descendants. On rejection signal session members individually through Linux PID descriptors, then check for termination. Pin digests of previous acquisition revisions | test_guard.py and the three isolated qualification attempts | Prevents subsequent captures from overlapping abandoned workers in a separate timeout process group. Retains the original device accounting and rejection rules | 3e9ec6f |
 
 
 ## Checks and deviations
@@ -953,7 +959,7 @@ The clean reduction worktree used the driver loops in
 [experiments/README.md](experiments/README.md#wp6-single-row-projection).
 The [dense records](https://github.com/pengjh0111/Jacquard/tree/907f33465945d9297b14f2f1ef8c19896b0780de/reports/m5.3.1/results/dense-26b0052) cover all five workloads,
 12 row counts, five implementations and nine forward/reverse contrasts.
-The [whole-layer packets](results/single-row-26b0052) retain the measured
+The [whole-layer packets](https://github.com/pengjh0111/Jacquard/tree/d5522b0bbb42a5702d3c49e5dd475d547f2b8181/reports/m5.3.1/results/single-row-26b0052) retain the measured
 execution identities and all ABBA samples. Both reductions passed with
 Python optimization enabled. Removing one observed hit while retaining
 its unit and mask fails with "physical single-row eligibility".
@@ -1538,7 +1544,7 @@ remain open.
 
 ## WP7 • Independent action measurements, seed 919
 
-The [20-key archive](results/actions-919-8bd2a8d) uses the clean
+The [20-key archive](https://github.com/pengjh0111/Jacquard/tree/d5522b0bbb42a5702d3c49e5dd475d547f2b8181/reports/m5.3.1/results/actions-919-8bd2a8d) uses the clean
 8bd2a8d installation with one UUID per model. Each key is B=1024.
 The workload order on devices 0 through 3 was W3, W1, W5 and W2/W4.
 The driver ran `bash reports/m5.3.1/experiments/run.sh --suite actions --seed 919 --workload "$W" --out "$LAB/actions-919/shard-$W"`.
@@ -2402,7 +2408,7 @@ the existing default pending those checks and the safety investigation.
 on 5b5e235a passed all 14 retained output indices including the
 previous failure at (0,0,2). For that case the maximum BF16
 probability residual fell from 0.0005077601 to 0.0000000180.
-[Requalification](results/qualification-dcaf0d5.json.xz) kept
+[Requalification](https://github.com/pengjh0111/Jacquard/blob/d5522b0bbb42a5702d3c49e5dd475d547f2b8181/reports/m5.3.1/results/qualification-dcaf0d5.json.xz) kept
 164 of 240 Graph cases. All 20 Torch Grouped cases passed. The
 76 excluded cases were the four W5 Triton Kernels cases, 16 each
 from FlashInfer and TensorRT-LLM CUTLASS, and all 20 each from
@@ -3782,7 +3788,7 @@ This device ran correctness checks only. The report also passed
 `bash reports/m5.3.1/experiments/verify.sh --inventory`. There are
 170 local result files totaling 19,789,621 bytes.
 
-**Acquisition deviation.** Three worker runs on device 0 and three
+**Acquisition deviation.** Four worker runs on device 0 and three
 qualification runs on device 2 were isolated after repeated observations
 of unattributed memory. None entered the comparisons. The qualification
 launcher left a separate timeout process group in its session on each
@@ -3882,3 +3888,93 @@ matched the submitted files. Lit passed 32 tests and CTest passed 38.
 Pytest passed 392 tests in 1306.28 seconds and skipped the optional
 checkpoint case. Lint and formatting passed. The optimized self-test
 and inventory also passed. This run used device 3 only for correctness.
+
+## Cutoff summary
+
+The requested cutoff stops further experiments and implementation.
+This report-only revision packages the measurements already closed.
+The last code revision is recorded on the first line of [check.log](check.log).
+[env.txt](env.txt) describes the isolated check. Each experiment retains
+its own native revision and device. The [progress ledger](results/ledger.json)
+is a verified snapshot with its original sources. It cannot authorize a
+release. The [supplement](results/calls-951b7f1/supplement) is separate
+from the archived 8f61210 gate failure.
+
+### What the completed measurements establish
+
+| Question | Measured outcome and limits |
+|---|---|
+| 1. Address, readiness and executor | At 8f61210 the W1/W5 view study retained 30 traces. D1 changed K ranges and publication dependencies. 120 of 9,216 Down observations preceded the final prepublication mark for the entire row. D2 changed physical H offsets, pitch and the aligned panel mapping. The reader verified real accesses and output identities. The 43 named probes and 13 late checks include missing dependencies, inconsistent source/layout, eligibility and opcode failures in the compiler suffix. D3 and D4 were repeated at 951b7f1 below. Readiness marks alone cannot certify visibility. |
+| 2. Prices and placement | At 8f61210 C1, C2 and C3 changed 3/1,512, 0/4,760 and 358/2,432 routed initial owners. Provider and preissue changes invalidate table prices. Missing service is rejected. The shared-only 24-key W5 intervention changed 44,448/95,550 initial routed owners across rotations. Shared rotation was constant. The geometric mean proxy/actual latency ratio was 1.00544 with four gains and four losses outside the descriptive band. |
+| 3. Residual at a known plan | At 951b7f1 the 71 regular keys gave F0/tuned SGLang Triton 2.102708, F1a/F0 1.113906, F1b/F1a 0.999276 and F2/F1b 1.057080. With both allocation matches and no final drift, 46 keys gave 2.169186, 1.094456, 0.998917 and 1.049146. F0 includes descriptor reads and dispatch. Different instructions, physical ordering, residency, phase overlap and launch geometry prevent additive attribution. |
+| 4. Few-row path | The 26b0052 withdrawal observed all four masks in each of 18 full-layer arm comparisons. Against row8, replacing both phases in natural B=1 F1 reduced W1 by 2.58 µs with a register change and increased W4 by 40.23 µs at equal register count. No common gain was established. The historical L0 and L1 could be identical launches. The new standalone control has numerical and launch checks only. The largest conversion loss and automatic L5 retention are unmeasured. |
+| 5. Historical losses | Two native R52 to R53 sessions reproduced 43/52 losses. Five were unstable, three below threshold and one confounded by drift. Zero were fully explained or certified fixed. All 52 lack a closed causal disposition. The 52-key Q/Q+migrate ratio of 1.12385 measures a CTA/lease opportunity. The warp evidence demonstrates a change in eligible executors without isolating a corresponding speedup. |
+| 6. Acceptance | Implementation safety is **FAIL**. Strict G0 and performance promotion are **PARTIAL**. G1 and A3 are **BLOCKED**. Keep the existing Direct compute default without migration or borrowing. Its selection as the fastest safe strategy remains unproven. B would still need matched costs for page supply, migration, loans, handoff, shape and mode changes. |
+
+### Additional evidence at 951b7f1
+
+All entries here concern the clean native revision at seed 919 where
+a seed is applicable. The clock and order populations overlap.
+The independent reader is in the [cutoff packet instructions](experiments/README.md#cutoff-packet).
+
+| Closed subset | Verified observation |
+|---|---|
+| W1 external and W5 internal | Self issued zero delegated feeds. Delegate issued 1,512/1,512 and 2,712/2,712 respectively. The two disjoint combine groups each completed and rejoined 432 W1 and 800 W5 items. Each workload preserved its input identity, route IDs and output digest. The fresh fixed-owner withdrawal did not run. |
+| Physical order | W1, W2, W4 and W5 cover 40, 9, 9 and 30 mechanism keys, including captured bridges. Their 73, 15, 15 and 54 rotations had zero exact whole-layer WG sequence matches in either pair. The seven clock cases include W3 hot:8 B=1024, for 15 rotations with zero final drift flags. The separate full W3 order shard was interrupted. |
+| Projection populations | All six prescribed inputs, 12 rotations, no final drift. These observations used the old shared loop body before D77. |
+| W4 and W5 width sweeps | 60 points each. Entire width menus repeated for W4 row counts 31, 63, 64 and W5 counts 64, 65. One W4 point retained drift. No W5 point retained drift. Three other workload repeats were outside the cutoff. |
+| Detector packet | Of 39 checks, 11 native and four controls returned findings. Native Dispatch racecheck reported 456 errors and the separately compiled native Expert reported 653 errors and 56 warnings. The expected verifier rejection is retained. The four-version comparison at c269e11 is a separate study. |
+
+**Deviations and exclusions.** The complete window inventory corrects
+the interim count of three worker interruptions to four. It also records
+one idle timeout and three failed qualification windows. The operator
+stopped the in-progress 951b7f1 typed and W3 order runs and f2db639
+qualification at the cutoff. Their monitor records end in interruption.
+No partial timing or incomplete protocol contributes to any table.
+Queued fixed, contracts, shared, dispatch-cross and release studies were
+stopped. The prior W4 OOM remains a failed measurement. The 240 keys
+from the other four workloads, the historical 52 and the 71 mechanisms
+cannot replace either complete 300-key matrix. No evidence from distinct
+revisions has been spliced into a passing packet.
+
+The D61 recovery procedure preserves 15 earlier files at d5522b0 with
+per-file SHA-256 verification. These include the seed 919 action data,
+W4 and W5 single-row withdrawals, two earlier ceiling studies and their
+admission catalog. Local results contain 167 files totaling 19,971,281
+bytes. The largest is 995,692 bytes. The self-test, inventory, historical
+negative gate and supplemental reader work directly on local results.
+The G0 and G1 invocations against the progress directory both exit 2 on
+missing formal suites. The earlier complete negative G0 reconstruction
+fails at missing admission nodes. No automatic fallback or benchmark
+winner was introduced in this handoff.
+
+**A3 boundary.** Retain the local source identity of each valid token
+and slot, its grouped row, view version and publication interval,
+supply permissions, last-reader return, frame and ticket ownership,
+workspace and local drain. Future rank identity, remote visibility,
+credits, returns and global termination remain contract requirements.
+No EP protocol or new serving backend was added.
+
+### Final clean check for this handoff
+
+Code revision `3e9ec6feb631df2f6472f09638116dc6bbf94a45` was checked
+in an independent detached worktree with no build directory, a separate
+interpreter and fresh caches. The checkout was clean before and after
+the check. Device 3 was used for correctness. The commands were
+`git rev-parse HEAD`, `scripts/check.sh` and `scripts/env_report.sh`.
+The [full check output](check.log) starts with the code revision.
+The [environment record](env.txt) includes the native package and toolchain.
+
+| Check | Result |
+|---|---|
+| Build and lit | PASS, 32/32 |
+| CUDA CTest | PASS, 38/38 |
+| Python and end-to-end | 392 passed in 1347.64 s. One optional test skipped because JQ_QWEN3_30B_A3B_PATH was unset |
+| Ruff, Ruff formatting and clang-format | PASS |
+| Optimized offline self-test and inventory with the final result set | PASS, 21 tasks, nine packages, 29 named tests and 43 contract probes |
+| Supplemental reader and recovery | PASS, all 109 indexed historical members recovered and checked by SHA-256. The action, admission and four single-row inputs newly indexed here also passed their individual readers |
+| Native safety and release gates | FAIL for the native detector packet. G0 and G1 remain unapproved |
+
+The subsequent report commit changes only documentation, archived
+observations and the check records. No experimental binary was built
+from the report-only revision.
