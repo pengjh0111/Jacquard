@@ -3,22 +3,9 @@
 #include "jq/common/types.cuh"
 #include "jq/l0/cp_async.cuh"
 #include "jq/l1/swizzle.cuh"
-#include "jq/registry/traits.h"
 
 namespace jq::l2::mem {
 template <class T, int N, int BK> struct GatherRows {
-  static constexpr reg::OpTraits kTraits{
-      .name = "gather_rows",
-      .cls = "mem",
-      .header = "jq/l2/mem/gather_rows.cuh",
-      .cpp = "jq::l2::mem::GatherRows",
-      .requirements = R"json({"copy.cp_async":true})json",
-      .params =
-          R"json({"T":["bf16","f16"],"N":{"min":8,"max":256,"step":8},"BK_bytes":[128],"index":["token"]})json",
-      .stream = "activations",
-      .implements = "warp.fill.act",
-      .templ = "T,N,BK",
-      .fill = "cp_async"};
 
   template <int Panels, class Rows>
   __device__ __forceinline__ static void issue(uint8_t *slot, const T *base, int ld, Rows rows,
@@ -44,7 +31,8 @@ template <class T, int N, int BK> struct GatherRows {
                               valid ? copyChunkBytes : 0, policy);
       }
     }
-    l0::cp_async_arrive(barrier);
+    if (barrier)
+      l0::cp_async_arrive(barrier);
   }
 };
 } // namespace jq::l2::mem

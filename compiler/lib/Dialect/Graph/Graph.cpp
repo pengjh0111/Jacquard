@@ -75,7 +75,8 @@ LogicalResult Contract::verify() {
 }
 LogicalResult Map::verify() {
   auto a = getInput().getType(), b = getOut().getType();
-  if (!getSplit() || getBody().empty() || getBody().front().getNumArguments() != getSplit() ||
+  if (!getSplit() || getSplit() > 2 || getBody().empty() ||
+      getBody().front().getNumArguments() != getSplit() ||
       !llvm::all_of(getBody().front().getArgumentTypes(), [](Type t) { return t.isF32(); }) ||
       !isa<Yield>(getBody().front().getTerminator()) ||
       a.getShape()[0] != b.getShape()[0] * int64_t(getSplit()) || !a.getElementType().isF32() ||
@@ -88,12 +89,12 @@ LogicalResult Reduce::verify() {
   auto ids = getIds().getType(), weights = getWeights().getType();
   if (!validIds(ids) || weights.getShape() != ids.getShape() || !weights.getElementType().isF32() ||
       a.getDomain() != RowDomain::routed || b.getDomain() != RowDomain::token ||
-      a.getShape() != b.getShape() || !a.getElementType().isF32() || !b.getElementType().isBF16())
+      a.getShape() != b.getShape() || !a.getElementType().isBF16() || !b.getElementType().isBF16())
     return emitOpError("invalid reduction to ") << b;
   if (auto shared = getShared()) {
     auto s = cast<RowsType>(shared.getType());
     if (s.getDomain() != RowDomain::token || s.getShape() != b.getShape() ||
-        !s.getElementType().isF32())
+        !s.getElementType().isBF16())
       return emitOpError("invalid shared output ") << s;
   }
   return success();

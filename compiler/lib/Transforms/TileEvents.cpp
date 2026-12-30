@@ -16,7 +16,7 @@ class TileEvents : public impl::TileEventsBase<TileEvents> {
       m.emitError("jq-tile-events: missing tile");
       return signalPassFailure();
     }
-    auto rows = integer(tile, "rows"), cols = integer(tile, "cols") / integer(tile, "groups");
+    auto rows = integer(tile, "rows"), cols = integer(tile, "cols");
     Builder b(&getContext());
     DenseMap<Attribute, SmallVector<std::pair<Action, ViewAttr>>> writers;
     for (auto a : m.getOps<Action>())
@@ -27,6 +27,7 @@ class TileEvents : public impl::TileEventsBase<TileEvents> {
       for (auto v : a.getReads().getAsRange<ViewAttr>()) {
         SmallVector<Attribute> sources;
         int64_t unit = v.getWidth();
+        int64_t notifications = 1;
         bool all = false, peer = v.getPlace() == Place::peer;
         for (auto [writer, w] : writers[v.getBuffer()]) {
           if (v.getStart() >= w.getStart() + w.getWidth() ||
@@ -34,8 +35,11 @@ class TileEvents : public impl::TileEventsBase<TileEvents> {
             continue;
           sources.push_back(writer.getId());
           peer |= w.getPlace() == Place::peer;
-          all |= v.getRows() != w.getRows();
-          unit = std::min(unit, writer.getKind() == Kind::finish ? cols : w.getWidth());
+          all |= a.getDomain() == Domain::tokens || writer.getDomain() == Domain::tokens;
+          if (w.getAxis() == Axis::out && w.getPlace() != Place::acc) {
+            unit = cols / split(writer);
+            notifications = integer(tile, "groups");
+          }
         }
         if (sources.empty()) {
           auto buf = m.lookupSymbol<Buffer>(v.getBuffer().getValue());
@@ -46,20 +50,22 @@ class TileEvents : public impl::TileEventsBase<TileEvents> {
           reads.push_back(v);
           continue;
         }
-        auto scope = peer                                                        ? "peer_counter"
-                     : v.getPlace() == Place::smem || v.getPlace() == Place::acc ? "mbarrier"
-                                                                                 : "counter";
+        auto scope = peer                          ? "flag"
+                     : v.getPlace() == Place::smem ? "mbarrier"
+                     : v.getPlace() == Place::acc  ? "register"
+                                                   : "counter";
         NamedAttrList info;
         info.set("writers", b.getArrayAttr(sources));
         info.set("scope", b.getStringAttr(scope));
+        info.set("from", b.getStringAttr(peer ? "all_ranks" : "self"));
+        info.set("ranks", peer ? m->getAttr("jq.ranks") : b.getI64IntegerAttr(1));
         info.set("rows", b.getI64IntegerAttr(rows));
         info.set("cols", b.getI64IntegerAttr(unit));
+        auto count = llvm::divideCeil(v.getWidth(), unit) * sources.size() * notifications;
         info.set("count", all ? Attribute(b.getStringAttr("all_tiles"))
-                              : Attribute(b.getI64IntegerAttr(llvm::divideCeil(v.getWidth(), unit) *
-                                                              sources.size())));
-        reads.push_back(ViewAttr::get(&getContext(), v.getBuffer(), v.getRows(), v.getStart(),
-                                      v.getWidth(), v.getPlace(), v.getElement(), v.getScale(),
-                                      v.getLink(), info.getDictionary(&getContext())));
+                              : Attribute(b.getI64IntegerAttr(count)));
+        reads.push_back(change(v, v.getPlace(), v.getRows(), v.getAxis(), v.getLink(),
+                               info.getDictionary(&getContext())));
       }
       a.setReadsAttr(b.getArrayAttr(reads));
     }

@@ -118,6 +118,15 @@ def from_checkpoint(
                         safe_open(root / name, framework="pt", device="cpu")
                     )
                 values.setdefault(out, []).append(opened[name].get_tensor(key))
-            return {k: torch.stack(v) for k, v in values.items()}
+            result = {}
+            for prefix, stem in [("", "")] + ([("shared_", "s")] if shared else []):
+                for suffix in ("", "_scale") if weight.scale else ("",):
+
+                    def tensor(key: str, prefix: str = prefix, suffix: str = suffix) -> Tensor:
+                        return torch.stack(values[prefix + key + suffix])
+
+                    result[stem + "w13" + suffix] = torch.cat([tensor("gate"), tensor("up")], dim=1)
+                    result[stem + "w2" + suffix] = tensor("down")
+            return result
 
     return spec, load

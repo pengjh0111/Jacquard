@@ -15,7 +15,7 @@
 // LEAVES-SAME: copy hbm<peer> to hbm<self> e4m3
 // LEAVES-SAME: count hbm<self> to hbm<peer> i32
 // LEAVES-SAME: encode e4m3
-// LEAVES-SAME: finish acc to hbm<peer> f32
+// LEAVES-SAME: finish acc to hbm<peer> bf16
 // LEAVES-SAME: mma e4m3 software scale
 
 // RUN: sed 's/bulk_read, //' %jq_targets/link/nvlink.yaml > %t.link

@@ -1,6 +1,6 @@
 // RUN: %layer bf16 1 > %t.bf16
 // RUN: jq-opt %t.bf16 --jq-attach-specs="gpu=%jq_targets/gpu/sm100.yaml sms=13" %tile \
-// RUN:   --jq-tile-to-warp --jq-check-schedule=ops=%jq_ops --jq-warp-to-sched | jq-opt | FileCheck \
+// RUN:   --jq-tile-to-warp --jq-check-schedule=ops=%jq_ops | FileCheck \
 // RUN:   %s --check-prefix=DEFAULT
 // DEFAULT: warp.role @compute warps(1)
 // DEFAULT: warp.do [@compute] [@fc1::@mma, @fc2::@mma]

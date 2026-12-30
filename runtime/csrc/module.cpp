@@ -1,4 +1,4 @@
-#include "jq/l1/kernel_abi.h"
+#include <cstdint>
 #include <cuda.h>
 #include <pybind11/pybind11.h>
 #include <stdexcept>
@@ -26,6 +26,18 @@ py::tuple properties(int ordinal) {
                         attr(CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN),
                         attr(CU_DEVICE_ATTRIBUTE_MAX_REGISTERS_PER_BLOCK));
 }
+py::bytes tensorMap(uintptr_t ptr, int bits, int cols, int height, int stride, int rows) {
+  alignas(64) CUtensorMap map;
+  cuuint64_t dimensions[] = {cuuint64_t(cols), cuuint64_t(height)},
+             strides[] = {cuuint64_t(stride)};
+  cuuint32_t box[] = {cuuint32_t(1024 / bits), cuuint32_t(rows)}, steps[] = {1, 1};
+  auto dtype = bits == 16 ? CU_TENSOR_MAP_DATA_TYPE_BFLOAT16 : CU_TENSOR_MAP_DATA_TYPE_UINT8;
+  check(cuTensorMapEncodeTiled(&map, dtype, 2, reinterpret_cast<void *>(ptr), dimensions, strides,
+                               box, steps, CU_TENSOR_MAP_INTERLEAVE_NONE,
+                               CU_TENSOR_MAP_SWIZZLE_128B, CU_TENSOR_MAP_L2_PROMOTION_L2_256B,
+                               CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE));
+  return py::bytes(reinterpret_cast<const char *>(&map), sizeof(map));
+}
 struct Kernel {
   CUmodule module;
   CUfunction fn;
@@ -48,13 +60,8 @@ struct Kernel {
     }
   }
   ~Kernel() { cuModuleUnload(module); }
-  void launch(uintptr_t stream, uintptr_t x, uintptr_t ids, uintptr_t weights, uintptr_t first,
-              uintptr_t second, uintptr_t y, uintptr_t windows, int tokens) {
-    jq::KernelArgs args{reinterpret_cast<void *>(x),           reinterpret_cast<int32_t *>(ids),
-                        reinterpret_cast<float *>(weights),    reinterpret_cast<void *>(first),
-                        reinterpret_cast<void *>(second),      reinterpret_cast<void *>(y),
-                        reinterpret_cast<uint8_t **>(windows), tokens};
-    void *params[] = {&args};
+  void launch(uintptr_t stream, py::bytearray args) {
+    void *params[] = {PyByteArray_AsString(args.ptr())};
     check(cuLaunchCooperativeKernel(fn, sms, 1, 1, threads, 1, 1, smem,
                                     reinterpret_cast<CUstream>(stream), params));
   }
@@ -62,6 +69,7 @@ struct Kernel {
 } // namespace
 PYBIND11_MODULE(_C, m) {
   m.def("properties", &properties);
+  m.def("tensor_map", &tensorMap);
   py::class_<Kernel>(m, "Kernel")
       .def(py::init<py::bytes, int, int, int>())
       .def("launch", &Kernel::launch);

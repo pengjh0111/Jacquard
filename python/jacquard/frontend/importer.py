@@ -4,8 +4,9 @@ from ..spec import DType, Encoding, MoESpec, ScalarExpr
 
 
 def _region(expr: ScalarExpr) -> str:
-    lines = ["{", "^bb0(%gate: f32, %up: f32):"]
-    values = ["%gate", "%up"]
+    values = [f"%v{i}" for i in range(expr.arity)]
+    block = ", ".join(f"{v}: f32" for v in values)
+    lines = ["{", f"^bb0({block}):"]
 
     def emit(code: str) -> str:
         name = f"%v{len(lines)}"
@@ -68,12 +69,16 @@ def import_layer(spec: MoESpec) -> str:
 
     def projections(src: str, mid: int, shared: bool) -> str:
         p, domain, kind = ("s", "token", "shared") if shared else ("", "routed", "expert")
-        w13 = arg(p + "w13", matrix(kind, 2 * mid, spec.weight, h))
+        split = spec.activation.arity
+        w13 = arg(p + "w13", matrix(kind, split * mid, spec.weight, h))
         w2 = arg(p + "w2", matrix(kind, h, spec.weight, mid))
-        a = emit(p + "a", f"contract %{src}, %{w13}", [src, w13], matrix(domain, 2 * mid))
-        b = emit(p + "h", f"map %{a} split 2 " + _region(spec.activation), [a], matrix(domain, mid))
+        a = emit(p + "a", f"contract %{src}, %{w13}", [src, w13], matrix(domain, split * mid))
+        b = emit(
+            p + "h", f"map %{a} split {split} " + _region(spec.activation), [a], matrix(domain, mid)
+        )
         b = encode(b, domain, mid)
-        return emit(p + "o", f"contract %{b}, %{w2}", [b, w2], matrix(domain, h))
+        raw = emit(p + "o", f"contract %{b}, %{w2}", [b, w2], matrix(domain, h))
+        return emit(p + "ret", f"encode %{raw}", [raw], matrix(domain, h, Encoding(DType.bf16)))
 
     out = projections(routed, spec.intermediate, False)
     inputs = [out, "ids", "tw"]
@@ -87,6 +92,7 @@ def import_layer(spec: MoESpec) -> str:
     placement = [list(hosts) for hosts in spec.placement]
     attrs = f"jq.ranks = {spec.ranks} : i64, jq.placement = {placement},"
     attrs += f" jq.max_tokens = {spec.max_tokens} : i64"
+    attrs += ", jq.names = [" + ", ".join(f'"{key}"' for key in args) + "]"
     return "\n".join(
         [
             f"func.func @layer({params}) -> {types[x]} attributes {{{attrs}}} {{",

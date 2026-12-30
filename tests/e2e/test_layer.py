@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import jacquard as jq
+import pytest
 import torch
 from checks import assert_close_to_reference
 from jacquard import reference
@@ -13,7 +14,7 @@ from torch import Tensor
 def restore(tensors: dict[str, Tensor], block: tuple[int, int]) -> dict[str, Tensor]:
     rows, cols = block
     result = {}
-    for key in ("gate", "up", "down"):
+    for key in ("w13", "w2"):
         value = tensors[key].cuda()
         experts, m, n = value.shape
         scale = tensors[key + "_scale"].cuda()
@@ -29,9 +30,13 @@ def test_layer(checkpoint: Path) -> None:
     spec = replace(source, act=bf16, weight=bf16)
     weights = restore(load(rank=0), source.weight.scale)
     engines = []
-    for schedule in (None, Path(__file__).with_name("split.mlir")):
+    for schedule in (
+        None,
+        Path(__file__).with_name("split.mlir"),
+        Path(__file__).with_name("steady.mlir"),
+    ):
         artifact = jq.compile(spec, gpu="sm90", schedule=schedule)
-        engine = jq.Engine(artifact, device=0)
+        engine = jq.Engine(artifact)
         engine.set_layer(0, weights)
         engines.append(engine)
     for tokens in (1, 64, 1024):
@@ -42,10 +47,59 @@ def test_layer(checkpoint: Path) -> None:
         expected = reference.moe_experts(spec, *args, weights)
         for engine in engines:
             assert_close_to_reference(engine.forward(0, *args), expected, jq.DType.bf16)
-        if tokens in (64, 1024):
-            start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-            start.record()
-            engines[0].forward(0, *args)
-            end.record()
-            end.synchronize()
-            print(f"Default schedule, {tokens} tokens, {start.elapsed_time(end) * 1000:.1f} us")
+
+
+LINEAR = """
+func.func @layer(%x: !dynamic_graph.rows<token, 256xbf16>, %ids: tensor<?x2xi32>,
+                 %tw: tensor<?x2xf32>, %matrix: !dynamic_graph.weight<expert, 256x256xbf16>)
+    -> !dynamic_graph.rows<token, 256xbf16>
+    attributes {jq.ranks = 1 : i64, jq.placement = [[0], [0], [0]], jq.max_tokens = 1024 : i64} {
+  %r = dynamic_graph.exchange %x by %ids : (!dynamic_graph.rows<token, 256xbf16>, tensor<?x2xi32>)
+      -> !dynamic_graph.rows<routed, 256xbf16>
+  %a = dynamic_graph.contract %r, %matrix : (!dynamic_graph.rows<routed, 256xbf16>,
+      !dynamic_graph.weight<expert, 256x256xbf16>) -> !dynamic_graph.rows<routed, 256xf32>
+  %o = dynamic_graph.encode %a : (!dynamic_graph.rows<routed, 256xf32>)
+      -> !dynamic_graph.rows<routed, 256xbf16>
+  %y = dynamic_graph.reduce %o by %ids weights %tw : (!dynamic_graph.rows<routed, 256xbf16>,
+      tensor<?x2xi32>, tensor<?x2xf32>) -> !dynamic_graph.rows<token, 256xbf16>
+  return %y : !dynamic_graph.rows<token, 256xbf16>
+}
+"""
+
+
+@pytest.mark.parametrize("structure", ["linear", "unary", "shared"])
+def test_structure(structure: str) -> None:
+    torch.manual_seed(13)
+    enc = jq.Encoding(jq.DType.bf16)
+
+    def matrix(n: int, h: int) -> Tensor:
+        return torch.randn(n, h, 256, device="cuda", dtype=torch.bfloat16) / 16
+
+    if structure == "linear":
+        graph = LINEAR
+        weights = {"matrix": matrix(3, 256)}
+    else:
+        shared = structure == "shared"
+        expr = jq.ScalarExpr.trace(
+            (lambda x, y: torch.sigmoid(x) * y) if shared else (lambda x: torch.sigmoid(x))
+        )
+        graph = jq.MoESpec(
+            256, 256, 3, 2, expr, enc, enc, 256 if shared else None, 1, ((0,),) * 3, 1024
+        )
+        weights = {"w13": matrix(3, 256 * expr.arity), "w2": matrix(3, 256)}
+        if shared:
+            weights.update(sw13=matrix(1, 512), sw2=matrix(1, 256))
+    engine = jq.Engine(jq.compile(graph, gpu="sm90"))
+    engine.set_layer(0, weights)
+    for n in (1, 64, 1024):
+        x = matrix(1, n)[0]
+        logits, ids = torch.rand(n, 3, device="cuda").topk(2)
+        ids = ids.int()
+        tw = logits.softmax(-1)
+        if structure == "linear":
+            raw = (x.float() @ weights["matrix"].float().transpose(1, 2)).bfloat16()
+            slots = raw[ids, torch.arange(n, device="cuda")[:, None]]
+            expected = (slots.float() * tw[..., None]).sum(1).bfloat16()
+        else:
+            expected = reference.moe_experts(graph, x, ids, tw, weights)
+        assert_close_to_reference(engine.forward(0, x, ids, tw), expected, jq.DType.bf16)

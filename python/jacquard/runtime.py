@@ -1,4 +1,6 @@
-"""Resident kernel lifetime, layer bindings and per-engine workspace."""
+"""Bind tensors and CUDA tensor maps using the compiled parameter layout."""
+
+import struct
 
 import torch
 from torch import Tensor
@@ -9,73 +11,109 @@ from .packer import pack
 
 
 class Engine:
-    def __init__(self, artifact: Artifact, device: int) -> None:
-        if device != artifact.device:
-            raise ValueError(f"Engine: device {device}, compiled for {artifact.device}")
-        self.device = torch.device("cuda", device)
-        self.spec = artifact.spec
-        self.layers: dict[int, tuple[Tensor, Tensor]] = {}
-        layout = artifact.layout
+    def __init__(self, artifact: Artifact) -> None:
+        self.device = torch.device("cuda", artifact.device)
+        self.layout = layout = artifact.layout
+        self.layers: dict[int, tuple[bytearray, dict[int, Tensor]]] = {}
+        self.rank = 0
+        self.round = 0
+        if layout["ranks"] != 1:
+            raise ValueError("Engine: missing process group")
         with torch.cuda.device(self.device):
-            self.workspace = torch.empty(layout["workspace"], dtype=torch.uint8, device=self.device)
-            self.clear = self.workspace[: layout["clear_bytes"]]
+            self.local = torch.zeros(layout["workspace"], dtype=torch.uint8, device=self.device)
+            self.window = torch.zeros(layout["window"], dtype=torch.uint8, device=self.device)
             self.windows = torch.tensor(
-                [self.workspace.data_ptr()], device=self.device, dtype=torch.int64
+                [self.window.data_ptr()], device=self.device, dtype=torch.int64
             )
+            self.stream = torch.cuda.current_stream(self.device)
             self.kernel = _C.Kernel(
                 artifact.cubin, layout["sms"], layout["threads"], layout["smem"]
             )
-            self.stream = torch.cuda.current_stream(self.device)
+        self.params = layout["params"]
+        self.inputs = sorted(
+            (p for p in self.params if p["source"] == "input"), key=lambda p: p["index"]
+        )
+        self.output = next(p for p in self.params if p["source"] == "output")
+
+    def _map(self, args: bytearray, p: dict, ptr: int, height: int) -> None:
+        data = _C.tensor_map(ptr, p["bits"], p["columns"], height, p["stride"], p["rows"])
+        start = p["offset"]
+        args[start : start + len(data)] = data
 
     def set_layer(self, layer: int, weights: dict[str, Tensor]) -> None:
-        spec = self.spec
-        shape = (spec.num_experts, spec.intermediate, spec.hidden)
-
-        def matrix(key: str, size: tuple[int, ...]) -> Tensor:
-            w = weights[key]
-            if w.dtype != torch.bfloat16 or w.shape != size:
-                raise ValueError(f"set_layer: {key} expects bf16 {size}, got {w.dtype} {w.shape}")
-            return w.to(self.device).contiguous()
-
+        args = bytearray(self.layout["arg_bytes"])
+        bound = {}
         with torch.cuda.stream(self.stream):
-            self.layers[layer] = (
-                pack(matrix("gate", shape), matrix("up", shape), 8),
-                matrix("down", (shape[0], shape[2], shape[1])),
-            )
+            for i, p in enumerate(self.params):
+                kind = p["source"]
+                if kind in ("weight", "scale"):
+                    w = weights[p["key"]]
+                    parent = p if kind == "weight" else self.params[p["parent"]]
+                    n = self.layout["owners"].count(self.rank) if parent["expert"] else 1
+                    h, k = parent["height"], parent["columns"]
+                    dtype = torch.bfloat16 if parent["bits"] == 16 else torch.float8_e4m3fn
+                    if kind == "scale":
+                        h, k = (h + p["rows"] - 1) // p["rows"], (k + p["cols"] - 1) // p["cols"]
+                        dtype = torch.float32
+                    if w.dtype != dtype or w.shape != (n, h, k):
+                        raise ValueError(
+                            f"set_layer: {p['key']} expected {dtype} {(n, h, k)}, "
+                            f"got {w.dtype} {w.shape}"
+                        )
+                    w = w.to(self.device).contiguous()
+                    if p.get("pack"):
+                        w = pack(*w.chunk(2, dim=1), p["pack"])
+                    bound[i] = w
+                    struct.pack_into("Q", args, p["offset"], w.data_ptr())
+                elif kind == "tma":
+                    j = p["parent"]
+                    if j < 0:
+                        base = self.local if p["base"] == "local" else self.window
+                        self._map(args, p, base.data_ptr() + p["address"], p["height"])
+                    elif j in bound:
+                        self._map(args, p, bound[j].data_ptr(), bound[j].size(0) * bound[j].size(1))
+                elif kind in ("local", "windows"):
+                    struct.pack_into("Q", args, p["offset"], getattr(self, kind).data_ptr())
+                elif kind == "rank":
+                    struct.pack_into("I", args, p["offset"], self.rank)
+        self.layers[layer] = args, bound
 
     def forward(self, layer: int, x: Tensor, topk_ids: Tensor, topk_weights: Tensor) -> Tensor:
+        args, _ = self.layers[layer]
         n = x.size(0)
-        if not 0 < n <= self.spec.max_tokens:
-            raise ValueError(f"forward: tokens {n} outside [1, {self.spec.max_tokens}]")
-        for name, t, dtype, width in (
-            ("x", x, torch.bfloat16, self.spec.hidden),
-            ("topk_ids", topk_ids, torch.int32, self.spec.top_k),
-            ("topk_weights", topk_weights, torch.float32, self.spec.top_k),
+        if not 0 <= n <= self.layout["limit"]:
+            raise ValueError(f"forward: tokens={n}, limit={self.layout['limit']}")
+        tensors = (x, topk_ids, topk_weights)
+        for p, t, dtype in zip(
+            self.inputs, tensors, (torch.bfloat16, torch.int32, torch.float32), strict=True
         ):
             if (
                 t.device != self.device
                 or t.dtype != dtype
-                or t.shape != (n, width)
+                or t.shape != (n, p["columns"])
                 or not t.is_contiguous()
             ):
                 raise ValueError(
-                    f"forward: {name} requires contiguous {dtype} [{n},{width}] on {self.device}"
+                    f"forward: {p['key']} requires contiguous {dtype} "
+                    f"[{n},{p['columns']}] on {self.device}"
                 )
-        first, second = self.layers[layer]
+            struct.pack_into("Q", args, p["offset"], t.data_ptr())
         with torch.cuda.device(self.device):
             if torch.cuda.current_stream() != self.stream:
                 raise RuntimeError("forward: use the engine's creation stream")
-            y = torch.empty_like(x)
-            self.clear.zero_()
-            self.kernel.launch(
-                self.stream.cuda_stream,
-                x.data_ptr(),
-                topk_ids.data_ptr(),
-                topk_weights.data_ptr(),
-                first.data_ptr(),
-                second.data_ptr(),
-                y.data_ptr(),
-                self.windows.data_ptr(),
-                n,
-            )
+            y = x.new_empty((n, self.output["columns"]))
+            struct.pack_into("Q", args, self.output["offset"], y.data_ptr())
+            self.round += 1
+            for p in self.params:
+                kind = p["source"]
+                if kind in ("tokens", "round"):
+                    struct.pack_into("I", args, p["offset"], self.round if kind == "round" else n)
+                elif kind == "tma" and p["parent"] >= 0 and n:
+                    source = self.params[p["parent"]]
+                    if source["source"] == "input":
+                        self._map(args, p, tensors[source["index"]].data_ptr(), n)
+            self.local[: self.layout["clear"]].zero_()
+            start = self.layout["counts"]
+            self.window[start : start + 4 * self.layout["local_experts"]].zero_()
+            self.kernel.launch(self.stream.cuda_stream, args)
             return y

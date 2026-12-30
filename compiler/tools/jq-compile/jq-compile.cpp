@@ -10,6 +10,22 @@
 #include "llvm/Support/JSON.h"
 using namespace mlir;
 namespace cl = llvm::cl;
+static llvm::json::Value json(Attribute attr) {
+  if (auto i = dyn_cast<IntegerAttr>(attr))
+    return i.getInt();
+  if (auto s = dyn_cast<StringAttr>(attr))
+    return s.str();
+  if (auto list = dyn_cast<ArrayAttr>(attr)) {
+    llvm::json::Array a;
+    for (auto v : list)
+      a.push_back(json(v));
+    return a;
+  }
+  llvm::json::Object d;
+  for (auto field : cast<DictionaryAttr>(attr))
+    d[field.getName().strref()] = json(field.getValue());
+  return d;
+}
 int main(int argc, char **argv) {
   cl::opt<std::string> input(cl::Positional, cl::Required), gpu("gpu", cl::Required), link("link"),
       tile("tile"), schedule("schedule"), ops("ops", cl::Required), out("output", cl::Required);
@@ -26,7 +42,7 @@ int main(int argc, char **argv) {
   PassManager pm(&ctx);
   pm.addPass(jq::createAttachSpecs({gpu, link, sms, ranks}));
   pm.addPass(jq::createGraphToTile());
-  pm.addPass(jq::createTileDecompose({tile}));
+  pm.addPass(jq::createTileDecompose({ops, tile}));
   pm.addPass(jq::createTileEvents());
   pm.addPass(jq::createTileToWarp({schedule}));
   pm.addPass(jq::createCheckSchedule({ops}));
@@ -34,9 +50,6 @@ int main(int argc, char **argv) {
   pm.addPass(jq::createEmitCuda({out}));
   if (failed(pm.run(*m)))
     return 1;
-  llvm::json::Object layout;
   auto plan = *m->getOps<heddle::execplan::Plan>().begin();
-  for (auto field : plan.getLayout())
-    layout[field.getName().strref()] = cast<IntegerAttr>(field.getValue()).getInt();
-  llvm::outs() << llvm::json::Value(std::move(layout)) << "\n";
+  llvm::outs() << json(plan.getLayout()) << "\n";
 }

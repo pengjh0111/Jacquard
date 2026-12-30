@@ -1,28 +1,37 @@
 #include "jq/registry/ops.h"
 #include <fstream>
 #include <iostream>
-
 int main(int argc, char **argv) {
   if (argc != 2) {
-    std::cerr << "Usage: jq-lib-manifest OUTPUT.json\n";
+    std::cerr << "usage: jq-lib-manifest OUTPUT.json\n";
     return 2;
   }
-  std::ofstream file(argv[1]);
-  file << "{\"ops\":[\n";
-  const char *separator = "";
-  for (auto op : jq::reg::ops) {
-    file << separator << R"({"arch":"sm_90a","tile":[64,128],"groups":2,"action":")" << op.action
-         << R"(","input":")" << op.input << R"(","output":")" << op.output << R"(","from":")"
-         << op.from << R"(","to":")" << op.to << R"(","header":")" << op.header << R"(","cpp":")"
-         << op.cpp << R"(","registers":)" << op.regs << R"(,"split":)" << op.split << R"(,"copy":")"
-         << op.copy << R"(","shared":)" << std::boolalpha << op.shared << "}";
-    separator = ",\n";
+  std::ofstream f(argv[1]);
+  f << "{\"ops\":[\n";
+  const char *sep = "";
+  for (const auto &o : jq::reg::ops) {
+    f << sep << "{";
+    auto text = [&](const char *key, std::string_view v) {
+      f << '"' << key << "\":\"" << v << "\",";
+    };
+    text("action", o.action);
+    text("input", o.input);
+    text("output", o.output);
+    text("from", o.from);
+    text("to", o.to);
+    text("header", o.header);
+    text("cpp", o.cpp);
+    text("arch", o.arch);
+    text("transport", o.transport);
+    text("read", o.read);
+    text("write", o.write);
+    f << "\"registers\":" << o.registers << ",\"rows\":" << o.rows << ",\"cols\":" << o.cols
+      << ",\"partition\":\"" << (o.rows == 64 ? "columns" : "rows")
+      << "\",\"scratch\":" << o.scratch << ",\"barriers\":" << o.barriers
+      << ",\"arrivals\":" << o.arrivals << "}";
+    sep = ",\n";
   }
-  file << "\n]}\n";
-  file.close();
-  if (file.fail()) {
-    std::cerr << "jq-lib-manifest: could not write " << argv[1] << '\n';
-    return 1;
-  }
-  return 0;
+  f << "\n]}\n";
+  f.close();
+  return !f;
 }

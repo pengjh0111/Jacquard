@@ -75,8 +75,15 @@ public:
         return a.emitError("R5 duplicate action ") << a.getId();
     }
     int phase = 0, position = 0;
+    bool specialized = false;
     for (auto p : s.getBody().getOps<Phase>()) {
-      if ((phase == 1) != bool(p.getOverAttr()))
+      for (auto a : m.getOps<Action>())
+        if (a.getDomain() != Domain::tokens && p.getOverAttr() &&
+            llvm::is_contained(p.getOverAttr(), a.getGroupAttr()))
+          specialized = true;
+      if (specialized)
+        p->setAttr("specialized", b.getUnitAttr());
+      if (!p.getOverAttr() || p.getOverAttr().empty())
         return p.emitError("R5 invalid iteration domain for ") << p.getIdAttr();
       if (auto over = p.getOverAttr()) {
         int i = 0;
@@ -84,7 +91,7 @@ public:
           if (!order.try_emplace(stage, ++i).second)
             return p.emitError("R5 duplicate stage ") << stage;
       }
-      DenseMap<Attribute, int> previous;
+      DenseSet<Attribute> used;
       for (auto &op : p.getBody().front())
         if (!isa<Do>(op))
           return op.emitError("jq-check-schedule: expected warp.do");
@@ -96,26 +103,17 @@ public:
           if (!a || assigned.count(id))
             return d.emitError("R5 unknown or repeated action ") << id;
           auto kind = a.getKind();
-          int expected = kind == Kind::encode || kind == Kind::count ? 0
-                         : kind == Kind::combine                     ? 2
-                                                                     : 1;
-          if (phase != expected)
-            return d.emitError("R5 ") << id << " needs phase " << expected << ", got " << phase;
-          int index = 0;
-          if (a.getStage()) {
-            index = order.lookup(FlatSymbolRefAttr::get(a.getId().getRootReference()));
-            if (!index)
-              return d.emitError("R5 missing tile order for ") << id;
-          }
+          auto group = a.getGroupAttr();
+          if (!llvm::is_contained(p.getOverAttr(), group))
+            return d.emitError("R5 missing group for ") << id;
+          used.insert(group);
+          int index = order.lookup(group);
           assigned[id] = {phase, index, ++position, d.getRoles()};
           DenseSet<Attribute> unique;
           for (auto rid : d.getRoles()) {
             auto r = roles.lookup(rid);
             if (!r || !unique.insert(rid).second)
               return d.emitError("R1 unknown or repeated role ") << rid;
-            if (previous[rid] > index)
-              return d.emitError("R5 ") << id << " scheduled after later tile on " << rid;
-            previous[rid] = index;
             if (kind == Kind::mma || kind == Kind::finish) {
               auto unit = gpu.get("mma", kind == Kind::mma ? "issue_warps" : "drain_warps");
               if (r.getWarps() % unit || r->getAttrOfType<IntegerAttr>("start").getInt() % unit)
@@ -123,7 +121,8 @@ public:
                                           << rid << " has " << r.getWarps();
             }
             if (auto leaf = a->getAttrOfType<DictionaryAttr>("leaf")) {
-              auto need = integer(leaf, "registers"), have = phase ? int64_t(r.getRegs()) : launch;
+              auto need = integer(leaf, "registers"),
+                   have = specialized ? int64_t(r.getRegs()) : launch;
               if (need > have)
                 return d.emitError("R3 ")
                        << id << " needs " << need << " registers, " << rid << " has " << have;
@@ -131,10 +130,11 @@ public:
           }
         }
       }
+      if (used.size() != p.getOverAttr().size())
+        return p.emitError("R5 unbound iteration group in ") << p.getOverAttr();
       ++phase;
     }
-    if (phase != 3)
-      return s.emitError("R5 expected 3 phases, got ") << phase;
+
     for (auto a : m.getOps<Action>()) {
       if (!assigned.count(a.getId()))
         return a.emitError("R5 missing assignment for ") << a.getId();
@@ -143,7 +143,7 @@ public:
         if (!v.getArrival()) {
           auto buf = m.lookupSymbol<Buffer>(v.getBuffer().getValue());
           if (!buf || !buf.getArgument())
-            return a.emitError("R5 ") << a.getId() << " needs writer for " << v.getBuffer();
+            return a.emitError("R5 ") << a.getId() << " missing arrival for " << v.getBuffer();
           continue;
         }
         auto writers = v.getArrival().getAs<ArrayAttr>("writers");
@@ -175,16 +175,11 @@ public:
           if (v.getPlace() != Place::peer)
             continue;
           auto link = m->getAttrOfType<DictionaryAttr>("jq.link");
-          StringRef need = pages == a.getReads()        ? "bulk_read"
-                           : a.getKind() == Kind::count ? "atomic"
-                                                        : "store";
+          StringRef need = pages == a.getReads() ? "bulk_read" : "store";
           auto access = link ? link.getAs<ArrayAttr>("access") : ArrayAttr{};
           if (!access || v.getLink() != link.getAs<StringAttr>("name") ||
-              !llvm::is_contained(access, b.getStringAttr(need)) ||
-              !llvm::is_contained(access, b.getStringAttr("atomic")) ||
-              !llvm::is_contained(access, b.getStringAttr("store")))
-            return a.emitError("R7 ") << a.getId() << " needs " << need
-                                      << " plus store and atomic, available " << access;
+              !llvm::is_contained(access, b.getStringAttr(need)))
+            return a.emitError("R7 ") << a.getId() << " needs " << need << ", available " << access;
         }
       if (a.getKind() == Kind::mma) {
         auto x = view(a.getReads()), w = view(a.getReads(), 1);
@@ -213,13 +208,15 @@ public:
       }
     }
     auto groups = integer(tile, "groups");
-    int64_t smem = integer(tile, "smem") + integer(tile, "stages") * 2 * sizeof(uint64_t);
+    int64_t named = 1 + groups + roles.size() + integer(tile, "barriers");
+    int64_t smem = integer(tile, "smem") + integer(tile, "scratch") +
+                   integer(tile, "stages") * 2 * sizeof(uint64_t);
     int64_t tmem = gpu.tmem() ? integer(tile, "rows") * integer(tile, "cols") * 4 : 0;
     if (smem > gpu.get("memory", "smem") || tmem > gpu.get("memory", "tmem"))
       return s.emitError("R4 ") << s.getIdAttr() << " needs smem " << smem << ", tmem " << tmem
                                 << ", available " << gpu.section("memory");
-    if (groups + 1 > gpu.get("barriers", "named"))
-      return s.emitError("R6 ") << s.getIdAttr() << " needs " << groups + 1
+    if (named > gpu.get("barriers", "named"))
+      return s.emitError("R6 ") << s.getIdAttr() << " needs " << named
                                 << " named barriers, available " << gpu.get("barriers", "named");
     s->setAttr("smem", b.getI64IntegerAttr(smem));
     s->setAttr("tmem", b.getI64IntegerAttr(tmem));

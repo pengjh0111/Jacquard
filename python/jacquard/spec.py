@@ -30,11 +30,13 @@ class Encoding:
 
 @dataclass(frozen=True)
 class ScalarExpr:
-    # Operands are indices into the two inputs followed by earlier results.
+    # Operands are indices into the inputs followed by earlier results.
     instructions: tuple[tuple[str, tuple[int, ...]], ...]
 
+    arity: int = 2
+
     @classmethod
-    def trace(cls, fn: Callable[[Tensor, Tensor], Tensor]) -> "ScalarExpr":
+    def trace(cls, fn: Callable[..., Tensor]) -> "ScalarExpr":
         ops = {F.silu: "silu", operator.mul: "mul", operator.add: "add", torch.sigmoid: "sigmoid"}
         slots: dict[fx.Node, int] = {}
         steps = []
@@ -49,10 +51,10 @@ class ScalarExpr:
             elif (
                 node.op == "output"
                 and steps
-                and len(slots) == 2 + len(steps)
+                and len(slots) - len(steps) in (1, 2)
                 and slots.get(node.args[0]) == len(slots) - 1
             ):
-                return cls(tuple(steps))
+                return cls(tuple(steps), len(slots) - len(steps))
             else:
                 raise ValueError(f"activation: unsupported operation {node.target}")
         raise ValueError("activation: missing output")
@@ -81,6 +83,8 @@ class MoESpec:
                 f"MoESpec: invalid top_k={self.top_k}, experts={self.num_experts}, "
                 f"ranks={self.ranks}, max_tokens={self.max_tokens}"
             )
+        if any(len(hosts) > 1 for hosts in self.placement):
+            raise ValueError("MoESpec: expert replicas require dynamic scheduling")
         if len(self.placement) != self.num_experts or any(
             not hosts or len(set(hosts)) != len(hosts) or min(hosts) < 0 or max(hosts) >= self.ranks
             for hosts in self.placement

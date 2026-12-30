@@ -1,15 +1,18 @@
 #pragma once
-#include <cstdint>
+#include "jq/l1/program.cuh"
 namespace jq::l2::route {
-template <int Experts> struct RowsByExpert {
-  __device__ __forceinline__ static void run(const int32_t *ids, int pairs, uint32_t *rows,
-                                             uint32_t *counts, int worker, int workers) {
-    for (int i = blockIdx.x * workers + worker; i < pairs; i += gridDim.x * workers) {
-      int expert = ids[i];
-      if (unsigned(expert) >= Experts)
+template <class C, class Map, int Split> struct Count {
+  template <class X, class R, class N>
+  __device__ __forceinline__ static void run(Context<C> &c, X x, R rows, N counts) {
+    for (int j = c.worker; j < C::top; j += c.workers) {
+      int pair = c.token * C::top + j;
+      int e = x.template ptr<int>()[pair];
+      if (unsigned(e) >= C::experts)
         __trap();
-      int pos = atomicAdd(counts + expert, 1u);
-      rows[expert * pairs + pos] = i;
+      int i = atomicAdd(counts.template ptr<unsigned>() + e, 1u);
+      if (i >= C::limit)
+        __trap();
+      rows.template ptr<unsigned>()[e * C::limit + i] = pair;
     }
   }
 };

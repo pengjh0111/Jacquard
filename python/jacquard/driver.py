@@ -18,10 +18,9 @@ from .spec import MoESpec
 
 @dataclass(frozen=True)
 class Artifact:
-    spec: MoESpec
     device: int
     cubin: bytes
-    layout: dict[str, int]
+    layout: dict
 
 
 def _run(args: list) -> str:
@@ -32,7 +31,7 @@ def _run(args: list) -> str:
 
 
 def compile(
-    spec: MoESpec,
+    spec: MoESpec | str,
     gpu: str,
     *,
     link: str | None = None,
@@ -57,7 +56,20 @@ def compile(
         layer = Path(tmp) / "layer.mlir"
         source = layer.with_suffix(".cu")
         cubin = layer.with_suffix(".cubin")
-        layer.write_text(import_layer(spec))
+        graph = import_layer(spec) if isinstance(spec, MoESpec) else spec
+        match = re.search(r"jq\.ranks\s*=\s*(\d+)", graph)
+        if not match:
+            raise ValueError("dynamic_graph: expected jq.ranks")
+        if "jq.names" not in graph:
+            signature = graph.split("attributes", 1)[0]
+            names = re.findall(r"%([a-zA-Z0-9_]+)\s*:", signature)
+            graph = re.sub(
+                r"attributes\s*\{",
+                "attributes {jq.names = " + json.dumps(names) + ", ",
+                graph,
+                count=1,
+            )
+        layer.write_text(graph)
         args = [
             root / "bin/jq-compile",
             layer,
@@ -66,7 +78,7 @@ def compile(
             "--sms",
             str(sms),
             "--ranks",
-            str(spec.ranks),
+            match[1],
             "--ops",
             root / "data/ops.json",
             "--output",
@@ -100,4 +112,4 @@ def compile(
             r"\bC75(?:09|10)\b|\b[1-9]\d* bytes (?:stack frame|spill)", log
         ) or not re.search(r"0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads", log):
             raise RuntimeError(f"jacquard: unsafe or missing ptxas resource report\n{log}")
-        return Artifact(spec, device, cubin.read_bytes(), layout)
+        return Artifact(device, cubin.read_bytes(), layout)

@@ -1,15 +1,29 @@
 #pragma once
-#include <cstdint>
+#include "jq/l1/program.cuh"
 namespace jq::l2::route {
-template <class T, int Hidden, int K> struct CombineRows {
-  __device__ __forceinline__ static void run(const float *slots, const float *weights, T *out,
-                                             int tokens, int worker, int workers) {
-    for (int i = blockIdx.x * workers + worker; i < tokens * Hidden; i += gridDim.x * workers) {
-      int base = i / Hidden * K;
-      float value = 0;
-      for (int j = 0; j < K; ++j)
-        value += weights[base + j] * slots[int64_t(base + j) * Hidden + i % Hidden];
-      out[i] = T(value);
+template <class C, class Map, int Split> struct Combine {
+  template <class X, class W, class Ids, class Y>
+  __device__ __forceinline__ static void run(Context<C> &c, X x, W weights, Ids, Y y) {
+    sum(c, x, weights, nullptr, y);
+  }
+  template <class X, class W, class Ids, class Shared, class Y>
+  __device__ __forceinline__ static void run(Context<C> &c, X x, W weights, Ids, Shared shared,
+                                             Y y) {
+    sum(c, x, weights, shared.template ptr<BF16>(), y);
+  }
+  template <class X, class W, class Y>
+  __device__ __forceinline__ static void sum(Context<C> &c, X x, W weights, const BF16 *shared,
+                                             Y y) {
+    for (int col = c.worker; col < Y::columns; col += c.workers) {
+      int i = c.token * Y::columns + col;
+      float acc = shared ? float(shared[i]) : 0;
+#pragma unroll
+      for (int j = 0; j < C::top; j++) {
+        int p = c.token * C::top + j;
+        acc += weights.template ptr<float>()[p] *
+               float(x.template ptr<BF16>()[int64_t(p) * X::columns + col]);
+      }
+      y.template ptr<BF16>()[i] = BF16(acc);
     }
   }
 };

@@ -43,11 +43,11 @@ Stop and fix the interface when one of these appears:
 | Part | State |
 | --- | --- |
 | Front end, dynamic_graph | Qwen3-MoE and GLM-4.5 checkpoints import. The activation is traced. |
-| tileview, events | Lowering and dependencies work. Column axis, source ranks and weight packing are missing. |
-| warp schedule | R1 to R8 work. Phases are still tied to action kinds. |
-| execplan, emitter | BF16 gate/up/down layers on one GPU. The emitter does not follow the IR yet. |
-| jq-lib | BF16 leaf ops for sm90. |
-| Runtime | One GPU. |
+| tileview, events | Views carry column axes, rank scope, scale layout and weight packing. |
+| warp schedule | Iteration groups follow the schedule. R1 to R8 check resources and dependencies. |
+| execplan, emitter | The emitter prints execplan instructions for four BF16 layer structures. |
+| jq-lib | BF16, TMA for contiguous pages and gathers for indexed rows. |
+| Runtime | One GPU with manifest-driven parameter and descriptor binding. |
 | Serving | Not started. |
 
 ## Tasks
@@ -60,9 +60,9 @@ Stop and fix the interface when one of these appears:
 - [x] BF16 layer on one GPU
 
 ### 2. IR-driven code, FP8, multiple GPUs
-- [ ] Views carry the column axis, source ranks, scales and weight packing
-- [ ] execplan is a program, the emitter prints it op by op
-- [ ] Four layer structures run through one emitter
+- [x] Views carry the column axis, source ranks, scales and weight packing
+- [x] execplan is a program, the emitter prints it op by op
+- [x] Four layer structures run through one emitter
 - [ ] FP8 leaf ops, two tile shapes, Qwen3 and GLM on one GPU
 - [ ] Symmetric windows, two flags per rank pair, pull and return
 - [ ] Correct results at two rank counts, timings next to the reference kernel

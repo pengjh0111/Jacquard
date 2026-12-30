@@ -7,8 +7,8 @@ def Buffer : Op<TileView_Dialect,"buffer",[Symbol]> {
 }
 def Action : Op<TileView_Dialect,"action"> {
   let arguments = (ins SymbolRefAttr:$id,KindAttr:$kind,TypedArrayAttrBase<View,"read pages">:$reads,
-      TypedArrayAttrBase<View,"written pages">:$writes,I64Attr:$stage);
+      TypedArrayAttrBase<View,"written pages">:$writes,DomainAttr:$domain,FlatSymbolRefAttr:$group);
   let regions = (region AnyRegion:$scalar);
-  let assemblyFormat = "$id $kind `read` $reads `write` $writes (`scalar` $scalar^)? attr-dict";
+  let assemblyFormat = "$id $kind $domain `group` $group `read` $reads `write` $writes (`scalar` $scalar^)? attr-dict";
   let hasVerifier = 1;
 }

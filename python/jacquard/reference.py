@@ -18,17 +18,17 @@ def moe_experts(
         def linear(x: Tensor, name: str) -> Tensor:
             return F.linear(x.float(), weights[prefix + name][expert].float())
 
-        values = [linear(rows, "gate"), linear(rows, "up")]
+        values = list(linear(rows, "w13").chunk(spec.activation.arity, dim=-1))
         for op, args in spec.activation.instructions:
             values.append(ops[op](*(values[a] for a in args)))
-        return linear(values[-1].to(x.dtype), "down")
+        return linear(values[-1].to(x.dtype), "w2").to(x.dtype)
 
-    slots = x.new_empty((*topk_ids.shape, x.size(1)), dtype=torch.float32)
+    slots = x.new_empty((*topk_ids.shape, x.size(1)))
     for e in range(spec.num_experts):
         row, j = torch.where(topk_ids == e)
         if row.numel():
             slots[row, j] = project(x[row], e, "")
-    y = (slots * topk_weights[..., None]).sum(dim=1)
+    y = (slots.float() * topk_weights[..., None]).sum(dim=1)
     if spec.shared_intermediate:
-        y += project(x, 0, "shared_")
+        y += project(x, 0, "s")
     return y.to(x.dtype)

@@ -5,22 +5,9 @@
 #include "jq/l0/tma_ext.cuh"
 #include "jq/l1/rows.cuh"
 #include "jq/l1/swizzle.cuh"
-#include "jq/registry/traits.h"
 
 namespace jq::l2::mem {
 template <class T, int N, int PageK> struct TmaRows {
-  static constexpr reg::OpTraits kTraits{
-      .name = "tma_rows",
-      .cls = "mem",
-      .header = "jq/l2/mem/tma_rows.cuh",
-      .cpp = "jq::l2::mem::TmaRows",
-      .requirements = R"({"copy.tma":true})",
-      .params =
-          R"({"T":["bf16","f16"],"N":{"min":8,"max":256,"step":8},"BK_bytes":[128],"index":["pair"]})",
-      .stream = "activations",
-      .implements = "warp.fill.act",
-      .templ = "T,N,PageK",
-      .fill = "tma"};
 
   // A descriptor covers only the live span. Reading through the end of that
   // span would race the next expert's independently published hidden rows.

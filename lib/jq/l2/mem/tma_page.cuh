@@ -2,20 +2,10 @@
 #include "jq/l0/tma.cuh"
 #include "jq/l0/tma_ext.cuh"
 #include "jq/l1/swizzle.cuh"
-#include "jq/registry/traits.h"
 
 namespace jq::l2::mem {
 template <class T, int Rows, int PageK> struct TmaPage {
-  static constexpr reg::OpTraits kTraits{
-      .name = "tma_page",
-      .cls = "mem",
-      .header = "jq/l2/mem/tma_page.cuh",
-      .cpp = "jq::l2::mem::TmaPage",
-      .requirements = R"({"copy.tma":true})",
-      .params = R"({"T":["bf16","f16"],"Rows":[64,128],"PageK":[64,128,256]})",
-      .implements = "warp.fill.weight",
-      .templ = "T,Rows,PageK",
-      .fill = "tma"};
+
   static constexpr int span = swizzleSpanBytes / sizeof(T);
   static_assert(PageK % span == 0);
   template <int BoxRows = Rows>

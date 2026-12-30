@@ -39,4 +39,11 @@ config.environment["PYTHONPATH"] = os.path.abspath(
     os.path.join(config.test_source_root, "../../python")
 )
 config.substitutions.insert(0, ("%layer", "%python %inputs/layer.py"))
-config.substitutions.append(("%tile", "--jq-graph-to-tile --jq-tile-decompose --jq-tile-events"))
+config.substitutions.append(
+    (
+        "%tile",
+        "--jq-graph-to-tile --jq-tile-decompose=ops="
+        + shlex.quote(config.jq_ops)
+        + " --jq-tile-events",
+    )
+)

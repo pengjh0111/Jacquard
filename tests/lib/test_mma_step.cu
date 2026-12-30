@@ -2,7 +2,7 @@
 #include "jq/l0/fence.cuh"
 #include "jq/l1/rows.cuh"
 #include "jq/l2/mma/mma_step.cuh"
-#include "jq/l2/xform/epi_store_f32.cuh"
+
 #include <vector>
 
 namespace {
@@ -41,8 +41,13 @@ template <class T, int S, int N, int K> __global__ void multiply(float *output) 
   chain.fence();
 #pragma unroll
   for (int i = 0; i < S; ++i)
-    jq::l2::xform::EpiStoreF32<m, N>::run(chain.acc[i], i, output, S * m, jq::Dense{0}, N, 0,
-                                          S * m);
+    for (int j = 0; j < N / 8; ++j)
+      for (int r = 0; r < 2; ++r)
+        for (int k = 0; k < 2; ++k) {
+          int row = i * m + threadIdx.x / 32 * 16 + threadIdx.x % 32 / 4 + 8 * r;
+          int col = j * 8 + threadIdx.x % 4 * 2 + k;
+          output[col * S * m + row] = chain.acc[i][j * 4 + r * 2 + k];
+        }
 }
 
 template <class T, int S, int N, int K> bool test() {

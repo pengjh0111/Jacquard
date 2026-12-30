@@ -12,12 +12,13 @@ using namespace mlir;
 
 namespace heddle::tileview {
 void TileViewDialect::initialize() {
-  addAttributes<KindAttr, ViewAttr>();
+  addAttributes<KindAttr, DomainAttr, ViewAttr>();
   addOperations<Action, Buffer>();
 }
 LogicalResult ViewAttr::verify(function_ref<InFlightDiagnostic()> diag, FlatSymbolRefAttr buffer,
-                               Rows, int64_t start, int64_t width, Place place, Type element,
-                               DenseI64ArrayAttr scale, StringAttr link, DictionaryAttr) {
+                               Rows, Rows, Axis, int64_t start, int64_t width, Place place,
+                               Type element, DenseI64ArrayAttr scale, StringAttr link,
+                               DictionaryAttr) {
   if ((place == Place::peer) != bool(link) || (link && link.empty()))
     return diag() << "invalid peer link for " << buffer;
   if (start < 0 || width <= 0 || width > page)

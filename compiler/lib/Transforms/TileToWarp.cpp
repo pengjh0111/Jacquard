@@ -32,34 +32,32 @@ public:
       b.clone(file->getBody()->front());
       return;
     }
-    SmallVector<Attribute> open, io, feed, compute, finish, drain, over, roles;
+    SmallVector<Attribute> open, io, feed, compute, finish, drain, over, roles, before, after;
     auto issue = gpu.get("mma", "issue_warps"), read = gpu.get("mma", "drain_warps");
+    int64_t need = gpu.get("registers", "min");
+    bool unknown = false, hasMath = false;
     for (auto a : m.getOps<Action>()) {
-      if (a.getStage()) {
-        auto stage = FlatSymbolRefAttr::get(a.getId().getRootReference());
-        if (!llvm::is_contained(over, stage))
-          over.push_back(stage);
+      if (a.getDomain() == Domain::tokens) {
+        bool input = llvm::none_of(a.getReads().getAsRange<ViewAttr>(),
+                                   [](ViewAttr v) { return bool(v.getArrival()); });
+        (input ? open : drain).push_back(a.getId());
+        (input ? before : after).push_back(a.getGroupAttr());
+        continue;
       }
-      switch (a.getKind()) {
-      case Kind::count:
-      case Kind::encode:
-        open.push_back(a.getId());
-        break;
-      case Kind::copy:
-        (view(a.getReads()).getPlace() == Place::peer ? io : feed).push_back(a.getId());
-        break;
-      case Kind::finish:
-        if (issue != read) {
-          finish.push_back(a.getId());
-          break;
-        }
-        [[fallthrough]];
-      case Kind::mma:
-        compute.push_back(a.getId());
-        break;
-      case Kind::combine:
-        drain.push_back(a.getId());
-        break;
+      if (!llvm::is_contained(over, a.getGroupAttr()))
+        over.push_back(a.getGroupAttr());
+      auto x = view(a.getReads()), y = view(a.getWrites());
+      if (x.getPlace() == Place::acc || y.getPlace() == Place::acc) {
+        (issue != read && x.getPlace() == Place::acc ? finish : compute).push_back(a.getId());
+        hasMath |= a->hasAttr("leaf");
+      } else {
+        (a.getDomain() == Domain::blocks || x.getPlace() == Place::peer ? io : feed)
+            .push_back(a.getId());
+        auto d = a->getAttrOfType<DictionaryAttr>("leaf");
+        if (!d)
+          unknown = true;
+        else
+          need = std::max(need, integer(d, "registers"));
       }
     }
     auto ref = [&](StringRef name) { return FlatSymbolRefAttr::get(&getContext(), name); };
@@ -68,7 +66,18 @@ public:
                        ? issue * integer(m->getAttrOfType<DictionaryAttr>("jq.tile"), "groups")
                        : issue;
     auto threads = (alloc + workers + (issue == read ? 0 : read)) * gpu.get("warp", "lanes");
-    auto s = Schedule::create(b, loc, "base", threads, 168);
+    auto step = gpu.get("registers", "step"), cap = gpu.get("registers", "per_block");
+    auto round = [&](int64_t v) { return std::min(v, gpu.get("registers", "max")) / step * step; };
+    auto launch = round(cap / threads);
+    int64_t loadRegs = unknown ? launch : llvm::alignTo(need, step);
+    auto producers = alloc * gpu.get("warp", "lanes");
+    auto mathRegs =
+        hasMath ? round((launch * threads - producers * loadRegs) / (threads - producers)) : launch;
+    if (mathRegs < gpu.get("registers", "min")) {
+      m.emitError("R3 no registers left after allocating ") << loadRegs << " to producers";
+      return signalPassFailure();
+    }
+    auto s = Schedule::create(b, loc, "base", threads, launch);
     b.setInsertionPointToEnd(&s.getBody().emplaceBlock());
     auto role = [&](StringRef name, int warps, int regs) {
       roles.push_back(ref(name));
@@ -76,11 +85,11 @@ public:
     };
     Role peer, epilogue;
     if (!io.empty())
-      peer = role("io", alloc / 2, 72);
-    auto load = role("feed", alloc - (peer ? peer.getWarps() : 0), 72);
+      peer = role("io", alloc / 2, loadRegs);
+    auto load = role("feed", alloc - (peer ? peer.getWarps() : 0), loadRegs);
     if (issue != read)
-      epilogue = role("finish", read, 216);
-    auto math = role("compute", workers, 216);
+      epilogue = role("finish", read, mathRegs);
+    auto math = role("compute", workers, mathRegs);
     auto phase = [&](StringRef name, ArrayAttr order = {}) {
       auto p = Phase::create(b, loc, ref(name), order);
       p.getBody().emplaceBlock();
@@ -91,7 +100,8 @@ public:
       b.setInsertionPointToEnd(&p.getBody().front());
       Do::create(b, loc, b.getArrayAttr(ids), b.getArrayAttr(actions));
     };
-    assign(phase("open"), roles, open);
+    if (!open.empty())
+      assign(phase("open", b.getArrayAttr(before)), roles, open);
     auto steady = phase("steady", b.getArrayAttr(over));
     if (peer)
       assign(steady, {peer.getIdAttr()}, io);
@@ -99,7 +109,8 @@ public:
     assign(steady, {math.getIdAttr()}, compute);
     if (epilogue)
       assign(steady, {epilogue.getIdAttr()}, finish);
-    assign(phase("drain"), roles, drain);
+    if (!drain.empty())
+      assign(phase("drain", b.getArrayAttr(after)), roles, drain);
   }
 };
 } // namespace

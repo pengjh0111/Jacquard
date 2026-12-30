@@ -1,101 +1,169 @@
-#include "jq/Dialect/Tile/Tile.h"
-#include "jq/Support/TargetSpec.h"
+#include "jq/Support/OpRegistry.h"
 #include "jq/Transforms/Passes.h"
+
 using namespace mlir;
 using namespace heddle::tileview;
 namespace jq {
 #define GEN_PASS_DEF_TILEDECOMPOSE
 #include "jq/Transforms/Passes.h.inc"
 namespace {
+void replace(Action a, bool input, unsigned index, ViewAttr v) {
+  auto arr = input ? a.getReads() : a.getWrites();
+  SmallVector<Attribute> attrs(arr.begin(), arr.end());
+  attrs[index] = v;
+  auto result = ArrayAttr::get(a.getContext(), attrs);
+  if (input)
+    a.setReadsAttr(result);
+  else
+    a.setWritesAttr(result);
+}
 class TileDecompose : public impl::TileDecomposeBase<TileDecompose> {
 public:
   using impl::TileDecomposeBase<TileDecompose>::TileDecomposeBase;
   void runOnOperation() override {
     auto m = getOperation();
     TargetSpec gpu(m);
-    if (!gpu.gpu) {
-      m.emitError("jq-tile-decompose: missing GPU");
-      return signalPassFailure();
-    }
     auto [shape, path] = StringRef(tile.getValue()).split(':');
-    int64_t wantRows = 0, wantCols = 0;
     auto [r, c] = shape.split('x');
-    if ((!shape.empty() && (r.getAsInteger(10, wantRows) || c.getAsInteger(10, wantCols) ||
-                            wantRows <= 0 || wantCols <= 0)) ||
+    int64_t wr = 0, wc = 0;
+    if (!gpu.gpu ||
+        (!shape.empty() &&
+         (r.getAsInteger(10, wr) || c.getAsInteger(10, wc) || wr <= 0 || wc <= 0)) ||
         (!path.empty() && path != "direct" && path != "hbm")) {
-      m.emitError("jq-tile-decompose: invalid tile ") << tile;
+      m.emitError("jq-tile-decompose: missing GPU or invalid tile ") << tile;
       return signalPassFailure();
     }
-    auto t = gpu.tile(), n = t.getAs<DictionaryAttr>("n");
-    auto bytes = integer(t, "k_bytes");
-    int64_t stages = 4, groups = 2;
+    auto list = registry(m, ops.getValue());
+    if (failed(list))
+      return signalPassFailure();
+    auto ranks = m->getAttrOfType<IntegerAttr>("jq.ranks").getInt();
+    auto link = m->getAttrOfType<DictionaryAttr>("jq.link");
+    Builder b(&getContext());
     Action pull;
-    for (auto a : m.getOps<Action>())
-      if (a.getKind() == Kind::copy && view(a.getReads()).getPlace() == Place::peer)
+    auto peer = [&](ViewAttr v) {
+      return change(v, Place::peer, v.getRows(), v.getAxis(), link.getAs<StringAttr>("name"));
+    };
+    for (auto a : m.getOps<Action>()) {
+      if (a.getDomain() == Domain::blocks) {
         pull = a;
-    if (path == "direct" && !pull) {
-      m.emitError("jq-tile-decompose: direct requires peer copy");
+        if (ranks > 1)
+          replace(a, true, 0, peer(view(a.getReads())));
+      }
+      if (ranks > 1)
+        for (auto [i, v] : llvm::enumerate(a.getWrites().getAsRange<ViewAttr>())) {
+          auto buf = m.lookupSymbol<Buffer>(v.getBuffer().getValue());
+          if (buf->hasAttr("table") || buf->hasAttr("counts") ||
+              (buf->hasAttr("returning") && v.getRows() == Rows::routed))
+            replace(a, false, i, peer(v));
+        }
+    }
+    if (!pull) {
+      m.emitError("jq-tile-decompose: missing exchange");
       return signalPassFailure();
     }
-    for (auto row : t.getAs<ArrayAttr>("m")) {
-      auto rows = cast<IntegerAttr>(row).getInt();
-      if (wantRows && rows != wantRows)
-        continue;
-      // Prefer a full output page. A group issues one MMA per slice.
-      for (auto cols = page; cols > 0; cols -= integer(n, "step")) {
-        if ((wantCols && wantCols != cols) || page % cols || cols % groups)
+    auto from = view(pull.getReads()), to = view(pull.getWrites());
+    auto directView = change(from, from.getPlace(), to.getRows(), Axis::k, from.getLink());
+    auto t = gpu.tile(), n = t.getAs<DictionaryAttr>("n");
+    int64_t groups = 2;
+    DictionaryAttr best;
+    bool complete = false;
+    for (auto base : t.getAs<ArrayAttr>("m").getAsRange<IntegerAttr>()) {
+      for (bool byRows : {false, true}) {
+        if (byRows && gpu.tmem())
           continue;
-        auto slice = cols / groups;
-        if (slice < integer(n, "min") || slice > integer(n, "max") ||
-            (slice - integer(n, "min")) % integer(n, "step"))
+        int64_t rows = base.getInt() * (byRows ? groups : 1);
+        if (wr && wr != rows)
           continue;
-        int64_t smem = 0;
-        bool legal = true;
-        for (auto a : m.getOps<Action>())
-          if (a.getKind() == Kind::mma) {
-            auto ax = view(a.getReads()), wt = view(a.getReads(), 1);
-            auto x = ax.getElement().getIntOrFloatBitWidth() / 8,
-                 w = wt.getElement().getIntOrFloatBitWidth() / 8;
-            auto k = a->getAttrOfType<IntegerAttr>("k").getInt(),
-                 out = a->getAttrOfType<IntegerAttr>("n").getInt();
-            if (k % page || out % cols || page * x % bytes || page * w % bytes)
-              legal = false;
-            smem = std::max(smem, stages * page * (rows * x + cols * w));
-          }
-        if (!legal || !smem ||
-            smem + stages * 2 * int64_t(sizeof(uint64_t)) > gpu.get("memory", "smem"))
-          continue;
-        for (bool direct : {false, true}) {
-          if ((direct && !pull) || (!path.empty() && direct != (path == "direct")))
+        for (auto slice = integer(n, "max"); slice >= integer(n, "min");
+             slice -= integer(n, "step")) {
+          auto cols = slice * (byRows ? 1 : groups);
+          if ((wc && wc != cols) || (cols % page && page % cols))
             continue;
-          if (direct) {
-            auto from = view(pull.getReads()), to = view(pull.getWrites());
-            for (auto a : m.getOps<Action>())
-              if (view(a.getReads()).getBuffer() == to.getBuffer()) {
-                SmallVector<Attribute> reads(a.getReads().begin(), a.getReads().end());
-                reads[0] = from;
-                a.setReadsAttr(ArrayAttr::get(&getContext(), reads));
-              }
-            m.lookupSymbol<Buffer>(to.getBuffer().getValue()).erase();
-            pull.erase();
+          int64_t bytes = 0;
+          bool legal = true;
+          for (auto a : m.getOps<Action>())
+            if (a.getKind() == Kind::mma) {
+              auto x = view(a.getReads()), w = view(a.getReads(), 1);
+              auto k = a->getAttrOfType<IntegerAttr>("k").getInt(),
+                   out = a->getAttrOfType<IntegerAttr>("n").getInt();
+              auto xb = x.getElement().getIntOrFloatBitWidth() / 8,
+                   wb = w.getElement().getIntOrFloatBitWidth() / 8;
+              if (k % page || out % cols || page * xb % integer(t, "k_bytes") ||
+                  page * wb % integer(t, "k_bytes"))
+                legal = false;
+              auto size = page * (rows * xb + cols * wb);
+              if (!x.getScale().empty())
+                size += rows * 4;
+              if (!w.getScale().empty())
+                size += cols * 4;
+              bytes = std::max(bytes, int64_t(llvm::alignTo(size, 128)));
+            }
+          if (!legal || !bytes)
+            continue;
+          for (bool direct : {ranks == 1, ranks != 1}) {
+            if (!path.empty() && direct != (path == "direct"))
+              continue;
+            NamedAttrList fields;
+            auto add = [&](StringRef k, int64_t v) { fields.set(k, b.getI64IntegerAttr(v)); };
+            add("rows", rows);
+            add("cols", cols);
+            add("groups", groups);
+            add("slice", slice);
+            fields.set("partition", b.getStringAttr(byRows ? "rows" : "columns"));
+            fields.set("direct", b.getBoolAttr(direct));
+            auto candidate = fields.getDictionary(&getContext());
+            int64_t scratch = 0, barriers = 0;
+            bool found = true;
+            for (auto a : m.getOps<Action>()) {
+              if (direct && a == pull)
+                continue;
+              auto x = view(a.getReads());
+              if (direct && x.getBuffer() == to.getBuffer())
+                x = directView;
+              if (auto d = selectLeaf(m, *list, candidate, a, x)) {
+                scratch = std::max(scratch, integer(d, "scratch"));
+                barriers = std::max(barriers, integer(d, "barriers"));
+              } else
+                found = false;
+            }
+            auto stages =
+                std::min<int64_t>(4, (gpu.get("memory", "smem") - scratch) / (bytes + 16));
+            if (stages < 2)
+              continue;
+            add("stages", stages);
+            add("smem", bytes * stages);
+            add("scratch", scratch);
+            add("barriers", barriers);
+            if (!best || found)
+              best = fields.getDictionary(&getContext());
+            if (found) {
+              complete = true;
+              break;
+            }
           }
-          Builder b(&getContext());
-          NamedAttrList layout;
-          auto add = [&](StringRef key, int64_t v) { layout.set(key, b.getI64IntegerAttr(v)); };
-          add("rows", rows);
-          add("cols", cols);
-          add("groups", groups);
-          add("stages", stages);
-          add("smem", smem);
-          layout.set("direct", b.getBoolAttr(direct));
-          m->setAttr("jq.tile", layout.getDictionary(&getContext()));
-          return;
+          if (complete)
+            break;
         }
+        if (complete)
+          break;
       }
+      if (complete)
+        break;
     }
-    m.emitError("jq-tile-decompose: no legal tile ")
-        << tile << " within smem " << gpu.get("memory", "smem");
-    signalPassFailure();
+    if (!best) {
+      m.emitError("jq-tile-decompose: no legal tile ") << tile;
+      return signalPassFailure();
+    }
+    if (best.getAs<BoolAttr>("direct").getValue()) {
+      for (auto a : m.getOps<Action>())
+        if (view(a.getReads()).getBuffer() == to.getBuffer())
+          replace(a, true, 0, directView);
+      m.lookupSymbol<Buffer>(to.getBuffer().getValue()).erase();
+      pull.erase();
+    }
+    m->setAttr("jq.tile", best);
+    if (failed(bindLeaves(m, ops.getValue())))
+      signalPassFailure();
   }
 };
 } // namespace
