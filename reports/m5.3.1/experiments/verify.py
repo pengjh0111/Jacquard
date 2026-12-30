@@ -91,6 +91,7 @@ def main() -> None:
     mode.add_argument("--extra-diagnostics", metavar="CODE_PREFIX")
     mode.add_argument("--smoke-projections", type=Path)
     mode.add_argument("--stream-pair", type=Path)
+    mode.add_argument("--retirement", metavar="CODE_SHA")
     mode.add_argument("--page-reuse", metavar="CODE_SHA")
     mode.add_argument("--frame-handoff", metavar="CODE_SHA")
     mode.add_argument("--mechanism-shard", metavar="WORKLOAD")
@@ -173,11 +174,13 @@ def main() -> None:
         from projection_check import faults as projection_faults
         from regressions import faults as repeat_faults
         from release import faults as release_faults
+        from retirement.check import faults as retirement_faults
         from retries.check import faults
         from selftest import self_test
         from service.check import faults as service_faults
 
         withdrawal_faults(HERE.parent / "results/wide-8e0ca8f.json.xz")
+        retirement_faults(HERE.parent / "results/retirement-c269e11.json.xz")
         detector_faults(HERE.parent / "results/barriers-2acf65e.json.xz")
         monitor_faults(HERE.parent / "results/windows-8f61210.json.xz")
         order_faults()
@@ -222,6 +225,12 @@ def main() -> None:
                 allow_nan=False,
             )
         )
+    elif args.retirement:
+        from retirement.check import read
+
+        report = read(args.results, args.retirement)
+        print(json.dumps(report, allow_nan=False))
+        require(not report["native"], "native retirement detector failures")
     elif args.page_reuse:
         from page_reuse.observe import require_clean, verify
 

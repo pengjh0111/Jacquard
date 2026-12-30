@@ -1836,3 +1836,131 @@ bash "$exp/verify.sh" --page-reuse 907f33465945d9297b14f2f1ef8c19896b0780de \
   --results "$res/page-reuse-907f334.json.xz" 2>"$log" || status=$?
 test "$status" = 2 && grep -Fx 'rejected: native page reuse detector failures' "$log"
 ```
+
+## Page retirement across detector versions
+
+Use the native c269e11 checkout and interpreter. Point `exp` at an
+absolute path to this report's experiments directory. The recorded
+collector ran outside the clean native tree. Its content digest is
+part of the packet. The reader imports the checked-in copy.
+Use a fresh external directory, at least 1 GiB of scratch space,
+CUDA 12.8, one idle SM90a device and four Compute Sanitizer executables.
+The observed duration was about 11 minutes. Each detector has a
+five-minute deadline. The entire comparison has a 40-minute limit.
+
+The system executable was 2025.1.0.0. The other three came from the
+Linux x86-64 `cuda_sanitizer_api` components of NVIDIA redistributable
+releases 12.9.1, 13.0.3 and 13.5.1. Extract only those components
+outside the installation. Verify each tarball against the release
+record before extraction. Do not change the toolchain or loader path.
+The source of the component records is
+`https://developer.download.nvidia.com/compute/cuda/redist/redistrib_<release>.json`.
+
+| Component version | SHA-256 of tar.xz |
+|---|---|
+| 12.9.79 | e23aad21132ff58b92a22aad372a7048793400b79c625665d325d4ecec6979bf |
+| 13.0.85 | 8eeba425f66fdd17e78d0dff49baa8b3e4599fc0579984eab7ad9c486a95ebf2 |
+| 13.5.76 | 4309177d99a9a925e7b759a2f17b965e701c44c249f2a48b3bdebac416f143b1 |
+
+Run from the native repository root. Use component directories after
+stripping their outermost archive directory. The guard preserves the
+child's exit status. Inspect any other failure before proceeding.
+Never use the expected nonzero exit as a safety pass.
+
+```bash
+set -euo pipefail
+export JQ_NATIVE_ROOT="$PWD"
+test "$(git rev-parse HEAD)" = c269e11cea11b5254473531e53e5694fe954c48d
+test -z "$(git status --porcelain)"
+: "${exp:?absolute experiments path}" "${LAB:?external scratch root}" "${gpu:?device index}"
+: "${TOOLS:?external tool root}"
+mkdir "$LAB/retirement"
+export TMPDIR="$LAB/retirement"
+base=$TMPDIR/retirement.json
+tools=(/usr/local/cuda/compute-sanitizer/compute-sanitizer)
+for v in 12.9.1 13.0.3 13.5.1; do
+  tools+=("$TOOLS/$v/compute-sanitizer/compute-sanitizer")
+done
+rc=0
+python bench/jqbench/guard.py --gpu "$gpu" --wait 10800 --slack-mib 192 \
+  --out "$base.guard.gz" -- bash "$exp/retirement/run.sh" \
+  --out "$base.xz" --tools "${tools[@]}" || rc=$?
+test "$rc" = 1 && test -s "$base.xz"
+```
+
+Read the committed logs from this repository. For a new observation
+substitute the external `$base.xz` above. The two input files differ
+only in their final suffix. The operator that checks the archive
+returns 2 on the original native failures.
+
+```bash
+set -euo pipefail
+exp=reports/m5.3.1/experiments
+p=reports/m5.3.1/results/retirement-c269e11.json.xz
+export PYTHONPATH="$PWD/$exp:$PWD/bench:$PWD/tests"
+rc=0
+log=$(mktemp)
+bash "$exp/verify.sh" --retirement c269e11cea11b5254473531e53e5694fe954c48d \
+  --results "$p" 2>"$log" || rc=$?
+test "$rc" = 2
+grep -Fx 'rejected: native retirement detector failures' "$log"
+```
+
+**Supplementary instruction check.** The four cuobjdump listings
+were captured while the tests were running. To collect equivalent
+listings, inspect `$TMPDIR/tmp*/{queue,first,last,lanes}/test` after
+all four images have been linked and before the collector removes
+its temporary directory. Record `sha256sum` and `cuobjdump -sass`
+on each image. The following independent check of the retained
+listings associates them with the binary digests and looks up each
+reported program counter. The 12.8 opcode spellings and mangled
+function names here are specific to this diagnostic build.
+
+```bash
+python -O - "$p" <<'PY'
+import json, lzma, re, sys
+from pathlib import Path
+from archive import strict
+from evidence import require
+p = Path(sys.argv[1])
+doc = strict(lzma.decompress(p.read_bytes()))
+packet = strict(lzma.decompress(p.with_suffix(".sass.xz").read_bytes()))
+require(packet["stamp"] == doc["stamp"], "disassembly origin")
+print(packet["version"])
+for name, image in packet["listing"].items():
+    saved = doc["images"][name]
+    require(image["sha256"] == saved["sha256"] and
+            image["command"] == ["cuobjdump", "-sass", saved["command"][-1]],
+            "disassembly binary")
+    for func in image["output"].split("Function : ")[1:]:
+        print(name, func.splitlines()[0])
+        insn = {int(pc, 16): text.strip()
+                for pc, text in re.findall(r"/\*([0-9a-f]+)\*/\s+([^;\n]+);", func)}
+        if name == "queue":
+            if "ILb0E" not in func.splitlines()[0]:
+                continue
+            for version, tool in doc["tools"].items():
+                record = tool["runs"][4]
+                ops = re.findall(r"(Read|Write) access at .*?\+0x([a-f0-9]+) in ready.cuh", record["output"])
+                for kind, pc in ops:
+                    require(insn[int(pc, 16)].startswith("LDS" if kind == "Read" else "STS"),
+                            "FIFO site")
+                print(version, ops)
+            for pc, op in insn.items():
+                if op.startswith(("ATOM.", "MEMBAR.", "ST.E.")):
+                    print(hex(pc), op)
+        else:
+            for pc, op in insn.items():
+                if "ARRIVE.TRANS64.ART0" in op:
+                    print(hex(pc), op)
+            groups = next((i for i in (1, 2) if f"ILj2ELj{i}E" in func.splitlines()[0]), None)
+            if groups is not None:
+                j = ("first", "last", "lanes").index(name)
+                record = doc["tools"]["2026.4.0.0"]["runs"][-6+2*j+groups-1]
+                ops = re.findall(r"(Read|Write) Thread .*?\+0x([a-f0-9]+) in ", record["output"])
+                for kind, pc in set(ops):
+                    require(insn[int(pc, 16)].startswith("LDS" if kind == "Read" else "LDGSTS"),
+                            "refill site")
+                print("refill", len(ops), sorted(set(ops)))
+PY
+```

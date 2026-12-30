@@ -174,7 +174,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D72 | WP3 and WP7, last reader | Infer page safety from outputs or inspect the empty barrier before the final credit | Rotate the last reader across all participating warps in a standalone test. Compare copy and initialization independently in temporary includes | test_page_reuse.cu and page_reuse/observe.py | A one-page run excludes cyclic overwrite. The full detector results remain binding. No production synchronization or dispatch changes | 907f334 |
 | M5.3.1-D73 | WP8, lifetime of the installed TensorRT-LLM comparison | Keep its context across keys or close it after each complete comparison | Use one fresh native process per release key for the TensorRT-LLM adapter on every workload. Keep the same process for admission, both directions and any retry. Leave the other methods and their order intact | W4-oom-8f61210.json.xz and test_comparison_workers.py | Bounds cross-key state outside GPU events. Increases setup time. The interrupted shard must start anew. No release is approved by the host test | f2db639 |
 | M5.3.1-D74 | WP1, WP5 and WP8, incomplete study | Keep summaries alone, duplicate full packets or index identical bytes | Retain the complete failed G0 packet through a member map. Keep the four complete 60-key strata and verify the interrupted prefix separately. Apply the same safety failure to the progress and native ledgers | reassemble.py, interrupted.py, inventory.py and the 8f61210 captures | Independent readers can reproduce the two gate failures. Earlier controls use the D61 Git archive procedure. The entire failed workload needs a fresh run | c269e11 |
-| M5.3.1-D75 | WP1 and WP8, provenance | Trust acquisition alone or enforce suite identity when reading the archive | Require a clean measurement driver, matching invocation, one script digest per driver revision and globally distinct captures across formal studies. Bind holdout to the registered script. Preserve the explicit ceiling exception | Resealed smoke, mechanism and regression faults in selftest.py | Standalone historical reductions can still display unstamped data. No formal gate accepts it. Coherent forgery of the entire collection cannot be excluded by internal checks | Staged verifier |
+| M5.3.1-D75 | WP1 and WP8, provenance | Trust acquisition alone or enforce suite identity when reading the archive | Require a clean measurement driver, matching invocation, one script digest per driver revision and globally distinct captures across formal studies. Bind holdout to the registered script. Preserve the explicit ceiling exception | Resealed smoke, mechanism and regression faults in selftest.py | Standalone historical reductions can still display unstamped data. No formal gate accepts it. Coherent forgery of the entire collection cannot be excluded by internal checks | f933148 |
+| M5.3.1-D76 | WP3 and WP7, empty page credits | Change production, dismiss the findings or isolate the reporting thread and tool version | Compile each probe once. Move the representative between lanes, then count the same readers individually in a diagnostic build. Keep the native detector failure | retirement/check.py, the four-version logs and matching instructions at c269e11 | Distinguishes version sensitivity, isolated refill and full executor findings. No production credit, policy or acceptance change | Staged retirement probes |
 
 
 ## Checks and deviations
@@ -3686,3 +3687,105 @@ results were finalized separately. The experiment tree also passed
 `bash reports/m5.3.1/experiments/verify.sh --inventory`. The next
 checks are retirement across detector versions and the remaining
 951b7f1 physical and semantic observations.
+
+### WP3 and WP7 • Empty credits and detector sensitivity
+
+**Status FAIL.** D75 was pushed at f933148. The new
+[raw records](results/retirement-c269e11.json.xz) came from clean
+c269e11 on GPU 701b606f. The [guard](results/retirement-c269e11.json.guard.gz)
+recorded 1,329 active samples and no confirmation or rejection.
+The [reproduction instructions](experiments/README.md#page-retirement-across-detector-versions)
+cover tool acquisition, execution, the separate native checkout
+and an independent [instruction check](results/retirement-c269e11.json.sass.xz).
+The external collector matches the committed collect.py byte for byte.
+The first attempted build requested generic PTX in addition to the
+SM90a image and lacked WGMMA declarations. The measured build used
+the same native-only code generation flag as the library tests.
+
+The [NVIDIA release notes](https://docs.nvidia.com/compute-sanitizer/ReleaseNotes/index.html)
+describe changes in treatment of mbarrier addresses and asynchronous
+arrivals. The experiment changes the tool while keeping each binary
+fixed. All 11 ordinary executions succeeded. There were 54 detector
+invocations, with 17 nonzero exits on the native page, fragment,
+dispatch and expert cases. Raw detector summaries give the counts
+below. Each expert racecheck also gave 56 warnings. Analyzer counts
+can vary across runs and the displayed lists are capped at 100
+except in the detailed refill experiment.
+
+| Version | Sync errors, pool / fragment / expert / reuse | Queue alone / rendezvous | Dispatch | Expert / all lanes | Single page | Reuse / all lanes |
+|---|---|---|---:|---|---:|---|
+| 2025.1.0.0 | 1 / 32 / 64 / 1 | 4 / 0 | 456 | 652 / 667 | 2 | 80 / 80 |
+| 2025.2.1.0 | 0 / 0 / 0 / 0 | 4 / 0 | 456 | 625 / 643 | 0 | 24 / 0 |
+| 2025.3.1.0 | 0 / 0 / 0 / 0 | 4 / 0 | 456 | 998 / 983 | 0 | 24 / 0 |
+| 2026.4.0.0 | 0 / 0 / 0 / 0 | 4 / 0 | 456 | 2156 / 2113 | 0 | 24 / 0 |
+
+The single page has no refill. Reuse includes all 24 cases with
+one or 257 pages. In the all-lane variation each of the same readers
+signals empty with a count of two for one group or one for two groups.
+The total becomes 256 instead of eight. Full arrivals, depth, page
+layout and synchronization scope stay fixed. This is a diagnostic
+include overlay. No shipped primitive, wait or threshold changed.
+
+**One refill.** With depth two and exactly three pages, launches 3
+and 9 have no preissue and one or two reader groups. The first page
+has warp zero as its last reader. On 2026.4.0.0 the six detailed
+reports completely enumerate the following write-after-read sites.
+
+| Signaling lanes per warp | Bytes reported, one / two groups | Last reader lanes with reported bytes |
+|---|---|---|
+| Lane 0 | 992 / 992 | 1–31, 32 bytes each |
+| Lane 31 | 992 / 992 | 0–30, 32 bytes each |
+| All | 0 / 0 | None |
+
+The checker reverses the row swizzle at every distinct address and
+checks both physical threads. Read offsets in the depth-two images
+are 0x1970, 0x1a30, 0x1a50 and 0x1a90, all shared loads. The refill
+copies use LDGSTS at 0x2870 and 0x28b0 or, for the lane 31 control,
+0x2880 and 0x28c0. The empty arrival is predicated in the two
+representative variants and unpredicated in the third. Thus the
+reported byte set moves with the signaling lane even with a warp
+rendezvous in this fixture. This result cannot certify WGMMA drain,
+inter-frame reuse or the asynchronous proxy in a full layer.
+
+**Queue.** The same four FIFO pairs appear with every tool, covering
+count, lease and key. In the non-rendezvous image the two CAS instructions
+are at 0x180 and 0x650. Each failing branch skips the payload. The
+release sequences include MEMBAR.ALL.CTA at 0x4e0 and 0x820 followed
+by a strong store. The 16 returned items passed the value check.
+The source uses a block-scope acquire CAS and release store on the same
+lock. A successful CAS takes ownership of the preceding unlock, and
+the first acquisition follows block initialization. A failed attempt
+does not touch the payload. This explains the intended ordering on
+this isolated queue. None of these checks proves every access in the
+executor follows the ownership protocol. The full expert findings
+survive the targeted change, and a block rendezvous cannot replace
+the actual multi-consumer protocol.
+
+**Offline checks.** The collector returned 1 for native findings and
+the verifier rebuilt the window and summaries before returning 2 for
+`native retirement detector failures`. Seven individual corruptions
+were rejected at invocation, matrix, variant source, binary, launch
+selection, missing hazard and wrong reader respectively. The guard
+and findings remain separate from any timed study. Work remaining
+includes a complete ownership audit and same-output withdrawals.
+
+**D76 change check.** A separate worktree at f933148 with the new
+verifier and collector, an empty build directory and separate interpreter
+passed `scripts/check.sh` on device 3. The checks covered 32 lit tests,
+38 CUDA tests and 389 pytest cases. One local checkpoint test skipped
+because `JQ_QWEN3_30B_A3B_PATH` was unset. Lint and formatting passed.
+This device ran correctness checks only. The report also passed
+`ruff check reports/m5.3.1/experiments`, the corresponding format check,
+`python -O reports/m5.3.1/experiments/verify.py --self-test` and
+`bash reports/m5.3.1/experiments/verify.sh --inventory`. There are
+170 local result files totaling 19,789,621 bytes.
+
+**Acquisition deviation.** Three worker runs on device 0 and three
+qualification runs on device 2 were isolated after repeated observations
+of unattributed memory. None entered the comparisons. The qualification
+launcher left a separate timeout process group in its session on each
+interruption. The operator checked the session, command and group, ended
+only those workers and verified no live members remained before isolating
+the directories. This exposes an error in monitor cleanup, independent of
+the memory classification. A fresh qualification and process supervision
+regression are required.
