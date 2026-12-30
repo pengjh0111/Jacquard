@@ -1,4 +1,7 @@
-# Jacquard
+<p align="center">
+  <img src="docs/assets/jacquard.svg" alt="A woven J" width="104" height="104">
+</p>
+<h1 align="center">Jacquard</h1>
 
 Jacquard compiles one Mixture-of-Experts layer for expert-parallel inference.
 The caller supplies BF16 activations, expert IDs and routing weights. The compiler

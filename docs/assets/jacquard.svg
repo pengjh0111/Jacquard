@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-labelledby="title desc">
+  <title id="title">Jacquard</title>
+  <desc id="desc">Two jade threads form the hook of a J. Two gold threads weave over and under its stem.</desc>
+  <rect width="128" height="128" rx="28" fill="#0c1c30"/>
+  <g fill="none" stroke-width="13">
+    <path stroke="#ffb65a" d="M39 30H111M21 52H103"/>
+    <path stroke="#0c1c30" stroke-width="21" d="M68 23V75M90 17V75"/>
+    <path stroke="#50debf" d="M68 23V75a12 12 0 0 1-24 0v-3"/>
+    <path stroke="#20a9a8" d="M90 17V75a34 34 0 0 1-68 0v-3"/>
+    <path stroke="#0c1c30" stroke-width="21" d="M57 30H79M79 52H103"/>
+    <path stroke="#ffb65a" d="M39 30H79M79 52H103"/>
+  </g>
+</svg>
