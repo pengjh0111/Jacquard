@@ -302,6 +302,10 @@ def accept(root: Path, revision: str) -> dict:
     require(not unstable, f"unresolved timeline drift {unstable}")
     absent = [(r["suite"], r["key"], r["missing"]) for r in result["graphs"] if r["missing"]]
     require(not absent, f"missing admission nodes in {len(absent)} points, first {absent[:1]}")
+    require(
+        all(r.get("launches", 0) > 0 for r in result["populations"]),
+        "missing standalone projection controls",
+    )
     return result
 
 

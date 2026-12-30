@@ -1964,3 +1964,25 @@ for name, image in packet["listing"].items():
                 print("refill", len(ops), sorted(set(ops)))
 PY
 ```
+
+## Standalone projection controls
+
+Run `pytest -q tests/python/test_projection_stream.py` with the built
+native package and the repository's bench import path. Use the
+six `distribution/run.sh` invocations above in a fresh lab after collecting
+their smoke and mechanism parents at seed 919. Select the same UUID as
+each parent and use one clean checkout for both the collector and
+native package. Each case checks the two full-K projections and the
+connected computation. The population sweep contains 13 menu entries
+in each direction, including `L0-single` and `L0-budget`. The latter two
+launch the same standalone image with different dynamic allocations.
+Compare the two-frame allocation with `L0` at the same grid and then
+compare `L0` with `L1` for the grid cap. The shorter independent hot
+width sweep retains its original menu. Keep those two studies separate.
+
+The collector checks the kernel multiset per captured layer, both
+directions and any retry. It injects missing evidence, an aliased
+instruction body, an incorrect allocation, a missing layer and a
+wrong dynamic launch size in addition to the prior faults. Run the
+G0 archive and verification commands above for the complete packet.
+Earlier distribution records lack these standalone launches.

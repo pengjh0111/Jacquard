@@ -27,7 +27,7 @@ template <unsigned N, bool Up, bool Dot> struct Projection {
   static constexpr unsigned live = Dot ? 1 : Tile::tokens;
   Problem d;
   unsigned tiles, tasks, k;
-  __device__ Projection(Problem d)
+  __host__ __device__ Projection(Problem d)
       : d(d), tiles((Up ? 2 * d.i : d.h) / Tile::rows), tasks(tiles * ((d.m + live - 1) / live)),
         k(Up ? d.h : d.i) {}
   __device__ auto source(unsigned task) const {
@@ -57,6 +57,13 @@ template <unsigned N, bool Up, bool Dot> struct Projection {
         xform::EpiWeightedSlot<64, 1, N>::run(math.acc, rows, len, task % tiles, d.scores, d.slots,
                                               d.h);
     }
+  }
+  // Both launch shapes run exactly this full reduction and epilogue.
+  __device__ __forceinline__ void run(const mma::Pipe<depth> &pipe, unsigned task,
+                                      bool primed) const {
+    typename Tile::Math math;
+    pipe.template run<Tile, 1, false, false, Dot>(math, source(task), unsigned(primed));
+    finish(math, task);
   }
 };
 
@@ -102,9 +109,7 @@ __device__ __forceinline__ void execute(Problem d, Storage &state, uint8_t *page
       if (threadIdx.x < jq::warpSize)
         pipe(next).prime(p.source(task + gridDim.x), 0, 1);
     }
-    typename Tile::Math math;
-    pipe(slot).template run<Tile, 1, false, false, Dot>(math, p.source(task), unsigned(pending));
-    p.finish(math, task);
+    p.run(pipe(slot), task, pending);
     if constexpr (Up) {
       if (connected)
         asm volatile("fence.proxy.async.global;" ::: "memory");
@@ -140,14 +145,37 @@ template <unsigned N, bool Dot> __global__ void project(Problem d) {
     execute<N, false, Dot>(d, state, pages);
 }
 
+// One CTA per task. No cursor, frame allocation or lookahead. A second
+// launch of the very same image reserves the ring's two-frame budget.
+template <unsigned N, bool Dot> __global__ void standalone(Problem d) {
+  __shared__ jq::l1::PagePool<depth> pool;
+  extern __shared__ __align__(1024) uint8_t pages[];
+  pool.init();
+  __syncthreads();
+  auto once = [&]<bool Up>() {
+    Projection<N, Up, Dot> p(d);
+    mma::Pipe<depth> pipe{{0, 1, 0},           pool.full, pool.empty, pages,
+                          Shape<N>::pageBytes, 0,         p.k / 64};
+    p.run(pipe, blockIdx.x, false);
+  };
+  if (d.operation == 0)
+    once.template operator()<true>();
+  else
+    once.template operator()<false>();
+}
+
 template <unsigned N, bool Dot = false>
 int configure(Problem &d, unsigned grid, int *info, cudaStream_t stream) {
-  using Tile = Shape<N>;
-  unsigned bytes = frames * depth * Tile::pageBytes;
-  auto func = project<N, Dot>;
+  constexpr auto window = depth * Shape<N>::pageBytes;
+  const bool single = d.operation >= 5;
+  unsigned bytes = (single && d.operation < 7 ? 1 : frames) * window;
+  auto func = single ? standalone<N, Dot> : project<N, Dot>;
+  if (single)
+    d.operation = (d.operation - 5) % 2;
   if (info) {
     int active;
-    auto status = cudaFuncSetAttribute(func, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes);
+    auto status =
+        cudaFuncSetAttribute(func, cudaFuncAttributeMaxDynamicSharedMemorySize, frames * window);
     if (status != cudaSuccess)
       return status;
     status =
@@ -167,6 +195,14 @@ int configure(Problem &d, unsigned grid, int *info, cudaStream_t stream) {
   }
   if (!grid)
     return -3;
+  if (single) {
+    unsigned tasks =
+        d.operation ? Projection<N, false, Dot>(d).tasks : Projection<N, true, Dot>(d).tasks;
+    if (grid != tasks)
+      return -5;
+    standalone<N, Dot><<<grid, jq::threadsPerGroup, bytes, stream>>>(d);
+    return cudaGetLastError();
+  }
   if (d.operation == 2) {
     void *args[] = {&d};
     return cudaLaunchCooperativeKernel((void *)func, grid, jq::threadsPerGroup, args, bytes,
@@ -196,7 +232,7 @@ extern "C" int encode_host(void *ptr, unsigned char *maps, unsigned index, unsig
 extern "C" int launch(const CUtensorMap *maps, T *hidden, T *slots, const float *scores,
                       unsigned *completion, cudaStream_t stream, unsigned m, unsigned h, unsigned i,
                       unsigned op, unsigned width, unsigned grid, int *info) {
-  if (!m || !h || !i || h % 128 || i % 64 || op > 4)
+  if (!m || !h || !i || h % 128 || i % 64 || op > 8)
     return -1;
   Problem d{maps, hidden, slots, scores, completion, m, h, i, op};
   switch (width) {

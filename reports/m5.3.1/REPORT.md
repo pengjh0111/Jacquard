@@ -175,7 +175,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D73 | WP8, lifetime of the installed TensorRT-LLM comparison | Keep its context across keys or close it after each complete comparison | Use one fresh native process per release key for the TensorRT-LLM adapter on every workload. Keep the same process for admission, both directions and any retry. Leave the other methods and their order intact | W4-oom-8f61210.json.xz and test_comparison_workers.py | Bounds cross-key state outside GPU events. Increases setup time. The interrupted shard must start anew. No release is approved by the host test | f2db639 |
 | M5.3.1-D74 | WP1, WP5 and WP8, incomplete study | Keep summaries alone, duplicate full packets or index identical bytes | Retain the complete failed G0 packet through a member map. Keep the four complete 60-key strata and verify the interrupted prefix separately. Apply the same safety failure to the progress and native ledgers | reassemble.py, interrupted.py, inventory.py and the 8f61210 captures | Independent readers can reproduce the two gate failures. Earlier controls use the D61 Git archive procedure. The entire failed workload needs a fresh run | c269e11 |
 | M5.3.1-D75 | WP1 and WP8, provenance | Trust acquisition alone or enforce suite identity when reading the archive | Require a clean measurement driver, matching invocation, one script digest per driver revision and globally distinct captures across formal studies. Bind holdout to the registered script. Preserve the explicit ceiling exception | Resealed smoke, mechanism and regression faults in selftest.py | Standalone historical reductions can still display unstamped data. No formal gate accepts it. Coherent forgery of the entire collection cannot be excluded by internal checks | f933148 |
-| M5.3.1-D76 | WP3 and WP7, empty page credits | Change production, dismiss the findings or isolate the reporting thread and tool version | Compile each probe once. Move the representative between lanes, then count the same readers individually in a diagnostic build. Keep the native detector failure | retirement/check.py, the four-version logs and matching instructions at c269e11 | Distinguishes version sensitivity, isolated refill and full executor findings. No production credit, policy or acceptance change | Staged retirement probes |
+| M5.3.1-D76 | WP3 and WP7, empty page credits | Change production, dismiss the findings or isolate the reporting thread and tool version | Compile each probe once. Move the representative between lanes, then count the same readers individually in a diagnostic build. Keep the native detector failure | retirement/check.py, the four-version logs and matching instructions at c269e11 | Distinguishes version sensitivity, isolated refill and full executor findings. No production credit, policy or acceptance change | d5522b0 |
+| M5.3.1-D77 | WP5 L0 and L1, projection boundary | Treat a capped grid as persistence or compare distinct bodies on the same tasks | Share one full reduction and epilogue. Run one tile per CTA at one and two frame allocations in the same standalone image. Run the loop at the same grid and two frames before applying the grid cap. Check captured launch parameters and matrix instructions | test_projection_stream.py, distribution/check.py and the W1 task counts | Separates allocation from grid changes. Register use and loop code still vary together. No production change or timing claim | Staged projection controls |
 
 
 ## Checks and deviations
@@ -3789,3 +3790,59 @@ only those workers and verified no live members remained before isolating
 the directories. This exposes an error in monitor cleanup, independent of
 the memory classification. A fresh qualification and process supervision
 regression are required.
+
+### WP5 • Matching the standalone and persistent projections
+
+D76 was pushed at d5522b0. A11 remains **PARTIAL**. The prior
+distribution probe called the looping `project` body for both L0 and
+L1. Its only change was to cap the grid at the SM count. In particular,
+W1 natural B=1 assigns 12 Up and 16 Down tasks per active expert with
+the routed TokenM shape. The cap has no effect on those launches.
+The old L2 also uses a smaller grid when the task count permits it.
+Subtraction of the recorded level medians cannot isolate the worker
+loop or the cost of residency.
+
+The diagnostic now shares `Projection::run` across two kernels.
+`standalone` performs one complete task per CTA. The single and
+budget launches of this identical image allocate one and two frames.
+The looping body uses two frames at the same task grid, followed by
+the capped grid and the existing consecutive and primed controls.
+For each level the capture inspector records kernel names, grid, block
+and dynamic shared bytes at the actual graph boundary for every
+rotation and both sweeps. Node enumeration within a layer is unordered.
+The checker also compares HGMMA shapes in the two disassemblies,
+reconstructs the task counts and checks the allocation ratio.
+Deletion of one side of the evidence is an error. The gate requires
+all six standalone comparisons. A complete historical population
+can still be read independently.
+
+**Development evidence.** The GPU test used 33 rows, K=256 and 320,
+nonuniform scores, both phases and five template choices. It checked
+the independent double precision computation at BF16 tolerance, equal
+bits across the three equal-grid launches and rejection of a short
+standalone grid. Both projection tests passed. An additional local
+capture check covered 13 menu entries, three expert shapes and two
+passes, or 78 nodes. The routed shape used 73,728 or 147,456 dynamic
+bytes, with a reported active CTA limit of three or one. Its standalone
+and looping images used 94 and 96 registers. For the shared shape the
+corresponding register counts were 42 and 45. These development checks
+used the uncommitted changes. They do not establish production timing.
+Equal shared memory budgets still leave an instruction and register
+difference between images.
+
+**Deviation.** The existing per-expert diagnostic issues one launch
+per expert in its graph. Only the production layer is subject to the
+single-kernel claim. The completed 951b7f1 measurements predate the
+standalone image. No new L0 to L5 performance comparison, promotion
+or withdrawal follows from these checks.
+
+**D77 change check.** The separate f933148 worktree carried D76 plus
+the D77 code. Its build directory and caches started empty. The
+submitted sources match the checked copies byte for byte. Device 3
+was used for correctness only. `scripts/check.sh` passed 32 lit,
+38 CUDA and 390 pytest tests with one optional Qwen3 checkpoint skip.
+Pytest took 1341.39 seconds. Ruff, Ruff formatting and clang-format
+passed. The diagnostic source separately passed clang-format, and
+the experiments directory passed Ruff and its formatting check.
+`python -O reports/m5.3.1/experiments/verify.py --self-test` and
+`bash reports/m5.3.1/experiments/verify.sh --inventory` passed.

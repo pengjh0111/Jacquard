@@ -13,6 +13,7 @@ from archive import serial, strict, write_once
 from archive import shard as source_shard
 from compare import run
 from compare.admission import error_record
+from compare.diagnostics.nodes import Capture
 from compare.diagnostics.projections import Projection, build
 from compare.observations import inputs, tensor
 from distribution.check import CASES, faults, verify
@@ -44,7 +45,9 @@ def group(lib, x, w13, w2, scores, width):
         resources=op.resources,
         up=op.tasks(True),
         down=op.tasks(False),
-        menu=list(op.menu()),
+        menu=list(op.menu(isolate=True)),
+        single=op.single,
+        budget=op.reserved,
         x=tensor(x),
         scores=tensor(scores),
         w13=tensor(weights),
@@ -59,9 +62,12 @@ def output(parts, phase):
     )
 
 
-def invoke(parts, index):
+def invoke(parts, index, capture, launches):
     for op, _, row in parts:
         op.run(*row["menu"][index][2:])
+    # Observe the actual measured graph during capture, outside event timing.
+    if torch.cuda.is_current_stream_capturing():
+        launches.append(capture.delta())
 
 
 def replay(layers, out: Path, stamp: dict, attempt: int):
@@ -70,7 +76,9 @@ def replay(layers, out: Path, stamp: dict, attempt: int):
     rows = []
     for index in [*range(len(menu)), *reversed(range(len(menu)))]:
         level, phase, *_ = menu[index]
-        calls = [partial(invoke, layer, index) for layer in layers]
+        capture = Capture(torch.cuda.current_stream().cuda_stream)
+        launches = []
+        calls = [partial(invoke, layer, index, capture, launches) for layer in layers]
         valid = ("up", "down") if phase == "both" else (phase,)
         for parts, call in zip(layers, calls, strict=True):
             for op, _, _ in parts:
@@ -150,7 +158,13 @@ def replay(layers, out: Path, stamp: dict, attempt: int):
                 )
         rows.append(
             dict(
-                level=level, phase=phase, before=before, after=after, outputs=errors, timing=timing
+                launches=launches,
+                level=level,
+                phase=phase,
+                before=before,
+                after=after,
+                outputs=errors,
+                timing=timing,
             )
         )
     return rows, [{name: baseline[i, name] for name in ("up", "down")} for i in range(len(layers))]

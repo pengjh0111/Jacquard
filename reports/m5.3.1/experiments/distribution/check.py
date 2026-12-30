@@ -33,7 +33,18 @@ def routes(layer: dict, witness: dict, b: int, k: int, e: int) -> dict:
     return {int(expert): scores[raw == expert] for expert in np.unique(raw)}
 
 
-def check_expert(row: dict, scores: np.ndarray, h: int, i: int, sms: int, shared: bool) -> list:
+def allocation(res: dict) -> None:
+    require(
+        set(res) == {"active", "regs", "static", "dynamic", "local"}
+        and all(type(v) is int and v >= 0 for v in res.values())
+        and min(res["active"], res["regs"], res["dynamic"]) > 0,
+        "projection resources",
+    )
+
+
+def check_expert(
+    row: dict, scores: np.ndarray, h: int, i: int, sms: int, shared: bool, isolated: bool
+) -> list:
     m = len(scores)
     tokens, cols = (32, 64) if shared else (64, 128)
     require((row["m"], row["tokens"], row["cols"]) == (m, tokens, cols), "expert geometry")
@@ -47,20 +58,28 @@ def check_expert(row: dict, scores: np.ndarray, h: int, i: int, sms: int, shared
         )
     require(row["scores"]["sha256"] == sha(scores.tobytes()), "slot order")
     res = row["resources"]
-    require(
-        all(
-            type(res[k]) is int and res[k] >= 0
-            for k in ("active", "regs", "static", "dynamic", "local")
+    allocation(res)
+    if isolated:
+        compact, budget = row["single"], row["budget"]
+        allocation(compact)
+        allocation(budget)
+        # Three 64-element BF16 pages per frame. Only the launch allocation
+        # changes between these two invocations of the standalone body.
+        require(
+            compact["dynamic"] == 3 * 64 * 2 * (tokens + cols)
+            and 2 * compact["dynamic"] == budget["dynamic"] == res["dynamic"]
+            and all(compact[k] == budget[k] for k in ("regs", "static", "local"))
+            and compact["active"] >= budget["active"],
+            "projection frame budget",
         )
-        and min(res["active"], res["regs"], res["dynamic"]) > 0,
-        "projection resources",
-    )
     blocks = math.ceil(m / tokens)
     order = []
     for op, (phase, width) in enumerate((("up", 2 * i), ("down", h))):
         tasks = blocks * (width // cols)
         require(width % cols == 0 and row[phase] == tasks, "projection work")
         grid = min(sms, max(1, tasks // 4))
+        if isolated:
+            order.extend([["L0-single", phase, 5 + op, tasks], ["L0-budget", phase, 7 + op, tasks]])
         order.extend(
             [
                 ["L0", phase, op, tasks],
@@ -72,6 +91,33 @@ def check_expert(row: dict, scores: np.ndarray, h: int, i: int, sms: int, shared
     order.append(["L3", "both", 2, min(sms, max(row["up"], row["down"]))])
     require(row["menu"] == order, "projection grids")
     return [(x, y) for x, y, *_ in order]
+
+
+def launches(layers: list, build: dict, record: dict, index: int) -> None:
+    # cuGraphGetNodes does not guarantee node order. Preserve the enclosing
+    # layer and sweep order, and compare multisets only inside each layer.
+    actual = record["launches"]
+    require(len(actual) == 2 * len(layers), "projection graph layers")
+    for observed, layer in zip(actual, layers * 2, strict=True):
+        expected = []
+        for row in layer["experts"]:
+            level, _, _, grid = row["menu"][index]
+            allocation = {"L0-single": "single", "L0-budget": "budget"}.get(level, "resources")
+            table = "code" if allocation == "resources" else "standalone"
+            width = str(row["cols"] if row["cols"] == 128 else row["tokens"])
+            expected.append(
+                dict(
+                    type=0,
+                    name=build[table][width]["kernel"],
+                    grid=[grid, 1, 1],
+                    block=[128, 1, 1],
+                    dynamic=row[allocation]["dynamic"],
+                )
+            )
+        require(
+            sorted(map(serial, observed)) == sorted(map(serial, expected)),
+            "projection graph kernels",
+        )
 
 
 def timing(rec: dict, n: int) -> list:
@@ -90,6 +136,14 @@ def timing(rec: dict, n: int) -> list:
         require(ms > 0 and float(np.float32(ms)) == ms, "projection event")
         numeric(us, ms * 1000 / (2 * n), "projection denominator")
     return t["samples_us"]
+
+
+def mma(data: dict) -> set[str]:
+    return {
+        op
+        for op, count in data["instructions"].items()
+        if op.startswith("HGMMA") and type(count) is int and count > 0
+    }
 
 
 def verify(doc: dict, point: dict, key: tuple, *, pilot: bool = False) -> dict:
@@ -115,15 +169,36 @@ def verify(doc: dict, point: dict, key: tuple, *, pilot: bool = False) -> dict:
     )
     w, _, b = key
     h, i, e, k, shared = WORKLOADS[w]
+    isolated = "standalone" in build
+    require(
+        all(("launches" in record) == isolated for record in doc["records"])
+        and all(
+            ("single" in expert) == ("budget" in expert) == isolated
+            for layer in doc["layers"]
+            for expert in layer["experts"]
+        ),
+        "incomplete standalone projection evidence",
+    )
     for width in ("32", "128") if shared else ("128",):
         body = build["code"][width]
         require(
-            digest(body["sha256"])
-            and any(
-                op.startswith("HGMMA") and count > 0 for op, count in body["instructions"].items()
-            ),
+            digest(body["sha256"]) and mma(body),
             "projection instructions",
         )
+        if isolated:
+            tile = build["standalone"][width]
+
+            require(
+                digest(tile["sha256"])
+                and tile["sha256"] != body["sha256"]
+                and mma(body) == mma(tile)
+                and all(
+                    f"::{name}<{width}u, false>" in image["symbol"]
+                    and f"{len(name)}{name}ILj{width}ELb0EE" in image["kernel"]
+                    for name, image in (("standalone", tile), ("project", body))
+                ),
+                "standalone projection instructions",
+            )
     n, sms = point["layers"], doc["sms"]
     require(
         type(sms) is int and sms > 0 and n == len(doc["layers"]) == len(doc["errors"]) > 0,
@@ -157,7 +232,7 @@ def verify(doc: dict, point: dict, key: tuple, *, pilot: bool = False) -> dict:
         for row in layer["experts"]:
             expert = row["expert"]
             current = check_expert(
-                row, expected[expert], h, shared if expert == e else i, sms, expert == e
+                row, expected[expert], h, shared if expert == e else i, sms, expert == e, isolated
             )
             require(order is None or current == order, "mixed projection menu")
             order = current
@@ -177,6 +252,8 @@ def verify(doc: dict, point: dict, key: tuple, *, pilot: bool = False) -> dict:
         samples = {}
         for rec, (level, phase) in zip(records, [*order, *reversed(order)], strict=True):
             require((rec["level"], rec["phase"]) == (level, phase), "projection sequence")
+            if isolated:
+                launches(doc["layers"], build, rec, order.index((level, phase)))
             names = tasks if phase == "both" else [phase]
             require(
                 rec["outputs"]
@@ -191,7 +268,10 @@ def verify(doc: dict, point: dict, key: tuple, *, pilot: bool = False) -> dict:
             )
         )
     require(pilot or len(attempts) == 2 or not attempts[0]["drift"], "missing projection retry")
-    return dict(key=key, layers=n, experts=groups, tasks=tasks, attempts=attempts)
+    result = dict(key=key, layers=n, experts=groups, tasks=tasks, attempts=attempts)
+    if isolated:
+        result["launches"] = sum(len(nodes) for rec in doc["records"] for nodes in rec["launches"])
+    return result
 
 
 def faults(doc: dict, point: dict, key: tuple, *, pilot: bool = False) -> None:
@@ -202,6 +282,11 @@ def faults(doc: dict, point: dict, key: tuple, *, pilot: bool = False) -> None:
     verify(doc, point, key, pilot=pilot)
     for message in (
         "projection origin",
+        "incomplete standalone projection evidence",
+        "standalone projection instructions",
+        "projection frame budget",
+        "projection graph layers",
+        "projection graph kernels",
         "parent routing",
         "slot order",
         "projection grids",
@@ -216,6 +301,17 @@ def faults(doc: dict, point: dict, key: tuple, *, pilot: bool = False) -> None:
         record = bad["records"][0]
         if message == "projection origin":
             bad["stamp"]["uuid"] = "unrelated"
+        elif message == "incomplete standalone projection evidence":
+            del bad["stamp"]["build"]["standalone"]
+        elif message == "standalone projection instructions":
+            build = bad["stamp"]["build"]
+            build["standalone"]["128"] = build["code"]["128"]
+        elif message == "projection frame budget":
+            group["single"]["dynamic"] = group["budget"]["dynamic"]
+        elif message == "projection graph layers":
+            record["launches"].pop()
+        elif message == "projection graph kernels":
+            record["launches"][0][0]["dynamic"] += 1
         elif message == "parent routing":
             first["ids"][0][0] = (first["ids"][0][0] + 1) % WORKLOADS[key[0]][2]
         elif message == "slot order":

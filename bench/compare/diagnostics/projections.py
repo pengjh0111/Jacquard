@@ -15,20 +15,24 @@ from jacquard import driver
 
 def instructions(path: Path) -> dict:
     dump = subprocess.check_output(["cuobjdump", "-sass", path], text=True)
-    result = {}
+    result = {"project": {}, "standalone": {}}
     for entry in dump.split("Function : ")[1:]:
         symbol, body = entry.split("\n", 1)
         name = subprocess.check_output(["c++filt", symbol.strip()], text=True)
-        match = re.search(r"::project<(\d+)u, (true|false)>", name)
+        match = re.search(r"::(project|standalone)<(\d+)u, (true|false)>", name)
         if not match:
             continue
-        key = "1" if match[2] == "true" else match[1]
-        if key in result or (match[2] == "true" and match[1] != "8"):
+        table = result[match[1]]
+        key = "1" if match[3] == "true" else match[2]
+        if key in table or (match[3] == "true" and match[2] != "8"):
             raise ValueError(f"unexpected projection template {name}")
         ops = Counter(re.findall(r"/\*[0-9a-f]+\*/\s+(?:@!?\w+\s+)?([A-Z][\w.]*)", body))
-        result[key] = dict(symbol=name.strip(), sha256=sha(body.encode()), instructions=ops)
-    if set(result) != {"1", "8", "16", "32", "128"}:
-        raise ValueError(f"missing projection SASS, found {list(result)}")
+        table[key] = dict(
+            symbol=name.strip(), kernel=symbol.strip(), sha256=sha(body.encode()), instructions=ops
+        )
+    for name, table in result.items():
+        if set(table) != {"1", "8", "16", "32", "128"}:
+            raise ValueError(f"missing {name} SASS, found {list(table)}")
     return result
 
 
@@ -63,12 +67,14 @@ def build(out: Path) -> dict:
     (out / "ptxas.log").write_text(log.stdout + log.stderr)
     if log.returncode or re.search(r"\bC75(?:07|08|09|10|15)\b", log.stderr):
         raise RuntimeError(log.stderr)
+    images = instructions(out / "project.so")
     return dict(
         command=command,
         diagnostics=log.stderr,
         source=sha(source.read_bytes()),
         binary=sha((out / "project.so").read_bytes()),
-        code=instructions(out / "project.so"),
+        code=images["project"],
+        standalone=images["standalone"],
     )
 
 
@@ -107,12 +113,15 @@ class Projection:
             v.data_ptr()
             for v in (self.maps, data["hidden"], data["slots"], data["scores"], self.counters)
         ]
-        info = (ct.c_int * 5)()
-        self.run(0, 0, info)
-        self.resources = dict(
-            zip(("active", "regs", "static", "dynamic", "local"), info, strict=True)
-        )
+        self.resources = self._budget(0)
+        self.single = self._budget(5)
+        self.reserved = self._budget(7)
         self.sms = torch.cuda.get_device_properties(0).multi_processor_count
+
+    def _budget(self, op: int) -> dict:
+        info = (ct.c_int * 5)()
+        self.run(op, 0, info)
+        return dict(zip(("active", "regs", "static", "dynamic", "local"), info, strict=True))
 
     def run(self, op: int, grid: int, info=None) -> None:
         code = self.lib.launch(
@@ -132,11 +141,14 @@ class Projection:
     def tasks(self, up: bool) -> int:
         return self.blocks * ((2 * self.i if up else self.h) // self.outputs)
 
-    def menu(self):
+    def menu(self, *, isolate: bool = False):
         for up in (True, False):
             phase = "up" if up else "down"
             op = int(not up)
             tasks = self.tasks(up)
+            if isolate:
+                yield "L0-single", phase, op + 5, tasks
+                yield "L0-budget", phase, op + 7, tasks
             yield "L0", phase, op, tasks
             yield "L1", phase, op, min(self.sms, tasks)
             # Hold the task set and grid fixed. Give a CTA multiple units.

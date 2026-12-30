@@ -287,6 +287,8 @@ def native_rows(root: Path, revision: str, gate: str, stamp: dict) -> dict:
         incomplete.update(("A05", "A16", "WP5"))
     if not clean:
         incomplete.update(("A04", "WP5", "L4"))
+    if not all(r.get("launches", 0) > 0 for r in levels):
+        incomplete.update(("A11", "L0", "L1", "WP5"))
     if not early:
         incomplete.update(("A08", "D1", "WP2"))
     if gate == "G1":
