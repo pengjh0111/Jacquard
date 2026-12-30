@@ -27,6 +27,6 @@ def View : AttrDef<TileView_Dialect,"View"> {
     OptionalParameter<"::mlir::StringAttr">:$link,
     OptionalParameter<"::mlir::DictionaryAttr">:$arrival);
   let assemblyFormat = [{`<` $buffer `,` $rows `,` `cols` `[` $start `,` $width `]` `,`
-    $place `,` $element `,` $scale (`,` `link` `=` $link^)? (`,` `arrival` `=` $arrival^)? `>`}];
+    $place `,` $element `,` $scale (`link` `=` $link^)? (`arrival` `=` $arrival^)? `>`}];
   let genVerifyDecl = 1;
 }
