@@ -11,12 +11,14 @@ import event_codec
 from archive import point_record, serial, strict, write_once
 from distribution.check import CASES
 from evidence import Reject, require
-from matrix import CEILINGS, SMOKE
+from matrix import CEILINGS, PARTIAL_REGRESSION, SMOKE, WORKLOADS
 
 SCRIPT = Path(__file__).resolve().parents[3] / "bench/jqbench/guard.py"
 
 
-def validate(rows: list, stamps: list, *, slack_mib: int, rejected: bool = False) -> dict:
+def validate(
+    rows: list, stamps: list, *, slack_mib: int, rejected: bool = False, exit_status: int = 0
+) -> dict:
     header, *events, end = rows
     command = header["command"]
     slack = slack_mib * 2**20
@@ -70,7 +72,7 @@ def validate(rows: list, stamps: list, *, slack_mib: int, rejected: bool = False
         )
     else:
         require(
-            stamps and failure is None and end["stage"] == "exit" and end["status"] == 0,
+            stamps and failure is None and end["stage"] == "exit" and end["status"] == exit_status,
             "monitor completion",
         )
         for stamp in stamps:
@@ -95,7 +97,8 @@ def bindings(root: Path, ref: str) -> dict:
     for suite, folder in (
         ("smoke", "smoke"),
         *((name, name) for name in CEILINGS),
-        *(("mechanisms", f"mechanisms-{w}") for w in ("W1", "W2", "W3", "W5")),
+        ("mechanisms", "mechanisms"),
+        *(("regression", f"regression-{w}") for w in PARTIAL_REGRESSION),
     ):
         for file in (root / f"{folder}-{ref}").glob("points-*.jsonl.xz"):
             with lzma.open(file, "rb") as records:
@@ -105,10 +108,12 @@ def bindings(root: Path, ref: str) -> dict:
                     stamps.setdefault(suite + "-" + point["key"][0], []).append(point)
     from clock_index import CASES as clocks_for
 
-    for w in ("W1", "W2", "W3"):
-        entries = strict(lzma.decompress((root / f"streams-{w}-{ref}.json.xz").read_bytes()))
+    entries = strict(lzma.decompress((root / f"streams-{ref}.json.xz").read_bytes()))
+    for w in WORKLOADS:
         stamps[f"order-{w}"] = [
-            r["stamp"] for r in entries if tuple(r["stamp"]["key"]) not in clocks_for
+            r["stamp"]
+            for r in entries
+            if r["stamp"]["key"][0] == w and tuple(r["stamp"]["key"]) not in clocks_for
         ]
     clocks = strict(lzma.decompress((root / f"physical-{ref}.json.xz").read_bytes()))
     for index, (case, doc) in enumerate(zip(SMOKE, clocks, strict=True)):
@@ -130,22 +135,27 @@ def bindings(root: Path, ref: str) -> dict:
         stamps[f"clocks-{clocks_for.index(case)}"] = [arm["stamp"] for arm in doc["arms"]]
     with lzma.open(root / f"W1-projections-{ref}.jsonl.xz", "rb") as stream:
         stamps["dense-W1"] = [event_codec.decode(line)["stamp"] for line in stream]
-    with lzma.open(root / f"W1-strict-{ref}.jsonl.xz", "rb") as stream:
-        stamps["strict-W1"] = []
-        for line in stream:
-            point = event_codec.decode(line)
-            stamp = point["stamp"]
-            records = point["records"]
-            stamps["strict-W1"].append(
-                stamp
-                | dict(
-                    first=min(r["started"] for r in records),
-                    last=max(r["finished"] for r in records),
+    for w in WORKLOADS:
+        with lzma.open(root / f"{w}-strict-{ref}.jsonl.xz", "rb") as stream:
+            stamps[f"strict-{w}"] = []
+            for line in stream:
+                point = event_codec.decode(line)
+                stamp = point["stamp"]
+                records = point["records"]
+                stamps[f"strict-{w}"].append(
+                    stamp
+                    | dict(
+                        first=min(r["started"] for r in records),
+                        last=max(r["finished"] for r in records),
+                    )
                 )
-            )
     peers = strict(lzma.decompress((root / f"qualification-{ref}.json.xz").read_bytes()))
     stamps["peers"] = [case["stamp"] for rows in peers.values() for case in rows]
     return stamps
+
+
+def budget(name: str) -> int:
+    return 80 if name == "peers" or name.startswith("regression-") else 64
 
 
 def check(root: Path, ref: str, path: Path, *, lab: Path | None = None) -> dict:
@@ -159,7 +169,7 @@ def check(root: Path, ref: str, path: Path, *, lab: Path | None = None) -> dict:
         data = dict(
             jobs={k: load(lab / "guards" / (k + ".gz")) for k in stamps},
             rejected=[
-                load(f)
+                [job, load(f)]
                 for job in sorted(stamps)
                 for f in sorted(lab.glob(f"quarantined/{job}-*/{job}.gz"))
             ],
@@ -171,10 +181,15 @@ def check(root: Path, ref: str, path: Path, *, lab: Path | None = None) -> dict:
     for name, items in stamps.items():
         log = data["jobs"][name]
         require(all(stamp["commit"].startswith(ref) for stamp in items), "monitor revision")
-        windows[name] = validate(log, items, slack_mib=80 if name == "peers" else 64)
-    for i, log in enumerate(data["rejected"]):
-        require(log[0]["commit"].startswith(ref), "monitor rejection revision")
-        windows[f"excluded-{i}"] = validate(log, [], slack_mib=64, rejected=True)
+        windows[name] = validate(log, items, slack_mib=budget(name))
+    for i, (name, log) in enumerate(data["rejected"]):
+        require(name in stamps and log[0]["commit"].startswith(ref), "monitor rejection revision")
+        # A rejected interval may have been on a different device. Match the
+        # actual child argv and keep both UUIDs in the window inventory.
+        old = log[0]["command"]
+        live = data["jobs"][name][0]["command"]
+        require(old[old.index("--") :] == live[live.index("--") :], "monitor rejection job")
+        windows[f"excluded-{i}"] = validate(log, [], slack_mib=budget(name), rejected=True)
     last = {}
     for row in sorted(windows.values(), key=lambda v: v["start"]):
         require(last.get(row["uuid"], 0) < row["start"], "overlapping device windows")

@@ -1,0 +1,101 @@
+{"command":"python /tmp/jqa2/cc-951b7f1/reports/m5.3.1/experiments/archive.py --gate G0 --lab /dev/shm/a2-8f61210/rebuild-g0 --out /dev/shm/a2-8f61210/g0-staged","commit":"951b7f1f522e2fac388a6ac9040f56092b2a0388","dirty":false,"interpreter":"/tmp/jqa2/venv-cc-951b7f1/bin/python","time":"2026-12-30T04:17:37.184925+00:00"}
+P01 ('leases', 0) {'selection_ns': 398, 'issue_ns': 400, 'start_ns': 401, 'publish_ns': 480, 'end_ns': 490} plancheck publication precedes contributor at (0, 0)
+P02 ('leases', 0) {'publish_ns': 0} plancheck lease publication maximum at 0
+P03 ('leases', 0) {'strategy': 99} plancheck unknown strategy at 99
+late_hidden ('hidden_ns',) {1: 301} plancheck hidden dependency at ((1, True, 0, 0, 0), 1)
+missing_hidden ('hidden_ns',) {7: 0} plancheck hidden dependency at ((1, True, 0, 0, 0), 7)
+page_gap ('leases', 1) {'page': 1} plancheck partial multi-unit lease at 1
+unknown_id ('ids', 0) {0: 128} plancheck invalid expert at Counter({128: 1})
+negative_id ('ids', 0) {0: -2} plancheck invalid expert at negative
+early_pack ('pack_ns',) {0: 105} plancheck packed activation dependency at (0, True, 0, 0, 0)
+stale ('publications', 1) {'epoch': 4294967295} plancheck stale publication epoch at 1
+wrong_winner ('publications', 0) {'lease': 1} plancheck wrong publishing part at (0, 1)
+source ('leases', 1) {'strategy': 3} plancheck Down source at 1
+retired ('publications', 0) {'mark_ns': 191} plancheck publication after retirement at 0
+missing () {'publications': {}} plancheck publication domain at 0
+projection fault projection attempt extent
+projection fault missing whole-row projection retry
+projection fault projection trial sequence
+projection fault projection trial state
+projection fault unnecessary projection retry
+projection fault projection graph
+W1 runtime word 10 runtime header
+W1 runtime word 12 capability masks
+W1 runtime word 20 static load
+W1 runtime word 283 cost
+W1 runtime word 1314 routed price
+W1 runtime word 7457 mode
+W1 runtime word 7462 mode gain
+W1 runtime word 7718 provider
+W1 runtime word 7974 controller
+W1 runtime word 7981 ns
+W5 runtime word 10 runtime header
+W5 runtime word 12 capability masks
+W5 runtime word 20 static load
+W5 runtime word 283 cost
+W5 runtime word 1314 routed price
+W5 runtime word 7457 mode
+W5 runtime word 7462 mode gain
+W5 runtime word 7718 provider
+W5 runtime word 7974 controller
+W5 runtime word 7981 ns
+W5 runtime word 1308 shared price
+mechanism missing natural parent
+mechanism captured route mismatch
+--views accepted
+--protocols accepted
+--shared accepted
+--views missing typed trace
+--protocols probe diagnostic bad_after
+--protocols suffix source bad_after
+--protocols schedule path old
+--protocols probe diagnostic drop_slots
+--protocols C2 encoded provider
+--protocols C2 routed coverage
+--protocols C2 requested provider
+--protocols C2 routed price
+--protocols D3 invocation identity
+--protocols D3 executor eligibility
+--protocols D3 output
+--protocols C2 stale resolved table
+--shared shared timing
+--single-row accepted
+--single-row physical single-row eligibility
+--clock-pairs accepted
+--clock-pairs trace phase order
+--clock-pairs trace interval union
+--claim-streams accepted
+--claim-streams foreign physical trace
+--smoke-projections accepted
+--smoke-projections projection origin
+--smoke-projections projection population count
+--gate missing suites
+--gate missing suites
+G0 missing summary smoke
+G1 missing suites regression, holdout
+positive accepted
+E01 oracle max_abs
+E02 layer coverage
+E03 round median
+E04 requested schedule
+E05 pooled p10
+E06 point coverage
+E07 router coverage
+E08 sample count
+nonfinite invalid event
+input admission and timing identity
+uuid device or valid
+eager non-graph method
+schedule runtime words
+replay layer coverage
+unstable replay mismatch
+cache native revision
+tuning tuning provenance
+direction ABBA order
+csv summary mismatch
+missing-table file inventory
+schema missing field
+mix capture reuse
+empty missing inventory
+unreported experiment coverage
+Evidence self-test passed. No milestone gate was requested.

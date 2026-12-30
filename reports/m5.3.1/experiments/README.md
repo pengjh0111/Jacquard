@@ -21,6 +21,33 @@ bash "$exp/verify.sh" --gate G0 --results reports/m5.3.1/results
 bash "$exp/verify.sh"
 ```
 
+## Earlier observations
+
+The superseded peer, regression, retry, layout and projection packets are
+in the immutable Git tree 907f334. Restore these and the earlier
+per-model mechanism slices and 91908a8 controls outside the checkout. The current aggregate
+contains the same 8f61210 mechanism and stream records. The archive
+reader and self-test use only local files. This command is only for
+reproducing earlier report sections.
+
+```bash
+old=$(mktemp -d)
+python - "$old" <<'PY'
+import hashlib, json, pathlib, subprocess, sys
+root = pathlib.Path("reports/m5.3.1/results")
+doc = json.loads((root / "earlier-attribution.json").read_bytes())
+if doc["dirty"] or doc["commit"] != "907f33465945d9297b14f2f1ef8c19896b0780de":
+    raise SystemExit("invalid history anchor")
+files = doc["files"]
+raw = subprocess.check_output(["git", "archive", doc["commit"], *files])
+subprocess.run(["tar", "-xf", "-", "-C", sys.argv[1]], input=raw, check=True)
+for name, digest in files.items():
+    if hashlib.sha256((pathlib.Path(sys.argv[1]) / name).read_bytes()).hexdigest() != digest:
+        raise SystemExit(name)
+PY
+previous="$old/reports/m5.3.1/results"
+```
+
 ## Collection
 
 Select one idle device. Set LAB to a new absolute scratch directory outside
@@ -243,7 +270,7 @@ never invokes a command that writes the submitted summary.
 
 ```sh
 exp=reports/m5.3.1/experiments
-r=reports/m5.3.1/results
+r=${previous:?run Earlier observations first}
 sha=$(git rev-parse 91908a8)
 bash "$exp/verify.sh" --paired smoke --results "$r/smoke-91908a8" --summary "$r/paired-91908a8.json"
 bash "$exp/verify.sh" --timeline "$r/timeline-91908a8"
@@ -251,12 +278,13 @@ for w in W1 W2 W3 W4 W5; do
   bash "$exp/verify.sh" --projections "$w" --results "$r/projections-91908a8/$w.jsonl.xz"
 done
 for n in 1 2; do
-  bash "$exp/verify.sh" --shared-tail "$sha" --results "$r/price919-$n"
+  bash "$exp/verify.sh" --shared-tail "$sha" --results "$exp/../results/price919-$n"
 done
-PYTHONPATH="$exp" python - <<'PY'
+PYTHONPATH="$exp" python - "$r" <<'PY'
+import sys
 from archive import check_suite, Path
 from matrix import SMOKE
-root = Path("reports/m5.3.1/results")
+root = Path(sys.argv[1])
 for w, keys in (("W1", SMOKE[:3]), ("W5", SMOKE[5:])):
     print(check_suite(root / f"repeat-{w}-91908a8", "smoke", keys, 919))
 PY
@@ -383,7 +411,7 @@ admission data to infer output legality for a different workload.
 export DEEPGEMM_PYTHON="$SGLANG_PYTHON"
 exp=reports/m5.3.1/experiments
 revision=$(git rev-parse b8cb45e)
-dest=reports/m5.3.1/results/peers-b8cb45e
+dest=$previous/peers-b8cb45e
 bash "$exp/verify.sh" --tuning "$revision" --results "$dest/search.json.xz"
 bash "$exp/verify.sh" --qualification jq-default --results "$dest/jq-default.json.xz"
 python "$exp/peer_archive.py" --revision "$revision" --lab "$LAB" --out "$LAB/search.json.xz"
@@ -414,7 +442,7 @@ bash "$exp/verify.sh" --projections W1 --dot --results "$LAB/dense-index/W1.json
 ```
 
 Set revision to the checkout SHA for a new study. The archived versions
-are in results/dense-26b0052 and results/single-row-26b0052.
+are in $previous/dense-26b0052 and results/single-row-26b0052.
 
 ## Paired mechanism archive
 
@@ -439,7 +467,7 @@ import sys
 root = Path(sys.argv[1])
 pack_suite(root / "mechanisms", root / "paired", "mechanisms", 919)' "$LAB"
 bash "$exp/verify.sh" --paired mechanisms --results "$LAB/paired"
-bash "$exp/verify.sh" --paired mechanisms --results "$exp/../results/mechanisms-5840d71"
+bash "$exp/verify.sh" --paired mechanisms --results "$previous/mechanisms-5840d71"
 ```
 
 For the native rechecks run peers/run.sh and peer_archive.py separately
@@ -492,7 +520,7 @@ PYTHONPATH="$exp" python -O -m retries.index --lab "$LAB" --revision "$revision"
 bash "$exp/verify.sh" --retry-index "$revision" --results "$LAB/retry.json.xz"
 for session in a b
 do
-  bash "$exp/verify.sh" --retry-index "$revision" --results "$exp/../results/retries-d6f8beb/$session.json.xz"
+  bash "$exp/verify.sh" --retry-index "$revision" --results "$previous/retries-d6f8beb/$session.json.xz"
 done
 bash "$exp/verify.sh" --paired smoke --results "$exp/../results/smoke-5840d71"
 bash "$exp/verify.sh" --clock-index "$(git rev-parse 5840d71)" --results "$exp/../results/clocks-5840d71.json.xz"
@@ -627,9 +655,9 @@ packed directory and rejects a mixture. Repacking checks equality of
 all decompressed payloads. A regenerated gzip wrapper may differ.
 
 ```sh
-python "$exp/bundle.py" unpack "$exp/../results/typed" "$LAB/loose"
+python "$exp/bundle.py" unpack "$previous/typed" "$LAB/loose"
 python "$exp/bundle.py" pack "$LAB/loose" "$LAB/repacked"
-cmp "$exp/../results/typed/records.json.xz" "$LAB/repacked/records.json.xz"
+cmp "$previous/typed/records.json.xz" "$LAB/repacked/records.json.xz"
 ```
 
 ### Storage and launch edits
@@ -1298,7 +1326,7 @@ The restore operation refuses a change in binary representation.
 
 ```bash
 PYTHONPATH="$exp" python "$exp/timeline/records.py" unpack \
-  "$res/timeline-91908a8" "$LAB/unpacked"
+  "$previous/timeline-91908a8" "$LAB/unpacked"
 PYTHONPATH="$exp" python "$exp/timeline/records.py" pack \
   "$LAB/unpacked" "$LAB/repacked"
 bash "$exp/verify.sh" --timeline "$LAB/repacked"
@@ -1381,7 +1409,7 @@ bash "$exp/verify.sh" --stream-pair "$res/stream-order/qualified.json.xz" \
   --results "$res/stream-order/stream-clean.json.xz"
 bash "$exp/frames/run.sh" --out "$LAB/frame.json.xz"
 bash "$exp/verify.sh" --frame-handoff "$(git rev-parse HEAD)" --results "$LAB/frame.json.xz"
-bash "$exp/verify.sh" --regression-shard W5 --results "$res/regression-W5-dcaf0d5"
+bash "$exp/verify.sh" --regression-shard W5 --results "$previous/regression-W5-dcaf0d5"
 bash "$exp/verify.sh" --visibility "$(git rev-parse dcaf0d5)" \
   --results "$res/visibility-dcaf0d5.json.xz"
 ```
@@ -1407,7 +1435,7 @@ bash "$exp/verify.sh" --shared "$rev" --results "$res/segments-8f61210"
 bash "$exp/verify.sh" --paired mechanisms --results "$res/mechanisms-dcaf0d5"
 bash "$exp/verify.sh" --claim-streams "$res/streams-dcaf0d5.json.xz" \
   "$res/smoke-dcaf0d5" --results "$res/mechanisms-dcaf0d5"
-bash "$exp/verify.sh" --regression-shard W1 --results "$res/regression-W1-dcaf0d5"
+bash "$exp/verify.sh" --regression-shard W1 --results "$previous/regression-W1-dcaf0d5"
 log=$(mktemp)
 status=0
 bash "$exp/verify.sh" --detectors "$rev" --results "$res/barriers-8f61210.json.xz" 2>"$log" || status=$?
@@ -1444,8 +1472,9 @@ These commands operate on the checked-in development observations.
 Set `r` to a fresh absolute scratch directory outside this tree.
 The reindex command preserves the origin of the clean E/P fault run
 and reconstructs the progress rows from source records. It does not
-create a native release ledger. The four shard checks below cannot
-satisfy the 97-key test. G0 and G1 still reject this partial root.
+create a native release ledger. The combined archive covers 97 mechanism keys. Four complete
+regression strata and the interrupted W4 prefix cannot establish
+a release. G0 and G1 still reject this partial root.
 
 ```bash
 set -euo pipefail
@@ -1464,23 +1493,23 @@ bash "$exp/verify.sh" --clock-pairs "$res/physical-$ref.json.xz" --results "$res
 bash "$exp/verify.sh" --smoke-projections "$res/distribution-$ref.jsonl.xz" --results "$res/smoke-$ref"
 bash "$exp/verify.sh" --extra-diagnostics "$ref" --results "$res"
 bash "$exp/verify.sh" --isolation full --isolation-ref "$ref" --results "$res"
+bash "$exp/verify.sh" --paired mechanisms --results "$res/mechanisms-$ref"
+bash "$exp/verify.sh" --claim-streams "$res/streams-$ref.json.xz" "$res/smoke-$ref" --results "$res/mechanisms-$ref"
 for w in W1 W2 W3 W5; do
-  bash "$exp/verify.sh" --mechanism-shard "$w" --results "$res/mechanisms-$w-$ref"
-done
-for w in W1 W2 W3; do
-  bash "$exp/verify.sh" --claim-streams "$res/streams-$w-$ref.json.xz" "$res/smoke-$ref" \
-    --workload "$w" --results "$res/mechanisms-$w-$ref"
+  bash "$exp/verify.sh" --regression-shard "$w" --results "$res/regression-$w-$ref"
 done
 bash "$exp/verify.sh" --capture-windows "$ref" --results "$res"
 bash "$exp/verify.sh" --projections W1 --dot --results "$res/W1-projections-$ref.jsonl.xz"
-bash "$exp/verify.sh" --projections W1 --dot --complete-projections --results "$res/W1-strict-$ref.jsonl.xz"
+for w in W1 W2 W3 W4 W5; do
+  bash "$exp/verify.sh" --projections "$w" --dot --complete-projections --results "$res/$w-strict-$ref.jsonl.xz"
+done
 status=0
 bash "$exp/verify.sh" --projections W1 --dot --complete-projections \
   --results "$res/W1-projections-$ref.jsonl.xz" 2>"$r/incomplete" || status=$?
 test "$status" = 2
 grep -Fx "rejected: missing field 'driver'" "$r/incomplete"
 status=0
-bash "$exp/verify.sh" --paired mechanisms --results "$res/mechanisms-W1-$ref" 2>"$r/shard" || status=$?
+bash "$exp/verify.sh" --release regression --seed 7301 --results "$res/regression-W1-$ref" 2>"$r/shard" || status=$?
 test "$status" = 2
 grep -F 'point coverage' "$r/shard"
 python - "$res/physical-$ref.json.xz" <<'PY'
@@ -1503,8 +1532,8 @@ physical comparisons on the same UUID. Use one guard per job, including
 the individual clock and population indices. Here `LAB` holds the
 uncompressed native results, `LAB/guards` holds the successful logs
 and `LAB/quarantined` holds interrupted runs. Use a new destination.
-The following commands package the subset after the peer qualification
-packet has been collected. The monitor also reads the strict W1 rerun from LAB/strict-W1 and its strict-W1 guard log. The W1 hot sweep at the native revision can
+The following commands reconstruct the specific 8f61210 development archive, including the historical W4 interruption. Use the full archive commands below for new runs. Start after the peer qualification
+packet has been collected. The monitor reads all five strict repeats from LAB/strict-Wn with their strict-Wn guard logs. The W1 hot sweep at the native revision can
 only provide exploratory data. To collect strict shape data run the
 current clean measurement checkout's `levels/run.sh` with `JQ_NATIVE_ROOT`
 pointing to the native installation's clean checkout, its interpreter
@@ -1523,20 +1552,20 @@ from event_codec import pack
 from projection_check import ROWS
 lab, out = map(Path, sys.argv[1:3])
 ref = sys.argv[3]
-for name in ("smoke", "ceiling160", "ceiling192"):
+for name in ("smoke", "ceiling160", "ceiling192", "mechanisms"):
     pack_suite(lab / name, out / f"{name}-{ref}", name, 919)
 raw = b"".join(gzip.decompress((lab / "dense-W1" / f"rows-{m}.jsonl.gz").read_bytes()) for m in ROWS)
 write_once(out / f"W1-projections-{ref}.jsonl.xz", pack(raw))
-retry = b"".join(gzip.decompress((lab / "strict-W1" / f"rows-{m}.jsonl.gz").read_bytes()) for m in ROWS)
-write_once(out / f"W1-strict-{ref}.jsonl.xz", pack(retry))
+for w in ("W1", "W2", "W3", "W4", "W5"):
+    retry = b"".join(gzip.decompress((lab / f"strict-{w}" / f"rows-{m}.jsonl.gz").read_bytes()) for m in ROWS)
+    write_once(out / f"{w}-strict-{ref}.jsonl.xz", pack(retry))
 PY
 for w in W1 W2 W3 W5; do
-  python -O "$exp/archive.py" --mechanism-shard "$w" --lab "$LAB/mechanisms/shard-$w" \
-    --out "$out/mechanisms-$w-$ref"
+  python -O "$exp/archive.py" --regression-shard "$w" --lab "$LAB/regression/shard-$w" --out "$out/regression-$w-$ref"
 done
-for w in W1 W2 W3; do
-  python -O "$exp/order/streams.py" --lab "$LAB" --workload "$w" --out "$out/streams-$w-$ref.json.xz"
-done
+python -O "$exp/interrupted.py" --lab "$LAB" --out "$out/interrupted-$ref.json.xz"
+xz -c "$LAB/regression/shard-W4/failed-0187.json" > "$out/W4-oom-$ref.json.xz"
+python -O "$exp/order/streams.py" --lab "$LAB" --out "$out/streams-$ref.json.xz"
 python -O "$exp/gates.py" --lab "$LAB" --smoke "$out/smoke-$ref" --out "$out/physical-$ref.json.xz"
 python -O "$exp/gates.py" --lab "$LAB" --smoke "$out/smoke-$ref" --projections \
   --out "$out/distribution-$ref.jsonl.xz"
@@ -1582,8 +1611,8 @@ self-test stamp records the clean reader checkout. A native measurement
 keeps its own revision. A manual progress ledger is never a release
 input.
 
-For the partial comparison published here, use the four mechanism
-shards above. Group regular keys and captured bridges separately.
+For the complete 8f61210 mechanism population, use the merged
+archive above. Group regular keys and captured bridges separately.
 The following script checks identification against the same admission
 catalog and recomputes the matched allocation panel. The first clean
 common budget follows the order in the study definition, independently
@@ -1600,18 +1629,15 @@ from peers.catalog import classify
 root = Path("reports/m5.3.1/results")
 ref = "8f61210"
 catalog = classify((root / f"qualification-{ref}.json.xz").read_bytes())
-seen, studies = set(), []
-for label in ("smoke", "ceiling160", "ceiling192", "W1", "W2", "W3", "W5"):
-    w = label if label.startswith("W") else None
-    suite = "mechanisms" if w else label
-    path = root / (f"mechanisms-{w}-{ref}" if w else f"{label}-{ref}")
-    points = isolation.points(root, suite, seen, directory=path, workload=w)
+seen = set()
+for label in ("smoke", "ceiling160", "ceiling192", "mechanisms"):
+    path = root / f"{label}-{ref}"
+    points = isolation.points(root, label, seen, directory=path)
     views = [gates.graph_coverage(p, catalog) for p in points.values()]
     print(label, len(views), sum(len(item["missing"]) for item in views))
-    if w:
-        studies.append(attribution.summarize(path, suite, workload=w))
+study = attribution.summarize(root / f"mechanisms-{ref}", "mechanisms")
 for key in ("rows", "bridges"):
-    rows = [r for study in studies for r in study[key]]
+    rows = study[key]
     print(key, len(rows), sum(r["layers"] for r in rows), sum(bool(r["drift"]) for r in rows))
     for metric in ("F0/peer", "F1/F0", "F1b/F1a", "F2/F1", "N/peer", "R53/N"):
         print(metric, geometric_mean(r["last"][metric] for r in rows))
@@ -1645,6 +1671,59 @@ bash "$exp/verify.sh" --page-reuse "$(git rev-parse HEAD)" --results "$LAB/page-
 The first racecheck launch has one page and no preissue. The full
 racecheck repeats all 24 launches. The ordinary store and serial init
 controls are diagnostic and never participate in timing or selection.
+
+### Staged G0 refusal and partial regression
+
+This packet is an exploratory reconstruction of 8f61210 with the
+951b7f1 staging driver. Reassemble outside the repository. The index
+stores a SHA-256 per file and a relative path to one physical copy.
+Reassembly only copies existing bytes. It never runs a reducer.
+Invoke the authoritative verifier separately. Both gates must reject
+this specific packet. To collect a new packet follow the native run
+and archive instructions above. Do not add missing logs from another
+revision. The partial regression files are a separate diagnostic.
+
+```bash
+set -euo pipefail
+exp=reports/m5.3.1/experiments
+res=reports/m5.3.1/results
+scratch=$(mktemp -d)
+python -O "$exp/reassemble.py" --index "$res/staged-8f61210/members.json" --out "$scratch/g0"
+for gate in G0 G1; do
+  status=0
+  bash "$exp/verify.sh" --gate "$gate" --results "$scratch/g0" 2>"$scratch/$gate" || status=$?
+  test "$status" = 2
+done
+grep -F 'rejected: missing admission nodes in 115 points' "$scratch/G0"
+grep -Fx 'rejected: missing suites regression, holdout' "$scratch/G1"
+PYTHONPATH="$exp:$PWD/bench:$PWD/tests" python -O - "$res" <<'PY'
+import sys
+from pathlib import Path
+from statistics import geometric_mean
+from archive import strict
+from attribution import summarize
+from matrix import PARTIAL_REGRESSION
+from release import aggregate, regression_shard
+root = Path(sys.argv[1])
+study = summarize(root / "mechanisms-8f61210", "mechanisms")
+regular = study["rows"]
+stable = [r for r in regular if not r["drift"]]
+matched = [r for r in stable if all(a["equal"] for a in r["allocations"].values())]
+for rows in (regular, stable, matched, study["bridges"]):
+    print(len(rows), sum(r["layers"] for r in rows),
+          {k: geometric_mean(r["last"][k] for r in rows) for k in rows[0]["last"]})
+print(study["estimates"]["all"])
+rows = []
+for w in PARTIAL_REGRESSION:
+    rows.extend(regression_shard(root / ("regression-" + w + "-8f61210"), w)["rows"])
+history = strict((root / "history/preflight.json").read_bytes())["regressions52"]
+keys = {(x["workload"], x["route"], int(x["batch"])) for x in history}
+losses = {tuple(r["key"]) for r in rows if r["last"]["regression"]}
+print(len(rows), len(losses), len(keys & losses), sorted(losses - keys))
+for label, group in aggregate(rows).items():
+    print(label, group["regressions"], group["metrics"]["R53/N"], group["metrics"]["N/peer"]["last"])
+PY
+```
 
 ### Release worker lifetime
 

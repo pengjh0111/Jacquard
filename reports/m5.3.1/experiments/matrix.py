@@ -28,6 +28,8 @@ MECHANISMS = tuple(
     or key == ("W1", "natural", 32)
 ) + tuple(("W1", "natural", b) for b in (30, 31, 46, 47))
 BRIDGES = tuple((w, "captured", b) for w, r, b in MECHANISMS if r == "natural")
+# Complete strata of the pre-lifetime-fix experiment only.
+PARTIAL_REGRESSION = ("W1", "W2", "W3", "W5")
 TAIL = tuple(key for key in RELEASE if key[2] >= 256)
 SUITES = dict(smoke=SMOKE, mechanisms=MECHANISMS + BRIDGES, regression=RELEASE, holdout=RELEASE)
 R53 = "4b6cd998b714e8811beabb1af2ebc9f89146fbad"

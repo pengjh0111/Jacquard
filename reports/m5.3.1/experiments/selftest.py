@@ -316,6 +316,24 @@ def protocol_faults() -> None:
         row["after"]["table"] = row["before"]["table"]
         (folder / "contracts" / control).write_bytes(gzip.compress(serial(row)))
         invoke(folder, ["--protocols", sha], "C2 stale resolved table")
+
+        # Confirm that the public gate reaches both semantic readers before
+        # rejecting the historical packet's missing graph observations.
+        from reassemble import restore
+
+        staged = folder / "staged"
+        restore(root / "staged-8f61210/members.json", staged)
+        invoke(staged, ["--gate", "G1"], "missing suites regression, holdout")
+        invoke(staged, ["--gate", "G0"], "missing admission nodes in 115 points")
+        for broken, reason in ((bundle, "missing typed trace"), (image, "C2 stale resolved table")):
+            target = staged / broken.relative_to(folder)
+            original = target.read_bytes()
+            try:
+                target.write_bytes(broken.read_bytes())
+                invoke(staged, ["--gate", "G0"], reason)
+            finally:
+                target.write_bytes(original)
+
         record = next((folder / "shared").glob("*.json.gz"))
         data = strict(gzip.decompress(record.read_bytes()))
         data["attempts"][0]["runs"][0]["events_ms"].pop()

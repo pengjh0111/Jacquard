@@ -92,12 +92,10 @@ def additional(root: Path, ref: str, *, lab: Path | None = None) -> dict:
     smoke = root / f"smoke-{ref}"
     selected = isolation.points(root, "smoke", captures, directory=smoke)
     cases = tuple(k for k in distribution.CASES if k not in SMOKE)
-    for workload in sorted({k[0] for k in cases}):
-        path = root / f"mechanisms-{workload}-{ref}"
-        subset = isolation.points(root, "mechanisms", captures, directory=path, workload=workload)
-        for k in subset.keys() & selected.keys():
-            isolation.contrasts(subset[k], selected[k])
-        selected = subset | selected
+    subset = isolation.points(root, "mechanisms", captures, directory=root / f"mechanisms-{ref}")
+    for k in subset.keys() & selected.keys():
+        isolation.contrasts(subset[k], selected[k])
+    selected = subset | selected
     revisions = {p["commit"] for p in selected.values()}
     require(len(revisions) == 1 and revisions.pop().startswith(ref), "supplementary revision")
     packet = root / f"extra-populations-{ref}.jsonl.xz"

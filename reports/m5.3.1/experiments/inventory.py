@@ -7,8 +7,8 @@ from pathlib import Path
 
 from archive import serial, strict
 from evidence import Reject, require
-from ledger_rows import DIAGNOSTICS, ITEMS, baseline
-from matrix import R53
+from ledger_rows import DIAGNOSTICS, ITEMS, SAFETY_REQUIRED, baseline
+from matrix import PARTIAL_REGRESSION, R53, WORKLOADS
 from protocols import CONTRACTS
 
 TASKS = {"A33", *(f"A{i:02}" for i in range(1, 21))}
@@ -45,18 +45,19 @@ def index(rows: list, keys: set, name: str) -> dict:
 
 # Companion captures used when the first parent alone cannot identify a contrast.
 COMPANIONS = {
-    "bridge_inputs": "mechanisms-W1-8f61210/sha256.json",
-    "extra_claims": "streams-W3-8f61210.json.xz",
-    "w2_claims": "streams-W2-8f61210.json.xz",
-    "w2_inputs": "mechanisms-W2-8f61210/sha256.json",
-    "w5_inputs": "mechanisms-W5-8f61210/sha256.json",
+    **{f"{w}_inputs": f"regression-{w}-8f61210/sha256.json" for w in PARTIAL_REGRESSION},
+    "staged_g0": "staged-8f61210/members.json",
+    "regression_prefix": "interrupted-8f61210.json.xz",
+    "regression_failure": "W4-oom-8f61210.json.xz",
+    "first_repeat": "tails-8bd2a8d/history-a/sha256.json",
+    "interventions": "tails-8bd2a8d/tails/sha256.json",
+    "priority": "priority-8bd2a8d/sha256.json",
     "low_cap": "ceiling160-8f61210/sha256.json",
     "high_cap": "ceiling192-8f61210/sha256.json",
-    "extra_inputs": "mechanisms-W3-8f61210/sha256.json",
     "projection_levels": "extra-populations-8f61210.jsonl.xz",
     "clocks": "extra-physical-8f61210.json.xz",
     "row_sweep": "W1-projections-8f61210.jsonl.xz",
-    "strict_sweep": "W1-strict-8f61210.jsonl.xz",
+    **{f"strict_{w}": f"{w}-strict-8f61210.jsonl.xz" for w in WORKLOADS},
     "windows": "windows-8f61210.json.xz",
     "fixed": "segments-8f61210/fixed/records.json.xz",
     "shared_price": "segments-8f61210/contracts/C3.json.gz",
@@ -279,7 +280,7 @@ def native_rows(root: Path, revision: str, gate: str, stamp: dict) -> dict:
     incomplete = set()
     unsafe = set()
     if safety["native"]:
-        unsafe.update(("A10", "A18", "WP3", "WP8"))
+        unsafe.update(SAFETY_REQUIRED)
     if missing:
         incomplete.update(("A01", "A02", "A33", "WP1", "L4", "L5", "WP5", "WP8"))
     if drift:
@@ -480,7 +481,12 @@ def collect(source: Path, target: Path, log_path: Path | None = None) -> None:
     raw = fault_log() if log_path is None else log_path.read_bytes()
     stamp = strict(raw.splitlines()[0])
     require(stamp["dirty"] is False, "dirty self-test log")
-    shutil.copytree(source, target, ignore=shutil.ignore_patterns("ledger.json", "self-test.log"))
+
+    # Nested packets carry their own immutable reader log and task ledger.
+    def top_level(path, names):
+        return {"ledger.json", "self-test.log"} if Path(path) == source else set()
+
+    shutil.copytree(source, target, ignore=top_level)
     (target / "self-test.log").write_bytes(raw)
     (target / "ledger.json").write_bytes(generate(target, stamp))
     print(check(target))

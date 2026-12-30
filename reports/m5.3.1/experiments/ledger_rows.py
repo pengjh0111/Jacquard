@@ -6,7 +6,10 @@ from pathlib import Path
 
 from archive import serial, strict
 from evidence import require
+from matrix import PARTIAL_REGRESSION, WORKLOADS
 from protocols import CONTRACTS, contracts
+
+SAFETY_REQUIRED = {"A10", "A18", "WP3", "WP8"}
 
 DIAGNOSTICS = {
     "E01": "oracle max_abs",
@@ -106,9 +109,9 @@ SOURCES = {
     "contracts": ("8f61210", "segments-8f61210/contracts/contracts.json.gz", "contracts/run.sh"),
     "shared": ("8f61210", "segments-8f61210/shared/records.json.xz", "shared/run.sh"),
     "arms": (
-        "dcaf0d5",
-        "mechanisms-dcaf0d5/sha256.json",
-        "verify.sh --paired mechanisms --results results/mechanisms-dcaf0d5",
+        "8f61210",
+        "mechanisms-8f61210/sha256.json",
+        "verify.sh --paired mechanisms --results results/mechanisms-8f61210",
     ),
     "six": (
         "8f61210",
@@ -122,9 +125,9 @@ SOURCES = {
     ),
     "orders": (
         "8f61210",
-        "streams-W1-8f61210.json.xz",
-        "verify.sh --claim-streams results/streams-W1-8f61210.json.xz results/smoke-8f61210 "
-        "--results results/mechanisms-W1-8f61210 --workload W1",
+        "streams-8f61210.json.xz",
+        "verify.sh --claim-streams results/streams-8f61210.json.xz results/smoke-8f61210 "
+        "--results results/mechanisms-8f61210",
     ),
     "safety": (
         "8f61210",
@@ -319,16 +322,9 @@ def records(root: Path, stamp: dict) -> dict:
     actual = observations(folder, rev, shared_rows)
     actual["WP0"] = baseline(strict((root / SOURCES["baseline"][1]).read_bytes()))
     actual["A08"] = f"{early} early issues over {total} Down observations in {n} typed traces"
-    physical = []
-    for w in ("W1", "W2", "W3"):
-        physical.extend(
-            streams(
-                root / f"streams-{w}-8f61210.json.xz",
-                root / "smoke-8f61210",
-                root / f"mechanisms-{w}-8f61210",
-                w,
-            )
-        )
+    physical = streams(
+        root / "streams-8f61210.json.xz", root / "smoke-8f61210", root / "mechanisms-8f61210"
+    )
     budget = evaluate(root, ref="8f61210")
     actual["A04"] = (
         f"{budget['isolated']} of {len(budget['rows'])} smoke keys "
@@ -336,7 +332,7 @@ def records(root: Path, stamp: dict) -> dict:
     )
     supplement = additional(root, "8f61210")
     monitor(root, "8f61210", root / "windows-8f61210.json.xz")
-    regular = summarize(root / "mechanisms-dcaf0d5", "mechanisms")
+    regular = summarize(root / "mechanisms-8f61210", "mechanisms")
     require(regular["revision"].startswith(SOURCES["arms"][0]), "ledger mechanism revision")
     actual["WP5"] = (
         f"{len(regular['rows'])} regular keys and {len(regular['bridges'])} external bridges"
@@ -344,7 +340,7 @@ def records(root: Path, stamp: dict) -> dict:
     count = sum(row["layers"] for row in physical)
     exact = [sum(row["pairs"][j]["exact"] for row in physical) for j in range(2)]
     actual["A05"] = (
-        f"{len(physical)} W1/W2/W3 keys with {exact[0]} and {exact[1]} WG matches in {count} layers"
+        f"{len(physical)} keys with {exact[0]} and {exact[1]} WG matches in {count} layers"
     )
     smoke = root / SOURCES["six"][1]
     require(summarize(smoke.parent, "smoke")["revision"] == rev, "ledger smoke revision")
@@ -354,10 +350,12 @@ def records(root: Path, stamp: dict) -> dict:
     levels.extend(supplement["levels"])
     rows = hot(root / "W1-projections-8f61210.jsonl.xz", "W1", revision=rev, dot=True)
     missing = sorted({row["m"] for row in rows if row["missing_retry"]})
-    strict_rows = hot(
-        root / "W1-strict-8f61210.jsonl.xz", "W1", revision=rev, dot=True, complete=True
-    )
-    retries = sorted({r["m"] for r in strict_rows if len(r["attempts"]) == 2})
+    retries = {}
+    for w in WORKLOADS:
+        strict_rows = hot(
+            root / f"{w}-strict-8f61210.jsonl.xz", w, revision=rev, dot=True, complete=True
+        )
+        retries[w] = sorted({r["m"] for r in strict_rows if len(r["attempts"]) == 2})
     for level in ("L0", "L1", "L2", "L3"):
         actual[level] = (
             f"{len(levels)} distributed cases and {sum(i['layers'] for i in levels)} rotations. "
@@ -374,21 +372,79 @@ def records(root: Path, stamp: dict) -> dict:
     rejected = sum(len(keys) for w in catalog["rejected"].values() for keys in w.values())
     coverage = []
     captures = set()
-    for w in ("W1", "W2", "W3", "W5"):
-        shard = points(
-            root, "mechanisms", captures, directory=root / f"mechanisms-{w}-8f61210", workload=w
-        )
+    for suite in ("smoke", "mechanisms", "ceiling160", "ceiling192"):
+        shard = points(root, suite, captures, directory=root / f"{suite}-8f61210")
         coverage.extend(graph_coverage(point, catalog) for point in shard.values())
     absent = sum(len(row["missing"]) for row in coverage)
     actual["A02"] = (
         f"{tests} qualification cases with {rejected} individual rejections. "
-        f"{absent} missing node logs over {len(coverage)} mechanism keys"
+        f"{absent} missing node logs over {len(coverage)} attribution points"
+    )
+    from interrupted import verify as interrupted
+    from page_reuse.observe import verify as reuse
+    from release import regression_shard
+
+    reuse_record = strict(lzma.decompress((root / "page-reuse-907f334.json.xz").read_bytes()))
+    reuse_checks = reuse(reuse_record, "907f33465945d9297b14f2f1ef8c19896b0780de")
+    actual["A17"] = (
+        "92 reserve withdrawals. Native page control racecheck errors "
+        f"{reuse_checks['native']['one-page-racecheck'][0]} on one page, "
+        f"{reuse_checks['native']['racecheck'][0]} in all cases"
+    )
+    released = []
+    for w in PARTIAL_REGRESSION:
+        directory = root / f"regression-{w}-8f61210"
+        data = regression_shard(directory, w)
+        require(
+            data["revision"] == rev and (directory / "qualification.json.xz").read_bytes() == raw,
+            "partial regression provenance",
+        )
+        released.extend(data["rows"])
+    failure = strict(lzma.decompress((root / "W4-oom-8f61210.json.xz").read_bytes()))
+    result = interrupted((root / "interrupted-8f61210.json.xz").read_bytes(), failure, raw)
+    w, route, b = result["key"]
+    import tempfile
+
+    from reassemble import restore
+
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "g0"
+        restore(root / "staged-8f61210/members.json", target)
+        observed = strict(lzma.decompress((target / "g0.json.xz").read_bytes()))
+        require(
+            observed["isolation"]["revision"] == rev
+            and sorted(map(serial, observed["graphs"])) == sorted(map(serial, coverage)),
+            "staged graph inventory",
+        )
+    history = strict((root / SOURCES["baseline"][1]).read_bytes())["regressions52"]
+    historical = {(r["workload"], r["route"], int(r["batch"])) for r in history}
+    require(historical <= {tuple(r["key"]) for r in released}, "partial history coverage")
+    losses = {tuple(r["key"]) for r in released if r["last"]["regression"]}
+    actual["A20"] = (
+        f"{len(losses)} losses in {len(released)} seed 7301 keys, "
+        f"{len(losses & historical)} on historical keys. "
+        f"{w} {route} B={b} allocation failure across {result['methods']} methods"
     )
     verify(root / SOURCES["placement"][1], "717f46f96b816afc2671020b4e17ceccd1f1e909")
     result = dict(tasks=[], packages=[], tests=[], contracts=[])
     for line in ITEMS.strip().splitlines():
         name, expected, source, symbol, observed, limitation = line.split("|")
+        unsafe = name in SAFETY_REQUIRED and bool(detector["native"])
+        if unsafe:
+            source = "safety"
         revision, evidence, command = SOURCES[source]
+        if name == "A20":
+            revision, evidence, command = (
+                "8f61210",
+                "interrupted-8f61210.json.xz",
+                "verify.sh --inventory",
+            )
+        elif name == "A17":
+            revision, evidence, command = (
+                "907f334",
+                "page-reuse-907f334.json.xz",
+                "verify.sh --inventory",
+            )
         category = (
             "tasks" if name.startswith("A") else "packages" if name.startswith("WP") else "tests"
         )
@@ -396,12 +452,8 @@ def records(root: Path, stamp: dict) -> dict:
             dict(
                 id=name,
                 expected=expected,
-                observed=actual.get(name, observed),
-                status="FAIL"
-                if name == "A18" and detector["native"]
-                else "PASS"
-                if name == "WP0"
-                else "PARTIAL",
+                observed=actual["A18"] if unsafe else actual.get(name, observed),
+                status="FAIL" if unsafe else "PASS" if name == "WP0" else "PARTIAL",
                 symbol=symbol,
                 test=source,
                 command="bash experiments/" + command,

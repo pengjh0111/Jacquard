@@ -210,7 +210,11 @@ def pack_suite(
     keys: tuple | None = None,
     workload: str | None = None,
 ) -> set:
-    require(workload is None or name == "mechanisms", "unexpected workload filter")
+    require(
+        workload is None or (workload in WORKLOADS and name in ("mechanisms", "regression")),
+        "unexpected workload filter",
+    )
+    require((keys is not None) == (name == "followup"), "unexpected study domain")
     parts = sorted(source.glob("shard-*"))
     if parts:
         require(
@@ -247,11 +251,10 @@ def pack_suite(
         freeze = freezes.pop()
     documents = (encode(loans_only(doc)) for doc in documents)
     pack(target, documents, bytes(summary), qualification, freeze)
-    require((keys is not None) == (name == "followup"), "unexpected study domain")
     if name == "followup":
         domain = keys
     elif workload is not None:
-        domain = mechanism_keys(workload)
+        domain = tuple(key for key in SUITES[name] if key[0] == workload)
     elif name in SUITES:
         domain = SUITES[name]
     else:
@@ -393,19 +396,21 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gate", choices=("G0", "G1"), default="G1")
     mode.add_argument("--mechanism-shard", choices=WORKLOADS)
+    mode.add_argument("--regression-shard", choices=WORKLOADS)
     mode.add_argument("--views-only", metavar="REVISION")
     mode.add_argument("--study", choices=("history", "priority", "actions", "tails"))
     parser.add_argument("--seed", type=int, default=7301)
     args = parser.parse_args()
     try:
-        if args.mechanism_shard:
-            w = args.mechanism_shard
+        if args.mechanism_shard or args.regression_shard:
+            w = args.mechanism_shard or args.regression_shard
+            name, seed = ("mechanisms", 919) if args.mechanism_shard else ("regression", 7301)
             require(args.lab.is_absolute() and not args.out.exists(), "new shard destination")
             with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
-                work = Path(tmp) / "mechanisms"
-                (revision,) = pack_suite(args.lab, work, "mechanisms", 919, workload=w)
+                work = Path(tmp) / name
+                (revision,) = pack_suite(args.lab, work, name, seed, workload=w)
                 work.rename(args.out)
-                print(revision, w, len(mechanism_keys(w)))
+                print(revision, w, sum(key[0] == w for key in SUITES[name]))
         elif args.study:
             from tail_check import read
 
