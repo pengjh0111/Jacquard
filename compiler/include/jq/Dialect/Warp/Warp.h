@@ -9,9 +9,6 @@
 #include "mlir/IR/SymbolTable.h"
 
 #include "jq/Dialect/Warp/WarpDialect.h.inc"
-#include "jq/Dialect/Warp/WarpEnums.h.inc"
-#define GET_ATTRDEF_CLASSES
-#include "jq/Dialect/Warp/WarpAttrs.h.inc"
 #define GET_OP_CLASSES
 #include "jq/Dialect/Warp/WarpOps.h.inc"
 

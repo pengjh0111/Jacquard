@@ -7,6 +7,9 @@
 namespace {
 constexpr int bm = 64, validM = 57;
 using T = cutlass::bfloat16_t;
+struct Activate {
+  __device__ float operator()(float x, float y) const { return x / (1 + expf(-x)) * y; }
+};
 
 __host__ __device__ float accumulator(int row, int token) { return (row - 2 * token - 16) / 32.0f; }
 
@@ -21,7 +24,8 @@ template <int n> __global__ void store(T *swiglu, float *identity) {
       for (int s = 0; s < 2; ++s)
         acc[s][4 * j + t + 2] = accumulator(s * bm + lane.row + 8, 8 * j + lane.token + t);
     }
-  jq::l2::xform::EpiSwiGLUStore<T, bm, n>::finish(acc, swiglu, bm, jq::Dense{0}, validTokens, 0);
+  jq::l2::xform::EpiSwiGLUStore<T, bm, n, Activate>::finish(acc, swiglu, bm, jq::Dense{0},
+                                                            validTokens, 0);
   jq::l2::xform::EpiStoreF32<bm, n>::run(acc[0], 0, identity, bm, jq::Dense{0}, validTokens, 0,
                                          validM);
 }

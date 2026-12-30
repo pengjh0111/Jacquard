@@ -10,34 +10,11 @@ int main(int argc, char **argv) {
   std::ofstream file(argv[1]);
   file << "{\"ops\":[\n";
   const char *separator = "";
-  for (const auto &op : jq::reg::Operations::traits) {
-    file << separator << "  {\"name\":\"" << op.name << "\",\"cls\":\"" << op.cls
-         << "\",\"header\":\"" << op.header << "\",\"cpp\":\"" << op.cpp
-         << "\",\"requires\":" << op.requirements << ",\"params\":" << op.params;
-    file << ",\"implements\":\"" << op.implements << "\",\"priority\":" << op.priority
-         << ",\"template\":[";
-    auto names = op.templ;
-    while (!names.empty()) {
-      auto comma = names.find(',');
-      file << '"' << names.substr(0, comma) << '"';
-      if (comma == std::string_view::npos)
-        break;
-      file << ',';
-      names.remove_prefix(comma + 1);
-    }
-    file << ']';
-    if (!op.fill.empty())
-      file << ",\"fill\":\"" << op.fill << '"';
-    if (!op.stream.empty())
-      file << ",\"stream\":\"" << op.stream << '"';
-    if (op.participantWarps)
-      file << ",\"participant_warps\":" << op.participantWarps << ",\"handoff\":\"" << op.handoff
-           << '"';
-    if (op.rowsPerWg)
-      file << ",\"rows_per_wg\":" << op.rowsPerWg;
-    if (op.maxK)
-      file << ",\"max_k\":" << op.maxK << ",\"max_e\":" << op.maxE;
-    file << '}';
+  for (auto op : jq::reg::ops) {
+    file << separator << R"({"arch":"sm_90a","tile":[64,128],"groups":2,"action":")" << op.action
+         << R"(","input":")" << op.input << R"(","output":")" << op.output << R"(","from":")"
+         << op.from << R"(","to":")" << op.to << R"(","header":")" << op.header << R"(","cpp":")"
+         << op.cpp << R"(","registers":)" << op.regs << R"(,"split":)" << op.split << "}";
     separator = ",\n";
   }
   file << "\n]}\n";

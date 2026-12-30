@@ -8,9 +8,26 @@ endif()
 add_subdirectory(include/jq/Transforms)
 add_subdirectory(include/jq/Dialect/Graph)
 add_subdirectory(include/jq/Dialect/Tile)
-add_library(jq-compiler STATIC lib/Dialect/Tile/Tile.cpp lib/Dialect/Graph/Graph.cpp lib/Support/SpecFiles.cpp lib/Support/Specs.cpp lib/Transforms/AttachSpecs.cpp
-  lib/Transforms/GraphToTile.cpp lib/Transforms/TileDecompose.cpp lib/Transforms/TileEvents.cpp)
-add_dependencies(jq-compiler JqPassIncGen DynamicGraphIncGen TileViewIncGen)
-target_link_libraries(jq-compiler PUBLIC MLIRIR MLIRPass MLIRFuncDialect MLIRArithDialect MLIRMathDialect)
+add_subdirectory(include/jq/Dialect/Warp)
+add_subdirectory(include/jq/Dialect/Sched)
+add_library(jq-compiler STATIC
+    lib/Dialect/Graph/Graph.cpp
+    lib/Dialect/Sched/Sched.cpp
+    lib/Dialect/Tile/Tile.cpp
+    lib/Dialect/Warp/Warp.cpp
+    lib/Emit/CudaEmitter.cpp
+    lib/Support/OpRegistry.cpp
+    lib/Support/SpecFiles.cpp
+    lib/Support/Specs.cpp
+    lib/Transforms/AttachSpecs.cpp
+    lib/Transforms/CheckSchedule.cpp
+    lib/Transforms/GraphToTile.cpp
+    lib/Transforms/TileDecompose.cpp
+    lib/Transforms/TileEvents.cpp
+    lib/Transforms/TileToWarp.cpp
+    lib/Transforms/WarpToSched.cpp)
+add_dependencies(jq-compiler JqPassIncGen DynamicGraphIncGen TileViewIncGen WarpIncGen ExecPlanIncGen)
+target_link_libraries(jq-compiler PUBLIC MLIRParser MLIRIR MLIRPass MLIRFuncDialect MLIRArithDialect MLIRMathDialect)
 add_subdirectory(tools/jq-opt)
+add_subdirectory(tools/jq-compile)
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/targets/" DESTINATION jacquard/targets)

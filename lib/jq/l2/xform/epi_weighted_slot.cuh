@@ -1,6 +1,5 @@
 #pragma once
 #include "jq/l1/rows.cuh"
-#include "jq/l2/route/combine_unit.cuh"
 #include "jq/l2/xform/epi_store_f32.cuh"
 
 namespace jq::l2::xform {
@@ -16,8 +15,7 @@ template <int M, int S, int N> struct EpiWeightedSlot {
       .templ = "M,S,N"};
   template <class Rows, class T>
   __device__ __forceinline__ static void run(const float (&acc)[S][M * N / threadsPerGroup],
-                                             Rows rows, int len, int tile, const float *weights,
-                                             T *slots, int hidden) {
+                                             Rows rows, int len, int tile, T *slots, int hidden) {
     auto lane = AccumulatorLane::get();
 #pragma unroll
     for (int j = 0; j < N / 8; ++j) {
@@ -27,14 +25,13 @@ template <int M, int S, int N> struct EpiWeightedSlot {
         if (token >= len)
           continue;
         int pair = rows.row(token);
-        float weight = weights ? weights[pair] : 1.0f;
 #pragma unroll
         for (int s = 0; s < S; ++s) {
 #pragma unroll
           for (int r = 0; r < 2; ++r) {
             int h = (tile * S + s) * M + lane.row + 8 * r;
             if (h < hidden)
-              slots[int64_t(pair) * hidden + h] = T(weight * acc[s][j * 4 + t + 2 * r]);
+              slots[int64_t(pair) * hidden + h] = T(acc[s][j * 4 + t + 2 * r]);
           }
         }
       }

@@ -1,8 +1,3 @@
-set(LLVM_TARGET_DEFINITIONS SchedAttrs.td)
-mlir_tablegen(SchedEnums.h.inc -gen-enum-decls)
-mlir_tablegen(SchedEnums.cpp.inc -gen-enum-defs)
-mlir_tablegen(SchedAttrs.h.inc -gen-attrdef-decls -attrdefs-dialect=execplan)
-mlir_tablegen(SchedAttrs.cpp.inc -gen-attrdef-defs -attrdefs-dialect=execplan)
 set(LLVM_TARGET_DEFINITIONS Sched.td)
 mlir_tablegen(SchedDialect.h.inc -gen-dialect-decls -dialect=execplan)
 mlir_tablegen(SchedDialect.cpp.inc -gen-dialect-defs -dialect=execplan)

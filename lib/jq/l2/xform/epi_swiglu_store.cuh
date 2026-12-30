@@ -6,7 +6,7 @@
 #include <cmath>
 
 namespace jq::l2::xform {
-template <class T, int BMw, int N> struct EpiSwiGLUStore {
+template <class T, int BMw, int N, class Map> struct EpiSwiGLUStore {
   static constexpr reg::OpTraits kTraits{
       .name = "epi_swiglu_store",
       .cls = "xform",
@@ -14,8 +14,8 @@ template <class T, int BMw, int N> struct EpiSwiGLUStore {
       .cpp = "jq::l2::xform::EpiSwiGLUStore",
       .requirements = R"json({"mma.family":"warpgroup_async"})json",
       .params = R"json({"T":["bf16","f16"],"N":{"min":8,"max":256,"step":8}})json",
-      .implements = "warp.finish.swiglu",
-      .templ = "T,BMw,N"};
+      .implements = "warp.finish.map",
+      .templ = "T,BMw,N,Map"};
 
   template <int S, class Rows, class Columns = ColumnMap<>>
   __device__ __forceinline__ static void finish(const float (&acc)[S][BMw * N / threadsPerGroup],
@@ -40,8 +40,7 @@ template <class T, int BMw, int N> struct EpiSwiGLUStore {
           int offset = frag * AccumulatorLane::valuesPerFragment + tokenInPair;
           float gate = acc[offset];
           float up = acc[offset + 2];
-          dst[static_cast<int64_t>(rows.row(token)) * ld + columns(row)] =
-              T(gate / (1.0f + expf(-gate)) * up);
+          dst[static_cast<int64_t>(rows.row(token)) * ld + columns(row)] = T(Map{}(gate, up));
         }
       }
     }
