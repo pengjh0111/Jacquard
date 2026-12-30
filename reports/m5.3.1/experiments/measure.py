@@ -175,7 +175,8 @@ def main() -> None:
     bw = run.bandwidth.measure(0)
     keys = domains[args.suite]
     with ExitStack() as stack:
-        pool = {}
+        pool = run.WorkerPool(args.out, interpreters, separate_methods=catalog is not None)
+        stack.callback(pool.close)
         summary = stack.enter_context((args.out / "summary.csv").open("x", newline=""))
         writer = csv.writer(summary, lineterminator="\n")
         writer.writerow(FIELDS)
@@ -232,34 +233,26 @@ def main() -> None:
             else:
                 groups = groups_for(args.suite, key)
             for group in groups:
-                workers = {}
                 names = (
                     methods(catalog, w)
                     if catalog is not None and group == "release"
                     else EXPERIMENTS[group]
                 )
-                for m in names:
-                    python = interpreters.get(m, sys.executable)
-                    process = (python, m if catalog and not m.startswith("jq-") else None)
-                    if process not in pool:
-                        worker = run.Worker(python, "", cache=args.out / f"cache-{len(pool)}")
-                        stack.callback(worker.close)
-                        pool[process] = worker
-                    workers[m] = pool[process]
-                job["worker_pids"] = sorted(worker.proc.pid for worker in pool.values())
                 print(index, key, group, flush=True)
                 try:
-                    session = collect(
-                        job,
-                        ds.spec,
-                        workers,
-                        group,
-                        args.out,
-                        traffic,
-                        bw,
-                        point=point,
-                        catalog=catalog,
-                    )
+                    with pool.group(names) as (workers, pids):
+                        job["worker_pids"] = pids
+                        session = collect(
+                            job,
+                            ds.spec,
+                            workers,
+                            group,
+                            args.out,
+                            traffic,
+                            bw,
+                            point=point,
+                            catalog=catalog,
+                        )
                     point["groups"][group] = session
                     for attempt_no, attempt in enumerate(session["attempts"]):
                         for method, record in attempt["results"].items():

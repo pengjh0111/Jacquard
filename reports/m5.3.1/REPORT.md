@@ -164,7 +164,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D69 | WP1 and WP5, staging | Require a completed holdout to inspect G0 or isolate the shared evidence | Package the four attribution suites and their native protocols independently. Rebuild the task ledger from the verified records and bind the fault run to its actual reader revision | archive.py, inventory.py and the missing release dependencies of an earlier G0 invocation | A partial attribution packet can expose failures before selection or registration. G1 still requires both releases and every intervention | 951b7f1 |
 | M5.3.1-D70 | WP1 and WP5, graph identity | Infer graph nodes from qualification or observe the actual diagnostic graph | Collect call boundaries during independent admission of every attribution arm. Check library identity and tuning against the native qualification. Recount missing observations separately | measure.py and the 8f61210 smoke archive | Earlier mechanism timing is usable for diagnosis. A linked peer catalog cannot substitute for missing call boundaries | 951b7f1 |
 | M5.3.1-D71 | WP5, reporting matched resources | Take an arm's fastest measurement or follow the suite definition order | Inspect native, bounded, ceiling160, ceiling192 in order and use the first budget with clean matching allocations in both pairs. Publish every alternative | isolation.evaluate, six matched keys and the W1 width difference | A descriptive diagnostic after inspection. Different SASS and physical schedules remain confounders. No production rule or winner selection | 951b7f1 |
-| M5.3.1-D72 | WP3 and WP7, last reader | Infer page safety from outputs or inspect the empty barrier before the final credit | Rotate the last reader across all participating warps in a standalone test. Compare copy and initialization independently in temporary includes | test_page_reuse.cu and page_reuse/observe.py | A one-page run excludes cyclic overwrite. The full detector results remain binding. No production synchronization or dispatch changes | Page reuse test |
+| M5.3.1-D72 | WP3 and WP7, last reader | Infer page safety from outputs or inspect the empty barrier before the final credit | Rotate the last reader across all participating warps in a standalone test. Compare copy and initialization independently in temporary includes | test_page_reuse.cu and page_reuse/observe.py | A one-page run excludes cyclic overwrite. The full detector results remain binding. No production synchronization or dispatch changes | 907f334 |
+| M5.3.1-D73 | WP8, lifetime of the installed TensorRT-LLM comparison | Keep its context across keys or close it after each complete comparison | Use one fresh native process per release key for the TensorRT-LLM adapter on every workload. Keep the same process for admission, both directions and any retry. Leave the other methods and their order intact | W4-oom-8f61210.json.xz and test_comparison_workers.py | Bounds cross-key state outside GPU events. Increases setup time. The interrupted shard must start anew. No release is approved by the host test | Comparison lifetime |
 
 
 ## Checks and deviations
@@ -3338,3 +3339,66 @@ four 60-key shards finished. No external method was dropped or
 switched. The new call-capture run at 951b7f1 lost its initial W1
 slot because the idle check timed out before the run. The full W1
 workload was assigned a new idle UUID. Results remain exploratory.
+
+### WP3, WP7 and WP8 • Detector controls and comparison lifetime
+
+The clean test source 907f334 produced [25 observations](results/page-reuse-907f334.json.xz)
+on device 3. Commands are under [Last-reader control](experiments/README.md#last-reader-control).
+All four ordinary executions passed the 24 cases. The credit withdrawal
+reported exactly one early credit before the first page's final read,
+with no incorrect element or phase. Both collection and independent
+verification failed the native detector requirement as intended. The
+offline reader returned 2 for `native page reuse detector failures`.
+
+| Copy into shared storage | Initialization | First launch racecheck | All launches racecheck | Synccheck |
+|---|---|---:|---:|---:|
+| cp.async | Parallel | 2 | 80 | 1 |
+| cp.async | Single | 2 | 80 | 0 |
+| Ordinary | Parallel | 0 | 24 | 1 |
+| Ordinary | Single | 0 | 24 | 0 |
+
+Memcheck and initcheck reported no errors for any variant. The first
+launch uses depth two with one page. No slot is refilled, no preissue
+occurs and there are no competing producers. The two reported conflicts
+are between asynchronous writes and consumer loads. Attribution to a
+cyclic overwrite alone cannot account for that finding. The ordinary
+store control keeps the full and empty barriers. It still reports
+conflicts over repeated generations. Serial init removes the missing
+init signal without eliminating the racecheck reports. The observations
+leave the validity of the complete memory protocol unresolved. They
+give no basis for disabling a detector or adding a global wait.
+
+**Release blocker.** The original [failed point](results/W4-oom-8f61210.json.xz)
+retains the raw W4 natural B=32 admission and timing failure at
+8f61210, seed 7301. All nine methods passed graph admission. All
+nine reported CUDA allocation errors during timing. The TensorRT-LLM
+CUTLASS error identifies 60.23 GiB of its own process usage, also
+reported against PID 2579026 by other methods. The error reports
+65.88 MiB free on a 79.18 GiB device. This establishes residency at
+failure. It does not identify the retaining object inside the installed
+library. The seven preceding points and this failed point cannot be
+used as a complete stratum.
+
+`bench/compare/run.py::WorkerPool.group` now closes the TensorRT-LLM
+worker on leaving its comparison group, including on exceptions.
+`measure.py` records only the current pool's PIDs and keeps the same
+cache directory per native worker identity. The scope includes every
+numerical admission, both directions and any drift retry. No timed
+operation, workload rule, backend installation or tuning entry changed.
+Failed groups still abort. No automatic rerun on a smaller method list
+is permitted. The unit test checks repeated allocation, error exit,
+cache identity, live PID sets and the shared F1/F2 process. A first
+standalone pytest invocation used a virtual environment with no native
+package and failed at import. Rerunning with the isolated installation
+passed. The next required evidence is a full native W4 repeat including
+the failed size and the previous seven points.
+
+**D73 checks.** A separate 907f334 worktree without a prior build
+ran `scripts/check.sh` on GPU 3 with the proposed worker changes and
+new test. All 32 lit, 38 CUDA and 389 Python tests passed. Pytest
+took 1,723.40 seconds and skipped one optional checkpoint test with
+JQ_QWEN3_30B_A3B_PATH unset. Ruff, Ruff format and clang-format passed.
+The checked benchmark, driver and test were compared byte for byte with
+the submitted sources. Additional `ruff check` and `ruff format --check`
+on bench/compare/run.py, the experiments directory and the new Python
+test passed, as did `git diff --cached --check`.

@@ -1645,3 +1645,34 @@ bash "$exp/verify.sh" --page-reuse "$(git rev-parse HEAD)" --results "$LAB/page-
 The first racecheck launch has one page and no preissue. The full
 racecheck repeats all 24 launches. The ordinary store and serial init
 controls are diagnostic and never participate in timing or selection.
+
+### Release worker lifetime
+
+For release runs keep all admitted methods. The TensorRT-LLM worker
+spans exactly one group, including all of its graph and drift checks.
+The next key will start a new process even if the preceding key was
+successful. The same rule applies in holdout. Account for this loading
+overhead outside the timed graphs. Recreate failed shards from the
+beginning in a new directory. Keep their original failure records.
+
+To inspect the earlier allocation failure and page control offline,
+run these commands from the repository root.
+
+```bash
+exp=reports/m5.3.1/experiments
+res=reports/m5.3.1/results
+python - "$res/W4-oom-8f61210.json.xz" <<'PY'
+import json, lzma, sys
+with lzma.open(sys.argv[1]) as stream:
+    point = json.load(stream)
+session = point["groups"]["release"]
+print(point["command"], point["key"], session["worker_pids"])
+for method, row in session["attempts"][-1]["results"].items():
+    print(method, row["error"].splitlines()[0])
+PY
+log=$(mktemp)
+status=0
+bash "$exp/verify.sh" --page-reuse 907f33465945d9297b14f2f1ef8c19896b0780de \
+  --results "$res/page-reuse-907f334.json.xz" 2>"$log" || status=$?
+test "$status" = 2 && grep -Fx 'rejected: native page reuse detector failures' "$log"
+```

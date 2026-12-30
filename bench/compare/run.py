@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from statistics import geometric_mean, mean, median
 
@@ -72,6 +73,44 @@ class Worker:
         self.proc.stdin.close()
         self.proc.wait()
         self.pipe.close()
+
+
+class WorkerPool:
+    """Share native processes only across measurements with compatible lifetimes."""
+
+    def __init__(self, directory: Path, interpreters: dict, *, separate_methods: bool):
+        self.directory = directory
+        self.interpreters = interpreters
+        self.separate_methods = separate_methods
+        self.pool = {}
+        self.slots = {}
+
+    def close(self) -> None:
+        with ExitStack() as cleanup:
+            for worker in self.pool.values():
+                cleanup.callback(worker.close)
+            self.pool.clear()
+
+    @contextmanager
+    def group(self, methods: tuple):
+        """Keep admission, both directions and all drift attempts in one process."""
+        with ExitStack() as scope:
+            workers = {}
+            for method in methods:
+                python = self.interpreters.get(method, sys.executable)
+                separate = self.separate_methods and not method.startswith("jq-")
+                key = (python, method if separate else None)
+                if key not in self.pool:
+                    index = self.slots.setdefault(key, len(self.slots))
+                    worker = Worker(python, "", cache=self.directory / f"cache-{index}")
+                    self.pool[key] = worker
+                    if separate and method.startswith("trtllm-"):
+                        # The native layer can retain GPU weights across requests.
+                        # Reclaim its context outside the timed pair, even on error.
+                        scope.callback(worker.close)
+                        scope.callback(self.pool.pop, key)
+                workers[method] = self.pool[key]
+            yield workers, sorted(w.proc.pid for w in self.pool.values())
 
 
 def clocks():
