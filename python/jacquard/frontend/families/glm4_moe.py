@@ -1,0 +1,23 @@
+import torch.nn.functional as F
+from torch import Tensor
+
+from ...spec import DType, Encoding
+
+experts_key = "n_routed_experts"
+scale_suffix = "weight_scale"
+projections = ("gate_proj", "up_proj", "down_proj")
+
+
+def encodings(config: dict) -> tuple[Encoding, Encoding]:
+    group = config["quantization_config"]["config_groups"]["group_0"]
+    for key, strategy in (("weights", "channel"), ("input_activations", "token")):
+        q = group[key]
+        if (q["type"], q["num_bits"], q["strategy"]) != ("float", 8, strategy):
+            raise ValueError(f"glm4_moe: unsupported {key} {q}")
+    # A scale spanning the hidden width covers the entire row, including shorter rows.
+    row = Encoding(DType.e4m3, (1, config["hidden_size"]))
+    return row, row
+
+
+def activation(gate: Tensor, up: Tensor) -> Tensor:
+    return F.silu(gate) * up

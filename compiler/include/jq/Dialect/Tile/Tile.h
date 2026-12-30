@@ -16,14 +16,9 @@
 #include "jq/Dialect/Tile/TileOps.h.inc"
 
 namespace heddle::tileview {
-struct HiddenLayout {
-  int64_t pitch, elementBytes, prefixBytes;
-  llvm::ArrayRef<int64_t> segments;
-  int64_t bytes(int64_t rows) const { return prefixBytes + rows * pitch * elementBytes; }
-};
-mlir::FailureOr<HiddenLayout> routedHiddenLayout(Layer layer);
-using DependencyVisitor = llvm::function_ref<void(mlir::Operation *, mlir::Operation *,
-                                                  mlir::FlatSymbolRefAttr, Granularity, Goal)>;
-mlir::LogicalResult visitDependencies(Layer layer, DependencyVisitor edge);
+inline constexpr int64_t page = 128;
+inline ViewAttr view(mlir::ArrayAttr views, unsigned index = 0) {
+  return llvm::cast<ViewAttr>(views[index]);
+}
 } // namespace heddle::tileview
 #endif

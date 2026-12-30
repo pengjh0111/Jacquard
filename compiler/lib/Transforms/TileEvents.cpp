@@ -3,54 +3,66 @@
 #include "jq/Transforms/Passes.h"
 
 using namespace mlir;
-
+using namespace heddle::tileview;
 namespace jq {
 #define GEN_PASS_DEF_TILEEVENTS
 #include "jq/Transforms/Passes.h.inc"
-
 namespace {
-LogicalResult connect(heddle::tileview::Layer layer) {
-  using namespace heddle::tileview;
-  if (!layer.getOps<Dep>().empty())
-    return layer.emitOpError("dependencies already materialized");
-  auto &body = layer.getBody().front();
-  OpBuilder b(layer.getContext());
-  b.setInsertionPointToEnd(&body);
-  auto *ctx = b.getContext();
-  llvm::DenseMap<Operation *, FlatSymbolRefAttr> events;
-  auto edge = [&](Operation *source, Operation *sink, FlatSymbolRefAttr buffer, Granularity scope,
-                  Goal goal) {
-    auto unit = GranularityAttr::get(ctx, scope);
-    auto symbol = [&](Operation *op) {
-      return FlatSymbolRefAttr::get(ctx, SymbolTable::getSymbolName(op).getValue());
-    };
-    NamedAttrList attrs({b.getNamedAttr("source", symbol(source)),
-                         b.getNamedAttr("sink", symbol(sink)), b.getNamedAttr("buffer", buffer),
-                         b.getNamedAttr("granularity", unit),
-                         b.getNamedAttr("goal", GoalAttr::get(ctx, goal))});
-    if (scope != Granularity::local) {
-      // Both W2 producers contribute to the same last-arrival counter.
-      auto key = isa<Combine>(sink) ? sink : source;
-      auto &ref = events[key];
-      if (!ref) {
-        auto name = b.getStringAttr(("ready_" + symbol(key).getValue()).str());
-        createOp<Event>(b, layer.getLoc(),
-                        {b.getNamedAttr("sym_name", name), b.getNamedAttr("granularity", unit)});
-        ref = FlatSymbolRefAttr::get(name);
-      }
-      attrs.append("event", ref);
-    }
-    createOp<Dep>(b, layer.getLoc(), attrs.getAttrs());
-  };
-  return visitDependencies(layer, edge);
-}
-
 class TileEvents : public impl::TileEventsBase<TileEvents> {
-public:
   void runOnOperation() override {
-    for (auto layer : getOperation().getOps<heddle::tileview::Layer>())
-      if (failed(connect(layer)))
-        return signalPassFailure();
+    auto m = getOperation();
+    auto tile = m->getAttrOfType<DictionaryAttr>("jq.tile");
+    if (!tile) {
+      m.emitError("jq-tile-events: missing tile");
+      return signalPassFailure();
+    }
+    auto rows = integer(tile, "rows"), cols = integer(tile, "cols") / integer(tile, "groups");
+    Builder b(&getContext());
+    DenseMap<Attribute, SmallVector<std::pair<Action, ViewAttr>>> writers;
+    for (auto a : m.getOps<Action>())
+      for (auto v : a.getWrites().getAsRange<ViewAttr>())
+        writers[v.getBuffer()].push_back({a, v});
+    for (auto a : m.getOps<Action>()) {
+      SmallVector<Attribute> reads;
+      for (auto v : a.getReads().getAsRange<ViewAttr>()) {
+        SmallVector<Attribute> sources;
+        int64_t unit = v.getWidth();
+        bool all = false, peer = v.getPlace() == Place::peer;
+        for (auto [writer, w] : writers[v.getBuffer()]) {
+          if (v.getStart() >= w.getStart() + w.getWidth() ||
+              w.getStart() >= v.getStart() + v.getWidth())
+            continue;
+          sources.push_back(writer.getId());
+          peer |= w.getPlace() == Place::peer;
+          all |= v.getRows() != w.getRows();
+          unit = std::min(unit, writer.getKind() == Kind::finish ? cols : w.getWidth());
+        }
+        if (sources.empty()) {
+          auto buf = m.lookupSymbol<Buffer>(v.getBuffer().getValue());
+          if (!buf || !buf.getArgument()) {
+            a.emitError("jq-tile-events: no writer for ") << v.getBuffer();
+            return signalPassFailure();
+          }
+          reads.push_back(v);
+          continue;
+        }
+        auto scope = peer                                                        ? "peer_counter"
+                     : v.getPlace() == Place::smem || v.getPlace() == Place::acc ? "mbarrier"
+                                                                                 : "counter";
+        NamedAttrList info;
+        info.set("writers", b.getArrayAttr(sources));
+        info.set("scope", b.getStringAttr(scope));
+        info.set("rows", b.getI64IntegerAttr(rows));
+        info.set("cols", b.getI64IntegerAttr(unit));
+        info.set("count", all ? Attribute(b.getStringAttr("all_tiles"))
+                              : Attribute(b.getI64IntegerAttr(llvm::divideCeil(v.getWidth(), unit) *
+                                                              sources.size())));
+        reads.push_back(ViewAttr::get(&getContext(), v.getBuffer(), v.getRows(), v.getStart(),
+                                      v.getWidth(), v.getPlace(), v.getElement(), v.getScale(),
+                                      v.getLink(), info.getDictionary(&getContext())));
+      }
+      a.setReadsAttr(b.getArrayAttr(reads));
+    }
   }
 };
 } // namespace
