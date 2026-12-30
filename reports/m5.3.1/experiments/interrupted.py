@@ -8,6 +8,7 @@ from pathlib import Path
 
 from archive import check_suite, pack, point_record, serial, strict, write_once
 from compact import encode
+from driver_stamp import bind
 from evidence import check_admission, require
 from matrix import PARTIAL_REGRESSION, RELEASE, WORKLOADS
 from monitors import validate
@@ -58,6 +59,8 @@ def verify(payload: bytes, item: dict, raw: bytes) -> dict:
         and item["failure"]["group"] == "release",
         "partial regression failure",
     )
+    drivers = {}
+    bind(item, drivers)
     group = item["groups"]["release"]
     (attempt,) = group["attempts"]
     results = attempt["results"]
@@ -80,7 +83,11 @@ def verify(payload: bytes, item: dict, raw: bytes) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "prefix"
         pack(path, doc["points"], doc["summary"].encode(), raw)
-        require(check_suite(path, "regression", keys, 7301) == {revision}, "prefix revision")
+        require(
+            check_suite(path, "regression", keys, 7301, drivers=drivers, captures=captures)
+            == {revision},
+            "prefix revision",
+        )
     prefix = [point_record(serial(r)) for r in doc["points"]]
     require([tuple(p["key"]) for p in prefix] == list(keys), "prefix order")
     window = validate(doc["monitor"], [*prefix, item], slack_mib=80, exit_status=1)

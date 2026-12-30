@@ -118,10 +118,12 @@ def contrast(session: dict, group: str, n: int) -> dict:
     return result
 
 
-def read(root: Path, suite: str, seed: int) -> dict:
+def read(
+    root: Path, suite: str, seed: int, *, drivers: dict | None = None, captures: set | None = None
+) -> dict:
     keys = populations()[suite]
     require(seed == 7301 or (seed == 919 and suite == "actions"), "intervention seed")
-    (revision,) = check_suite(root, suite, keys, seed)
+    (revision,) = check_suite(root, suite, keys, seed, drivers=drivers, captures=captures)
     old = historical()
     rows = {}
     for path in sorted(root.glob("points-*.jsonl.xz")):

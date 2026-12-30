@@ -25,6 +25,7 @@ def gate(root: Path, name: str) -> None:
     missing = [s for s in required if not (root / s).is_dir()]
     require(not missing, "missing suites " + ", ".join(missing))
     commits = set()
+    drivers, captures = {}, set()
     for suite in required:
         seed = 7301 if suite == "regression" else 919
         if suite == "holdout":
@@ -33,7 +34,11 @@ def gate(root: Path, name: str) -> None:
             require(
                 seed not in (919, 7301, 15913) and freeze["commit"] in commits, "holdout freeze"
             )
-        commits.update(check_suite(root / suite, suite, SUITES[suite], seed))
+        commits.update(
+            check_suite(
+                root / suite, suite, SUITES[suite], seed, drivers=drivers, captures=captures
+            )
+        )
     if name == "G1":
         from archive import serial
         from release import summarize
@@ -68,7 +73,7 @@ def gate(root: Path, name: str) -> None:
         from followup import reconcile
         from withdrawals import check as check_withdrawals
 
-        reconcile(root, revision, freeze["seed"])
+        reconcile(root, revision, freeze["seed"], drivers=drivers, captures=captures)
         check_withdrawals(root, revision)
         evidence = read(root / "detectors.json.xz", revision)
         require(not evidence["native"], "native sanitizer failures")

@@ -16,7 +16,7 @@ def fingerprint(value: object) -> str:
     return hashlib.sha256(serial(value)).hexdigest()
 
 
-def materialize(p: dict, captures: set) -> dict:
+def materialize(p: dict) -> dict:
     """Extract the evidence used for cross-session comparability after check_point."""
     sessions = {}
     for name, group in p["groups"].items():
@@ -29,13 +29,6 @@ def materialize(p: dict, captures: set) -> dict:
             identity = run["identity"]
             plan = run["plans"]
             arm = latest["results"][method]
-            for cap in [run["capture"]] + [
-                obs["capture"]
-                for attempt in group["attempts"]
-                for obs in attempt["results"][method]["observations"]
-            ]:
-                require(cap not in captures, "duplicated session capture")
-                captures.add(cap)
             resources = [
                 {
                     k: physical[k]
@@ -177,20 +170,29 @@ def compare(a: dict, b: dict, prior: tuple | None) -> dict:
     )
 
 
-def join(root: Path, *, interventions: bool = False) -> dict:
+def join(
+    root: Path,
+    *,
+    interventions: bool = False,
+    drivers: dict | None = None,
+    captures: set | None = None,
+) -> dict:
     keys = populations()["history"]
     old = historical()
     sessions = []
-    captures = set()
+    if captures is None:
+        captures = set()
     commits = set()
     for name in ("history-a", "history-b") + (("tails",) if interventions else ()):
         records = {}
         suite = "tails" if name == "tails" else "history"
-        commits.update(check_suite(root / name, suite, keys, 7301))
+        commits.update(
+            check_suite(root / name, suite, keys, 7301, drivers=drivers, captures=captures)
+        )
         for file in sorted((root / name).glob("points-*.jsonl.xz")):
             for raw in lzma.decompress(file.read_bytes()).splitlines():
                 point = point_record(raw)
-                records[tuple(point["key"])] = materialize(point, captures)
+                records[tuple(point["key"])] = materialize(point)
         sessions.append(records)
     require(len(commits) == 1, "intervention revision changed")
     rows = []
@@ -411,11 +413,11 @@ def priority(root: Path) -> dict:
     observations = {key: [] for key in keys}
     captures = set()
     for folder in (root.parent / "priority-8bd2a8d", root / "priority-a", root / "priority-b"):
-        check_suite(folder, "priority", keys, 7301)
+        check_suite(folder, "priority", keys, 7301, captures=captures)
         for file in sorted(folder.glob("points-*.jsonl.xz")):
             for line in lzma.decompress(file.read_bytes()).splitlines():
                 point = point_record(line)
-                observations[tuple(point["key"])].append(materialize(point, captures))
+                observations[tuple(point["key"])].append(materialize(point))
     rows = []
     for key, samples in observations.items():
         common(samples)

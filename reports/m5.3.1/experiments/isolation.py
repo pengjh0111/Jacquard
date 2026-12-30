@@ -6,7 +6,7 @@ from pathlib import Path
 
 from archive import check_suite, mechanism_keys, point_record, serial
 from clock_index import identity
-from evidence import Reject, require
+from evidence import require
 from matrix import CEILINGS, GROUPS, SMOKE, SUITES
 
 
@@ -21,24 +21,13 @@ def points(
     directory = directory or root / name
     require(workload is None or name == "mechanisms", "unexpected isolation filter")
     keys = SUITES[name] if workload is None else mechanism_keys(workload)
-    check_suite(directory, name, keys, 919)
+    check_suite(directory, name, keys, 919, captures=captures)
     result = {}
     for file in sorted(directory.glob("points-*.jsonl.xz")):
         for line in lzma.decompress(file.read_bytes()).splitlines():
             point = point_record(line)
-            for session in point["groups"].values():
-                for row in session["admission"].values():
-                    claim(captures, row["run"]["capture"])
-                for attempt in session["attempts"]:
-                    for _, uid in attempt["sequence"]:
-                        claim(captures, uid)
             result[tuple(point["key"])] = point
     return result
-
-
-def claim(captures: set, uid: str) -> None:
-    require(isinstance(uid, str) and uid and uid not in captures, "cross-study capture reuse")
-    captures.add(uid)
 
 
 def work(item: dict) -> str:
@@ -214,14 +203,6 @@ def join_clock(log: dict, arm: dict, point: dict) -> None:
 
 
 def faults() -> None:
-    captures = set()
-    claim(captures, "run")
-    try:
-        claim(captures, "run")
-    except Reject as exc:
-        require(str(exc) == "cross-study capture reuse", "wrong capture diagnostic")
-    else:
-        raise Reject("accepted reused capture")
     good = dict(matched=True, drift=[])
     changed = dict(good, matched=False)
     unstable = dict(good, drift=["jq-f1"])

@@ -134,7 +134,13 @@ def check_admission(item: dict, method: str, point: dict, captures: set) -> tupl
     w, route, b = point["key"]
     h, _, _, k, _ = WORKLOADS[w]
     layers = point["layers"]
-    require(run["method"] == method and run["capture"] not in captures, "admission identity")
+    require(
+        run["method"] == method
+        and isinstance(run["capture"], str)
+        and run["capture"]
+        and run["capture"] not in captures,
+        "admission identity",
+    )
     captures.add(run["capture"])
     require(run["graph"] is True and run["calls"] == 2 * layers, "graph boundary")
     require(info["uuid"] == point["uuid"] and info["valid"] == b, "device or valid")
@@ -243,7 +249,12 @@ def check_series(table: dict, admission: dict, captures: set) -> list:
             },
             "admission and timing identity",
         )
-        require(observation["capture"] not in captures, "capture reuse")
+        require(
+            isinstance(observation["capture"], str)
+            and observation["capture"]
+            and observation["capture"] not in captures,
+            "capture reuse",
+        )
         captures.add(observation["capture"])
         samples = observation["samples_us"]
         events = observation["events_ms"]
@@ -261,21 +272,35 @@ def check_series(table: dict, admission: dict, captures: set) -> list:
     return medians
 
 
-def check_point(point: dict, groups: tuple, captures: set, *, catalog: dict | None = None) -> list:
+def check_point(
+    point: dict,
+    groups: tuple,
+    captures: set,
+    *,
+    catalog: dict | None = None,
+    drivers: dict | None = None,
+) -> list:
     require(
         (point["suite"] in ("regression", "holdout")) == (catalog is not None),
         "missing or unexpected qualification",
     )
     require(
-        not point["dirty"] and re.fullmatch("[a-f0-9]{40}", point["commit"]),
+        point["dirty"] is False and re.fullmatch("[a-f0-9]{40}", point["commit"]),
         "dirty or unknown code",
     )
     require(0 < point["layers"] <= 16 and point["uuid"], "layer count or UUID")
     require(set(point["groups"]) == set(groups), "experiment coverage")
-    if point["suite"] in CEILINGS:
-        from driver_stamp import check
+    # A standalone historical reduction can lack the entire driver stamp.
+    # Formal gates and release comparisons always require it.
+    if (
+        drivers is not None
+        or catalog is not None
+        or point["suite"] in CEILINGS
+        or any(k in point for k in ("driver", "driver_sha256", "driver_dirty"))
+    ):
+        from driver_stamp import bind
 
-        check(point)
+        bind(point, drivers if drivers is not None else {})
     if "construction" in groups and point["kind"] == "measurement":
         require(
             point["comparison"]
@@ -328,7 +353,7 @@ def check_point(point: dict, groups: tuple, captures: set, *, catalog: dict | No
                         )
                         require(
                             all(
-                                float(state[k]) > 0
+                                0 < float(state[k]) < math.inf
                                 for k in (
                                     "clocks.sm",
                                     "clocks.mem",

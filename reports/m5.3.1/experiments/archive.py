@@ -103,7 +103,16 @@ def check_bridges(bridges: dict, expected: set) -> None:
         require(bridges[w, r, b] == bridges[parent], "captured route mismatch")
 
 
-def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | None = None) -> set:
+def check_suite(
+    path: Path,
+    suite: str,
+    keys: tuple,
+    seed: int,
+    groups: tuple | None = None,
+    *,
+    drivers: dict | None = None,
+    captures: set | None = None,
+) -> set:
     require(path.is_dir() and not path.is_symlink(), "missing suite " + suite)
     require((path / "sha256.json").is_file(), "missing inventory")
     files = strict((path / "sha256.json").read_bytes())
@@ -122,7 +131,10 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
         freeze = strict((path / "freeze.json").read_bytes())
         registration = validate(freeze, seed, catalog)
     seen = set()
-    captures = set()
+    if captures is None:
+        captures = set()
+    if catalog is not None and drivers is None:
+        drivers = {}
     expected = set(keys)
     commits = set()
     rows = []
@@ -158,12 +170,14 @@ def check_suite(path: Path, suite: str, keys: tuple, seed: int, groups: tuple | 
                 from tail_matrix import study_groups
 
                 required = study_groups(suite)
-            rows.extend(check_point(point, required, captures, catalog=catalog))
+            rows.extend(check_point(point, required, captures, catalog=catalog, drivers=drivers))
             if suite == "holdout":
                 from datetime import datetime
 
                 require(
-                    point["registration"] == registration
+                    point["driver_sha256"]
+                    == freeze["files"]["reports/m5.3.1/experiments/measure.py"]
+                    and point["registration"] == registration
                     and datetime.fromisoformat(point["time"])
                     > datetime.fromisoformat(freeze["time"]),
                     "unregistered holdout",

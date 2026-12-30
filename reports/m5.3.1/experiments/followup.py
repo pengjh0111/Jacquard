@@ -80,26 +80,18 @@ def domain(lab: Path, seed: int, revision: str) -> tuple:
         return extra(release_rows(root, name, seed, revision), name)
 
 
-def native(root: Path, revision: str) -> dict:
-    data = join(root, interventions=True)
+def native(root: Path, revision: str, drivers: dict, captures: set) -> dict:
+    data = join(root, interventions=True, drivers=drivers, captures=captures)
     require(data["revision"] == revision, "stale tail data")
     outcomes = dispositions(data)
     actions = {}
     for path, (suite, seed) in STUDIES.items():
         if suite != "actions":
             continue
-        table = read(root / path, suite, seed)
+        table = read(root / path, suite, seed, drivers=drivers, captures=captures)
         require(table["revision"] == revision, "stale action data")
         actions[path] = describe(table)
     return dict(outcomes=outcomes, actions=actions)
-
-
-def collect(
-    root: Path, folder: str, suite: str, seed: int, keys: tuple, revision: str, captures: set
-) -> dict:
-    base = root / folder
-    require(check_suite(base, suite, keys, seed) == {revision}, "stale followup")
-    return {tuple(p["key"]): materialize(p, captures) for p in records(base)}
 
 
 def link(rows: dict, repeats: list, key: tuple) -> dict:
@@ -132,12 +124,27 @@ def link(rows: dict, repeats: list, key: tuple) -> dict:
     )
 
 
-def reconcile(root: Path, revision: str, fresh: int, *, lab: Path | None = None) -> dict:
+def reconcile(
+    root: Path,
+    revision: str,
+    fresh: int,
+    *,
+    lab: Path | None = None,
+    drivers: dict | None = None,
+    captures: set | None = None,
+) -> dict:
     if lab is not None:
         for folder, (suite, seed) in STUDIES.items():
             pack_suite(lab / folder, root / folder, suite, seed)
-    result = native(root, revision)
-    captures = set()
+    if drivers is None:
+        drivers = {}
+    if captures is None:
+        captures = set()
+    result = native(root, revision, drivers, captures)
+
+    def collect(folder):
+        return {tuple(p["key"]): materialize(p) for p in records(root / folder)}
+
     for name, seed in (("regression", 7301), ("holdout", fresh)):
         rows = release_rows(root / name, name, seed, revision)
         new = extra(rows, name)
@@ -145,9 +152,7 @@ def reconcile(root: Path, revision: str, fresh: int, *, lab: Path | None = None)
         if name == "regression":
             original = populations()["tails"]
             trials = [
-                collect(root, folder, suite, seed, original, revision, captures)
-                for folder, (suite, _) in STUDIES.items()
-                if suite != "actions"
+                collect(folder) for folder, (suite, _) in STUDIES.items() if suite != "actions"
             ]
             for key in original:
                 checks.append(link(rows, [s[key] for s in trials], key))
@@ -159,7 +164,14 @@ def reconcile(root: Path, revision: str, fresh: int, *, lab: Path | None = None)
                 continue
             if lab is not None:
                 pack_suite(lab / folder, root / folder, "followup", seed, keys=new)
-            runs.append(collect(root, folder, "followup", seed, new, revision, captures))
+            require(
+                check_suite(
+                    root / folder, "followup", new, seed, drivers=drivers, captures=captures
+                )
+                == {revision},
+                "stale followup",
+            )
+            runs.append(collect(folder))
         checks.extend(link(rows, [s[key] for s in runs], key) for key in new)
         require(
             {tuple(r["key"]) for r in checks}.issuperset(k for k in RELEASE if rows[k]["loss"]),

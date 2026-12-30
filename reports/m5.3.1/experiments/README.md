@@ -24,7 +24,8 @@ bash "$exp/verify.sh"
 ## Earlier observations
 
 The superseded peer, regression, retry, layout and projection packets are
-in the immutable Git tree 907f334. Restore these and the earlier
+in the immutable Git tree 907f334. Earlier smoke, price and physical
+observations are pinned to c269e11. Restore these and the earlier
 per-model mechanism slices and 91908a8 controls outside the checkout. The current aggregate
 contains the same 8f61210 mechanism and stream records. The archive
 reader and self-test use only local files. This command is only for
@@ -35,15 +36,20 @@ old=$(mktemp -d)
 python - "$old" <<'PY'
 import hashlib, json, pathlib, subprocess, sys
 root = pathlib.Path("reports/m5.3.1/results")
-doc = json.loads((root / "earlier-attribution.json").read_bytes())
-if doc["dirty"] or doc["commit"] != "907f33465945d9297b14f2f1ef8c19896b0780de":
-    raise SystemExit("invalid history anchor")
-files = doc["files"]
-raw = subprocess.check_output(["git", "archive", doc["commit"], *files])
-subprocess.run(["tar", "-xf", "-", "-C", sys.argv[1]], input=raw, check=True)
-for name, digest in files.items():
-    if hashlib.sha256((pathlib.Path(sys.argv[1]) / name).read_bytes()).hexdigest() != digest:
-        raise SystemExit(name)
+anchors = {
+    "earlier-attribution.json": "907f33465945d9297b14f2f1ef8c19896b0780de",
+    "earlier-calls.json": "c269e11cea11b5254473531e53e5694fe954c48d",
+}
+for index, anchor in anchors.items():
+    doc = json.loads((root / index).read_bytes())
+    if doc["dirty"] or doc["commit"] != anchor:
+        raise SystemExit("invalid history anchor")
+    files = doc["files"]
+    raw = subprocess.check_output(["git", "archive", anchor, *files])
+    subprocess.run(["tar", "-xf", "-", "-C", sys.argv[1]], input=raw, check=True)
+    for name, digest in files.items():
+        if hashlib.sha256((pathlib.Path(sys.argv[1]) / name).read_bytes()).hexdigest() != digest:
+            raise SystemExit(name)
 PY
 previous="$old/reports/m5.3.1/results"
 ```
@@ -1466,7 +1472,82 @@ bash "$exp/verify.sh" --smoke-projections "$LAB/distribution.jsonl.xz" \
   --results "$LAB/results/smoke"
 ```
 
+## Call reconstruction
+
+The 951b7f1 repeat covers four measurement suites with their own
+admission catalog. It is an intermediate diagnostic. Run this from
+the repository root to reproduce the counts and contrasts. The
+full gate requires the corresponding physical observations too.
+
+```bash
+set -euo pipefail
+exp=reports/m5.3.1/experiments
+r=reports/m5.3.1/results/calls-951b7f1
+export PYTHONPATH="$PWD/bench:$PWD/tests:$PWD/$exp"
+python -O - "$r" <<'PY'
+import lzma, sys
+from pathlib import Path
+from statistics import geometric_mean
+from archive import check_suite, point_record
+from attribution import summarize
+from gates import graph_coverage
+from isolation import evaluate
+from matrix import ATTRIBUTION, SUITES
+from peers.catalog import classify
+root = Path(sys.argv[1])
+catalog = classify((root / "qualification.json.xz").read_bytes())
+drivers, captures = {}, set()
+for label in ATTRIBUTION:
+    source = root / label
+    check_suite(source, label, SUITES[label], 919, drivers=drivers, captures=captures)
+    rows = [point_record(line) for f in sorted(source.glob("points-*.jsonl.xz"))
+            for line in lzma.decompress(f.read_bytes()).splitlines()]
+    records = [graph_coverage(p, catalog) for p in rows]
+    methods = sum(len(g["admission"]) for p in rows for g in p["groups"].values())
+    print(label, len(rows), methods, sum(r["calls"] for r in records))
+    if any(r["missing"] for r in records):
+        raise SystemExit("incomplete call record")
+print("unique captures", len(captures))
+print("driver revisions and digests", drivers)
+print("matched budgets", evaluate(root)["isolated"])
+study = summarize(root / "mechanisms", "mechanisms")
+for name in ("rows", "bridges"):
+    rows = study[name]
+    print(name, len(rows), sum(r["layers"] for r in rows), sum(bool(r["drift"]) for r in rows))
+    metrics = ("F0/peer", "F1/F0", "F1b/F1a", "F2/F1", "N/peer", "R53/N")
+    clean = [r for r in rows if not r["drift"]]
+    matched = [r for r in clean if all(m["equal"] for m in r["allocations"].values())]
+    for subset in (rows, clean, matched):
+        print(len(subset), *[geometric_mean(r["last"][k] for r in subset) for k in metrics])
+for label, scope in study["estimates"].items():
+    if label.startswith("batch"):
+        print(label, scope["F0/peer"]["last"]["count"],
+              *[scope[k]["last"]["geomean"] for k in metrics])
+PY
+bash "$exp/verify.sh" --clock-pairs "$r/physical.json.xz" --results "$r/smoke"
+python -O - "$r/physical.json.xz" <<'PY'
+import json, lzma, sys
+from statistics import median
+fields = ("first_issue", "first", "last", "last_combine", "last_notify",
+          "duration", "uncovered", "gap_union")
+for doc in json.load(lzma.open(sys.argv[1])):
+    for arm in doc["arms"]:
+        print(arm["method"], *[round(median(x[k] for x in arm["layers"]) / 1000, 2)
+                              for k in fields],
+              median(x["shared"] for x in arm["layers"]) / 1000 if arm["layers"][0]["shared"] is not None else None)
+PY
+```
+
 ## Graph evidence repeat
+
+The formal G0 and G1 readers share a capture set and a driver digest
+map across suites. Only the two isolated register ceilings may use a
+driver from a different clean checkout. A release shard also requires
+a measurement stamp. The recorded invocation must select the archived
+suite, seed and workload, if sharded. Neither an absolute path nor an
+updated archive hash authenticates a script. The holdout compares
+its script digest with the registration. Older standalone summaries
+with no stamp cannot enter a formal gate.
 
 These commands operate on the checked-in development observations.
 Set `r` to a fresh absolute scratch directory outside this tree.
@@ -1507,7 +1588,7 @@ status=0
 bash "$exp/verify.sh" --projections W1 --dot --complete-projections \
   --results "$res/W1-projections-$ref.jsonl.xz" 2>"$r/incomplete" || status=$?
 test "$status" = 2
-grep -Fx "rejected: missing field 'driver'" "$r/incomplete"
+grep -Fx "rejected: measurement driver" "$r/incomplete"
 status=0
 bash "$exp/verify.sh" --release regression --seed 7301 --results "$res/regression-W1-$ref" 2>"$r/shard" || status=$?
 test "$status" = 2

@@ -325,6 +325,70 @@ def protocol_faults() -> None:
         restore(root / "staged-8f61210/members.json", staged)
         invoke(staged, ["--gate", "G1"], "missing suites regression, holdout")
         invoke(staged, ["--gate", "G0"], "missing admission nodes in 115 points")
+
+        def tamper(directory, option, reason, mutate, index=0):
+            # Reseal both dictionary and shard. The consumer must reject the
+            # changed evidence rather than a stale hash or an unrelated error.
+            from compact import encode
+
+            path = directory / "points-0000.jsonl.xz"
+            manifest = directory / "sha256.json"
+            original, hashes = path.read_bytes(), manifest.read_bytes()
+            rows = lzma.decompress(original).splitlines()
+            point = point_record(rows[index])
+            before = serial(point)
+            mutate(point)
+            require(before != serial(point), "empty provenance mutation")
+            rows[index] = serial(encode(point))
+            data = lzma.compress(b"\n".join(rows) + b"\n", preset=0)
+            try:
+                path.write_bytes(data)
+                manifest.write_bytes(
+                    serial(strict(hashes) | {path.name: hashlib.sha256(data).hexdigest()})
+                )
+                invoke(staged if option[0] == "--gate" else directory, option, reason)
+            finally:
+                path.write_bytes(original)
+                manifest.write_bytes(hashes)
+
+        def telemetry(point):
+            point["groups"]["release"]["attempts"][0]["clocks"][0][0]["power.draw"] = "Infinity"
+
+        def strip_driver(point):
+            for field in ("driver", "driver_dirty", "driver_sha256"):
+                del point[field]
+
+        def reuse(point):
+            with lzma.open(staged / "smoke/points-0000.jsonl.xz", "rb") as stream:
+                parent = point_record(next(stream))
+            arm = parent["groups"]["selection"]["admission"]["jq-f1"]["run"]
+            point["groups"]["construction"]["admission"]["jq-f0"]["run"]["capture"] = arm["capture"]
+
+        gate = ["--gate", "G0"]
+        for reason, change in (
+            ("measurement driver", strip_driver),
+            ("measurement driver", lambda p: p.update(driver_dirty=True)),
+            ("measurement driver", lambda p: p.update(driver_sha256="")),
+            ("foreign suite driver", lambda p: p.update(driver=R53)),
+            (
+                "measurement command",
+                lambda p: p.update(command=p["command"].replace("919", "7301")),
+            ),
+            ("invalid telemetry", telemetry),
+        ):
+            tamper(staged / "smoke", gate, reason, change)
+        tamper(
+            staged / "smoke",
+            gate,
+            "mixed measurement driver digests",
+            lambda p: p.update(driver_sha256=H),
+            index=1,
+        )
+        tamper(staged / "mechanisms", gate, "admission identity", reuse)
+        release = folder / "regression"
+        shutil.copytree(root / "regression-W1-8f61210", release)
+        tamper(release, ["--regression-shard", "W1"], "measurement driver", strip_driver)
+
         for broken, reason in ((bundle, "missing typed trace"), (image, "C2 stale resolved table")):
             target = staged / broken.relative_to(folder)
             original = target.read_bytes()
