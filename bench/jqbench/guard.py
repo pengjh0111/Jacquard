@@ -69,6 +69,54 @@ class Device:
         )
 
 
+TERM_GRACE = 15.0
+
+
+def _members(session: int) -> set[int]:
+    """List live Linux processes still in our experiment session, including other groups."""
+    members = set()
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdecimal():
+            continue
+        pid = int(entry.name)
+        try:
+            if os.getsid(pid) != session:
+                continue
+            # comm can contain whitespace and closing parentheses.
+            state = (entry / "stat").read_bytes().rsplit(b")", 1)[1].split()[0]
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        if state not in (b"Z", b"X"):
+            members.add(pid)
+    return members
+
+
+def _stop(child: subprocess.Popen) -> None:
+    # GNU timeout creates a separate group. Its workers can outlive both
+    # the session leader and timeout itself. Pin each PID before checking
+    # membership again so a recycled PID never receives our signal.
+    deadline = time.monotonic() + TERM_GRACE
+    notified = set()
+    while members := _members(child.pid):
+        now = time.monotonic()
+        if now >= deadline + 5:
+            raise RuntimeError(f"session {child.pid} did not drain: {sorted(members)}")
+        force = now >= deadline
+        for pid in members if force else members - notified:
+            try:
+                fd = os.pidfd_open(pid)
+                try:
+                    if os.getsid(pid) == child.pid:
+                        signal.pidfd_send_signal(fd, signal.SIGKILL if force else signal.SIGTERM)
+                        notified.add(pid)
+                finally:
+                    os.close(fd)
+            except ProcessLookupError:
+                continue
+        time.sleep(0.02)
+    child.wait()
+
+
 def watch(device: Device, command: list[str], slack: int, wait: int, emit) -> int:
     deadline = time.monotonic() + wait
     idle = 0
@@ -102,16 +150,13 @@ def watch(device: Device, command: list[str], slack: int, wait: int, emit) -> in
                 child.wait(timeout=0.5)
             except subprocess.TimeoutExpired:
                 continue
+        if remaining := _members(child.pid):
+            raise RuntimeError(f"session {child.pid} left live descendants: {sorted(remaining)}")
         emit(dict(stage="exit", status=child.returncode, time_ns=time.time_ns()))
         return child.returncode
-    finally:
-        if child.poll() is None:
-            os.killpg(child.pid, signal.SIGTERM)
-            try:
-                child.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                os.killpg(child.pid, signal.SIGKILL)
-                child.wait()
+    except BaseException:
+        _stop(child)
+        raise
 
 
 def main() -> None:

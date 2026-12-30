@@ -1986,3 +1986,15 @@ instruction body, an incorrect allocation, a missing layer and a
 wrong dynamic launch size in addition to the prior faults. Run the
 G0 archive and verification commands above for the complete packet.
 Earlier distribution records lack these standalone launches.
+
+## Monitor cleanup
+
+Use Linux with procfs and PID descriptors. Run
+`PYTHONPATH=bench pytest -q tests/python/test_guard.py` for the six host
+cases. The monitor starts a dedicated session and rejects a launcher
+that returns while a member of its session is still live. Descendants
+may form separate process groups inside that session. Allow 15 seconds
+for graceful cancellation and up to five more seconds for forced
+termination. A rejection remains excluded. Do not append to or reuse
+the rejected experiment directory. The historical windows use the
+original script hash pinned to their acquisition commits.

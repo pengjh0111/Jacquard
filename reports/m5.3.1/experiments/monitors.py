@@ -16,15 +16,31 @@ from matrix import CEILINGS, PARTIAL_REGRESSION, SMOKE, WORKLOADS
 SCRIPT = Path(__file__).resolve().parents[3] / "bench/jqbench/guard.py"
 
 
+# These acquisition revisions used the same source before session cleanup.
+# Pin both sides so a new capture cannot claim the old supervisor digest.
+GROUP_ONLY = {
+    "8f612105c3f524a80a986fad75c886b8a7162c4c",
+    "951b7f1f522e2fac388a6ac9040f56092b2a0388",
+    "c269e11cea11b5254473531e53e5694fe954c48d",
+    "f2db639fe0b3f71fbfc21719a2fd371de46b8725",
+}
+GROUP_DIGEST = "646d5b9d412373a686810803d4e4b6e4371793c073070afa22a2795262af35a4"
+
+
 def validate(
     rows: list, stamps: list, *, slack_mib: int, rejected: bool = False, exit_status: int = 0
 ) -> dict:
     header, *events, end = rows
     command = header["command"]
     slack = slack_mib * 2**20
+    expected = (
+        GROUP_DIGEST
+        if header["commit"] in GROUP_ONLY
+        else hashlib.sha256(SCRIPT.read_bytes()).hexdigest()
+    )
     require(
         header["dirty"] is False
-        and header["script"] == hashlib.sha256(SCRIPT.read_bytes()).hexdigest()
+        and header["script"] == expected
         and header["slack"] == slack
         and command[command.index("--slack-mib") + 1] == str(slack_mib)
         and "--" in command,
@@ -212,6 +228,7 @@ def faults(path: Path) -> None:
     )
     validate(job, [stamp], slack_mib=64)
     for name in (
+        "monitor source or budget",
         "monitor idle boundary",
         "monitor capture origin",
         "monitor sample classification",
@@ -219,7 +236,10 @@ def faults(path: Path) -> None:
     ):
         rows = deepcopy(job)
         item = stamp.copy()
-        if name == "monitor idle boundary":
+        if name == "monitor source or budget":
+            rows[0]["commit"] = item["commit"] = "a" * 40
+            rows[0]["script"] = GROUP_DIGEST
+        elif name == "monitor idle boundary":
             del rows[next(i for i, r in enumerate(rows) if r.get("stage") == "start") - 1]
         elif name == "monitor capture origin":
             item["uuid"] = "another device"

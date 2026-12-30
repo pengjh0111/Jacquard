@@ -176,7 +176,8 @@ WP0 baseline commit 9369886 retained the A1 execution policy.
 | M5.3.1-D74 | WP1, WP5 and WP8, incomplete study | Keep summaries alone, duplicate full packets or index identical bytes | Retain the complete failed G0 packet through a member map. Keep the four complete 60-key strata and verify the interrupted prefix separately. Apply the same safety failure to the progress and native ledgers | reassemble.py, interrupted.py, inventory.py and the 8f61210 captures | Independent readers can reproduce the two gate failures. Earlier controls use the D61 Git archive procedure. The entire failed workload needs a fresh run | c269e11 |
 | M5.3.1-D75 | WP1 and WP8, provenance | Trust acquisition alone or enforce suite identity when reading the archive | Require a clean measurement driver, matching invocation, one script digest per driver revision and globally distinct captures across formal studies. Bind holdout to the registered script. Preserve the explicit ceiling exception | Resealed smoke, mechanism and regression faults in selftest.py | Standalone historical reductions can still display unstamped data. No formal gate accepts it. Coherent forgery of the entire collection cannot be excluded by internal checks | f933148 |
 | M5.3.1-D76 | WP3 and WP7, empty page credits | Change production, dismiss the findings or isolate the reporting thread and tool version | Compile each probe once. Move the representative between lanes, then count the same readers individually in a diagnostic build. Keep the native detector failure | retirement/check.py, the four-version logs and matching instructions at c269e11 | Distinguishes version sensitivity, isolated refill and full executor findings. No production credit, policy or acceptance change | d5522b0 |
-| M5.3.1-D77 | WP5 L0 and L1, projection boundary | Treat a capped grid as persistence or compare distinct bodies on the same tasks | Share one full reduction and epilogue. Run one tile per CTA at one and two frame allocations in the same standalone image. Run the loop at the same grid and two frames before applying the grid cap. Check captured launch parameters and matrix instructions | test_projection_stream.py, distribution/check.py and the W1 task counts | Separates allocation from grid changes. Register use and loop code still vary together. No production change or timing claim | Staged projection controls |
+| M5.3.1-D77 | WP5 L0 and L1, projection boundary | Treat a capped grid as persistence or compare distinct bodies on the same tasks | Share one full reduction and epilogue. Run one tile per CTA at one and two frame allocations in the same standalone image. Run the loop at the same grid and two frames before applying the grid cap. Check captured launch parameters and matrix instructions | test_projection_stream.py, distribution/check.py and the W1 task counts | Separates allocation from grid changes. Register use and loop code still vary together. No production change or timing claim | 9495646 |
+| M5.3.1-D78 | WP1 and WP8, process supervision | Terminate the first group or supervise every live member of the experimental session | Before accepting the leader exit check for live descendants. On rejection signal session members individually through Linux PID descriptors, then check for termination. Pin digests of previous acquisition revisions | test_guard.py and the three isolated qualification attempts | Prevents subsequent captures from overlapping abandoned workers in a separate timeout process group. Retains the original device accounting and rejection rules | Staged session cleanup |
 
 
 ## Checks and deviations
@@ -3846,3 +3847,38 @@ passed. The diagnostic source separately passed clang-format, and
 the experiments directory passed Ruff and its formatting check.
 `python -O reports/m5.3.1/experiments/verify.py --self-test` and
 `bash reports/m5.3.1/experiments/verify.sh --inventory` passed.
+
+### WP1 and WP8 • Supervisor exit and measurement identity
+
+D77 was pushed at 9495646. During qualification at f2db639 the original
+monitor rejected three windows for unattributed GPU memory. GNU
+`timeout` created a second process group. The supervisor signaled only
+the leader's group, so the compiler or native worker could continue
+after rejection. The interrupted measurements are excluded. A separate
+interruption at the reporting cutoff was operator initiated.
+
+A host regression starts a worker in its own group, keeps it in the
+monitored session and makes it ignore SIGTERM. Two cases failed before
+the fix. One still had a live worker after a device rejection. The
+other accepted a successful leader exit while its worker was active.
+Both now pass. The guard enumerates live session members and checks
+their session again after opening each PID descriptor. It waits for
+termination and escalates only within that session. Idle classification,
+memory budgets and the two bracketing samples are unchanged. The
+launcher requires Linux procfs and PID descriptors. A process that
+intentionally creates a new session lies beyond this ownership check.
+
+`pytest -q tests/python/test_guard.py` moved from four passes and two
+failures to six passes. The offline reader binds each of the four
+earlier acquisition commits to the exact original guard digest. Changing
+both the header and the associated capture to a new revision while
+retaining that digest is rejected. This is a host cleanup and archive
+integrity check. The W4 timing interruption and native safety findings
+remain open.
+
+**D78 change check.** An isolated worktree at d5522b0 with D77 and
+D78 sources and a fresh build passed `scripts/check.sh`. The code
+matched the submitted files. Lit passed 32 tests and CTest passed 38.
+Pytest passed 392 tests in 1306.28 seconds and skipped the optional
+checkpoint case. Lint and formatting passed. The optimized self-test
+and inventory also passed. This run used device 3 only for correctness.
