@@ -1,336 +1,152 @@
 #include "jq/Support/DeviceInfo.h"
-#include "mlir/IR/BuiltinAttributes.h"
-#include "llvm/ADT/STLExtras.h"
-#include "llvm/Support/MathExtras.h"
+#include "jq/Support/TargetSpec.h"
 #include "llvm/Support/raw_ostream.h"
-#include <algorithm>
-#include <cctype>
-#include <functional>
 
-using namespace jq;
 using namespace mlir;
-
 namespace {
-class Reader {
-public:
-  Reader(DictionaryAttr attrs, llvm::StringRef source)
-      : attrs(attrs), path(source), error(message) {
-    if (!attrs)
-      report("", "expected a mapping", {});
-  }
-
-  Reader child(llvm::StringRef key) {
-    auto dict = get<DictionaryAttr>(key, "mapping");
-    return Reader(dict, fullPath(key), error);
-  }
-
-  Reader child(llvm::StringRef key, size_t index, Attribute value) {
-    auto dict = llvm::dyn_cast<DictionaryAttr>(value);
-    auto name = (llvm::Twine(key) + "[" + llvm::Twine(index) + "]").str();
-    if (!dict)
-      report(name, "expected mapping", value);
-    return Reader(dict, fullPath(name), error);
-  }
-
-  bool has(llvm::StringRef key) const { return attrs && attrs.get(key); }
-
-  int64_t number(llvm::StringRef key, int64_t minimum = 1) {
-    auto attr = get<IntegerAttr>(key, "integer");
-    return integer(key, attr, minimum);
-  }
-
-  int64_t threshold(StringRef key) {
-    auto value = attr(key);
-    if (auto f = dyn_cast_or_null<FloatAttr>(value)) {
-      double v = f.getValueAsDouble();
-      if (v >= 0 && v <= 1)
-        return int64_t(v * 65536 + 0.5);
-    } else if (auto i = dyn_cast_or_null<IntegerAttr>(value)) {
-      if (i.getInt() >= 0 && i.getInt() <= 1)
-        return i.getInt() * 65536;
-    }
-    report(key, "expected threshold in [0,1]", value);
-    return 0;
-  }
-
-  bool boolean(llvm::StringRef key) {
-    auto attr = get<BoolAttr>(key, "boolean");
-    return attr && attr.getValue();
-  }
-
-  std::string text(llvm::StringRef key, llvm::ArrayRef<llvm::StringRef> choices = {}) {
-    auto attr = get<StringAttr>(key, "string");
-    if (attr && (attr.getValue().empty() ||
-                 (!choices.empty() && !llvm::is_contained(choices, attr.getValue()))))
-      report(key, "unsupported string", attr);
-    return attr ? attr.str() : std::string{};
-  }
-
-  ArrayAttr array(llvm::StringRef key) {
-    auto attr = get<ArrayAttr>(key, "array");
-    if (attr && attr.empty())
-      report(key, "expected a nonempty array", attr);
-    return attr;
-  }
-
-  std::vector<int64_t> numbers(llvm::StringRef key, int64_t minimum = 1) {
-    std::vector<int64_t> values;
-    if (auto attr = array(key))
-      for (auto value : attr)
-        values.push_back(integer(key, value, minimum));
-    return values;
-  }
-
-  std::vector<int64_t> widths() {
-    if (llvm::isa_and_nonnull<ArrayAttr>(attr("widths")))
-      return numbers("widths");
-    text("widths", {"auto"});
-    return {};
-  }
-  std::vector<int64_t> series(StringRef key) {
-    if (llvm::isa_and_nonnull<ArrayAttr>(attr(key)))
-      return numbers(key);
-    return {number(key)};
-  }
-  std::vector<bool> choices(StringRef key, bool order) {
-    std::vector<bool> flags;
-    auto read = [&](Attribute value) {
-      if (order) {
-        auto text = dyn_cast_or_null<StringAttr>(value);
-        if (!text || (text.getValue() != "spatial" && text.getValue() != "temporal"))
-          report(key, "expected spatial or temporal", value);
-        flags.push_back(text && text.getValue() == "temporal");
-      } else {
-        auto flag = dyn_cast_or_null<BoolAttr>(value);
-        if (!flag)
-          report(key, "expected boolean", value);
-        flags.push_back(flag && flag.getValue());
-      }
-    };
-    if (auto list = dyn_cast_or_null<ArrayAttr>(attr(key))) {
-      for (auto v : list)
-        read(v);
-      check(!flags.empty(), key, "expected a nonempty array");
-    } else
-      read(attr(key));
-    return flags;
-  }
-  ComputeCapability capability() {
-    auto values = numbers("compute_capability", 0);
-    if (values.size() != 2) {
-      report("compute_capability", "expected [major, minor]", attr("compute_capability"));
-      return {};
-    }
-    return {values[0], values[1]};
-  }
-
-  DiscreteRange range(llvm::StringRef key) {
-    auto sub = child(key);
-    DiscreteRange range{sub.number("min"), sub.number("max"), sub.number("step")};
-    if (range.max < range.min || (range.step > 0 && (range.max - range.min) % range.step != 0))
-      report(key, "invalid discrete range", attr(key));
-    return range;
-  }
-
-  void check(bool condition, llvm::StringRef key, llvm::StringRef why) {
-    if (!condition)
-      report(key, why, attr(key));
-  }
-
-  template <typename T> llvm::Expected<T> finish(T result) {
-    if (!error.empty())
-      return llvm::createStringError("%s", error.c_str());
-    return result;
-  }
-
-private:
-  Reader(DictionaryAttr attrs, std::string path, std::string &error)
-      : attrs(attrs), path(std::move(path)), error(error) {}
-
-  Attribute attr(llvm::StringRef key) const { return attrs ? attrs.get(key) : Attribute{}; }
-
-  std::string fullPath(llvm::StringRef key) const {
-    return key.empty() ? path : (llvm::Twine(path) + ": " + key).str();
-  }
-
-  void report(llvm::StringRef key, llvm::StringRef why, Attribute value) {
+struct Reader {
+  DictionaryAttr dict;
+  std::string path;
+  std::string &error;
+  void invalid(StringRef key, StringRef reason, Attribute value = {}) const {
     if (!error.empty())
       return;
     llvm::raw_string_ostream out(error);
-    out << fullPath(key) << ": " << why;
+    out << path << "." << key << ": " << reason;
     if (value)
       out << ", got " << value;
   }
-
-  template <typename T> T get(llvm::StringRef key, llvm::StringRef type) {
-    auto value = attr(key);
-    auto typed = llvm::dyn_cast_or_null<T>(value);
-    if (!typed)
-      report(key, value ? (llvm::Twine("expected ") + type).str() : "missing required key", value);
-    return typed;
+  template <class A> A get(StringRef key) const {
+    auto attr = dict ? dict.get(key) : Attribute{};
+    auto value = dyn_cast_or_null<A>(attr);
+    if (!value)
+      invalid(key, attr ? "wrong field type" : "missing field", attr);
+    return value;
   }
-
-  int64_t integer(llvm::StringRef key, Attribute value, int64_t minimum) {
-    if (auto integer = llvm::dyn_cast_or_null<IntegerAttr>(value);
-        integer && !llvm::isa<BoolAttr>(integer) && integer.getValue().isSignedIntN(64) &&
-        integer.getInt() >= minimum)
-      return integer.getInt();
-    report(key, (llvm::Twine("expected integer >= ") + llvm::Twine(minimum)).str(), value);
-    return 0;
+  Reader child(StringRef key) const {
+    return {get<DictionaryAttr>(key), (path + "." + key).str(), error};
   }
-
-  DictionaryAttr attrs;
-  std::string path;
-  std::string message;
-  std::string &error;
-};
-} // namespace
-
-llvm::Expected<TargetSpec> TargetSpec::read(DictionaryAttr attrs, llvm::StringRef source) {
-  Reader root(attrs, source);
-  TargetSpec spec{};
-  spec.name = root.text("name");
-  spec.nvccArch = root.text("nvcc_arch");
-  spec.capability = root.capability();
-  auto mma = root.child("mma");
-  spec.mma.family = mma.text("family", {"warpgroup_async", "warp_sync"});
-  spec.mma.m = mma.number("m");
-  spec.mma.kBytes = mma.number("k_bytes");
-  spec.mma.n = mma.range("n");
-  spec.mma.accRowPairStride = mma.number("acc_row_pair_stride");
-  if (auto sources = mma.array("operand_sources")) {
-    for (auto sourceAttr : sources) {
-      auto operand = llvm::dyn_cast<StringAttr>(sourceAttr);
-      llvm::StringRef name = operand ? operand.getValue() : "";
-      mma.check(name == "ss" || name == "rs" || name == "rr", "operand_sources",
-                "invalid operand source");
-      spec.mma.operandSources.push_back(name.str());
+  int64_t number(StringRef key, int64_t min = 1) const {
+    auto attr = get<IntegerAttr>(key);
+    if (!attr || !attr.getType().isInteger(64) || attr.getInt() < min ||
+        attr.getInt() > INT32_MAX) {
+      invalid(key, "invalid integer", attr);
+      return 1;
     }
+    return attr.getInt();
   }
-  if (auto kinds = mma.array("kinds")) {
-    for (auto [index, entry] : llvm::enumerate(kinds)) {
-      auto kind = mma.child("kinds", index, entry);
-      spec.mma.kinds.push_back({kind.text("a", {"bf16", "f16", "e4m3", "e5m2"}),
-                                kind.text("b", {"bf16", "f16", "e4m3", "e5m2"}),
-                                kind.text("acc", {"f32"})});
-    }
+  StringRef text(StringRef key, ArrayRef<StringRef> choices = {}) const {
+    auto attr = get<StringAttr>(key);
+    if (!attr)
+      return {};
+    auto value = attr.getValue();
+    if (value.empty() || (!choices.empty() && !llvm::is_contained(choices, value)))
+      invalid(key, "invalid value", attr);
+    return value;
   }
-  auto copy = root.child("copy");
-  auto sources = root.child("provenance");
-  auto leaf = [&](llvm::StringRef key, bool value = true) {
-    auto item = sources.child(key);
-    auto evidence = item.text("source");
-    auto status = item.text("status", {"verified", "documented", "unverified"});
-    item.check(status != "verified" || ((llvm::StringRef(evidence).starts_with("reports/") ||
-                                         llvm::StringRef(evidence).starts_with("tests/")) &&
-                                        evidence.find("..") == std::string::npos),
-               "source", "verified capability requires repository evidence");
-    if (value && status != "unverified")
-      spec.enabled.insert(key.str());
-  };
-  for (auto field : {"family", "m", "k_bytes", "n.min", "n.max", "n.step", "acc_row_pair_stride",
-                     "operand_sources", "kinds"})
-    leaf((llvm::Twine("mma.") + field).str());
-  for (auto key :
-       {"tma", "tma_multicast", "bulk", "cp_async", "bulk_prefetch_l2", "cache_hint", "st_async"})
-    leaf((llvm::Twine("copy.") + key).str(), copy.boolean(key));
-  copy.check(!copy.boolean("tma_multicast") || copy.boolean("tma"), "tma_multicast",
-             "requires copy.tma");
-  auto cluster = root.child("cluster");
-  spec.clusterPortable = cluster.number("max_portable");
-  spec.clusterMax = cluster.number("max_nonportable");
-  cluster.check(spec.clusterMax >= spec.clusterPortable, "max_nonportable", "below portable limit");
-  leaf("cluster.max_portable", spec.clusterPortable > 1);
-  leaf("cluster.max_nonportable", spec.clusterMax > 1);
-  leaf("cluster.dsmem", cluster.boolean("dsmem"));
-  leaf("sync.remote_arrive", root.child("sync").boolean("remote_arrive"));
-  leaf("launch.pdl", root.child("launch").boolean("pdl"));
-  auto regs = root.child("regs");
-  spec.regs.filePerSm = regs.number("file_per_sm");
-  spec.regs.maxPerThread = regs.number("max_per_thread");
-  spec.regs.allocStep = regs.number("alloc_step");
-  if (regs.has("realloc")) {
-    spec.regs.realloc = regs.range("realloc");
-    for (auto key : {"regs.realloc.min", "regs.realloc.max", "regs.realloc.step"})
-      leaf(key);
-    if (spec.has({"regs.realloc.min"}) && spec.has({"regs.realloc.max"}) &&
-        spec.has({"regs.realloc.step"}))
-      spec.enabled.insert("regs.realloc");
+  ArrayAttr list(StringRef key) const {
+    auto a = get<ArrayAttr>(key);
+    if (a && a.empty())
+      invalid(key, "empty list", a);
+    return a;
   }
-  leaf("smem.per_cta_max");
-  leaf("threads.per_cta_max");
-  spec.smemPerCtaMax = root.child("smem").number("per_cta_max");
-  spec.threadsPerCtaMax = root.child("threads").number("per_cta_max");
-  for (auto field : {"mma.family", "mma.m", "mma.k_bytes", "mma.n.min", "mma.n.max", "mma.n.step",
-                     "mma.acc_row_pair_stride", "mma.operand_sources", "mma.kinds",
-                     "smem.per_cta_max", "threads.per_cta_max"})
-    root.check(spec.has({field}), field, "required capability is unverified");
-  return root.finish(std::move(spec));
-}
-
-llvm::Expected<DeviceInfo> DeviceInfo::read(DictionaryAttr attrs, llvm::StringRef source) {
-  Reader root(attrs, source);
-  DeviceInfo device{root.capability(), root.number("num_sms"), root.number("smem_per_block_optin"),
-                    root.number("l2_bytes"), root.number("regs_per_sm")};
-  device.name = root.text("name");
-  device.driverVersion = root.text("driver_version");
-  device.smClockKHz = root.number("sm_clock_khz");
-  device.memClockKHz = root.number("mem_clock_khz");
-  device.cooperative = root.boolean("cooperative_launch");
-  auto capacity = root.child("max_active_clusters");
-  if (attrs)
-    if (auto map = attrs.getAs<DictionaryAttr>("max_active_clusters"))
-      for (auto entry : map) {
-        auto key = entry.getName().getValue();
-        int64_t size;
-        if (key.getAsInteger(10, size) || size <= 0 || !llvm::isPowerOf2_64(size)) {
-          capacity.check(false, key, "expected a power-of-two cluster size");
-          break;
-        }
-        device.maxActiveClusters[size] = capacity.number(key, 0);
+  void options(StringRef key, ArrayRef<StringRef> allowed) const {
+    llvm::SmallDenseSet<StringRef> used;
+    if (auto a = list(key))
+      for (auto attr : a) {
+        auto s = dyn_cast<StringAttr>(attr);
+        if (!s || !llvm::is_contained(allowed, s.getValue()) || !used.insert(s.getValue()).second)
+          invalid(key, "unsupported or duplicate entry", attr);
       }
-  capacity.check(device.maxActiveClusters.contains(1), "1", "missing single-CTA capacity");
-  return root.finish(device);
-}
-
-llvm::Error DeviceInfo::verify(const TargetSpec &target, llvm::StringRef source) const {
-  if (capability != target.capability)
-    return llvm::createStringError(
-        "%s: compute_capability=[%lld, %lld] does not match target [%lld, %lld]",
-        source.str().c_str(), (long long)capability[0], (long long)capability[1],
-        (long long)target.capability[0], (long long)target.capability[1]);
-  if (regsPerSm != target.regs.filePerSm)
-    return llvm::createStringError(
-        "%s: regs_per_sm=%lld does not match target regs.file_per_sm=%lld", source.str().c_str(),
-        (long long)regsPerSm, (long long)target.regs.filePerSm);
-  if (!cooperative)
-    return llvm::createStringError("%s: cooperative_launch=false", source.str().c_str());
-  if (smemPerBlockOptin > target.smemPerCtaMax)
-    return llvm::createStringError("%s: smem_per_block_optin=%lld exceeds target limit %lld",
-                                   source.str().c_str(), (long long)smemPerBlockOptin,
-                                   (long long)target.smemPerCtaMax);
-  for (auto [size, count] : maxActiveClusters)
-    if (size > target.clusterMax || count > numSms / size || (size == 1 && count != numSms))
-      return llvm::createStringError(
-          "%s: invalid max_active_clusters[%lld]=%lld for %lld SMs and cluster limit %lld",
-          source.str().c_str(), (long long)size, (long long)count, (long long)numSms,
-          (long long)target.clusterMax);
+  }
+  void range() const {
+    auto lo = number("min"), hi = number("max"), step = number("step");
+    if (hi < lo || (hi - lo) % step)
+      invalid("max", "inconsistent range", dict);
+  }
+};
+llvm::Error result(const std::string &error) {
+  if (!error.empty())
+    return llvm::createStringError(error);
   return llvm::Error::success();
 }
-
-std::string DeviceInfo::key() const {
-  std::string key;
-  bool space = false;
-  for (unsigned char c : name) {
-    if (!std::isalnum(c)) {
-      space = !key.empty();
-      continue;
+} // namespace
+llvm::Error jq::TargetSpec::verify(DictionaryAttr gpu, StringRef path) {
+  std::string error;
+  Reader r{gpu, path.str(), error};
+  r.text("name");
+  auto arch = r.text("arch");
+  if (auto cc = r.list("compute_capability")) {
+    if (cc.size() != 2 || !llvm::all_of(cc, [](Attribute a) {
+          auto i = dyn_cast<IntegerAttr>(a);
+          return i && i.getType().isInteger(64) && i.getInt() >= 0;
+        }))
+      r.invalid("compute_capability", "expected major and minor", cc);
+    else {
+      auto major = cast<IntegerAttr>(cc[0]).getInt(), minor = cast<IntegerAttr>(cc[1]).getInt();
+      if (!major || minor > 9)
+        r.invalid("compute_capability", "invalid version", cc);
+      auto prefix = "sm_" + std::to_string(major) + std::to_string(minor);
+      if (arch != prefix && arch != prefix + "a")
+        r.invalid("arch", "inconsistent with compute_capability", gpu.get("arch"));
     }
-    if (space)
-      key += '-';
-    key += std::tolower(c);
-    space = false;
   }
-  return key + "-cc" + std::to_string(capability[0]) + std::to_string(capability[1]) + "-sm" +
-         std::to_string(numSms) + "-mem" + std::to_string(memClockKHz / 1000);
+  auto warp = r.child("warp");
+  warp.number("lanes");
+  auto warps = warp.number("per_block");
+  auto mma = r.child("mma");
+  for (auto key : {"issue_warps", "drain_warps"})
+    if (mma.number(key) > warps)
+      mma.invalid(key, "exceeds warp.per_block", mma.dict.get(key));
+  auto acc = mma.text("accumulator", {"registers", "tmem"});
+  auto tile = mma.child("tile");
+  if (auto rows = tile.list("m"))
+    for (auto v : rows) {
+      auto i = dyn_cast<IntegerAttr>(v);
+      if (!i || !i.getType().isInteger(64) || i.getInt() <= 0 || i.getInt() > INT32_MAX)
+        tile.invalid("m", "expected positive row counts", v);
+    }
+  tile.child("n").range();
+  tile.number("k_bytes");
+  if (auto enc = mma.list("encodings"))
+    for (auto [i, v] : llvm::enumerate(enc)) {
+      Reader e{dyn_cast<DictionaryAttr>(v), mma.path + ".encodings[" + std::to_string(i) + "]",
+               error};
+      auto a = e.text("a", {"bf16", "e4m3"}), b = e.text("b", {"bf16", "e4m3"});
+      e.text("acc", {"f32"});
+      auto scale = e.text("scale", {"none", "software", "hardware"});
+      if ((a == "bf16" && b == "bf16") != (scale == "none"))
+        e.invalid("scale", "incompatible operands", v);
+      if (scale == "hardware") {
+        e.number("block");
+        e.text("format", {"ue8m0"});
+      }
+    }
+  auto regs = r.child("registers");
+  regs.number("per_block");
+  if (warps % regs.number("alloc_warps"))
+    regs.invalid("alloc_warps", "must divide warp.per_block", regs.dict);
+  regs.range();
+  auto memory = r.child("memory");
+  memory.number("smem");
+  if (!memory.number("tmem", 0) && acc == "tmem")
+    memory.invalid("tmem", "required for accumulator", memory.dict);
+  r.child("barriers").number("named");
+  r.options("copy", {"tma", "tma_multicast", "bulk", "cp_async", "prefetch_l2"});
+  return result(error);
+}
+llvm::Error jq::verifyLink(DictionaryAttr attrs, StringRef path) {
+  std::string error;
+  Reader r{attrs, path.str(), error};
+  r.text("name");
+  r.options("access", {"bulk_read", "load", "store", "atomic"});
+  r.text("addressing", {"symmetric"});
+  r.text("publish", {"store_release"});
+  return result(error);
+}
+llvm::Error jq::DeviceInfo::verify() const {
+  if (sms <= 0 || ranks <= 0)
+    return llvm::createStringError("expected positive --sms and --ranks, got %lld and %lld",
+                                   (long long)sms, (long long)ranks);
+  return llvm::Error::success();
 }

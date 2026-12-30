@@ -1,0 +1,16 @@
+name: sm90
+arch: sm_90a
+compute_capability: [9, 0]
+warp: {lanes: 32, per_block: 32}
+mma:
+  issue_warps: 4
+  drain_warps: 4
+  accumulator: registers
+  tile: {m: [64], n: {min: 8, max: 256, step: 8}, k_bytes: 32}
+  encodings:
+    - {a: bf16, b: bf16, acc: f32, scale: none}
+    - {a: e4m3, b: e4m3, acc: f32, scale: software}
+registers: {per_block: 65536, alloc_warps: 4, min: 24, max: 256, step: 8}
+memory: {smem: 232448, tmem: 0}
+barriers: {named: 16}
+copy: [tma, tma_multicast, bulk, cp_async, prefetch_l2]

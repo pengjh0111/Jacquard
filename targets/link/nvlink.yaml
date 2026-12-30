@@ -1,0 +1,4 @@
+name: nvlink
+access: [bulk_read, load, store, atomic]
+addressing: symmetric
+publish: store_release

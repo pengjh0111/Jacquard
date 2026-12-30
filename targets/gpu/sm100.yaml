@@ -1,0 +1,16 @@
+name: sm100
+arch: sm_100a
+compute_capability: [10, 0]
+warp: {lanes: 32, per_block: 32}
+mma:
+  issue_warps: 1
+  drain_warps: 4
+  accumulator: tmem
+  tile: {m: [64, 128], n: {min: 16, max: 256, step: 16}, k_bytes: 32}
+  encodings:
+    - {a: bf16, b: bf16, acc: f32, scale: none}
+    - {a: e4m3, b: e4m3, acc: f32, scale: hardware, block: 32, format: ue8m0}
+registers: {per_block: 65536, alloc_warps: 4, min: 24, max: 256, step: 8}
+memory: {smem: 232448, tmem: 262144}
+barriers: {named: 16}
+copy: [tma, tma_multicast, bulk, cp_async, prefetch_l2]
