@@ -1,8 +1,0 @@
-debug: {timeout_ms: 2000, delay_ns: 0}
-capabilities:
-  trace_records: 8192
-  code_budget: 2097152
-  variant_budget: 4
-  uniform_weight: 1
-  zipf_weight: 1
-  hot_weight: 1

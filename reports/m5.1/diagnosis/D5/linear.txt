@@ -1,2 +1,0 @@
-cuobjdump -elf, linear function lengths in bytes
-[4400, 16688, 65840, 262448]

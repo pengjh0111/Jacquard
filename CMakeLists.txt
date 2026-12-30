@@ -6,9 +6,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-option(JQ_DEVICE_ONLY "Build CUDA libraries, library tests and hardware probes only" OFF)
+option(JQ_DEVICE_ONLY "Build CUDA libraries and library tests only" OFF)
 find_package(CUDAToolkit 12.4 REQUIRED)
-set(JQ_LIB_TEST_ARCH "90a" CACHE STRING "CUDA architecture for jq-lib tests and probes")
+set(JQ_LIB_TEST_ARCH "90a" CACHE STRING "CUDA architecture for jq-lib tests")
 
 if(NOT JQ_DEVICE_ONLY)
     set(JQ_LLVM_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/third_party/install/llvm" CACHE PATH
@@ -39,4 +39,3 @@ if(NOT JQ_DEVICE_ONLY)
     add_subdirectory(tests/lit)
 endif()
 add_subdirectory(tests/lib)
-add_subdirectory(bench/probe)
