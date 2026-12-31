@@ -47,7 +47,7 @@ Stop and fix the interface when one of these appears:
 | warp schedule | Iteration groups follow the schedule. R1 to R8 check resources and dependencies. |
 | execplan, emitter | The emitter prints execplan instructions for four BF16 layer structures. |
 | jq-lib | BF16 and scaled FP8. Both FP8 tile shapes pass direct and staged reads on one GPU. |
-| Runtime | Rank-local buffers and symmetric windows. Two ranks pass with an empty source. |
+| Runtime | Rank-local buffers and symmetric windows. FP8 passes on two and four ranks with uneven inputs, empty sources and skewed routes. |
 | Serving | Not started. |
 
 ## Tasks
@@ -65,7 +65,7 @@ Stop and fix the interface when one of these appears:
 - [x] Four layer structures run through one emitter
 - [x] FP8 leaf ops, two tile shapes, Qwen3 and GLM on one GPU
 - [x] Symmetric windows, two flags per rank pair, pull and return
-- [ ] Correct results at two rank counts, timings next to the reference kernel
+- [x] Correct results at two rank counts, timings next to the reference kernel
 
 ### 3. Scheduling
 - [ ] Several legal schedules in one kernel, one chosen per layer after the counts arrive
