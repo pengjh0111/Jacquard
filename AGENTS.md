@@ -17,7 +17,9 @@ Read docs/design.md before changing an interface.
    a commit and scripts/check.sh once when the prompt closes.
 6. Borrow base optimizations from the references named in the prompt and keep their license
    notices in the file header. Do not derive or benchmark them again.
-7. If three different attempts at one problem fail, stop and report what you saw and ruled out.
+7. Locate before you fix. Name the role, the source line and the value behind a failure first. A
+   change made without that is no attempt. If three located fixes fail, park the case, finish
+   everything that does not depend on it, then report what you saw and ruled out.
 
 ## Rules for the code
 
@@ -40,6 +42,8 @@ Read docs/design.md before changing an interface.
 8. Never modify third_party sources.
 9. A new layer structure, encoding or GPU never needs a change in the emitter. If it does, fix the IR
    or the lowering.
+10. Roles and phases exchange state only through shared or global memory. A role program builds its
+    own state from the kernel arguments and passes no variable to another one.
 
 ## Style
 

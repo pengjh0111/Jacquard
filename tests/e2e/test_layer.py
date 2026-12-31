@@ -46,7 +46,7 @@ def test_layer(checkpoint: Path) -> None:
         args = x, ids.int(), logits.softmax(1)
         expected = reference.moe_experts(spec, *args, weights)
         for engine in engines:
-            assert_close_to_reference(engine.forward(0, *args), expected, jq.DType.bf16)
+            assert_close_to_reference(engine.forward(0, *args), expected)
 
 
 LINEAR = """
@@ -102,4 +102,4 @@ def test_structure(structure: str) -> None:
             expected = (slots.float() * tw[..., None]).sum(1).bfloat16()
         else:
             expected = reference.moe_experts(graph, x, ids, tw, weights)
-        assert_close_to_reference(engine.forward(0, x, ids, tw), expected, jq.DType.bf16)
+        assert_close_to_reference(engine.forward(0, x, ids, tw), expected)

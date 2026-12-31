@@ -35,7 +35,11 @@ class TileEvents : public impl::TileEventsBase<TileEvents> {
             continue;
           sources.push_back(writer.getId());
           peer |= w.getPlace() == Place::peer;
-          all |= a.getDomain() == Domain::tokens || writer.getDomain() == Domain::tokens;
+          auto whole = [](Domain d) { return d == Domain::tokens || d == Domain::experts; };
+          all |= whole(a.getDomain()) || whole(writer.getDomain());
+          // A writer of whole rows publishes a block once, whichever page the reader asks for.
+          if (w.getAxis() == Axis::all && writer.getDomain() == Domain::blocks)
+            unit = m.lookupSymbol<Buffer>(w.getBuffer().getValue()).getColumns();
           if (w.getAxis() == Axis::out && w.getPlace() != Place::acc) {
             unit = cols / split(writer);
             notifications = integer(tile, "groups");

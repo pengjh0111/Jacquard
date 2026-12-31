@@ -21,6 +21,14 @@ template <unsigned Count> __device__ __forceinline__ void mbar_arrive_count(uint
                : "memory");
 }
 
+__device__ __forceinline__ void mbar_expect_tx(uint64_t *barrier, uint32_t bytes) {
+  auto address = static_cast<uint32_t>(__cvta_generic_to_shared(barrier));
+  asm volatile("mbarrier.expect_tx.shared::cta.b64 [%0], %1;"
+               :
+               : "r"(address), "r"(bytes)
+               : "memory");
+}
+
 __device__ __forceinline__ void mbar_arrive_expect_tx(uint64_t *barrier, uint32_t bytes) {
   auto address = static_cast<uint32_t>(__cvta_generic_to_shared(barrier));
   asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], %1;"

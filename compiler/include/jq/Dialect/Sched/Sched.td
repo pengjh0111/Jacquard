@@ -18,6 +18,8 @@ class Instruction<string name> : Op<ExecPlanDialect,name> {
  let assemblyFormat = "$info attr-dict";
 }
 def Func : Scope<"func">;
+def Entry : Scope<"entry">;
+def Warps : Scope<"warps">;
 def Loop : Scope<"for">;
 def Regs : Instruction<"regs">;
 def Wait : Instruction<"wait">;

@@ -6,10 +6,12 @@
 #include "jq/l1/counters.cuh"
 #include "jq/l1/ring.cuh"
 #include "jq/l1/rows.cuh"
+#include "jq/l1/swizzle.cuh"
 #include "jq/l1/tiles.cuh"
 #include <cuda.h>
 namespace jq {
 using BF16 = cutlass::bfloat16_t;
+using E4M3 = cutlass::float_e4m3_t;
 enum class Rows { token, routed, range };
 struct Identity {
   __device__ __forceinline__ float operator()(float x) const { return x; }
@@ -32,32 +34,46 @@ struct Page {
 };
 template <class C> struct Context : l1::Tiles<C::local_experts, C::rows> {
   using Cursor = l1::Tiles<C::local_experts, C::rows>;
-  uint8_t *smem, *workspace, **windows;
+  uint8_t *smem, *workspace, *window, **windows;
   int tokens, rank;
   unsigned round, seq = 0;
   int local, group, worker, workers, token, k;
-  __device__ __forceinline__ Context(uint8_t *s, uint8_t *w, uint8_t **v, int t, int r,
-                                     unsigned epoch)
-      : Cursor(blockIdx.x), smem(s), workspace(w), windows(v), tokens(t), rank(r), round(epoch) {}
+  __device__ __forceinline__ Context(uint8_t *s, uint8_t *w, uint8_t *own, uint8_t **v, int t,
+                                     int r, unsigned epoch)
+      : Cursor(l0::block_index()), smem(s), workspace(w), window(own), windows(v), tokens(t),
+        rank(r), round(epoch) {}
   __device__ __forceinline__ void setRole(int start, int size) {
     local = threadIdx.x - start;
     group = local / C::group_size;
     workers = size;
   }
   __device__ __forceinline__ uint8_t *localBase() const { return workspace; }
-  __device__ __forceinline__ uint8_t *windowBase() const { return windows[rank]; }
+  __device__ __forceinline__ uint8_t *windowBase() const { return window; }
   __device__ __forceinline__ uint8_t *smemBase() const {
     return smem + (seq % C::stages) * (C::ring_bytes / C::stages);
   }
-  __device__ __forceinline__ auto &ring() const {
-    return *reinterpret_cast<l1::Ring<C::stages> *>(smem + C::ring_bytes + C::scratch);
+  // An FP8 stage holds the activation page, the weight page, one scale per row and two per tile.
+  __device__ __forceinline__ float *scales() const {
+    return reinterpret_cast<float *>(smemBase() + (C::rows + C::cols) * C::page);
   }
+  // The compute role stages results while the io role stages rows, so the two areas are apart.
+  __device__ __forceinline__ uint8_t *scratch() const { return smem + C::ring_bytes; }
+  __device__ __forceinline__ uint8_t *transit() const { return scratch() + C::scratch; }
+  __device__ __forceinline__ static auto &ring(uint8_t *smem) {
+    return *reinterpret_cast<l1::Ring<C::stages> *>(smem + C::ring_bytes + C::scratch + C::transit);
+  }
+  __device__ __forceinline__ auto &ring() const { return ring(smem); }
   __device__ __forceinline__ bool producer() const {
     return (seq % C::stages) % (workers / C::lanes) == local / C::lanes;
   }
   __device__ __forceinline__ uint64_t *full() const { return ring().full + seq % C::stages; }
   __device__ __forceinline__ void release() const { ring().release(seq); }
   __device__ __forceinline__ void publish() const { l0::cp_async_arrive(full()); }
+  // Pair numbers of the rows one rank sends to one local expert.
+  __device__ __forceinline__ uint32_t *table(uint8_t *base, int local, int from) const {
+    return reinterpret_cast<uint32_t *>(base + C::table) +
+           (int64_t(local) * C::ranks + from) * C::limit;
+  }
   __device__ __forceinline__ const uint32_t *counts() const {
     return reinterpret_cast<uint32_t *>(windowBase() + C::counts);
   }
@@ -71,14 +87,32 @@ template <class C> struct Context : l1::Tiles<C::local_experts, C::rows> {
   __device__ __forceinline__ l1::Counters counters(int64_t off) const {
     return {reinterpret_cast<uint32_t *>(workspace + off)};
   }
-  template <int Ranks> __device__ __forceinline__ void arriveAll(int off) const {
-    static_assert(Ranks == 1);
+  // Every block of this rank reaches a local event once.
+  __device__ __forceinline__ void arriveAll(int64_t off) const {
     if (!worker)
       counters(off).arrive_last(0, 1, gridDim.x);
   }
-  template <int Ranks> __device__ __forceinline__ void waitAll(int off) const {
-    static_assert(Ranks == 1);
-    while (!counters(off).ready(0, gridDim.x)) {
+  // The last block of this rank tells every rank. A flag holds the launch it belongs to.
+  template <int Ranks> __device__ __forceinline__ void raise(int64_t off, int64_t flags) const {
+    if (threadIdx.x)
+      return;
+    l0::fence_acq_rel_sys();
+    if (!counters(off).arrive_last(0, 1, gridDim.x))
+      return;
+    l0::fence_acq_rel_sys();
+#pragma unroll 1
+    for (int r = 0; r < Ranks; ++r)
+      l0::st_relaxed_sys(reinterpret_cast<uint32_t *>(windows[r] + flags) + rank, round);
+  }
+  template <int Ranks> __device__ __forceinline__ void waitAll(int64_t off, int64_t flags) const {
+    if constexpr (Ranks == 1) {
+      while (!counters(off).ready(0, gridDim.x)) {
+      }
+    } else {
+#pragma unroll 1
+      for (int r = 0; r < Ranks; ++r)
+        while (l0::ld_acquire_sys(reinterpret_cast<uint32_t *>(window + flags) + r) != round) {
+        }
     }
   }
   __device__ __forceinline__ void signalPage(int off, int columns, int col) const {

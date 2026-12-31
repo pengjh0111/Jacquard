@@ -92,6 +92,8 @@ def compile(
             args.extend(["--tile", tile])
         layout = json.loads(_run(args))
         cuda = os.environ.get("CUDA_HOME")
+        # A precise division is a call, and every live accumulator would be saved around it. A leaf
+        # op that needs exact rounding asks for it.
         log = _run(
             [
                 Path(cuda) / "bin/nvcc" if cuda else "nvcc",
@@ -99,6 +101,7 @@ def compile(
                 "-std=c++20",
                 "--expt-relaxed-constexpr",
                 "-O3",
+                "-prec-div=false",
                 "-arch=" + target["arch"],
                 "-I",
                 root / "include",

@@ -33,7 +33,7 @@ FailureOr<ArrayAttr> registry(ModuleOp m, StringRef path) {
         m.emitError("invalid ") << k << " in " << path;
         return failure();
       }
-    for (auto k : {"registers", "rows", "cols", "scratch", "barriers", "arrivals"})
+    for (auto k : {"registers", "rows", "cols", "scratch", "barriers", "arrivals", "slots"})
       if (!d.getAs<IntegerAttr>(k) || integer(d, k) < 0) {
         m.emitError("invalid ") << k << " in " << path;
         return failure();
@@ -51,8 +51,9 @@ DictionaryAttr selectLeaf(ModuleOp m, ArrayAttr ops, DictionaryAttr tile, Action
         string(d, "to") != stringifyPlace(y.getPlace()) ||
         string(d, "input") != encoding(x.getElement()) ||
         string(d, "output") != encoding(y.getElement()) ||
-        integer(d, "rows") != integer(tile, "rows") ||
-        integer(d, "cols") != integer(tile, "cols") || d.get("partition") != tile.get("partition"))
+        (integer(d, "rows") && (integer(d, "rows") != integer(tile, "rows") ||
+                                integer(d, "cols") != integer(tile, "cols") ||
+                                d.get("partition") != tile.get("partition"))))
       continue;
     if (a.getKind() == Kind::mma && view(a.getReads(), 1).getElement() != x.getElement())
       continue;

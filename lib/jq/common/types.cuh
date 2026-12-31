@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cutlass/bfloat16.h>
 #include <cutlass/half.h>
+#include <cutlass/numeric_types.h>
 
 namespace jq {
 inline constexpr int warpSize = 32;

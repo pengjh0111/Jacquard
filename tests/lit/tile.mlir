@@ -26,3 +26,10 @@
 // DIRECT: @fc4::@finish finish
 // DIRECT: @combine combine
 // DIRECT-SAME: writers = [@fc4::@finish]
+
+// A stage starts on a 1024-byte swizzle boundary. Rows in transit and epilogue staging add up.
+// RUN: for t in 64x256 128x256; do jq-opt %t.qwen.4 --jq-attach-specs="gpu=%jq_targets/gpu/sm90.yaml \
+// RUN:   sms=13 ranks=4 link=%jq_targets/link/nvlink.yaml" --jq-graph-to-tile \
+// RUN:   --jq-tile-decompose="tile=$t:hbm ops=%jq_ops" | FileCheck %s --check-prefix=T$t || exit 1; done
+// T64x256: jq.tile = {{.*}}scratch = 8192 : i64, {{.*}}smem = 172032 : i64, stages = 4 : i64, transit = 17536 : i64
+// T128x256: jq.tile = {{.*}}scratch = 16384 : i64, {{.*}}smem = 153600 : i64, stages = 3 : i64, transit = 17536 : i64

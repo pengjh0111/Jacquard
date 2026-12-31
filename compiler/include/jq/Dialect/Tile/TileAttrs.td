@@ -20,7 +20,7 @@ def Place : TVEnum<"Place",[I32EnumAttrCase<"self",0>,I32EnumAttrCase<"peer",1>,
     I32EnumAttrCase<"smem",2>,I32EnumAttrCase<"acc",3>]>;
 def Rows : TVEnum<"Rows",[I32EnumAttrCase<"token",0>,I32EnumAttrCase<"routed",1>,I32EnumAttrCase<"range",2>]>;
 def Axis : TVEnum<"Axis",[I32EnumAttrCase<"k",0>,I32EnumAttrCase<"out",1>,I32EnumAttrCase<"all",2>]>;
-def Domain : TVEnum<"Domain",[I32EnumAttrCase<"tokens",0>,I32EnumAttrCase<"blocks",1>,I32EnumAttrCase<"tiles",2>]>;
+def Domain : TVEnum<"Domain",[I32EnumAttrCase<"tokens",0>,I32EnumAttrCase<"blocks",1>,I32EnumAttrCase<"tiles",2>,I32EnumAttrCase<"experts",3>]>;
 def DomainAttr : EnumAttr<TileView_Dialect,Domain,"domain">;
 def View : AttrDef<TileView_Dialect,"View"> {
   let mnemonic = "view";

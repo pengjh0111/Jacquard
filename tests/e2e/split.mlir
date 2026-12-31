@@ -2,8 +2,9 @@ warp.schedule @split threads(384) launch_regs(168) {
   warp.role @inputs warps(2) regs(72)
   warp.role @weights warps(2) regs(72)
   warp.role @compute warps(8) regs(216)
-  warp.phase @open over([@count]) {
+  warp.phase @open over([@count, @publish]) {
     warp.do [@inputs, @weights, @compute] [@count]
+    warp.do [@inputs, @weights, @compute] [@publish]
   }
   warp.phase @steady over([@fc1, @fc2]) {
     warp.do [@inputs] [@fc1::@load_x, @fc2::@load_x]

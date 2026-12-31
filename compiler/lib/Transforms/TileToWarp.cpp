@@ -36,14 +36,20 @@ public:
     auto issue = gpu.get("mma", "issue_warps"), read = gpu.get("mma", "drain_warps");
     int64_t need = gpu.get("registers", "min");
     bool unknown = false, hasMath = false;
+    DenseSet<Attribute> late; // actions that depend on a tile
     for (auto a : m.getOps<Action>()) {
-      if (a.getDomain() == Domain::tokens) {
-        bool input = llvm::none_of(a.getReads().getAsRange<ViewAttr>(),
-                                   [](ViewAttr v) { return bool(v.getArrival()); });
+      if (a.getDomain() == Domain::tokens || a.getDomain() == Domain::experts) {
+        bool input = llvm::none_of(a.getReads().getAsRange<ViewAttr>(), [&](ViewAttr v) {
+          return v.getArrival() && llvm::any_of(v.getArrival().getAs<ArrayAttr>("writers"),
+                                                [&](Attribute w) { return late.contains(w); });
+        });
+        if (!input)
+          late.insert(a.getId());
         (input ? open : drain).push_back(a.getId());
         (input ? before : after).push_back(a.getGroupAttr());
         continue;
       }
+      late.insert(a.getId());
       if (!llvm::is_contained(over, a.getGroupAttr()))
         over.push_back(a.getGroupAttr());
       auto x = view(a.getReads()), y = view(a.getWrites());

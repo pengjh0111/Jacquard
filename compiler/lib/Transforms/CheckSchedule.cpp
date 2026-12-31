@@ -78,8 +78,8 @@ public:
     bool specialized = false;
     for (auto p : s.getBody().getOps<Phase>()) {
       for (auto a : m.getOps<Action>())
-        if (a.getDomain() != Domain::tokens && p.getOverAttr() &&
-            llvm::is_contained(p.getOverAttr(), a.getGroupAttr()))
+        if (a.getDomain() != Domain::tokens && a.getDomain() != Domain::experts &&
+            p.getOverAttr() && llvm::is_contained(p.getOverAttr(), a.getGroupAttr()))
           specialized = true;
       if (specialized)
         p->setAttr("specialized", b.getUnitAttr());
@@ -139,6 +139,10 @@ public:
       if (!assigned.count(a.getId()))
         return a.emitError("R5 missing assignment for ") << a.getId();
       auto use = assigned.lookup(a.getId());
+      for (auto pages : {a.getReads(), a.getWrites()})
+        for (auto v : pages.getAsRange<ViewAttr>())
+          if (!m.lookupSymbol<Buffer>(v.getBuffer().getValue()))
+            return a.emitError("R5 ") << a.getId() << " names unknown buffer " << v.getBuffer();
       for (auto v : a.getReads().getAsRange<ViewAttr>()) {
         if (!v.getArrival()) {
           auto buf = m.lookupSymbol<Buffer>(v.getBuffer().getValue());
@@ -153,6 +157,12 @@ public:
           auto def = assigned.lookup(id);
           if (!assigned.count(id))
             return a.emitError("R5 ") << a.getId() << " needs writer " << id;
+          if (llvm::none_of(actions.lookup(id).getWrites().getAsRange<ViewAttr>(),
+                            [&](ViewAttr w) { return w.getBuffer() == v.getBuffer(); }))
+            return a.emitError("R5 ") << id << " does not write " << v.getBuffer();
+          if (string(v.getArrival(), "scope") == "flag" && def.phase >= use.phase)
+            return a.emitError("R5 ") << a.getId() << " needs a phase boundary after " << id
+                                      << ", peers see its rows only then";
           if (v.getPlace() == Place::acc && !gpu.tmem() && def.roles != use.roles)
             return a.emitError("R2 ") << a.getId() << " needs accumulator from " << def.roles
                                       << ", visible only there, assigned " << use.roles;
@@ -209,7 +219,7 @@ public:
     }
     auto groups = integer(tile, "groups");
     int64_t named = 1 + groups + roles.size() + integer(tile, "barriers");
-    int64_t smem = integer(tile, "smem") + integer(tile, "scratch") +
+    int64_t smem = integer(tile, "smem") + integer(tile, "scratch") + integer(tile, "transit") +
                    integer(tile, "stages") * 2 * sizeof(uint64_t);
     int64_t tmem = gpu.tmem() ? integer(tile, "rows") * integer(tile, "cols") * 4 : 0;
     if (smem > gpu.get("memory", "smem") || tmem > gpu.get("memory", "tmem"))

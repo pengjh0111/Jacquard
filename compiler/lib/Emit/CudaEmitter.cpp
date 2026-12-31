@@ -4,6 +4,7 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/SaveAndRestore.h"
 #include <set>
 
 using namespace mlir;
@@ -15,6 +16,7 @@ namespace {
 struct Printer {
   llvm::raw_ostream &os;
   DictionaryAttr layout;
+  int64_t first = 0, last = get("threads"); // threads that reach the current statement
   int64_t get(StringRef k) { return integer(layout, k); }
   LogicalResult scalar(ep::Scalar f) {
     DenseMap<Value, std::string> vars;
@@ -100,12 +102,16 @@ struct Printer {
       return;
     }
     if (integer(d, "whole")) {
-      os << "c.waitAll<" << integer(d, "ranks") << ">(" << integer(d, "offset") << ");\n";
+      os << "c.waitAll<" << integer(d, "ranks") << ">(" << integer(d, "offset") << ","
+         << integer(d, "flags") << ");\n";
       return;
     }
-    os << "c.waitPage(" << integer(d, "offset") << "," << integer(d, "columns") << ",("
-       << integer(d, "start") << "+c.k*Config::page)/" << integer(d, "unit") << ","
-       << integer(d, "count") << ");\n";
+    os << "c.waitPage(" << integer(d, "offset") << "," << integer(d, "columns") << ",";
+    if (integer(d, "columns") == 1)
+      os << 0;
+    else
+      os << "(" << integer(d, "start") << "+c.k*Config::page)/" << integer(d, "unit");
+    os << "," << integer(d, "count") << ");\n";
   }
   void signal(DictionaryAttr d) {
     if (string(d, "scope") == "mbarrier") {
@@ -113,7 +119,11 @@ struct Printer {
       return;
     }
     if (integer(d, "whole")) {
-      os << "c.arriveAll<" << integer(d, "ranks") << ">(" << integer(d, "offset") << ");\n";
+      if (integer(d, "boundary"))
+        os << "c.raise<" << integer(d, "ranks") << ">(" << integer(d, "offset") << ","
+           << integer(d, "flags") << ");\n";
+      else
+        os << "c.arriveAll(" << integer(d, "offset") << ");\n";
       return;
     }
     os << "c.signalPage(" << integer(d, "offset") << "," << integer(d, "columns") << ","
@@ -149,8 +159,9 @@ struct Printer {
     } else {
       os << "c.worker=c.local+" << integer(d, "base") << "; c.workers=" << integer(d, "workers")
          << ";\n";
-      if (domain == "tokens")
-        os << "for(c.token=blockIdx.x;c.token<c.tokens;c.token+=gridDim.x)";
+      if (domain == "tokens" || domain == "experts")
+        os << "for(c.token=jq::l0::block_index();c.token<"
+           << (domain == "tokens" ? "c.tokens" : "int(Config::experts)") << ";c.token+=gridDim.x)";
       else if (domain == "blocks" || domain == "tiles")
         os << "while(c.next<" << std::max<int64_t>(1, integer(d, "columns")) << ","
            << integer(d, "routed") << "," << (domain == "blocks" ? 1 : 0) << ">())";
@@ -166,35 +177,61 @@ struct Printer {
   LogicalResult func(ep::Func f) {
     auto d = f.getInfo();
     os << "__device__ __forceinline__ void f" << integer(d, "index")
-       << "(const Args &a,Context &c){\n";
-    os << "c.setRole(" << integer(d, "start") << "," << integer(d, "threads") << ");\n";
+       << "(const Args &a,uint8_t *smem){\nContext c(smem";
+    for (auto k : {"local", "own", "windows", "tokens", "rank", "round"})
+      os << ",a.v" << get(k);
+    os << ");\nc.setRole(" << integer(d, "start") << "," << integer(d, "threads") << ");\n";
     if (failed(body(f.getBody())))
       return failure();
     os << "}\n";
     return success();
   }
+  LogicalResult entry(ep::Entry e) {
+    os << "extern \"C\" __global__ __maxnreg__(" << integer(e.getInfo(), "launch")
+       << ") void layer(const __grid_constant__ Args a){\n"
+       << "extern __shared__ __align__(1024) uint8_t smem[];\n";
+    if (failed(body(e.getBody())))
+      return failure();
+    os << "}\n";
+    return success();
+  }
   void init(DictionaryAttr d) {
-    os << "extern \"C\" __global__ __maxnreg__(" << get("launch")
-       << ") void layer(const __grid_constant__ Args a){\n";
-    os << "extern __shared__ __align__(128) uint8_t smem[];\n";
-    os << "Context c(smem";
-    for (auto k : {"local", "windows", "tokens", "rank", "round"})
-      os << ",a.v" << get(k);
-    os << ");\nif(!threadIdx.x)c.ring().init(" << integer(d, "full") << "," << integer(d, "empty")
-       << ");\n";
+    os << "if(!threadIdx.x)Context::ring(smem).init(" << integer(d, "full") << ","
+       << integer(d, "empty") << ");\n";
+  }
+  // Warps are picked in one chain. Separate ifs would keep every role's state alive through all the
+  // others.
+  void select(DictionaryAttr d) {
+    if (integer(d, "start") > first)
+      os << "else ";
+    if (auto end = integer(d, "start") + integer(d, "threads"); end < last)
+      os << "if(threadIdx.x<" << end << ") ";
+  }
+  LogicalResult warps(ep::Warps w) {
+    auto d = w.getInfo();
+    select(d);
+    os << "{\n";
+    llvm::SaveAndRestore begin(first, integer(d, "start"));
+    llvm::SaveAndRestore end(last, integer(d, "start") + integer(d, "threads"));
+    if (failed(body(w.getBody())))
+      return failure();
+    os << "}\n";
+    return success();
   }
   void invoke(DictionaryAttr d) {
-    int64_t start = integer(d, "start");
-    os << "if(";
-    if (start)
-      os << "threadIdx.x>=" << start << "&&";
-    os << "threadIdx.x<" << start + integer(d, "threads") << ") f" << integer(d, "index")
-       << "(a,c);\n";
+    select(d);
+    os << "f" << integer(d, "index") << "(a,smem);\n";
   }
   LogicalResult body(Region &region) {
     for (auto &op : region.front()) {
       if (auto x = dyn_cast<ep::Func>(op)) {
         if (failed(func(x)))
+          return failure();
+      } else if (auto x = dyn_cast<ep::Entry>(op)) {
+        if (failed(entry(x)))
+          return failure();
+      } else if (auto x = dyn_cast<ep::Warps>(op)) {
+        if (failed(warps(x)))
           return failure();
       } else if (auto x = dyn_cast<ep::Loop>(op)) {
         if (failed(loop(x)))
@@ -246,16 +283,27 @@ struct Printer {
     for (auto d : layout.getAs<ArrayAttr>("params").getAsRange<DictionaryAttr>()) {
       os << string(d, "type") << " v" << i++ << ";\n";
     }
-    os << "}; static_assert(sizeof(Args)==" << get("arg_bytes") << ");\nstruct Config {\n";
+    os << "}; static_assert(sizeof(Args)==" << get("arg_bytes") << ");\n";
+    for (auto field : layout)
+      if (auto list = dyn_cast<ArrayAttr>(field.getValue());
+          list && !list.empty() && isa<IntegerAttr>(list[0])) {
+        os << "__constant__ int layer_" << field.getName().getValue() << "[]={";
+        for (auto n : list.getAsRange<IntegerAttr>())
+          os << n.getInt() << ",";
+        os << "};\n";
+      }
+    os << "struct Config {\n";
+    for (auto field : layout)
+      if (auto list = dyn_cast<ArrayAttr>(field.getValue());
+          list && !list.empty() && isa<IntegerAttr>(list[0]))
+        os << "__device__ static int " << field.getName().getValue() << "(int i){return layer_"
+           << field.getName().getValue() << "[i];}\n";
     for (auto field : layout)
       if (auto n = dyn_cast<IntegerAttr>(field.getValue()))
         os << "static constexpr long long " << field.getName().getValue() << "=" << n.getInt()
            << ";\n";
     os << "}; using Context=jq::Context<Config>;using Map0=jq::Identity;\n";
-    if (failed(body(plan.getBody())))
-      return failure();
-    os << "}\n";
-    return success();
+    return body(plan.getBody());
   }
 };
 class EmitCuda : public impl::EmitCudaBase<EmitCuda> {

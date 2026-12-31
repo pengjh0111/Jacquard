@@ -20,6 +20,11 @@ __device__ __forceinline__ void cp_async_16_zfill(void *dst, const void *src, ui
                  : "memory");
 }
 
+__device__ __forceinline__ void cp_async_4(void *dst, const void *src) {
+  auto address = static_cast<uint32_t>(__cvta_generic_to_shared(dst));
+  asm volatile("cp.async.ca.shared.global [%0], [%1], 4;" : : "r"(address), "l"(src) : "memory");
+}
+
 __device__ __forceinline__ void cp_async_arrive(uint64_t *barrier) {
   auto address = static_cast<uint32_t>(__cvta_generic_to_shared(barrier));
   asm volatile("cp.async.mbarrier.arrive.noinc.shared::cta.b64 [%0];" : : "r"(address) : "memory");

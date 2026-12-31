@@ -72,7 +72,7 @@ class Engine:
                         self._map(args, p, base.data_ptr() + p["address"], p["height"])
                     elif j in bound:
                         self._map(args, p, bound[j].data_ptr(), bound[j].size(0) * bound[j].size(1))
-                elif kind in ("local", "windows"):
+                elif kind in ("local", "window", "windows"):
                     struct.pack_into("Q", args, p["offset"], getattr(self, kind).data_ptr())
                 elif kind == "rank":
                     struct.pack_into("I", args, p["offset"], self.rank)
@@ -113,7 +113,5 @@ class Engine:
                     if source["source"] == "input":
                         self._map(args, p, tensors[source["index"]].data_ptr(), n)
             self.local[: self.layout["clear"]].zero_()
-            start = self.layout["counts"]
-            self.window[start : start + 4 * self.layout["local_experts"]].zero_()
             self.kernel.launch(self.stream.cuda_stream, args)
             return y

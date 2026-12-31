@@ -28,8 +28,8 @@ template <typename T, int N, size_t... I>
 __device__ __forceinline__ void wgmma_ss(uint64_t a, uint64_t b, float (&acc)[N / 2],
                                          bool accumulate, std::index_sequence<I...>) {
   using namespace cute::SM90::GMMA;
-  using Inst = decltype(ss_op_selector<T, T, float,
-                                       cute::Shape<cute::Int<64>, cute::Int<N>, cute::Int<16>>>());
+  using Shape = cute::Shape<cute::Int<64>, cute::Int<N>, cute::Int<32 / int(sizeof(T))>>;
+  using Inst = decltype(ss_op_selector<T, T, float, Shape>());
   Inst::fma(a, b, acc[I]..., accumulate ? ScaleOut::One : ScaleOut::Zero);
 }
 

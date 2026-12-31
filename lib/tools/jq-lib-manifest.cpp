@@ -26,9 +26,12 @@ int main(int argc, char **argv) {
     text("read", o.read);
     text("write", o.write);
     f << "\"registers\":" << o.registers << ",\"rows\":" << o.rows << ",\"cols\":" << o.cols
-      << ",\"partition\":\"" << (o.rows == 64 ? "columns" : "rows")
+      << ",\"partition\":\""
+      << (o.rows == 0    ? "any"
+          : o.rows == 64 ? "columns"
+                         : "rows")
       << "\",\"scratch\":" << o.scratch << ",\"barriers\":" << o.barriers
-      << ",\"arrivals\":" << o.arrivals << "}";
+      << ",\"arrivals\":" << o.arrivals << ",\"slots\":" << o.slots << "}";
     sep = ",\n";
   }
   f << "\n]}\n";

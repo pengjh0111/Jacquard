@@ -26,3 +26,11 @@
 // RUN: sed '/over/s/@fc1, @fc2/@fc2, @fc1/' %t.warp | \
 // RUN:   not jq-opt --jq-check-schedule=ops=%jq_ops 2>&1 | FileCheck %s --check-prefix=ORDER
 // ORDER: R5 @fc2::@load_x needs earlier writer @fc1::@finish
+
+// The shared expert reads rows that encode wrote through the other proxy. The fence follows the wait,
+// ahead of the loop.
+// RUN: %layer glm 1 | jq-opt --jq-attach-specs="gpu=%jq_targets/gpu/sm90.yaml sms=13" \
+// RUN:   --jq-graph-to-tile --jq-tile-decompose="tile=128x256:direct ops=%jq_ops" --jq-tile-events \
+// RUN:   --jq-tile-to-warp --jq-check-schedule=ops=%jq_ops --jq-warp-to-sched | \
+// RUN:   grep -A1 'fence {space = "global"}' | FileCheck %s --check-prefix=SHARED
+// SHARED: execplan.for {{.*}}group = @fc3

@@ -96,7 +96,9 @@ public:
                 size += rows * 4;
               if (!w.getScale().empty())
                 size += cols * 4;
-              bytes = std::max(bytes, int64_t(llvm::alignTo(size, 128)));
+              // Eight 128-byte rows form one swizzle pattern. TMA and WGMMA agree on it only when
+              // every stage starts on a pattern boundary.
+              bytes = std::max(bytes, int64_t(llvm::alignTo(size, 1024)));
             }
           if (!legal || !bytes)
             continue;
@@ -112,7 +114,7 @@ public:
             fields.set("partition", b.getStringAttr(byRows ? "rows" : "columns"));
             fields.set("direct", b.getBoolAttr(direct));
             auto candidate = fields.getDictionary(&getContext());
-            int64_t scratch = 0, barriers = 0;
+            int64_t scratch = 0, transit = 0, barriers = 0;
             bool found = true;
             for (auto a : m.getOps<Action>()) {
               if (direct && a == pull)
@@ -122,17 +124,28 @@ public:
                 x = directView;
               if (auto d = selectLeaf(m, *list, candidate, a, x)) {
                 scratch = std::max(scratch, integer(d, "scratch"));
+                // Rows in transit and results in the epilogue are staged at the same time.
+                if (auto slots = integer(d, "slots")) {
+                  auto buf = m.lookupSymbol<Buffer>(x.getBuffer().getValue());
+                  auto stride = buf->getAttrOfType<IntegerAttr>("stride").getInt();
+                  transit = std::max<int64_t>(transit, 128 + slots * llvm::alignTo(stride, 128));
+                }
                 barriers = std::max(barriers, integer(d, "barriers"));
               } else
                 found = false;
             }
-            auto stages =
-                std::min<int64_t>(4, (gpu.get("memory", "smem") - scratch) / (bytes + 16));
+            auto stages = std::min<int64_t>(4, (gpu.get("memory", "smem") - scratch - transit) /
+                                                   (bytes + 16));
             if (stages < 2)
               continue;
             add("stages", stages);
             add("smem", bytes * stages);
             add("scratch", scratch);
+            add("transit", transit);
+            add("slots",
+                transit
+                    ? integer(selectLeaf(m, *list, candidate, pull, view(pull.getReads())), "slots")
+                    : 0);
             add("barriers", barriers);
             if (!best || found)
               best = fields.getDictionary(&getContext());
@@ -158,7 +171,14 @@ public:
       for (auto a : m.getOps<Action>())
         if (view(a.getReads()).getBuffer() == to.getBuffer())
           replace(a, true, 0, directView);
+      // Without a local copy the row table itself names the origin of a row.
+      auto table = view(pull.getReads(), 1), origin = view(pull.getWrites(), 1);
+      for (auto a : m.getOps<Action>())
+        for (auto [i, v] : llvm::enumerate(a.getReads().getAsRange<ViewAttr>()))
+          if (v.getBuffer() == origin.getBuffer())
+            replace(a, true, i, table);
       m.lookupSymbol<Buffer>(to.getBuffer().getValue()).erase();
+      m.lookupSymbol<Buffer>(origin.getBuffer().getValue()).erase();
       pull.erase();
     }
     m->setAttr("jq.tile", best);

@@ -6,7 +6,7 @@ using namespace mlir;
 #include "jq/Dialect/Sched/SchedOps.cpp.inc"
 namespace heddle::execplan {
 void ExecPlanDialect::initialize() {
-  addOperations<Plan, Func, Loop, Regs, Wait, Signal, Fence, Sync, Zero, Page, Call, Init, Invoke,
-                Scalar, Return>();
+  addOperations<Plan, Func, Entry, Warps, Loop, Regs, Wait, Signal, Fence, Sync, Zero, Page, Call,
+                Init, Invoke, Scalar, Return>();
 }
 } // namespace heddle::execplan

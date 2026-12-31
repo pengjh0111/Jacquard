@@ -14,9 +14,10 @@ def encodings(config: dict) -> tuple[Encoding, Encoding]:
         q = group[key]
         if (q["type"], q["num_bits"], q["strategy"]) != ("float", 8, strategy):
             raise ValueError(f"glm4_moe: unsupported {key} {q}")
-    # A scale spanning the hidden width covers the entire row, including shorter rows.
-    row = Encoding(DType.e4m3, (1, config["hidden_size"]))
-    return row, row
+    # A weight scale spans the hidden width, so it covers the whole row of any matrix here.
+    # Activations are quantized at run time. One scale per page lets a tile finish on its own, where
+    # a scale per token would wait for every page of the row.
+    return Encoding(DType.e4m3, (1, config["hidden_size"])), Encoding(DType.e4m3, (1, 128))
 
 
 def activation(gate: Tensor, up: Tensor) -> Tensor:

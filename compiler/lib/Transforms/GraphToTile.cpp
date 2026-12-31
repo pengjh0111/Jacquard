@@ -20,7 +20,7 @@ class Expansion {
   Location loc;
   DenseMap<Value, ViewAttr> views;
 
-  ViewAttr table, counts;
+  ViewAttr table, counts, origin;
   int stage = 0;
   ViewAttr buffer(StringRef name, Rows rows, int64_t cols, Type type, ArrayRef<int64_t> scale = {},
                   Place place = Place::self, IntegerAttr arg = {}) {
@@ -49,12 +49,13 @@ class Expansion {
   ViewAttr access(ViewAttr v, Axis axis) { return change(v, v.getPlace(), v.getRows(), axis); }
   Buffer get(ViewAttr v) { return module.lookupSymbol<Buffer>(v.getBuffer().getValue()); }
   Action action(Kind kind, StringRef name, ArrayRef<Attribute> reads, ArrayRef<Attribute> writes,
-                int id = 0) {
+                int id = 0, bool experts = false) {
     auto ref = FlatSymbolRefAttr::get(ctx, name);
     SymbolRefAttr symbol =
         id ? SymbolRefAttr::get(ctx, "fc" + std::to_string(id), {ref}) : SymbolRefAttr(ref);
     return Action::create(b, loc, symbol, kind, b.getArrayAttr(reads), b.getArrayAttr(writes),
                           id                   ? Domain::tiles
+                          : experts            ? Domain::experts
                           : kind == Kind::copy ? Domain::blocks
                                                : Domain::tokens,
                           symbol.getRootReference().getValue());
@@ -90,6 +91,8 @@ class Expansion {
                      Place::smem);
     auto sw = buffer(prefix + "w", Rows::range, k, w.getElement(), w.getScale().asArrayRef(),
                      Place::smem);
+    if (auto pack = get(w)->getAttr("pack"))
+      get(sw)->setAttr("pack", pack);
     auto acc = buffer(prefix + "acc", x.getRows(), n, b.getF32Type(), {}, Place::acc);
     sx = access(sx, Axis::k);
     sw = access(sw, Axis::k);
@@ -111,7 +114,10 @@ class Expansion {
       get(dst)->setAttr("returning", b.getUnitAttr());
     SmallVector<Attribute> read{acc};
     if (routed && returns)
-      read.push_back(table);
+      read.push_back(origin);
+    // A weight scale that spans the row belongs to one output channel and is applied once.
+    if (!w.getScale().empty() && w.getScale()[1] > page)
+      read.push_back(access(w, Axis::out));
     auto finish = action(Kind::finish, "finish", read, {dst}, stage);
     if (map) {
       finish->setAttr("split", map.getSplitAttr());
@@ -180,8 +186,15 @@ public:
         counts = buffer("counts", Rows::range, 1, b.getI32Type());
         get(table)->setAttr("table", b.getUnitAttr());
         get(counts)->setAttr("counts", b.getUnitAttr());
-        action(Kind::count, "count", {views[ex.getIds()]}, {table, counts});
-        action(Kind::copy, "pull", {source, table, counts}, {rows("routed", ex.getOut())});
+        // Rows are counted per expert on this rank. The totals leave once every block has counted.
+        auto tally = buffer("tally", Rows::range, 1, b.getI32Type());
+        origin = buffer("origin", Rows::routed, 1, b.getI32Type());
+        get(tally)->setAttr("tally", b.getUnitAttr());
+        get(origin)->setAttr("origin", b.getUnitAttr());
+        get(origin)->setAttr("stride", b.getI64IntegerAttr(4));
+        action(Kind::count, "count", {views[ex.getIds()]}, {table, tally});
+        action(Kind::copy, "publish", {tally}, {counts}, 0, true);
+        action(Kind::copy, "pull", {source, table, counts}, {rows("routed", ex.getOut()), origin});
       } else if (auto c = dyn_cast<dg::Contract>(op)) {
         if (failed(contract(c)))
           return failure();
