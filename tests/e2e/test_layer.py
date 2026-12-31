@@ -1,5 +1,6 @@
 """Check both warp schedules against the same restored checkpoint and routes."""
 
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -103,3 +104,23 @@ def test_structure(structure: str) -> None:
         else:
             expected = reference.moe_experts(graph, x, ids, tw, weights)
         assert_close_to_reference(engine.forward(0, x, ids, tw), expected, jq.DType.bf16)
+
+@pytest.mark.parametrize("key,layer",[("JQ_QWEN3_30B_A3B_PATH",0),("JQ_GLM_4_5_AIR_PATH",1)])
+def test_fp8(key:str,layer:int)->None:
+    torch.manual_seed(101)
+    spec,load=jq.from_checkpoint(os.environ[key],layer=layer,ranks=1)
+    weights={k:t.cuda() for k,t in load(rank=0).items()}
+    engines=[]
+    for tile,stages in [("64x256",4),("128x256",3)]:
+        artifact=jq.compile(spec,gpu="sm90",tile=tile)
+        assert artifact.layout["stages"]==stages
+        engine=jq.Engine(artifact)
+        engine.set_layer(layer,weights)
+        engines.append(engine)
+    for n in (1,64,1024):
+        x=torch.randn(n,spec.hidden,dtype=torch.bfloat16,device="cuda")
+        logits,ids=torch.randn(n,spec.num_experts,device="cuda").topk(spec.top_k)
+        args=x,ids.int(),logits.softmax(-1)
+        expected=reference.moe_experts(spec,*args,weights)
+        for engine in engines:
+            assert_close_to_reference(engine.forward(layer,*args),expected,jq.DType.bf16)

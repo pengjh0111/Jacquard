@@ -93,6 +93,7 @@ class Expansion {
     auto acc = buffer(prefix + "acc", x.getRows(), n, b.getF32Type(), {}, Place::acc);
     sx = access(sx, Axis::k);
     sw = access(sw, Axis::k);
+    if(auto pack=get(w)->getAttr("pack"))get(sw)->setAttr("pack",pack);
     acc = access(acc, Axis::out);
     SmallVector<Attribute> input{x};
     if (routed) {
@@ -110,6 +111,8 @@ class Expansion {
     if (returns)
       get(dst)->setAttr("returning", b.getUnitAttr());
     SmallVector<Attribute> read{acc};
+    if(!w.getScale().empty()&&w.getScale()[0]==1)
+      read.push_back(access(w,Axis::out));
     if (routed && returns)
       read.push_back(table);
     auto finish = action(Kind::finish, "finish", read, {dst}, stage);

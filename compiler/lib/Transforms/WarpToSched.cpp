@@ -115,6 +115,7 @@ class Lowering {
       for (auto d : p.getBody().getOps<Do>())
         for (auto id : d.getActions())
           assigned[id] = d.getRoles();
+    set("leaf_barrier",1+integer(tile,"groups")+roles.size());
     int64_t full = 0;
     DenseMap<Attribute, int64_t> arrivals;
     for (auto a : m.getOps<Action>()) {
@@ -317,7 +318,7 @@ class Lowering {
         auto e = events.lookup(v.getBuffer());
         if (e.arrival && !e.whole)
           event(v, false);
-        if (v.getPlace() == Place::smem || !e.whole)
+        if (v.getPlace() == Place::smem || !e.whole || v.getAxis()==Axis::k)
           fence(v, a);
       }
       call(a);

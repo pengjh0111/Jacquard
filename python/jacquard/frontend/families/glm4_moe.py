@@ -16,7 +16,7 @@ def encodings(config: dict) -> tuple[Encoding, Encoding]:
             raise ValueError(f"glm4_moe: unsupported {key} {q}")
     # A scale spanning the hidden width covers the entire row, including shorter rows.
     row = Encoding(DType.e4m3, (1, config["hidden_size"]))
-    return row, row
+    return row, Encoding(DType.e4m3,(1,128))
 
 
 def activation(gate: Tensor, up: Tensor) -> Tensor:

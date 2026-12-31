@@ -17,7 +17,7 @@ template <class C, class Map, int Split> struct Combine {
     for (int col = c.worker; col < Y::columns; col += c.workers) {
       int i = c.token * Y::columns + col;
       float acc = shared ? float(shared[i]) : 0;
-#pragma unroll
+#pragma unroll 1
       for (int j = 0; j < C::top; j++) {
         int p = c.token * C::top + j;
         acc += weights.template ptr<float>()[p] *

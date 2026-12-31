@@ -8,8 +8,10 @@
 #include "jq/l1/rows.cuh"
 #include "jq/l1/tiles.cuh"
 #include <cuda.h>
+#include <cutlass/float8.h>
 namespace jq {
 using BF16 = cutlass::bfloat16_t;
+using E4M3 = cutlass::float_e4m3_t;
 enum class Rows { token, routed, range };
 struct Identity {
   __device__ __forceinline__ float operator()(float x) const { return x; }
@@ -44,6 +46,10 @@ template <class C> struct Context : l1::Tiles<C::local_experts, C::rows> {
     group = local / C::group_size;
     workers = size;
   }
+  __device__ __forceinline__ float *scaleA() const {
+    return reinterpret_cast<float*>(smemBase()+(C::rows+C::cols)*C::page);
+  }
+  __device__ __forceinline__ float *scaleB()const{return scaleA()+C::rows;}
   __device__ __forceinline__ uint8_t *localBase() const { return workspace; }
   __device__ __forceinline__ uint8_t *windowBase() const { return windows[rank]; }
   __device__ __forceinline__ uint8_t *smemBase() const {
@@ -66,7 +72,9 @@ template <class C> struct Context : l1::Tiles<C::local_experts, C::rows> {
             reinterpret_cast<uint32_t *>(windowBase() + C::table), C::top};
   }
   template <int Columns, bool Routed, bool Blocks> __device__ __forceinline__ bool next() {
-    return Cursor::template next<Columns, C::ranks, Routed>(counts(), gridDim.x, tokens);
+    auto active=Cursor::template next<Columns, C::ranks, Routed>(counts(), gridDim.x, tokens);
+    if constexpr(Blocks)if(!active)this->index=blockIdx.x;
+    return active;
   }
   __device__ __forceinline__ l1::Counters counters(int64_t off) const {
     return {reinterpret_cast<uint32_t *>(workspace + off)};

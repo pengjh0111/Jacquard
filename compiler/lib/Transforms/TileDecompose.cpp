@@ -96,7 +96,9 @@ public:
                 size += rows * 4;
               if (!w.getScale().empty())
                 size += cols * 4;
-              bytes = std::max(bytes, int64_t(llvm::alignTo(size, 128)));
+              // Data and its trailing scales occupy an integral number of MMA panels.
+              auto panel=base.getInt()*page*xb;
+              bytes = std::max(bytes, int64_t(llvm::alignTo(size,panel)));
             }
           if (!legal || !bytes)
             continue;

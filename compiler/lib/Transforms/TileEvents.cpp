@@ -36,6 +36,8 @@ class TileEvents : public impl::TileEventsBase<TileEvents> {
           sources.push_back(writer.getId());
           peer |= w.getPlace() == Place::peer;
           all |= a.getDomain() == Domain::tokens || writer.getDomain() == Domain::tokens;
+          if(writer.getDomain()==Domain::blocks)
+            unit=m.lookupSymbol<Buffer>(w.getBuffer().getValue()).getColumns();
           if (w.getAxis() == Axis::out && w.getPlace() != Place::acc) {
             unit = cols / split(writer);
             notifications = integer(tile, "groups");
