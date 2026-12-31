@@ -3,7 +3,9 @@
 import struct
 
 import torch
+import torch.distributed as dist
 from torch import Tensor
+from torch.distributed import _symmetric_memory as symm
 
 from . import _C
 from .driver import Artifact
@@ -11,20 +13,29 @@ from .packer import pack
 
 
 class Engine:
-    def __init__(self, artifact: Artifact) -> None:
+    def __init__(self, artifact: Artifact, group: dist.ProcessGroup | None = None) -> None:
         self.device = torch.device("cuda", artifact.device)
         self.layout = layout = artifact.layout
         self.layers: dict[int, tuple[bytearray, dict[int, Tensor]]] = {}
-        self.rank = 0
+        ranks = group.size() if group is not None else 1
+        if ranks != layout["ranks"]:
+            raise ValueError(f"Engine: group size {ranks}, compiled for {layout['ranks']} ranks")
+        self.rank = group.rank() if group is not None else 0
         self.round = 0
-        if layout["ranks"] != 1:
-            raise ValueError("Engine: missing process group")
         with torch.cuda.device(self.device):
-            self.local = torch.zeros(layout["workspace"], dtype=torch.uint8, device=self.device)
-            self.window = torch.zeros(layout["window"], dtype=torch.uint8, device=self.device)
-            self.windows = torch.tensor(
-                [self.window.data_ptr()], device=self.device, dtype=torch.int64
-            )
+            self.local = torch.empty(layout["workspace"], dtype=torch.uint8, device=self.device)
+            if group is None:
+                self.window = torch.zeros(layout["window"], dtype=torch.uint8, device=self.device)
+                pointers = [self.window.data_ptr()]
+            else:
+                self.window = symm.empty(layout["window"], dtype=torch.uint8, device=self.device)
+                self._handle = symm.rendezvous(self.window, group=group)
+                pointers = self._handle.buffer_ptrs
+                self.window.zero_()
+                # No peer may publish its first epoch until all window clears have completed.
+                torch.cuda.synchronize(self.device)
+                dist.barrier(group=group)
+            self.windows = torch.tensor(pointers, device=self.device, dtype=torch.int64)
             self.stream = torch.cuda.current_stream(self.device)
             self.kernel = _C.Kernel(
                 artifact.cubin, layout["sms"], layout["threads"], layout["smem"]
@@ -79,6 +90,7 @@ class Engine:
         self.layers[layer] = args, bound
 
     def forward(self, layer: int, x: Tensor, topk_ids: Tensor, topk_weights: Tensor) -> Tensor:
+        """Collective on the engine group, including ranks with zero tokens."""
         args, _ = self.layers[layer]
         n = x.size(0)
         if not 0 <= n <= self.layout["limit"]:
